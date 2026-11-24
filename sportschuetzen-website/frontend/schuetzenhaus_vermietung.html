@@ -2725,15 +2725,22 @@
               if (pdfData.success) {
                 pdfUrl = pdfData.pdfUrl;
                 pdfStoragePath = pdfData.storagePath;
+              } else {
+                console.error("PDF-Generierung meldete Fehler:", pdfData);
               }
+            } else {
+              const errTxt = await pdfResp.text().catch(() => '');
+              console.error("PDF-Generierung fehlgeschlagen (HTTP " + pdfResp.status + "):", errTxt);
             }
           } catch (pdfErr) {
             console.error("PDF-Generierung Fehler:", pdfErr);
           }
 
-          // 3. Mietvertrags-Mail (vm_vertrag) über gemeinsames RentalMailLayout an den Mieter senden
+          // 3. Mietvertrags-Mail (vm_vertrag) nur senden, wenn das Vertrags-PDF erfolgreich erzeugt wurde
           let contractMailSent = false;
-          try {
+          if (!pdfStoragePath && !pdfUrl) {
+            console.warn("⚠️ Vertrags-Mail wird nicht gesendet, da kein Mietvertrags-PDF generiert werden konnte.");
+          } else try {
             if (!window.RentalMailLayout) {
               throw new Error("RentalMailLayout nicht geladen.");
             }

@@ -4732,11 +4732,19 @@ Deno.serve(async (req: Request) => {
 
       // Buchung serverseitig prüfen (verhindert unbefugte Vertragsgenerierung, Re-Download & Betragsmanipulation durch anon)
       const isUuidBookId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(bookId);
-      const { data: rentalRow } = await supabase
+      const { data: rentalRow, error: rentalErr } = await supabase
         .from("rental_requests")
-        .select("id, booking_number, status, first_name, last_name, company, street, post_code, city, email, phone, start_date, festbeginn, total_amount_chf, contract_storage_path, contract_file_url")
+        .select("id, booking_number, status, salutation, first_name, last_name, street, post_code, city, email, phone, start_date, festbeginn, total_amount_chf, contract_storage_path, contract_file_url")
         .eq(isUuidBookId ? "id" : "booking_number", bookId)
         .maybeSingle();
+
+      if (rentalErr) {
+        console.error("❌ [generate-pdf] Fehler beim Laden von rental_requests:", rentalErr);
+        return new Response(JSON.stringify({ success: false, error: "Datenbankfehler beim Prüfen der Buchung." }), {
+          status: 500,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
 
       if (!isAuthorizedContractManager) {
         payload.forceRecreate = false;
@@ -4751,10 +4759,11 @@ Deno.serve(async (req: Request) => {
       const recipient = (!isAuthorizedContractManager && rentalRow)
         ? {
             ...(payload.recipient || {}),
+            anrede: rentalRow.salutation || payload.recipient?.anrede || "",
             vorname: rentalRow.first_name || payload.recipient?.vorname || "",
             nachname: rentalRow.last_name || payload.recipient?.nachname || "",
             name: [rentalRow.first_name, rentalRow.last_name].filter(Boolean).join(" ") || payload.recipient?.name || "Mieter",
-            firma: rentalRow.company || "",
+            firma: "",
             strasse: rentalRow.street || payload.recipient?.strasse || "",
             plz: String(rentalRow.post_code || payload.recipient?.plz || ""),
             ort: rentalRow.city || payload.recipient?.ort || "",
@@ -4763,8 +4772,12 @@ Deno.serve(async (req: Request) => {
           }
         : (payload.recipient || { name: "Mieter" });
       const sender = payload.sender || { vorname: "Vermietung", nachname: CLUB_NAME };
+      const formatIsoDateCh = (iso: string): string => {
+        const m = String(iso || "").trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+        return m ? `${m[3]}.${m[2]}.${m[1]}` : new Date(iso).toLocaleDateString("de-CH");
+      };
       const mietdatum = (!isAuthorizedContractManager && rentalRow?.start_date)
-        ? new Date(rentalRow.start_date).toLocaleDateString("de-CH")
+        ? formatIsoDateCh(rentalRow.start_date)
         : (payload.mietdatum || new Date().toLocaleDateString("de-CH"));
       const festbeginn = (!isAuthorizedContractManager && rentalRow?.festbeginn)
         ? rentalRow.festbeginn
@@ -5097,7 +5110,7 @@ Deno.serve(async (req: Request) => {
         p_paperless_id: paperlessDocId || null,
       });
     } else if (action.includes("contract") || action === "generateRentalContractPDF") {
-      await supabase.rpc("update_rental_contract_pdf", {
+      const { error: contractRpcErr } = await supabase.rpc("update_rental_contract_pdf", {
         p_booking_id: recordId,
         p_pdf_url: publicUrl,
         p_storage_path: storagePath,
@@ -5105,14 +5118,20 @@ Deno.serve(async (req: Request) => {
         p_paperless_status: paperlessStatus,
         p_paperless_id: paperlessDocId || null,
       });
+      if (contractRpcErr) {
+        console.error("❌ update_rental_contract_pdf RPC Fehler:", contractRpcErr);
+      }
 
       // Proforma-Rechnung für Rechnungsmodul & CAMT Bankabgleich sicherstellen
       try {
-        await supabase.rpc("ensure_rental_proforma_invoice", {
+        const { data: invRpcData, error: invRpcErr } = await supabase.rpc("ensure_rental_proforma_invoice", {
           p_booking_number: recordId,
         });
+        if (invRpcErr || (invRpcData && invRpcData.success === false)) {
+          console.error("❌ ensure_rental_proforma_invoice RPC Fehler:", invRpcErr || invRpcData);
+        }
       } catch (invRpcErr) {
-        console.warn("⚠️ ensure_rental_proforma_invoice RPC Warnung:", invRpcErr);
+        console.error("❌ ensure_rental_proforma_invoice RPC Exception:", invRpcErr);
       }
     } else if (action === "compile-gv-dossier" || action === "compileGVDossier") {
       try {
