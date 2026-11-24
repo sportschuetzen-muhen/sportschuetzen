@@ -13,9 +13,18 @@ const KasseModule = (function () {
   // Aktueller Bon / Warenkorb
   let cart = [];
   let cashGiven = 0;
-  let activeCashierName = 'Beat Müller';
+  let activeCashierName = 'Kasse 1';
   let activeStationName = 'Kasse 1';
   let broadcastChannel = null;
+
+  // Clientseitige Kassen-Admin-PIN (PBKDF2-SHA256, SP-2026-003 / SEC-041)
+  const PIN_PBKDF2_ITERATIONS = 310000;
+  const PIN_MAX_ATTEMPTS = 5;
+  const PIN_LOCKOUT_MS = 5 * 60 * 1000;
+  const PIN_UNLOCK_WINDOW_MS = 15 * 60 * 1000;
+  const TWINT_PAYLINK_REGEX = /^https:\/\/pay\.raisenow\.io\/[a-zA-Z0-9_-]{3,64}$/;
+  let adminPinUnlockedUntil = 0;
+  let pendingPinCallback = null;
 
   // Drucker & Festbetrieb-Einstellungen (Standard: ePOS-Direct via Port 443 mit SSL)
   let printerSettings = {
@@ -1436,9 +1445,272 @@ const KasseModule = (function () {
   }
 
   // ─────────────────────────────────────────────────────────────
+  // CLIENTSEITIGE KASSEN-ADMIN-PIN (PBKDF2-SHA256, SEC-041)
+  // Grenzen: Rein lokal in Browser/IndexedDB. Schützt vor versehentlicher
+  // oder spontaner Manipulation im laufenden Betrieb, nicht gegen physischen
+  // Zugriff mit DevTools/Website-Daten-Reset.
+  // ─────────────────────────────────────────────────────────────
+  function bytesToHex(bytes) {
+    return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  function hexToBytes(hex) {
+    const clean = String(hex || '');
+    const out = new Uint8Array(clean.length / 2);
+    for (let i = 0; i < out.length; i++) {
+      out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16) || 0;
+    }
+    return out;
+  }
+
+  function constantTimeEqualHex(a, b) {
+    if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) {
+      diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    }
+    return diff === 0;
+  }
+
+  async function derivePinHashPBKDF2(pin, saltBytes, iterations = PIN_PBKDF2_ITERATIONS) {
+    if (!window.isSecureContext || !window.crypto || !window.crypto.subtle) {
+      throw new Error('Kryptografische PIN-Prüfung erfordert einen sicheren HTTPS-Kontext (WebCrypto nicht verfügbar).');
+    }
+    const enc = new TextEncoder();
+    const keyMaterial = await window.crypto.subtle.importKey(
+      'raw',
+      enc.encode(String(pin)),
+      'PBKDF2',
+      false,
+      ['deriveBits']
+    );
+    const derived = await window.crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt: saltBytes, iterations, hash: 'SHA-256' },
+      keyMaterial,
+      256
+    );
+    return bytesToHex(new Uint8Array(derived));
+  }
+
+  async function getAdminPinRecord() {
+    const rec = await FestkasseDB.get('settings', 'adminPinRecord');
+    return rec && rec.value && rec.value.hashHex ? rec.value : null;
+  }
+
+  async function getAdminPinLockout() {
+    const rec = await FestkasseDB.get('settings', 'adminPinLockout');
+    return (rec && rec.value) ? rec.value : { attempts: 0, lockedUntil: 0 };
+  }
+
+  function isAdminPinUnlocked() {
+    return Date.now() < adminPinUnlockedUntil;
+  }
+
+  function lockAdminPin(notify = false) {
+    adminPinUnlockedUntil = 0;
+    const modal = document.getElementById('settings-modal');
+    if (modal && notify) modal.classList.remove('active');
+    if (notify) showToast('🔒 Kasse für Einstellungen & Abschluss gesperrt');
+  }
+
+  function closeAdminPinModal() {
+    pendingPinCallback = null;
+    const modal = document.getElementById('admin-pin-modal');
+    if (modal) modal.classList.remove('active');
+  }
+
+  async function requireAdminPin(actionLabel, callback) {
+    const record = await getAdminPinRecord();
+    if (!record) {
+      // Noch keine Kassen-Admin-PIN eingerichtet: Aktion zulassen, Einstellungen zeigen Hinweis
+      return await callback();
+    }
+    if (isAdminPinUnlocked()) {
+      return await callback();
+    }
+
+    pendingPinCallback = callback;
+    const modal = document.getElementById('admin-pin-modal');
+    const labelEl = document.getElementById('admin-pin-action-label');
+    const inputEl = document.getElementById('admin-pin-input');
+    const errEl = document.getElementById('admin-pin-error');
+    if (labelEl) labelEl.textContent = actionLabel || 'diese geschützte Aktion';
+    if (inputEl) inputEl.value = '';
+    if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+
+    const lockout = await getAdminPinLockout();
+    if (lockout.lockedUntil && Date.now() < lockout.lockedUntil) {
+      const remSec = Math.ceil((lockout.lockedUntil - Date.now()) / 1000);
+      if (errEl) {
+        errEl.textContent = `Zu viele Fehlversuche. Bitte warte noch ${Math.ceil(remSec / 60)} Minute(n).`;
+        errEl.style.display = 'block';
+      }
+    }
+
+    if (modal) modal.classList.add('active');
+    setTimeout(() => inputEl && inputEl.focus(), 100);
+  }
+
+  async function submitAdminPinModal() {
+    const inputEl = document.getElementById('admin-pin-input');
+    const errEl = document.getElementById('admin-pin-error');
+    const btn = document.getElementById('admin-pin-submit-btn');
+    const entered = inputEl ? inputEl.value : '';
+
+    const lockout = await getAdminPinLockout();
+    if (lockout.lockedUntil && Date.now() < lockout.lockedUntil) {
+      const remMin = Math.ceil((lockout.lockedUntil - Date.now()) / 60000);
+      if (errEl) {
+        errEl.textContent = `Gesperrt für ca. ${remMin} Minute(n) nach wiederholten Fehlversuchen.`;
+        errEl.style.display = 'block';
+      }
+      return;
+    }
+
+    const record = await getAdminPinRecord();
+    if (!record) {
+      const cb = pendingPinCallback;
+      closeAdminPinModal();
+      if (cb) await cb();
+      return;
+    }
+
+    if (!entered) {
+      if (errEl) { errEl.textContent = 'Bitte gib die Kassen-Admin-PIN ein.'; errEl.style.display = 'block'; }
+      return;
+    }
+
+    if (btn) btn.disabled = true;
+    try {
+      const derivedHex = await derivePinHashPBKDF2(entered, hexToBytes(record.saltHex), record.iterations || PIN_PBKDF2_ITERATIONS);
+      if (constantTimeEqualHex(derivedHex, record.hashHex)) {
+        await FestkasseDB.put('settings', { key: 'adminPinLockout', value: { attempts: 0, lockedUntil: 0 } });
+        adminPinUnlockedUntil = Date.now() + PIN_UNLOCK_WINDOW_MS;
+        const cb = pendingPinCallback;
+        closeAdminPinModal();
+        showToast('🔓 Kassen-Admin-PIN akzeptiert (15 Min. entsperrt)');
+        if (cb) await cb();
+      } else {
+        const attempts = (lockout.attempts || 0) + 1;
+        const lockedUntil = attempts >= PIN_MAX_ATTEMPTS ? (Date.now() + PIN_LOCKOUT_MS) : 0;
+        await FestkasseDB.put('settings', { key: 'adminPinLockout', value: { attempts, lockedUntil } });
+        if (errEl) {
+          errEl.textContent = lockedUntil
+            ? '5 Fehlversuche erreicht. Lokale PIN-Prüfung ist für 5 Minuten gesperrt.'
+            : `Falsche PIN (Versuch ${attempts} von ${PIN_MAX_ATTEMPTS}).`;
+          errEl.style.display = 'block';
+        }
+        if (inputEl) { inputEl.value = ''; inputEl.focus(); }
+      }
+    } catch (e) {
+      if (errEl) { errEl.textContent = e.message || 'PIN-Prüfung fehlgeschlagen.'; errEl.style.display = 'block'; }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function saveAdminPinFromSettings() {
+    const newEl = document.getElementById('setting-new-admin-pin');
+    const confirmEl = document.getElementById('setting-confirm-admin-pin');
+    const pin1 = newEl ? newEl.value : '';
+    const pin2 = confirmEl ? confirmEl.value : '';
+
+    if (pin1.length < 6) {
+      showToast('⚠️ Die Kassen-Admin-PIN muss mindestens 6 Zeichen lang sein.');
+      return;
+    }
+    if (pin1 !== pin2) {
+      showToast('⚠️ Die beiden PIN-Eingaben stimmen nicht überein.');
+      return;
+    }
+
+    try {
+      const salt = window.crypto.getRandomValues(new Uint8Array(16));
+      const hashHex = await derivePinHashPBKDF2(pin1, salt, PIN_PBKDF2_ITERATIONS);
+      await FestkasseDB.put('settings', {
+        key: 'adminPinRecord',
+        value: {
+          alg: 'PBKDF2-SHA256',
+          iterations: PIN_PBKDF2_ITERATIONS,
+          saltHex: bytesToHex(salt),
+          hashHex,
+          updatedAt: new Date().toISOString()
+        }
+      });
+      await FestkasseDB.put('settings', { key: 'adminPinLockout', value: { attempts: 0, lockedUntil: 0 } });
+      adminPinUnlockedUntil = Date.now() + PIN_UNLOCK_WINDOW_MS;
+      if (newEl) newEl.value = '';
+      if (confirmEl) confirmEl.value = '';
+      await refreshAdminPinSettingsUI();
+      showToast('🔐 Kassen-Admin-PIN sicher gespeichert (PBKDF2-SHA256)');
+    } catch (e) {
+      showToast('⚠️ PIN konnte nicht gespeichert werden: ' + (e.message || e));
+    }
+  }
+
+  function hasActiveBoardJwtInLocalStorage() {
+    try {
+      const raw = localStorage.getItem('sb-supabase-muhen-auth-token');
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      const tok = parsed?.access_token || parsed?.currentSession?.access_token;
+      if (!tok) return false;
+      const parts = String(tok).split('.');
+      if (parts.length !== 3) return false;
+      const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+      const payload = JSON.parse(atob(padded));
+      return typeof payload.exp === 'number' && payload.exp > Math.floor(Date.now() / 1000);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function logoutBoardSessionFromKasse() {
+    const keys = [
+      'sb-supabase-muhen-auth-token',
+      'sportschuetzen_user',
+      'sm_member_session',
+      'sportschuetzen_pid'
+    ];
+    keys.forEach(k => { try { localStorage.removeItem(k); } catch (_) {} });
+    try {
+      Object.keys(localStorage).forEach(k => {
+        if (k.startsWith('portal_') || k.startsWith('sb-')) {
+          localStorage.removeItem(k);
+        }
+      });
+    } catch (_) {}
+    const warnEl = document.getElementById('setting-board-jwt-warning');
+    if (warnEl) warnEl.style.display = 'none';
+    showToast('✓ Vorstands-Sitzung auf diesem Gerät abgemeldet');
+  }
+
+  async function refreshAdminPinSettingsUI() {
+    const statusEl = document.getElementById('setting-admin-pin-status');
+    const lockBtn = document.getElementById('btn-lock-kasse-pin');
+    const setupBanner = document.getElementById('setting-pin-setup-banner');
+    const boardWarn = document.getElementById('setting-board-jwt-warning');
+    const record = await getAdminPinRecord();
+
+    if (setupBanner) setupBanner.style.display = record ? 'none' : 'block';
+    if (boardWarn) boardWarn.style.display = hasActiveBoardJwtInLocalStorage() ? 'block' : 'none';
+    if (lockBtn) lockBtn.style.display = record ? 'inline-block' : 'none';
+    if (statusEl) {
+      statusEl.innerHTML = record
+        ? '<span style="color: #10b981; font-weight: 700;">🟢 Aktiv (PBKDF2)</span>'
+        : '<span style="color: #f59e0b; font-weight: 700;">⚠️ Nicht gesetzt</span>';
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────
   // EINSTELLUNGEN & DRUCKER DIALOG
   // ─────────────────────────────────────────────────────────────
   function openSettingsModal() {
+    requireAdminPin('Kassen-Einstellungen öffnen', openSettingsModalInternal);
+  }
+
+  function openSettingsModalInternal() {
     const modal = document.getElementById('settings-modal');
     if (!modal) return;
 
@@ -1499,6 +1771,7 @@ const KasseModule = (function () {
     });
 
     updateCertStatusBadge();
+    refreshAdminPinSettingsUI();
 
     modal.classList.add('active');
   }
@@ -1535,6 +1808,18 @@ const KasseModule = (function () {
   }
 
   async function saveSettings() {
+    return requireAdminPin('Kassen-Einstellungen speichern', saveSettingsInternal);
+  }
+
+  async function saveSettingsInternal() {
+    const twintInput = document.getElementById('setting-twint-paylink');
+    const rawPaylink = twintInput ? (twintInput.value.trim() || 'https://pay.raisenow.io/cctmv') : twintSettings.paylinkUrl;
+    if (!TWINT_PAYLINK_REGEX.test(rawPaylink)) {
+      showToast('⚠️ Ungültiger TWINT-PayLink: Nur offizielle https://pay.raisenow.io/... URLs erlaubt.');
+      if (twintInput) twintInput.focus();
+      return;
+    }
+
     const ipInput = document.getElementById('setting-printer-ip');
     const newIp = ipInput ? ipInput.value.trim() : '';
 
@@ -1571,11 +1856,8 @@ const KasseModule = (function () {
     await FestkasseDB.put('settings', { key: 'printDrinksReceipt', value: printerSettings.printDrinksReceipt });
     await FestkasseDB.put('settings', { key: 'openDrawer', value: printerSettings.openDrawer });
 
-    const twintInput = document.getElementById('setting-twint-paylink');
-    if (twintInput) {
-      twintSettings.paylinkUrl = twintInput.value.trim() || 'https://pay.raisenow.io/cctmv';
-      await FestkasseDB.put('settings', { key: 'twintPaylink', value: twintSettings.paylinkUrl });
-    }
+    twintSettings.paylinkUrl = rawPaylink;
+    await FestkasseDB.put('settings', { key: 'twintPaylink', value: twintSettings.paylinkUrl });
 
     const modal = document.getElementById('settings-modal');
     if (modal) modal.classList.remove('active');
@@ -1584,11 +1866,13 @@ const KasseModule = (function () {
   }
 
   async function resetOrderSequence() {
-    printerSettings.orderSequence = 1;
-    await FestkasseDB.put('settings', { key: 'orderSequence', value: 1 });
-    const seqLabel = document.getElementById('setting-current-seq-label');
-    if (seqLabel) seqLabel.textContent = '#01';
-    showToast('Bestellnummer auf #01 zurückgesetzt');
+    return requireAdminPin('Bestellnummer-Zähler zurücksetzen', async () => {
+      printerSettings.orderSequence = 1;
+      await FestkasseDB.put('settings', { key: 'orderSequence', value: 1 });
+      const seqLabel = document.getElementById('setting-current-seq-label');
+      if (seqLabel) seqLabel.textContent = '#01';
+      showToast('Bestellnummer auf #01 zurückgesetzt');
+    });
   }
 
   async function runPrinterTest(type = 'guest') {
@@ -1813,7 +2097,13 @@ const KasseModule = (function () {
     renderTwintResultScreen,
     resetTwintModalView,
     savePendingTwintCheckout,
-    clearPendingTwintCheckout
+    clearPendingTwintCheckout,
+    requireAdminPin,
+    lockAdminPin,
+    closeAdminPinModal,
+    submitAdminPinModal,
+    saveAdminPinFromSettings,
+    logoutBoardSessionFromKasse
   };
 })();
 

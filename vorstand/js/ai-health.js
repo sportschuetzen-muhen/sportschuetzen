@@ -15,6 +15,24 @@
 
     let _lastHealthReport = null;
 
+    function escapeAiHtml(str) {
+        if (str === null || str === undefined) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function canRunAiModelCheck() {
+        if (window.Perms && typeof window.Perms.hasAny === 'function') {
+            return window.Perms.hasAny(['logins.manage', '*']);
+        }
+        const roles = Array.isArray(window.currentRoles) ? window.currentRoles : [];
+        return roles.map(r => String(r).toLowerCase()).includes('admin');
+    }
+
     async function getAiAuthHeaders(extra = {}) {
         let token = '';
         if (typeof window.getPortalAccessToken === 'function') {
@@ -52,6 +70,12 @@
 
     // 2. Live-Prüfung aller KI-Modelle via Worker ausführen
     window.runAiModelCheck = async function () {
+        if (!canRunAiModelCheck()) {
+            if (typeof showError === 'function') {
+                showError('Du hast keine Berechtigung für den manuellen KI-Healthcheck (logins.manage erforderlich).');
+            }
+            return;
+        }
         const btn = document.getElementById("btn-run-ai-check");
         const statusContainer = document.getElementById("ai-health-status-body");
         if (btn) {
@@ -95,7 +119,7 @@
                 statusContainer.innerHTML = `
                     <div class="alert alert-danger my-3">
                         <i class="fas fa-exclamation-triangle me-2"></i>
-                        <strong>Prüfung fehlgeschlagen:</strong> ${err.message}
+                        <strong>Prüfung fehlgeschlagen:</strong> ${escapeAiHtml(err.message)}
                     </div>
                 `;
             }
@@ -145,13 +169,13 @@
                 ? `<span class="badge bg-primary ms-2"><i class="fas fa-star me-1"></i>Primär</span>` 
                 : '';
 
-            const latencyStr = m.latencyMs > 0 ? `${m.latencyMs} ms` : '-';
-            const detailStr = m.error ? `<div class="small text-danger mt-1">${m.error}</div>` : '';
+            const latencyStr = m.latencyMs > 0 ? `${Number(m.latencyMs) || 0} ms` : '-';
+            const detailStr = m.error ? `<div class="small text-danger mt-1">${escapeAiHtml(m.error)}</div>` : '';
 
             rowsHtml += `
                 <tr class="${isPrimary ? 'table-primary bg-opacity-10' : ''}">
                     <td class="fw-semibold">
-                        <code>${m.name}</code> ${primaryBadge}
+                        <code>${escapeAiHtml(m.name)}</code> ${primaryBadge}
                         ${detailStr}
                     </td>
                     <td>${badge}</td>
@@ -162,7 +186,7 @@
 
         const chainBadges = chain.map((c, i) => `
             <span class="badge bg-light text-dark border me-1 mb-1">
-                <span class="text-primary fw-bold me-1">${i + 1}.</span>${c}
+                <span class="text-primary fw-bold me-1">${i + 1}.</span>${escapeAiHtml(c)}
             </span>
         `).join('');
 
@@ -172,7 +196,7 @@
                     <div class="card h-100 border-0 bg-light">
                         <div class="card-body p-3">
                             <div class="small text-muted fw-bold text-uppercase">Aktives Standard-Modell</div>
-                            <h5 class="mb-1 text-primary fw-bold"><code>${primary}</code></h5>
+                            <h5 class="mb-1 text-primary fw-bold"><code>${escapeAiHtml(primary)}</code></h5>
                             <div class="small text-muted">Wird bevorzugt für alle KI-Module (News, Standblätter, Archiv) verwendet.</div>
                         </div>
                     </div>
@@ -223,6 +247,25 @@
     window.openAiHealthModal = async function () {
         const modalEl = document.getElementById("modal-ai-health");
         if (!modalEl) return;
+
+        const btn = document.getElementById("btn-run-ai-check");
+        const canRun = canRunAiModelCheck();
+        if (btn) {
+            btn.classList.toggle("d-none", !canRun);
+            btn.disabled = !canRun;
+        }
+        let roNotice = document.getElementById("ai-health-readonly-note");
+        if (!canRun) {
+            if (!roNotice && btn && btn.parentNode) {
+                roNotice = document.createElement("span");
+                roNotice.id = "ai-health-readonly-note";
+                roNotice.className = "small text-muted me-auto";
+                roNotice.textContent = "Du siehst den letzten gespeicherten Prüfbericht (Read-Only).";
+                btn.parentNode.insertBefore(roNotice, btn);
+            }
+        } else if (roNotice) {
+            roNotice.remove();
+        }
 
         const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
         modal.show();

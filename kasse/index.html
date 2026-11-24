@@ -64,9 +64,9 @@
 
         <!-- AKTIVER BEDIENER -->
         <div class="active-operator-badge" onclick="KasseModule.openCashierModal()" title="Klicke hier, um den Bediener zu wechseln">
-          <div class="operator-avatar" id="active-operator-avatar">BM</div>
+          <div class="operator-avatar" id="active-operator-avatar">K1</div>
           <div class="operator-info">
-            <span class="operator-name" id="active-cashier-name">Beat Müller</span>
+            <span class="operator-name" id="active-cashier-name">Kasse 1</span>
             <span class="operator-station" id="active-cashier-station">Kasse 1</span>
           </div>
         </div>
@@ -314,7 +314,7 @@
       <div class="d-flex flex-column gap-3" style="margin-top: 10px;">
         <div>
           <label style="font-size: 13px; font-weight: 700; color: var(--text-muted); display: block; margin-bottom: 4px;">Name des Bedieners:</label>
-          <input type="text" id="input-cashier-name" class="search-input" style="padding: 0 12px; font-size: 16px;" placeholder="z.B. Beat Müller">
+          <input type="text" id="input-cashier-name" class="search-input" style="padding: 0 12px; font-size: 16px;" placeholder="z.B. Kasse 1">
         </div>
         <div style="margin-top: 10px;">
           <label style="font-size: 13px; font-weight: 700; color: var(--text-muted); display: block; margin-bottom: 4px;">Station / Kasse:</label>
@@ -337,6 +337,18 @@
       </div>
 
       <div class="modal-body d-flex flex-column gap-3">
+        <!-- SICHERHEITS-BANNER: VORSTANDS-JWT & ERSTEINRICHTUNG -->
+        <div id="setting-board-jwt-warning" style="display: none; background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(245, 158, 11, 0.45); padding: 10px 12px; border-radius: var(--radius-sm); font-size: 12px; color: #fde68a;">
+          <div style="font-weight: 800; margin-bottom: 4px;">⚠️ Aktive Vorstands-Sitzung auf diesem Gerät erkannt</div>
+          <div style="margin-bottom: 8px; opacity: 0.9;">Wenn dieses iPad an Helfer übergeben wird, solltest du die Vorstands-Sitzung vorher abmelden.</div>
+          <button type="button" class="btn-secondary" style="padding: 4px 10px; font-size: 11px; border-color: #f59e0b; color: #fde68a;" onclick="KasseModule.logoutBoardSessionFromKasse()">
+            🚪 Vorstands-Sitzung auf diesem Gerät abmelden
+          </button>
+        </div>
+        <div id="setting-pin-setup-banner" style="display: none; background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.45); padding: 10px 12px; border-radius: var(--radius-sm); font-size: 12px; color: #fecaca;">
+          <strong>🔓 Kassen-Admin-PIN noch nicht gesetzt:</strong> Bitte lege unten mindestens 6 Zeichen fest, damit Einstellungen, Kassenbewegungen und Z-Abschluss geschützt sind.
+        </div>
+
         <!-- ABSCHNITT 0: AKTIVER FESTANLASS & SORTIMENTS-SYNC -->
         <div style="background: rgba(15, 23, 42, 0.6); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
@@ -488,7 +500,32 @@
           </label>
           <input type="text" id="setting-twint-paylink" class="search-input" style="padding: 0 12px; font-size: 14px; font-family: monospace;" value="https://pay.raisenow.io/cctmv" placeholder="https://pay.raisenow.io/cctmv">
           <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">
-            Touchpoint-Lösung der Sportschützen Muhen. Betrag &amp; Bestellnummer werden dynamisch als QR-Code erzeugt.
+            Nur offizielle <code>https://pay.raisenow.io/...</code> Links sind zulässig. Betrag &amp; Bestellnummer werden dynamisch erzeugt.
+          </div>
+        </div>
+
+        <!-- ABSCHNITT 7: KASSEN-ADMIN-PIN (PBKDF2-SHA256) -->
+        <div style="background: rgba(15, 23, 42, 0.6); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
+            <label style="font-size: 13px; font-weight: 700; color: #f472b6;">
+              🔐 Kassen-Admin-PIN (Einstellungen, Kassenbewegungen &amp; Z-Abschluss):
+            </label>
+            <div style="display: flex; align-items: center; gap: 6px;">
+              <span id="setting-admin-pin-status" style="font-size: 11px; color: var(--text-muted);">Wird geprüft...</span>
+              <button type="button" id="btn-lock-kasse-pin" class="btn-secondary" style="display: none; padding: 3px 8px; font-size: 11px;" onclick="KasseModule.lockAdminPin(true)">
+                🔒 Sperren
+              </button>
+            </div>
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px;">
+            <input type="password" id="setting-new-admin-pin" class="search-input" style="padding: 0 10px; font-size: 14px;" minlength="6" autocomplete="new-password" placeholder="Neue PIN (mind. 6 Zeichen)">
+            <input type="password" id="setting-confirm-admin-pin" class="search-input" style="padding: 0 10px; font-size: 14px;" minlength="6" autocomplete="new-password" placeholder="PIN wiederholen">
+          </div>
+          <button type="button" class="btn-secondary" style="width: 100%; padding: 7px 12px; font-size: 12px; font-weight: 700;" onclick="KasseModule.saveAdminPinFromSettings()">
+            🔑 Kassen-Admin-PIN speichern / aktualisieren
+          </button>
+          <div style="font-size: 11px; color: var(--text-muted); margin-top: 8px; line-height: 1.45;">
+            <strong>Hinweis zu den Schutzgrenzen:</strong> Diese PIN wird lokal auf diesem Gerät (PBKDF2-SHA256 in IndexedDB) geprüft und schützt vor versehentlichen oder spontanen Änderungen an der Kassen-Oberfläche (z. B. TWINT-Link oder Z-Abschluss). Sie bietet jedoch keinen Schutz vor physischem Zugriff mit Browser-DevTools oder Website-Daten-Reset und ersetzt weder die iPadOS-Gerätesperre noch den geführten Zugriff.
           </div>
         </div>
       </div>
@@ -599,6 +636,27 @@
         <button class="btn-primary" id="kellner-btn-confirm-twint" onclick="KellnerHandheld.confirmTwintPayment()" style="background: #00bf63; border-color: #00bf63; color: #000; font-weight: 800; min-height: 42px; padding: 0 14px; flex: 1;">
           ✓ Manuell bestätigen
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- KASSEN-ADMIN-PIN ABFRAGE MODAL (SEC-041) -->
+  <div id="admin-pin-modal" class="modal-overlay">
+    <div class="modal-dialog" style="max-width: 390px;">
+      <div class="modal-header">
+        <div class="modal-title">🔐 Kassen-Admin-PIN</div>
+        <button class="modal-close-btn" onclick="KasseModule.closeAdminPinModal()">✕</button>
+      </div>
+      <div class="modal-body d-flex flex-column gap-3">
+        <div style="font-size: 13px; color: var(--text-muted);">
+          Für <strong id="admin-pin-action-label" style="color: var(--text-main);">diese Aktion</strong> ist deine Kassen-Admin-PIN erforderlich:
+        </div>
+        <input type="password" id="admin-pin-input" class="search-input" style="padding: 0 12px; font-size: 18px; text-align: center; letter-spacing: 0.2em;" autocomplete="off" placeholder="PIN eingeben" onkeydown="if(event.key==='Enter'){event.preventDefault();KasseModule.submitAdminPinModal();}">
+        <div id="admin-pin-error" style="display: none; font-size: 12px; color: #fca5a5; background: rgba(239,68,68,0.16); padding: 8px 10px; border-radius: 6px; border: 1px solid rgba(239,68,68,0.4);"></div>
+      </div>
+      <div class="modal-footer" style="justify-content: space-between; margin-top: 16px;">
+        <button class="btn-secondary" onclick="KasseModule.closeAdminPinModal()">Abbrechen</button>
+        <button class="btn-primary" id="admin-pin-submit-btn" onclick="KasseModule.submitAdminPinModal()">Entsperren</button>
       </div>
     </div>
   </div>

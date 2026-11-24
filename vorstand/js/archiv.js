@@ -75,10 +75,11 @@ let archivState = {
     currentModalDocId: null
 };
 
+try { localStorage.removeItem('archiv_ai_token'); } catch (_) {}
+
 let archivAiConfig = {
     model: localStorage.getItem('archiv_ai_model') || 'qwen/qwen3.8-27b',
-    endpoint: localStorage.getItem('archiv_ai_endpoint') || 'https://homeassistant-api.dan-hunziker73.workers.dev/groq/chat/completions',
-    token: localStorage.getItem('archiv_ai_token') || ''
+    endpoint: localStorage.getItem('archiv_ai_endpoint') || 'https://homeassistant-api.dan-hunziker73.workers.dev/groq/chat/completions'
 };
 
 // ============================================================================
@@ -219,10 +220,10 @@ function renderArchivShell(container) {
                     <button class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold" onclick="exportArchivToExcel()" title="Aktuelle Dokumentenliste nach Excel exportieren">
                         <i class="fas fa-file-excel me-1 text-success"></i> Excel-Export
                     </button>
+                    ${canManage ? `
                     <button class="btn btn-sm btn-outline-dark rounded-pill px-3 fw-semibold" onclick="openArchivAiSettingsModal()" title="KI-Sprachmodell &amp; Proxy konfigurieren">
                         <i class="fas fa-sliders-h me-1 text-primary"></i> <span id="archiv-top-model-label">KI-Modell</span>
                     </button>
-                    ${canManage ? `
                     <button class="btn btn-sm btn-primary rounded-pill px-3.5 fw-bold shadow-xs" onclick="openArchivUploadModal()">
                         <i class="fas fa-cloud-upload-alt me-1"></i> Neues Dokument hochladen
                     </button>
@@ -427,9 +428,11 @@ function renderArchivShell(container) {
                             </div>
                         </div>
                         <div class="d-flex align-items-center gap-2">
+                            ${canManage ? `
                             <button class="btn btn-sm btn-outline-light rounded-pill px-3 py-1 fs-8 text-white border-white-50" onclick="openArchivAiSettingsModal()">
                                 <i class="fas fa-cog me-1"></i> <span id="archiv-model-badge">qwen3.8-27b</span>
                             </button>
+                            ` : `<span class="badge bg-light text-dark rounded-pill px-2.5 py-1 fs-8" id="archiv-model-badge">qwen3.8-27b</span>`}
                             <button class="btn btn-sm btn-link text-white opacity-75 hover-opacity-100 text-decoration-none" onclick="clearChat()">
                                 <i class="fas fa-trash-alt me-1"></i> Verlauf leeren
                             </button>
@@ -1952,13 +1955,9 @@ async function loadArchivAiConfig() {
                         archivAiConfig.model = c.value;
                         localStorage.setItem('archiv_ai_model', c.value);
                     }
-                    if (c.key === 'archiv_ai_endpoint' && c.value) {
+                    if (c.key === 'archiv_ai_endpoint' && c.value && String(c.value).startsWith('https://')) {
                         archivAiConfig.endpoint = c.value;
                         localStorage.setItem('archiv_ai_endpoint', c.value);
-                    }
-                    if (c.key === 'archiv_ai_token' && c.value) {
-                        archivAiConfig.token = c.value;
-                        localStorage.setItem('archiv_ai_token', c.value);
                     }
                 });
             }
@@ -1980,6 +1979,10 @@ function updateArchivAiHeaderBadge() {
 }
 
 function openArchivAiSettingsModal() {
+    if (!canManageArchiv()) {
+        if (typeof showError === 'function') showError('Du hast keine Berechtigung zum Ändern der KI-Einstellungen (archiv.manage erforderlich).');
+        return;
+    }
     let modalEl = document.getElementById('archiv-ai-settings-modal');
     if (!modalEl) {
         const modalHtml = `
@@ -1994,7 +1997,7 @@ function openArchivAiSettingsModal() {
                         </div>
                         <div class="modal-body p-4">
                             <p class="small text-muted mb-3">
-                                Hier kannst du das aktive Sprachmodell und den API-Proxy jederzeit anpassen, ohne den Programmcode zu ändern.
+                                Hier kannst du das aktive Sprachmodell und den HTTPS-Proxy anpassen. Die Authentifizierung läuft automatisch sicher über deine Supabase-Sitzung im Vereins-Worker.
                             </p>
                             <div class="mb-3">
                                 <label class="form-label small fw-bold text-muted mb-1">Empfohlene Modelle (1-Klick-Schnellwahl):</label>
@@ -2005,9 +2008,6 @@ function openArchivAiSettingsModal() {
                                     <button type="button" class="btn btn-xs btn-outline-primary rounded-pill py-1 px-2.5 fs-8" onclick="applyArchivModelPreset('openai/gpt-oss-120b')">
                                         🧠 GPT-OSS 120B (Groq)
                                     </button>
-                                    <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill py-1 px-2.5 fs-8" onclick="applyArchivLocalOllamaPreset()">
-                                        🏠 Lokales Ollama (GTX 1070)
-                                    </button>
                                 </div>
                             </div>
                             <div class="mb-3">
@@ -2015,12 +2015,8 @@ function openArchivAiSettingsModal() {
                                 <input type="text" class="form-control font-monospace fs-8" id="archiv-cfg-model" placeholder="z. B. qwen/qwen3.8-27b">
                             </div>
                             <div class="mb-3">
-                                <label for="archiv-cfg-endpoint" class="form-label small fw-bold">API-Endpunkt (Chat-Proxy):</label>
+                                <label for="archiv-cfg-endpoint" class="form-label small fw-bold">API-Endpunkt (nur HTTPS):</label>
                                 <input type="text" class="form-control font-monospace fs-8" id="archiv-cfg-endpoint">
-                            </div>
-                            <div class="mb-3">
-                                <label for="archiv-cfg-token" class="form-label small fw-bold">Proxy Bearer-Token:</label>
-                                <input type="password" class="form-control font-monospace fs-8" id="archiv-cfg-token" placeholder="Bearer Token">
                             </div>
                         </div>
                         <div class="modal-footer bg-light border-top">
@@ -2039,7 +2035,6 @@ function openArchivAiSettingsModal() {
 
     document.getElementById('archiv-cfg-model').value = archivAiConfig.model;
     document.getElementById('archiv-cfg-endpoint').value = archivAiConfig.endpoint;
-    document.getElementById('archiv-cfg-token').value = archivAiConfig.token;
 
     if (window.bootstrap && window.bootstrap.Modal) {
         bootstrap.Modal.getOrCreateInstance(modalEl).show();
@@ -2050,35 +2045,34 @@ function applyArchivModelPreset(modelName) {
     const input = document.getElementById('archiv-cfg-model');
     if (input) input.value = modelName;
     const ep = document.getElementById('archiv-cfg-endpoint');
-    if (ep && ep.value.includes(':11434')) {
+    if (ep && (!ep.value || !ep.value.startsWith('https://'))) {
         ep.value = 'https://homeassistant-api.dan-hunziker73.workers.dev/groq/chat/completions';
     }
 }
 
-function applyArchivLocalOllamaPreset() {
-    const input = document.getElementById('archiv-cfg-model');
-    const ep = document.getElementById('archiv-cfg-endpoint');
-    if (input) input.value = 'qwen2.5:7b';
-    if (ep) ep.value = 'http://192.168.68.56:11434/api/generate';
-}
-
 async function saveArchivAiSettingsFromModal() {
+    if (!canManageArchiv()) {
+        if (typeof showError === 'function') showError('Du hast keine Berechtigung zum Speichern der KI-Einstellungen (archiv.manage erforderlich).');
+        return;
+    }
     const newModel = document.getElementById('archiv-cfg-model').value.trim();
     const newEndpoint = document.getElementById('archiv-cfg-endpoint').value.trim();
-    const newToken = document.getElementById('archiv-cfg-token').value.trim();
 
     if (!newModel || !newEndpoint) {
         if (typeof showError === 'function') showError('Modell-Name und Endpunkt dürfen nicht leer sein.');
         return;
     }
+    if (!newEndpoint.startsWith('https://')) {
+        if (typeof showError === 'function') showError('Aus Sicherheitsgründen sind nur verschlüsselte HTTPS-Endpunkte zulässig.');
+        return;
+    }
 
     archivAiConfig.model = newModel;
     archivAiConfig.endpoint = newEndpoint;
-    archivAiConfig.token = newToken;
 
     localStorage.setItem('archiv_ai_model', newModel);
     localStorage.setItem('archiv_ai_endpoint', newEndpoint);
-    localStorage.setItem('archiv_ai_token', newToken);
+    try { localStorage.removeItem('archiv_ai_token'); } catch (_) {}
 
     try {
         const headers = await getArchivAuthHeaders();
@@ -2091,11 +2085,6 @@ async function saveArchivAiSettingsFromModal() {
             method: 'PATCH',
             headers,
             body: JSON.stringify({ value: newEndpoint, updated_at: new Date().toISOString() })
-        });
-        await fetch(`${ARCHIV_SUPABASE_REST}/system_app_configs?key=eq.archiv_ai_token`, {
-            method: 'PATCH',
-            headers,
-            body: JSON.stringify({ value: newToken, updated_at: new Date().toISOString() })
         });
     } catch (e) {
         console.warn('Sync zu Supabase fehlgeschlagen (lokal gespeichert):', e);
@@ -2138,5 +2127,4 @@ window.handleChatKey = handleChatKey;
 window.sendUserMessage = sendUserMessage;
 window.openArchivAiSettingsModal = openArchivAiSettingsModal;
 window.applyArchivModelPreset = applyArchivModelPreset;
-window.applyArchivLocalOllamaPreset = applyArchivLocalOllamaPreset;
 window.saveArchivAiSettingsFromModal = saveArchivAiSettingsFromModal;

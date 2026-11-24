@@ -828,6 +828,60 @@
     </div>
 </div>
 
+<!-- MODAL: TOTP ZWEI-FAKTOR-BESTÄTIGUNG (SP-2026-003 / SEC-037) -->
+<div class="modal fade" id="mfa-verify-modal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" style="max-width: 420px;">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+            <div class="modal-header bg-primary text-white border-0 py-3 px-4">
+                <h5 class="modal-title fw-bold" style="font-size: 1.05rem;">
+                    <i class="fas fa-shield-halved me-2"></i>Zwei-Faktor-Bestätigung (2FA)
+                </h5>
+            </div>
+            <div class="modal-body p-4">
+                <p class="text-muted small mb-3">
+                    Für dein Konto ist die Zwei-Faktor-Authentifizierung aktiv. Bitte gib den aktuellen 6-stelligen Code aus deiner Authenticator-App ein.
+                </p>
+                <form id="mfa-verify-form" onsubmit="submitMfaVerify(event)">
+                    <div class="mb-3">
+                        <label for="mfa-verify-code" class="form-label fw-bold small text-muted">6-stelliger Bestätigungscode</label>
+                        <input type="text" class="form-control form-control-lg text-center font-monospace fw-bold" id="mfa-verify-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required placeholder="000000" style="letter-spacing: 0.35em;">
+                    </div>
+                    <div id="mfa-verify-alert" class="alert d-none py-2 px-3 small mb-3"></div>
+                    <div class="d-grid gap-2">
+                        <button type="submit" class="btn btn-primary py-2.5 fw-bold rounded-3 shadow-sm" id="btn-mfa-verify-submit">
+                            <i class="fas fa-check-circle me-1"></i> Code bestätigen
+                        </button>
+                        <button type="button" class="btn btn-light py-2 text-muted small" id="btn-mfa-verify-cancel" onclick="cancelMfaVerify()">
+                            Abbrechen &amp; abmelden
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- VORSTANDSPORTAL INAKTIVITÄTS-WARNUNG (90 MIN. IDLE-TIMEOUT) -->
+<div id="portal-idle-warning-banner" class="position-fixed bottom-0 end-0 m-3 p-3 bg-warning text-dark border border-warning-subtle rounded-4 shadow-lg d-none" style="z-index: 2200; max-width: 390px;">
+    <div class="d-flex align-items-start gap-2.5">
+        <i class="fas fa-clock fa-lg mt-1 text-dark"></i>
+        <div class="flex-grow-1">
+            <div class="fw-bold small mb-1">Automatische Abmeldung wegen Inaktivität</div>
+            <div class="small mb-2">
+                Zu deiner Sicherheit wirst du in <strong id="portal-idle-countdown" class="font-monospace">02:00</strong> automatisch abgemeldet.
+            </div>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-dark btn-sm fw-bold px-3" onclick="extendPortalSessionFromIdleBanner()">
+                    <i class="fas fa-rotate-right me-1"></i> Angemeldet bleiben
+                </button>
+                <button type="button" class="btn btn-outline-dark btn-sm" onclick="doLogout()">
+                    Jetzt abmelden
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- APP SCREEN -->
 <div id="app-screen" class="d-none">
 
@@ -2624,6 +2678,40 @@
                                 <div class="input-group input-group-sm">
                                     <span class="input-group-text bg-light text-muted"><i class="fas fa-envelope"></i></span>
                                     <input type="email" class="form-control" id="mp-email" required placeholder="name@email.ch">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Sektion 4: Zwei-Faktor-Authentifizierung (TOTP Opt-in) -->
+                    <div class="card border-0 shadow-xs rounded-3 mb-4 p-3 bg-white">
+                        <div class="d-flex align-items-center justify-content-between mb-2 pb-2 border-bottom">
+                            <span class="fw-bold small text-primary"><i class="fas fa-shield-halved me-1.5"></i>Zwei-Faktor-Authentifizierung (2FA / Authenticator-App)</span>
+                            <span id="mp-mfa-status-badge" class="badge bg-light text-secondary border small">Wird geprüft...</span>
+                        </div>
+                        <p class="small text-muted mb-2">
+                            Schütze dein Vorstandskonto zusätzlich mit einem 6-stelligen Einmalcode (z. B. Apple Passwörter, Google Authenticator oder 1Password).
+                        </p>
+                        <div id="mp-mfa-alert" class="alert d-none py-2 px-3 small mb-2"></div>
+                        <div id="mp-mfa-actions" class="d-flex flex-wrap gap-2"></div>
+                        <div id="mp-mfa-enroll-box" class="d-none mt-3 p-3 rounded-3 bg-light border">
+                            <div class="row g-3 align-items-center">
+                                <div class="col-sm-4 text-center">
+                                    <img id="mp-mfa-qr" alt="2FA QR-Code" class="img-fluid bg-white p-2 rounded border" style="max-width: 150px;">
+                                </div>
+                                <div class="col-sm-8">
+                                    <div class="small fw-bold mb-1">1. QR-Code scannen oder Schlüssel eingeben:</div>
+                                    <div class="small text-muted mb-2">Einrichtungsschlüssel: <code id="mp-mfa-secret" class="user-select-all fw-bold"></code></div>
+                                    <div class="small fw-bold mb-1">2. Ersten 6-stelligen Code bestätigen:</div>
+                                    <div class="input-group input-group-sm">
+                                        <input type="text" class="form-control font-monospace text-center" id="mp-mfa-enroll-code" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code">
+                                        <button type="button" class="btn btn-success fw-bold" id="btn-mp-mfa-confirm" onclick="confirmMfaTotpEnroll()">
+                                            <i class="fas fa-check me-1"></i> 2FA aktivieren
+                                        </button>
+                                        <button type="button" class="btn btn-outline-secondary" onclick="cancelMfaTotpEnroll()">
+                                            Abbrechen
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                         </div>

@@ -385,6 +385,19 @@ ${bodyXml}
   // ───────────────────────────────────────────────────────────────────────────
   // TREIBER 3: LAN-PRINT-GATEWAY (Supabase Edge Function / Port 9100 ESC/POS)
   // ───────────────────────────────────────────────────────────────────────────
+  function isJwtUnexpired(token) {
+    try {
+      const parts = String(token || '').split('.');
+      if (parts.length !== 3) return false;
+      const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+      const payload = JSON.parse(atob(padded));
+      return typeof payload.exp === 'number' && payload.exp > Math.floor(Date.now() / 1000) + 30;
+    } catch (_) {
+      return false;
+    }
+  }
+
   async function sendPrintRequest(payload, timeoutMs = 6000) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -396,7 +409,7 @@ ${bodyXml}
         if (raw) {
           const parsed = JSON.parse(raw);
           const tok = parsed?.access_token || parsed?.currentSession?.access_token;
-          if (tok) bearerToken = tok;
+          if (tok && isJwtUnexpired(tok)) bearerToken = tok;
         }
       } catch (_) {}
 

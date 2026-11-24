@@ -395,6 +395,31 @@ Wird ein neues Fachmodul zum Vereinsportal hinzugefügt, wird dieses **automatis
 * **Vollständiges Shared-Device-Logout-Clearing (`SEC-028`):** Beim Abmelden in `vorstand/js/auth.js`, `app.js` und `sportschuetzen-website/frontend/js/auth-session.js` werden nun sämtliche `localStorage`-Einträge aller drei Portale (`sportschuetzen_user`, `sm_member_session`, `portal_*`, `sb-*`, `archiv_ai_*`, `mr_*`, `bh_*`) sowie `sessionStorage` vollständig geleert und `await OneSignal.logout()` (mit Offline-Timeout) vor dem Neuladen abgewartet. Dadurch wird das stille Auto-Re-Login via verbliebener PIN auf gemeinsam genutzten iPads zuverlässig unterbunden.
 * **Ablösung des `?auth_session=`-URL-Tickets (`SEC-027`):** `app.js` hängt bei Weiterleitungen kein Base64-Ticket (und keine PIN) mehr an die URL an, und `auth-session.js` verwirft allfällige alte `?auth_session=`-Parameter ohne Parsing oder Speicherung; die Anmeldung über alle Portale hinweg stützt sich ausschliesslich auf die verifizierte Same-Origin Supabase-GoTrue-Session.
 
+### 19.3 TOTP-2FA, Session-Timeouts & gezieltes MFA-Recovery (Paket 3B / `SEC-037`, `2026-11-24`)
+
+* **GoTrue-Härtung auf CT 117 (`supabase/gotrue:v2.196.0`):** `GOTRUE_EXTERNAL_PHONE_ENABLED=false`, `GOTRUE_SMS_AUTOCONFIRM=false`, Bereinigung von `GOTRUE_URI_ALLOW_LIST` (beide `http://localhost:*`-Einträge entfernt), globale Session-Timeouts (`GOTRUE_SESSIONS_TIMEBOX=336h`, `GOTRUE_SESSIONS_INACTIVITY_TIMEOUT=168h`) sowie Aktivierung von TOTP-2FA (`GOTRUE_MFA_TOTP_ENROLL_ENABLED=true`, `GOTRUE_MFA_TOTP_VERIFY_ENABLED=true`, `GOTRUE_MFA_MAX_ENROLLED_FACTORS=5`).
+* **Vorstandsportal AAL2-Gatekeeper & Idle-Auto-Logout (`vorstand/js/auth.js`):** Konten mit eingerichtetem TOTP-Faktor können jederzeit im Profil-Modal (`#my-profile-modal`, Opt-in) 2FA aktivieren oder deaktivieren. Sobald ein Faktor aktiv ist, verlangt `applyAuthenticatedUser()` zwingend die Code-Verifikation (`#mfa-verify-modal`, `aal2`) vor `showApp()`. Zusätzlich läuft ausschliesslich im Vorstandsportal ein Inaktivitäts-Timeout von `90 Minuten` (mit deutlichem Warn-Banner `2 Minuten` vor Ablauf).
+* **Verbindliches 3-Schritt-Runbook für gezieltes MFA-Recovery auf CT 117 (kein pauschales Löschen aller Faktoren):**
+  1. **Kontrolle vor Eingriff (Read-only):** Zuerst betroffenen Benutzer und Faktor eindeutig prüfen:
+     ```sql
+     SELECT u.id AS user_id, u.email, f.id AS factor_id, f.factor_type, f.status, f.friendly_name, f.created_at, f.last_challenged_at
+     FROM auth.users u
+     JOIN auth.mfa_factors f ON f.user_id = u.id
+     WHERE u.email = '<betroffene_email>';
+     ```
+  2. **Gezieltes Löschen genau eines verifizierten TOTP-Faktors (in Transaktion mit Kontrolle):**
+     ```sql
+     BEGIN;
+     DELETE FROM auth.mfa_factors
+     WHERE id = '<gepruefte_factor_uuid>'
+       AND user_id = '<gepruefte_user_uuid>'
+       AND factor_type = 'totp'
+     RETURNING id, user_id, factor_type, friendly_name;
+     -- Nur COMMIT ausführen, wenn exakt 1 erwartete Zeile angezeigt wird!
+     COMMIT;
+     ```
+  3. **Nachkontrolle & Neu-Einrichtung:** Verbleibende Faktoren prüfen, Vorgang dokumentieren und bei der nächsten Anmeldung direkt wieder einen TOTP-Faktor im Profil-Modal einrichten.
+
 
 
 

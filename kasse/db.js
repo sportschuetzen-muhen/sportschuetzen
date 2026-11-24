@@ -219,130 +219,14 @@ const FestkasseDB = (function () {
     ];
     for (const s of defaultStations) await put('stations', s);
 
-    // 4. Aplano-Beispiel-Schichten für den aktuellen Tag
+    // 4. Keine vorbefüllten Demo-Personendaten / Schichten bei Neuinstallation (SP-2026-003 / SEC-041)
     const todayStr = new Date().toISOString().split('T')[0];
-    const defaultShifts = [
-      // Kasse 1
-      {
-        id: 'sh_k1_1',
-        stationId: 'st_kasse1',
-        date: todayStr,
-        startTime: '10:00',
-        endTime: '14:00',
-        title: 'Frühschicht',
-        requiredHelpers: 1,
-        assignedHelpers: [
-          { name: 'Beat Müller', phone: '079 123 45 67', role: 'Kassier', note: 'Kassenverantwortlicher' }
-        ]
-      },
-      {
-        id: 'sh_k1_2',
-        stationId: 'st_kasse1',
-        date: todayStr,
-        startTime: '14:00',
-        endTime: '18:00',
-        title: 'Nachmittag',
-        requiredHelpers: 1,
-        assignedHelpers: [
-          { name: 'Sandra Frei', phone: '078 234 56 78', role: 'Kassier', note: '' }
-        ]
-      },
-      {
-        id: 'sh_k1_3',
-        stationId: 'st_kasse1',
-        date: todayStr,
-        startTime: '18:00',
-        endTime: '23:00',
-        title: 'Abendschicht',
-        requiredHelpers: 1,
-        assignedHelpers: [] // Noch offen
-      },
-
-      // Grill
-      {
-        id: 'sh_gr_1',
-        stationId: 'st_grill',
-        date: todayStr,
-        startTime: '10:00',
-        endTime: '14:00',
-        title: 'Frühschicht',
-        requiredHelpers: 2,
-        assignedHelpers: [
-          { name: 'Thomas Hauri', phone: '079 345 67 89', role: 'Grillmeister' },
-          { name: 'Martin Keller', phone: '076 456 78 90', role: 'Beilagen' }
-        ]
-      },
-      {
-        id: 'sh_gr_2',
-        stationId: 'st_grill',
-        date: todayStr,
-        startTime: '14:00',
-        endTime: '18:00',
-        title: 'Nachmittag',
-        requiredHelpers: 2,
-        assignedHelpers: [
-          { name: 'Urs Bertschi', phone: '079 567 89 01', role: 'Grill' }
-        ] // 1 Helfer gesucht!
-      },
-      {
-        id: 'sh_gr_3',
-        stationId: 'st_grill',
-        date: todayStr,
-        startTime: '18:00',
-        endTime: '23:00',
-        title: 'Abendschicht',
-        requiredHelpers: 2,
-        assignedHelpers: [
-          { name: 'Marc Wyrsch', phone: '079 678 90 12', role: 'Grill' },
-          { name: 'Rolf Schärer', phone: '078 789 01 23', role: 'Beilagen' }
-        ]
-      },
-
-      // Ausschank
-      {
-        id: 'sh_as_1',
-        stationId: 'st_ausschank',
-        date: todayStr,
-        startTime: '10:00',
-        endTime: '14:00',
-        title: 'Frühschicht',
-        requiredHelpers: 2,
-        assignedHelpers: [
-          { name: 'Lukas Burkhalter', phone: '079 890 12 34', role: 'Ausschank' },
-          { name: 'Peter Meier', phone: '076 901 23 45', role: 'Bier' }
-        ]
-      },
-      {
-        id: 'sh_as_2',
-        stationId: 'st_ausschank',
-        date: todayStr,
-        startTime: '14:00',
-        endTime: '18:00',
-        title: 'Nachmittag',
-        requiredHelpers: 2,
-        assignedHelpers: [
-          { name: 'David Zürcher', phone: '079 012 34 56', role: 'Ausschank' }
-        ]
-      },
-      {
-        id: 'sh_as_3',
-        stationId: 'st_ausschank',
-        date: todayStr,
-        startTime: '18:00',
-        endTime: '23:00',
-        title: 'Abendschicht',
-        requiredHelpers: 2,
-        assignedHelpers: [
-          { name: 'Nicole Zurbriggen', phone: '079 111 22 33', role: 'Ausschank' },
-          { name: 'Christian Morgenthaler', phone: '078 222 33 44', role: 'Ausschank' }
-        ]
-      }
-    ];
+    const defaultShifts = [];
     for (const sh of defaultShifts) await put('shifts', sh);
 
     // 5. Einstellungen
     await put('settings', { key: 'eventTitle', value: 'Festwirtschaft Sportschützen Muhen' });
-    await put('settings', { key: 'cashierName', value: 'Beat Müller' });
+    await put('settings', { key: 'cashierName', value: 'Kasse 1' });
     await put('settings', { key: 'stationName', value: 'Kasse 1' });
     await put('settings', { key: 'openingCash', value: 300.00 });
     await put('settings', { key: 'activeDate', value: todayStr });

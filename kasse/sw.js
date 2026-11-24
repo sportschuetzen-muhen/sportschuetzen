@@ -4,7 +4,7 @@
  * WebKit / Safari Härtung: Verhindert "response served by service worker has redirections"
  */
 
-const CACHE_NAME = 'festkasse-v20';
+const CACHE_NAME = 'festkasse-v21';
 const ASSETS_TO_CACHE = [
   './index.html',
   './kasse.css',
@@ -68,6 +68,12 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  try {
+    const reqUrl = new URL(event.request.url);
+    if (reqUrl.origin !== self.location.origin) return;
+  } catch (_) {
+    return;
+  }
 
   // 1. Navigation Request (PWA-Start vom Homescreen, Adressleiste, Seitenaufruf)
   if (event.request.mode === 'navigate') {

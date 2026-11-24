@@ -322,8 +322,216 @@ async function applyAuthenticatedUser(authUser, loginIdentifier, profData, resol
         supa.from('admin_profiles').update({ last_login_at: new Date().toISOString() }).eq('id', prof.id).then();
     }
 
+    // Strikter AAL2-Gatekeeper für Konten mit eingerichteter 2FA (SP-2026-003 / SEC-037)
+    if (supa && supa.auth && supa.auth.mfa && typeof supa.auth.mfa.getAuthenticatorAssuranceLevel === 'function') {
+        try {
+            const { data: aalData, error: aalErr } = await supa.auth.mfa.getAuthenticatorAssuranceLevel();
+            if (!aalErr && aalData && aalData.nextLevel === 'aal2' && aalData.currentLevel !== 'aal2') {
+                openMfaVerifyModal({ authUser, loginIdentifier, profData: prof, resolvedData });
+                return false;
+            }
+        } catch (aalEx) {
+            console.warn("AAL-Prüfung fehlgeschlagen:", aalEx);
+        }
+    }
+
     if (typeof showApp === 'function') showApp();
     if (typeof pingPresence === 'function') pingPresence();
+    startPortalIdleMonitor();
+    return true;
+}
+
+// =========================================================
+//  TOTP-2FA VERIFIKATION & VERWALTUNG (SEC-037)
+// =========================================================
+let _pendingMfaContext = null;
+let _pendingMfaFactorId = null;
+let _pendingEnrollFactorId = null;
+
+async function openMfaVerifyModal(ctx) {
+    _pendingMfaContext = ctx;
+    const modalEl = document.getElementById('mfa-verify-modal');
+    const codeInput = document.getElementById('mfa-verify-code');
+    const alertDiv = document.getElementById('mfa-verify-alert');
+    if (alertDiv) { alertDiv.className = 'alert d-none py-2 px-3 small mb-3'; alertDiv.textContent = ''; }
+    if (codeInput) codeInput.value = '';
+
+    const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
+    if (supa && supa.auth && supa.auth.mfa) {
+        try {
+            const { data: factorsData } = await supa.auth.mfa.listFactors();
+            const verifiedTotp = (factorsData?.totp || []).find(f => f.status === 'verified');
+            _pendingMfaFactorId = verifiedTotp?.id || null;
+        } catch (_) {
+            _pendingMfaFactorId = null;
+        }
+    }
+
+    if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        setTimeout(() => codeInput?.focus(), 250);
+    }
+}
+
+async function submitMfaVerify(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    const code = (document.getElementById('mfa-verify-code')?.value || '').replace(/\s+/g, '');
+    const alertDiv = document.getElementById('mfa-verify-alert');
+    const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
+
+    if (!/^[0-9]{6}$/.test(code)) {
+        if (alertDiv) {
+            alertDiv.className = 'alert alert-danger py-2 px-3 small mb-3';
+            alertDiv.textContent = 'Bitte gib einen gültigen 6-stelligen Code ein.';
+        }
+        return;
+    }
+    if (!supa || !supa.auth || !supa.auth.mfa) {
+        showError('Supabase MFA-Dienst nicht verfügbar.');
+        return;
+    }
+
+    const runVerify = async () => {
+        try {
+            let factorId = _pendingMfaFactorId;
+            if (!factorId) {
+                const { data: factorsData, error: listErr } = await supa.auth.mfa.listFactors();
+                if (listErr) throw listErr;
+                const verifiedTotp = (factorsData?.totp || []).find(f => f.status === 'verified');
+                factorId = verifiedTotp?.id || null;
+            }
+            if (!factorId) {
+                throw new Error('Kein aktiver Authenticator-Faktor gefunden. Bitte melde dich erneut an.');
+            }
+
+            const { error: verifyErr } = await supa.auth.mfa.challengeAndVerify({ factorId, code });
+            if (verifyErr) throw verifyErr;
+
+            const modalEl = document.getElementById('mfa-verify-modal');
+            if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+                bootstrap.Modal.getInstance(modalEl)?.hide();
+            }
+
+            const ctx = _pendingMfaContext;
+            _pendingMfaContext = null;
+            _pendingMfaFactorId = null;
+
+            const { data: userRes } = await supa.auth.getUser();
+            const freshUser = userRes?.user || ctx?.authUser;
+            if (freshUser) {
+                const ok = await applyAuthenticatedUser(freshUser, ctx?.loginIdentifier, ctx?.profData, ctx?.resolvedData);
+                if (ok && typeof showSuccess === 'function') {
+                    showSuccess('Willkommen, ' + window.currentUser + '! (2FA bestätigt)');
+                }
+            }
+        } catch (err) {
+            if (alertDiv) {
+                alertDiv.className = 'alert alert-danger py-2 px-3 small mb-3';
+                alertDiv.textContent = 'Ungültiger Code oder abgelaufene Challenge. Bitte prüfe deine Authenticator-App und versuche es erneut.';
+            }
+            const codeInput = document.getElementById('mfa-verify-code');
+            if (codeInput) { codeInput.value = ''; codeInput.focus(); }
+        }
+    };
+
+    if (window.UIButtonKit && typeof window.UIButtonKit.withLoading === 'function') {
+        await window.UIButtonKit.withLoading('#btn-mfa-verify-submit', runVerify);
+    } else {
+        await runVerify();
+    }
+}
+window.submitMfaVerify = submitMfaVerify;
+
+async function cancelMfaVerify() {
+    _pendingMfaContext = null;
+    _pendingMfaFactorId = null;
+    const modalEl = document.getElementById('mfa-verify-modal');
+    if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+        bootstrap.Modal.getInstance(modalEl)?.hide();
+    }
+    try {
+        const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
+        if (supa && supa.auth) await supa.auth.signOut();
+    } catch (_) {}
+    clearAllClubLocalSessionStorage();
+}
+window.cancelMfaVerify = cancelMfaVerify;
+
+// =========================================================
+//  VORSTANDSPORTAL IDLE-TIMEOUT (90 MIN. MIT 2 MIN. WARNUNG)
+// =========================================================
+const PORTAL_IDLE_TIMEOUT_MS = 90 * 60 * 1000;
+const PORTAL_IDLE_WARN_BEFORE_MS = 2 * 60 * 1000;
+let _portalIdleLastActivity = Date.now();
+let _portalIdleCheckTimer = null;
+let _portalIdleThrottleTs = 0;
+let _portalIdleListenersBound = false;
+
+function hidePortalIdleWarning() {
+    const banner = document.getElementById('portal-idle-warning-banner');
+    if (banner) banner.classList.add('d-none');
+}
+
+function resetPortalIdleActivity(force = false) {
+    const now = Date.now();
+    if (!force && now - _portalIdleThrottleTs < 30000) return;
+    _portalIdleThrottleTs = now;
+    _portalIdleLastActivity = now;
+    hidePortalIdleWarning();
+}
+
+function extendPortalSessionFromIdleBanner() {
+    resetPortalIdleActivity(true);
+    if (typeof showSuccess === 'function') {
+        showSuccess('Sitzung wurde verlängert.');
+    }
+}
+window.extendPortalSessionFromIdleBanner = extendPortalSessionFromIdleBanner;
+
+function stopPortalIdleMonitor() {
+    if (_portalIdleCheckTimer) {
+        clearInterval(_portalIdleCheckTimer);
+        _portalIdleCheckTimer = null;
+    }
+    hidePortalIdleWarning();
+}
+
+function startPortalIdleMonitor() {
+    _portalIdleLastActivity = Date.now();
+    hidePortalIdleWarning();
+
+    if (!_portalIdleListenersBound) {
+        const onUserActivity = () => resetPortalIdleActivity(false);
+        ['pointerdown', 'keydown', 'scroll', 'touchstart'].forEach((evt) => {
+            window.addEventListener(evt, onUserActivity, { passive: true });
+        });
+        _portalIdleListenersBound = true;
+    }
+
+    if (_portalIdleCheckTimer) clearInterval(_portalIdleCheckTimer);
+    _portalIdleCheckTimer = setInterval(() => {
+        const appScreen = document.getElementById('app-screen');
+        if (!appScreen || appScreen.classList.contains('d-none')) return;
+
+        const elapsed = Date.now() - _portalIdleLastActivity;
+        const remaining = PORTAL_IDLE_TIMEOUT_MS - elapsed;
+        if (remaining <= 0) {
+            stopPortalIdleMonitor();
+            doLogout();
+            return;
+        }
+        if (remaining <= PORTAL_IDLE_WARN_BEFORE_MS) {
+            const banner = document.getElementById('portal-idle-warning-banner');
+            const cd = document.getElementById('portal-idle-countdown');
+            if (cd) {
+                const totalSec = Math.ceil(remaining / 1000);
+                const mins = String(Math.floor(totalSec / 60)).padStart(2, '0');
+                const secs = String(totalSec % 60).padStart(2, '0');
+                cd.textContent = `${mins}:${secs}`;
+            }
+            if (banner) banner.classList.remove('d-none');
+        }
+    }, 1000);
 }
 
 // =========================================================
@@ -769,8 +977,10 @@ async function doLogin() {
 
         if (!authErr && authData && authData.user) {
             console.log("✅ Supabase Auth erfolgreich:", authData.user.email);
-            await applyAuthenticatedUser(authData.user, u, null, resolvedData);
-            showSuccess('Willkommen, ' + window.currentUser + '! (Supabase Auth)');
+            const unlocked = await applyAuthenticatedUser(authData.user, u, null, resolvedData);
+            if (unlocked) {
+                showSuccess('Willkommen, ' + window.currentUser + '! (Supabase Auth)');
+            }
         } else {
             console.warn("ℹ️ Supabase Auth Passwort-Check ergab:", authErr ? authErr.message : "Keine Session");
             let errorMsg = "Login fehlgeschlagen: Passwort oder Benutzername ungültig.";
@@ -850,6 +1060,7 @@ async function logoutOneSignalWithTimeout(timeoutMs = 1500) {
 }
 
 async function doLogout() {
+    stopPortalIdleMonitor();
     try {
         const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
         if (supa && supa.auth) {
@@ -991,6 +1202,195 @@ window.openMyProfileModal = async function() {
 
     const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
     modal.show();
+    loadMyProfileMfaStatus();
+};
+
+async function loadMyProfileMfaStatus() {
+    const badge = document.getElementById('mp-mfa-status-badge');
+    const actionsEl = document.getElementById('mp-mfa-actions');
+    const enrollBox = document.getElementById('mp-mfa-enroll-box');
+    const alertEl = document.getElementById('mp-mfa-alert');
+    if (alertEl) { alertEl.className = 'alert d-none py-2 px-3 small mb-2'; alertEl.textContent = ''; }
+    if (enrollBox) enrollBox.classList.add('d-none');
+    if (!badge || !actionsEl) return;
+
+    const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
+    if (!supa || !supa.auth || !supa.auth.mfa) {
+        badge.className = 'badge bg-secondary-subtle text-secondary border small';
+        badge.textContent = 'Nicht verfügbar';
+        actionsEl.innerHTML = '';
+        return;
+    }
+
+    try {
+        const { data, error } = await supa.auth.mfa.listFactors();
+        if (error) throw error;
+        const verifiedFactors = (data?.totp || []).filter(f => f.status === 'verified');
+
+        if (verifiedFactors.length > 0) {
+            const factor = verifiedFactors[0];
+            badge.className = 'badge bg-success-subtle text-success border border-success-subtle small';
+            badge.innerHTML = '<i class="fas fa-shield-check me-1"></i>Aktiviert';
+            actionsEl.innerHTML = `
+                <button type="button" class="btn btn-sm btn-outline-danger" id="btn-mp-mfa-unenroll" onclick="removeMfaTotpFactor('${escapeHtml(factor.id)}')">
+                    <i class="fas fa-trash-alt me-1"></i> 2FA deaktivieren
+                </button>
+            `;
+        } else {
+            badge.className = 'badge bg-warning-subtle text-warning-emphasis border border-warning-subtle small';
+            badge.textContent = 'Noch nicht eingerichtet';
+            actionsEl.innerHTML = `
+                <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" id="btn-mp-mfa-start" onclick="startMfaTotpEnroll()">
+                    <i class="fas fa-qrcode me-1"></i> 2FA jetzt einrichten
+                </button>
+            `;
+        }
+    } catch (err) {
+        badge.className = 'badge bg-danger-subtle text-danger border small';
+        badge.textContent = 'Fehler';
+        if (alertEl) {
+            alertEl.className = 'alert alert-danger py-2 px-3 small mb-2';
+            alertEl.textContent = '2FA-Status konnte nicht geladen werden: ' + (err.message || err);
+        }
+    }
+}
+
+window.startMfaTotpEnroll = async function() {
+    const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
+    const alertEl = document.getElementById('mp-mfa-alert');
+    const enrollBox = document.getElementById('mp-mfa-enroll-box');
+    const qrImg = document.getElementById('mp-mfa-qr');
+    const secretEl = document.getElementById('mp-mfa-secret');
+    const codeInput = document.getElementById('mp-mfa-enroll-code');
+    if (alertEl) { alertEl.className = 'alert d-none py-2 px-3 small mb-2'; alertEl.textContent = ''; }
+    if (!supa?.auth?.mfa) return;
+
+    const doEnroll = async () => {
+        try {
+            // Unverifizierte Alt-Entwürfe aufräumen, falls vorhanden
+            const { data: existing } = await supa.auth.mfa.listFactors();
+            for (const f of (existing?.all || [])) {
+                if (f.factor_type === 'totp' && f.status === 'unverified') {
+                    await supa.auth.mfa.unenroll({ factorId: f.id }).catch(() => {});
+                }
+            }
+
+            const { data, error } = await supa.auth.mfa.enroll({
+                factorType: 'totp',
+                friendlyName: `Vorstandsportal (${new Date().toISOString().slice(0, 10)})`
+            });
+            if (error) throw error;
+
+            _pendingEnrollFactorId = data.id;
+            if (qrImg && data.totp?.qr_code) qrImg.src = data.totp.qr_code;
+            if (secretEl) secretEl.textContent = data.totp?.secret || '';
+            if (codeInput) codeInput.value = '';
+            if (enrollBox) enrollBox.classList.remove('d-none');
+            setTimeout(() => codeInput?.focus(), 150);
+        } catch (err) {
+            if (alertEl) {
+                alertEl.className = 'alert alert-danger py-2 px-3 small mb-2';
+                alertEl.textContent = '2FA-Einrichtung fehlgeschlagen: ' + (err.message || err);
+            }
+        }
+    };
+
+    if (window.UIButtonKit && typeof window.UIButtonKit.withLoading === 'function') {
+        await window.UIButtonKit.withLoading('#btn-mp-mfa-start', doEnroll);
+    } else {
+        await doEnroll();
+    }
+};
+
+window.cancelMfaTotpEnroll = async function() {
+    const enrollBox = document.getElementById('mp-mfa-enroll-box');
+    if (enrollBox) enrollBox.classList.add('d-none');
+    const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
+    if (_pendingEnrollFactorId && supa?.auth?.mfa) {
+        await supa.auth.mfa.unenroll({ factorId: _pendingEnrollFactorId }).catch(() => {});
+    }
+    _pendingEnrollFactorId = null;
+};
+
+window.confirmMfaTotpEnroll = async function() {
+    const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
+    const alertEl = document.getElementById('mp-mfa-alert');
+    const code = (document.getElementById('mp-mfa-enroll-code')?.value || '').replace(/\s+/g, '');
+    if (!_pendingEnrollFactorId || !supa?.auth?.mfa) return;
+    if (!/^[0-9]{6}$/.test(code)) {
+        if (alertEl) {
+            alertEl.className = 'alert alert-danger py-2 px-3 small mb-2';
+            alertEl.textContent = 'Bitte gib den 6-stelligen Code aus deiner Authenticator-App ein.';
+        }
+        return;
+    }
+
+    const doConfirm = async () => {
+        try {
+            const { error } = await supa.auth.mfa.challengeAndVerify({
+                factorId: _pendingEnrollFactorId,
+                code
+            });
+            if (error) throw error;
+            _pendingEnrollFactorId = null;
+            await loadMyProfileMfaStatus();
+            if (alertEl) {
+                alertEl.className = 'alert alert-success py-2 px-3 small mb-2';
+                alertEl.innerHTML = '<i class="fas fa-check-circle me-1"></i>Zwei-Faktor-Authentifizierung wurde erfolgreich aktiviert!';
+            }
+        } catch (err) {
+            if (alertEl) {
+                alertEl.className = 'alert alert-danger py-2 px-3 small mb-2';
+                alertEl.textContent = 'Code ungültig: Bitte prüfe die Uhrzeit deiner App und versuche es erneut.';
+            }
+        }
+    };
+
+    if (window.UIButtonKit && typeof window.UIButtonKit.withLoading === 'function') {
+        await window.UIButtonKit.withLoading('#btn-mp-mfa-confirm', doConfirm);
+    } else {
+        await doConfirm();
+    }
+};
+
+window.removeMfaTotpFactor = async function(factorId) {
+    const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
+    const alertEl = document.getElementById('mp-mfa-alert');
+    if (!factorId || !supa?.auth?.mfa) return;
+
+    const confirmed = window.UIConfirmKit
+        ? await window.UIConfirmKit.confirm({
+            title: '2FA wirklich deaktivieren?',
+            message: 'Dein Vorstandskonto wird künftig nur noch mit Benutzername und Passwort geschützt. Möchtest du die Zwei-Faktor-Authentifizierung wirklich entfernen?',
+            type: 'danger',
+            confirmText: 'Ja, 2FA deaktivieren',
+            cancelText: 'Abbrechen'
+        })
+        : false;
+    if (!confirmed) return;
+
+    const doRemove = async () => {
+        try {
+            const { error } = await supa.auth.mfa.unenroll({ factorId });
+            if (error) throw error;
+            await loadMyProfileMfaStatus();
+            if (alertEl) {
+                alertEl.className = 'alert alert-info py-2 px-3 small mb-2';
+                alertEl.textContent = 'Zwei-Faktor-Authentifizierung wurde entfernt.';
+            }
+        } catch (err) {
+            if (alertEl) {
+                alertEl.className = 'alert alert-danger py-2 px-3 small mb-2';
+                alertEl.textContent = '2FA konnte nicht entfernt werden: ' + (err.message || err);
+            }
+        }
+    };
+
+    if (window.UIButtonKit && typeof window.UIButtonKit.withLoading === 'function') {
+        await window.UIButtonKit.withLoading('#btn-mp-mfa-unenroll', doRemove);
+    } else {
+        await doRemove();
+    }
 };
 
 window.syncMyProfileFromMember = async function() {

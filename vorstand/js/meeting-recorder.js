@@ -12,12 +12,9 @@
 const DEFAULT_WHISPER_WORKER_URL = 'https://v1-vorstand-api.dan-hunziker73.workers.dev/?module=whisper&action=transcribe';
 
 function getWhisperWorkerUrl() {
-    const stored = (localStorage.getItem('portal_whisper_worker_url') || '').trim();
-    if (!stored || stored.includes('sportschuetzen-whisper.dan-hunziker73.workers.dev')) {
-        localStorage.setItem('portal_whisper_worker_url', DEFAULT_WHISPER_WORKER_URL);
-        return DEFAULT_WHISPER_WORKER_URL;
-    }
-    return stored;
+    try { localStorage.removeItem('mr_worker_url'); } catch (_) {}
+    localStorage.setItem('portal_whisper_worker_url', DEFAULT_WHISPER_WORKER_URL);
+    return DEFAULT_WHISPER_WORKER_URL;
 }
 
 // Musterprotokoll aus Januar 2026 als Stil- und Strukturvorlage
@@ -521,11 +518,11 @@ function initMeetingRecorder() {
                         
                         <div class="mb-3">
                             <label for="mr-worker-url" class="form-label fw-bold small text-muted">Cloudflare Worker URL (Whisper)</label>
-                            <input type="text" id="mr-worker-url" class="form-control" 
-                                   placeholder="z.B. https://mein-worker.subdomain.workers.dev" 
-                                   value="${escapeHtml(savedWorkerUrl)}">
+                            <input type="text" id="mr-worker-url" class="form-control bg-light text-muted font-monospace" 
+                                   readonly
+                                   value="${escapeHtml(DEFAULT_WHISPER_WORKER_URL)}">
                             <div class="form-text text-muted small">
-                                Gib hier die URL deines Whisper-Workers ein.
+                                Dieser Endpunkt ist aus Sicherheitsgründen fest an den Vereins-Worker gebunden, damit Audioaufnahmen und Sitzungs-Tokens nicht umgeleitet werden können.
                             </div>
                         </div>
 
@@ -849,10 +846,10 @@ ${transcript || '[Noch kein Transkript vorhanden. Starte die Aufnahme...]'}`;
 
 // Einstellungen speichern
 function saveSettings() {
-    const url = document.getElementById('mr-worker-url').value.trim();
     const interval = parseInt(document.getElementById('mr-interval-select').value);
 
-    localStorage.setItem('portal_whisper_worker_url', url);
+    localStorage.setItem('portal_whisper_worker_url', DEFAULT_WHISPER_WORKER_URL);
+    try { localStorage.removeItem('mr_worker_url'); } catch (_) {}
     localStorage.setItem('portal_whisper_interval', interval);
     mrSelectedInterval = interval;
 

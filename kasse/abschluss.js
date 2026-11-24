@@ -345,14 +345,21 @@ const KassenAbschluss = (function () {
     renderUI();
   }
 
-  // Barauslage / Einlage erfassen Modal
+  // Barauslage / Einlage erfassen Modal (mit Admin-PIN-Schutz falls gesetzt)
   function openMovementModal(type) {
-    const modal = document.getElementById('cash-movement-modal');
-    document.getElementById('movement-type').value = type;
-    document.getElementById('movement-title').textContent = type === 'ausgabe' ? 'Barauslage / Not-Einkauf' : 'Wechselgeld Einlage';
-    document.getElementById('movement-amount').value = '';
-    document.getElementById('movement-reason').value = '';
-    if (modal) modal.classList.add('active');
+    const openFn = () => {
+      const modal = document.getElementById('cash-movement-modal');
+      document.getElementById('movement-type').value = type;
+      document.getElementById('movement-title').textContent = type === 'ausgabe' ? 'Barauslage / Not-Einkauf' : 'Wechselgeld Einlage';
+      document.getElementById('movement-amount').value = '';
+      document.getElementById('movement-reason').value = '';
+      if (modal) modal.classList.add('active');
+    };
+    if (typeof KasseModule !== 'undefined' && typeof KasseModule.requireAdminPin === 'function') {
+      KasseModule.requireAdminPin(type === 'ausgabe' ? 'Barauslage buchen' : 'Wechselgeld ändern', openFn);
+    } else {
+      openFn();
+    }
   }
 
   async function saveCashMovement() {
@@ -384,41 +391,48 @@ const KassenAbschluss = (function () {
     }
   }
 
-  // Z-Abschluss festschreiben & Beleg anzeigen
+  // Z-Abschluss festschreiben & Beleg anzeigen (mit Admin-PIN-Schutz falls gesetzt)
   async function performZReport(actualCash, expectedCash, diff) {
-    if (!confirm('Möchtest du den offiziellen Kassenabschluss (Z-Bericht) für heute erstellen und festschreiben?')) {
-      return;
-    }
+    const executeFn = async () => {
+      if (!confirm('Möchtest du den offiziellen Kassenabschluss (Z-Bericht) für heute erstellen und festschreiben?')) {
+        return;
+      }
 
-    const reportNumber = 'Z-' + new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12);
-    const cashier = await FestkasseDB.get('settings', 'cashierName');
-    const eventSetting = await FestkasseDB.get('settings', 'eventTitle');
+      const reportNumber = 'Z-' + new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12);
+      const cashier = await FestkasseDB.get('settings', 'cashierName');
+      const eventSetting = await FestkasseDB.get('settings', 'eventTitle');
 
-    const zReport = {
-      id: 'z_' + Date.now(),
-      reportNumber,
-      timestamp: new Date().toISOString(),
-      eventTitle: eventSetting ? eventSetting.value : 'Festwirtschaft',
-      cashierName: cashier ? cashier.value : 'Kasse',
-      openingCash,
-      totalCash: stats.totalCash,
-      totalTwint: stats.totalTwint,
-      totalTurnover: stats.totalCash + stats.totalTwint,
-      totalDepotIn: stats.totalDepotIn,
-      totalDepotOut: stats.totalDepotOut,
-      totalExpenses: stats.totalExpenses,
-      expectedCash,
-      actualCash,
-      difference: diff,
-      orderCount: stats.orderCount
+      const zReport = {
+        id: 'z_' + Date.now(),
+        reportNumber,
+        timestamp: new Date().toISOString(),
+        eventTitle: eventSetting ? eventSetting.value : 'Festwirtschaft',
+        cashierName: cashier ? cashier.value : 'Kasse',
+        openingCash,
+        totalCash: stats.totalCash,
+        totalTwint: stats.totalTwint,
+        totalTurnover: stats.totalCash + stats.totalTwint,
+        totalDepotIn: stats.totalDepotIn,
+        totalDepotOut: stats.totalDepotOut,
+        totalExpenses: stats.totalExpenses,
+        expectedCash,
+        actualCash,
+        difference: diff,
+        orderCount: stats.orderCount
+      };
+
+      activeZReport = zReport;
+      await FestkasseDB.put('zReports', zReport);
+      renderUI();
+
+      // Beleg anzeigen
+      showZReportModal(zReport);
     };
 
-    activeZReport = zReport;
-    await FestkasseDB.put('zReports', zReport);
-    renderUI();
-
-    // Beleg anzeigen
-    showZReportModal(zReport);
+    if (typeof KasseModule !== 'undefined' && typeof KasseModule.requireAdminPin === 'function') {
+      return KasseModule.requireAdminPin('Z-Kassenabschluss festschreiben', executeFn);
+    }
+    return executeFn();
   }
 
   function openExistingZReportModal() {
