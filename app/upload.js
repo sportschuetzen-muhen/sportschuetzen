@@ -6,13 +6,26 @@ const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5v
 let _currentOcrAnalysis = null;
 let _effectiveShooter = null;
 
+function escapeUploadHtml(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 const _scriptLoadPromises = new Map();
-function loadExternalScript(src) {
+function loadExternalScript(src, integrity = null) {
     if (_scriptLoadPromises.has(src)) return _scriptLoadPromises.get(src);
     const p = new Promise((resolve, reject) => {
         const s = document.createElement('script');
         s.src = src;
         s.async = true;
+        if (integrity) {
+            s.integrity = integrity;
+            s.crossOrigin = 'anonymous';
+        }
         s.onload = () => resolve();
         s.onerror = () => reject(new Error(`Skript konnte nicht geladen werden: ${src}`));
         document.head.appendChild(s);
@@ -23,16 +36,27 @@ function loadExternalScript(src) {
 
 async function ensureHeicLoaded() {
     if (typeof heic2any !== 'undefined') return;
-    await loadExternalScript('https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js');
+    await loadExternalScript(
+        'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js',
+        'sha384-OTofQ0MEeiSgh62havBcemCIK0gqj809wX6UA0uPISNMRnR6NZyCdGzX3SbLrgwL'
+    );
 }
 
+let _pdfJsLoadPromise = null;
 async function ensurePdfJsLoaded() {
-    if (typeof pdfjsLib === 'undefined') {
-        await loadExternalScript('https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js');
+    if (typeof window.pdfjsLib !== 'undefined') {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+        return window.pdfjsLib;
     }
-    if (typeof pdfjsLib !== 'undefined') {
-        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+    if (!_pdfJsLoadPromise) {
+        _pdfJsLoadPromise = import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs')
+            .then((mod) => {
+                mod.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+                window.pdfjsLib = mod;
+                return mod;
+            });
     }
+    return await _pdfJsLoadPromise;
 }
 
 function showUploadDialog({ title = 'Hinweis', message = '' } = {}) {
@@ -202,7 +226,7 @@ function startAiProgress(title = "Standblatt-Erkennung läuft...", estSeconds = 
     el.innerHTML = `
         <div style="text-align:left;">
             <div style="display:flex; justify-content:space-between; align-items:center; font-weight:700; font-size:0.92rem; margin-bottom:4px;">
-                <span>🤖 ${title}</span>
+                <span>🤖 ${escapeUploadHtml(title)}</span>
                 <span id="ai-timer-count" style="font-size:0.8rem; font-weight:600; color:#2563eb;">ca. ${estSeconds}s</span>
             </div>
             <div style="font-size:0.82rem; color:#475569; line-height:1.4;">
@@ -281,7 +305,7 @@ function loadTeilnehmer() {
         }
     }
 
-    badge.innerHTML = `👤 Angemeldet als:<br><strong>${user.vorname} ${user.nachname || ''}</strong> ${lizenzFormatted ? `(${lizenzFormatted})` : ''}${user.jahrgang ? ` · Jg. ${user.jahrgang}` : ''}`;
+    badge.innerHTML = `👤 Angemeldet als:<br><strong>${escapeUploadHtml(user.vorname)} ${escapeUploadHtml(user.nachname || '')}</strong> ${lizenzFormatted ? `(${escapeUploadHtml(lizenzFormatted)})` : ''}${user.jahrgang ? ` · Jg. ${escapeUploadHtml(user.jahrgang)}` : ''}`;
     nameInput.value = lizenzFormatted || user.vorname;
     _effectiveShooter = { ...user, isSelf: true };
 }
@@ -630,7 +654,7 @@ function bindMismatchListeners(matchResult, user) {
                         👥 Stellvertretung aktiviert
                     </div>
                     <div style="font-size:0.85rem; color:#1e40af; line-height:1.4;">
-                        Resultat wird für <strong>${targetName}</strong>${targetLiz} eingereicht (übermittelt von ${user.vorname} ${user.nachname || ''}).
+                        Resultat wird für <strong>${escapeUploadHtml(targetName)}</strong>${escapeUploadHtml(targetLiz)} eingereicht (übermittelt von ${escapeUploadHtml(user.vorname)} ${escapeUploadHtml(user.nachname || '')}).
                     </div>
                 `;
             }
@@ -764,7 +788,7 @@ async function processPdfStandblatt(file, user) {
         throw new Error("PDF.js ist nicht geladen.");
     }
 
-    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer, isEvalSupported: false }).promise;
     let fullText = "";
 
     const maxPages = Math.min(pdf.numPages, 5);

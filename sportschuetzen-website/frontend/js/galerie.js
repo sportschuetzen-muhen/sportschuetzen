@@ -33,23 +33,36 @@ function escapeGalleryHtml(str) {
 }
 
 function escapeGalleryJsStr(str) {
-    return String(str ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    return escapeGalleryHtml(
+        String(str ?? "")
+            .replace(/\\/g, "\\\\")
+            .replace(/'/g, "\\'")
+            .replace(/"/g, '\\"')
+            .replace(/\r/g, "")
+            .replace(/\n/g, " ")
+    );
 }
 
 function setSanitizedGalleryHtml(el, rawHtml) {
     const html = String(rawHtml || "");
+    if (window.DOMPurify && typeof window.DOMPurify.sanitize === "function") {
+        el.innerHTML = window.DOMPurify.sanitize(html, { USE_PROFILES: { html: true } });
+        return;
+    }
     if (typeof el.setHTML === "function") {
         el.setHTML(html);
         return;
     }
     const tpl = document.createElement("template");
     tpl.innerHTML = html;
-    tpl.content.querySelectorAll("script, iframe, object, embed, style, link").forEach(node => node.remove());
+    tpl.content.querySelectorAll("script, iframe, object, embed, style, link, svg, math, foreignobject, form, base, meta").forEach(node => node.remove());
     tpl.content.querySelectorAll("*").forEach(node => {
         Array.from(node.attributes).forEach(attr => {
             const name = attr.name.toLowerCase();
-            const val = attr.value.trim().toLowerCase();
-            if (name.startsWith("on") || ((name === "href" || name === "src") && val.startsWith("javascript:"))) {
+            const val = attr.value.replace(/[\u0000-\u0020]+/g, "").toLowerCase();
+            if (name.startsWith("on") || name === "formaction" || name === "xlink:href" || name === "srcdoc" || name === "data") {
+                node.removeAttribute(attr.name);
+            } else if ((name === "href" || name === "src") && !/^(https?:|mailto:|tel:|\/|#)/.test(val)) {
                 node.removeAttribute(attr.name);
             }
         });

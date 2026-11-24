@@ -390,6 +390,11 @@ Wird ein neues Fachmodul zum Vereinsportal hinzugefügt, wird dieses **automatis
 * **Identitäts- & PIN-Absicherung:** `current_member_person_number()` und `sync_member_auth_session()` ignorieren das benutzerbeschreibbare `raw_user_meta_data` vollständig; `resolve_login_identifier()` liefert keine `person_number` mehr zurück und weist 1–7-stellige Zahlen ab, und `verify_member_pin()` akzeptiert ausschliesslich die 6-stellige `address_number` (kein `person_number`-Fallback).
 * **Schutz der Superuser-Grenze & globales IP-Rate-Limit:** `logins.manage` kann weder die Rolle `admin` noch den Wildcard `'*'` vergeben oder bestehende Superuser-Konten verändern (`save_admin_profile`, `delete_admin_profile`, `toggle_role_permission`, `user_roles_write_policy`); `check_auth_rate_limit()` ergänzt ein globales IP-Limit mit 24h-Cleanup, und `enforce_known_member_or_admin_signup()` sperrt anonyme `pin_*`-Signups.
 
+### 19.2 Ergänzende Frontend- & Shared-Device-Härtung nach `SP-2026-003` (`2026-11-24`)
+
+* **Vollständiges Shared-Device-Logout-Clearing (`SEC-028`):** Beim Abmelden in `vorstand/js/auth.js`, `app.js` und `sportschuetzen-website/frontend/js/auth-session.js` werden nun sämtliche `localStorage`-Einträge aller drei Portale (`sportschuetzen_user`, `sm_member_session`, `portal_*`, `sb-*`, `archiv_ai_*`, `mr_*`, `bh_*`) sowie `sessionStorage` vollständig geleert und `await OneSignal.logout()` (mit Offline-Timeout) vor dem Neuladen abgewartet. Dadurch wird das stille Auto-Re-Login via verbliebener PIN auf gemeinsam genutzten iPads zuverlässig unterbunden.
+* **Ablösung des `?auth_session=`-URL-Tickets (`SEC-027`):** `app.js` hängt bei Weiterleitungen kein Base64-Ticket (und keine PIN) mehr an die URL an, und `auth-session.js` verwirft allfällige alte `?auth_session=`-Parameter ohne Parsing oder Speicherung; die Anmeldung über alle Portale hinweg stützt sich ausschliesslich auf die verifizierte Same-Origin Supabase-GoTrue-Session.
+
 
 
 

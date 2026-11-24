@@ -289,7 +289,7 @@ function renderRolePermissionsGrid(canWrite) {
                      style="cursor: ${canWrite ? 'pointer' : 'not-allowed'};"
                      ${isChecked ? 'checked' : ''}
                      ${disabledAttr}
-                     onchange="toggleRolePermission('${r.key}', '${p.key}', this.checked, '${escapeHtml(p.desc || p.label)}')"
+                     onchange="toggleRolePermission('${escapeHtml(escapeJs(r.key))}', '${escapeHtml(escapeJs(p.key))}', this.checked, '${escapeHtml(escapeJs(p.desc || p.label))}')"
                      title="${r.label}: ${p.key}">
             </div>
           </td>
@@ -376,7 +376,7 @@ function renderLoginDatenTable(rows, canWrite) {
           ? '<span class="badge bg-success-subtle text-success border border-success-subtle py-1 px-2 rounded-pill"><i class="fas fa-shield-alt me-1"></i>Supabase Auth</span>' 
           : `<div class="d-inline-flex align-items-center gap-1">
                <span class="badge bg-warning-subtle text-warning border border-warning-subtle py-1 px-2 rounded-pill"><i class="fas fa-clock me-1"></i>Ausstehend</span>
-               ${canWrite && (r.mailadresse || r.mailanzeige) ? `<button class="btn btn-xs btn-outline-primary py-0 px-2 rounded-pill shadow-xs" style="font-size:0.72rem;" title="Aktivierungs- / Reset-Mail senden" onclick="loginsSendInvite('${escapeHtml(r.mailadresse || r.mailanzeige)}', '${escapeHtml(r.username)}')"><i class="fas fa-paper-plane me-1"></i>Einladen</button>` : ''}
+               ${canWrite && (r.mailadresse || r.mailanzeige) ? `<button class="btn btn-xs btn-outline-primary py-0 px-2 rounded-pill shadow-xs" style="font-size:0.72rem;" title="Aktivierungs- / Reset-Mail senden" onclick="loginsSendInvite('${escapeHtml(escapeJs(r.mailadresse || r.mailanzeige))}', '${escapeHtml(escapeJs(r.username))}')"><i class="fas fa-paper-plane me-1"></i>Einladen</button>` : ''}
              </div>`}
       </td>
       <td class="text-end" style="white-space: nowrap;">${editBtn(r)}</td>

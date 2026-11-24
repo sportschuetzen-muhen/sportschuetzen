@@ -145,6 +145,7 @@
     const currentYear = new Date().getFullYear(); 
     let raw = []; let teams = [];
     const escapeAttr = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const escapeHtml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
     // Pull-to-Refresh Logik
     let touchStart = 0;
@@ -216,7 +217,7 @@
         html += `</tr></thead><tbody>`;
         
         teams.forEach((team, tIdx) => {
-            html += `<tr><td class="team">${team}</td>`;
+            html += `<tr><td class="team">${escapeHtml(team)}</td>`;
             for (let r = 1; r <= 7; r++) {
                 const teamData = raw.filter(p => p[`r${r}Team`] === team && p[`r${r}Pkt`] > 0);
                 const sum = teamData.reduce((a, b) => a + b[`r${r}Pkt`], 0);
@@ -253,12 +254,12 @@
             if (list.length === 0) return;
 
             let total = 0;
-            let html = `<h2>${team} – Runde ${round}</h2>`;
+            let html = `<h2>${escapeHtml(team)} – Runde ${round}</h2>`;
             list.forEach(p => {
                 const val = p[`r${round}Pkt`];
                 total += val;
                 const pClass = getHeatmapClass(val);
-                html += `<div class="player-row"><span>${p.name}</span><span class="${pClass}" style="padding:2px 6px; border-radius:4px; font-weight:bold;">${val}</span></div>`;
+                html += `<div class="player-row"><span>${escapeHtml(p.name)}</span><span class="${pClass}" style="padding:2px 6px; border-radius:4px; font-weight:bold;">${val}</span></div>`;
             });
             html += `<div class="total-row"><span>Gesamt</span><span>${total}</span></div>`;
             targetDiv.innerHTML = html;

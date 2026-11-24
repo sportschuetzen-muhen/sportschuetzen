@@ -1373,18 +1373,21 @@ async function loadPublishedWebsiteAlbums() {
 
         listEl.innerHTML = albums.map(alb => {
             const isPublic = alb.visibility === 'public';
-            const safeTitle = escapeHtml(alb.website_title || alb.album_name);
+            const rawTitle = alb.website_title || alb.album_name;
+            const safeTitle = escapeHtml(rawTitle);
+            const safeTitleJs = escapeHtml(escapeJs(rawTitle));
+            const safeIdJs = escapeHtml(escapeJs(alb.id));
             const visBadge = isPublic
                 ? `<button type="button" class="btn btn-xs py-0.5 px-2 rounded-pill bg-success-subtle text-success border border-success-subtle fw-semibold d-inline-flex align-items-center gap-1 shadow-none" 
                         title="Aktuell: Öffentlich &amp; Mitglieder (Homepage &amp; intern). Klicke hier, um auf «Nur Mitglieder» umzustellen." 
-                        onclick="toggleAlbumVisibility('${alb.id}', 'members', '${safeTitle}', this)" 
+                        onclick="toggleAlbumVisibility('${safeIdJs}', 'members', '${safeTitleJs}', this)" 
                         style="font-size: 0.72rem; cursor: pointer; transition: all 0.15s ease;">
                         <span>🌐 Öffentlich &amp; Mitglieder</span>
                         <i class="fas fa-exchange-alt small opacity-50 ms-0.5"></i>
                    </button>`
                 : `<button type="button" class="btn btn-xs py-0.5 px-2 rounded-pill bg-primary-subtle text-primary border border-primary-subtle fw-semibold d-inline-flex align-items-center gap-1 shadow-none" 
                         title="Aktuell: Nur Mitglieder (geschützt). Klicke hier, um auf «Öffentlich &amp; Mitglieder» umzustellen." 
-                        onclick="toggleAlbumVisibility('${alb.id}', 'public', '${safeTitle}', this)" 
+                        onclick="toggleAlbumVisibility('${safeIdJs}', 'public', '${safeTitleJs}', this)" 
                         style="font-size: 0.72rem; cursor: pointer; transition: all 0.15s ease;">
                         <span>🔒 Nur Mitglieder</span>
                         <i class="fas fa-exchange-alt small opacity-50 ms-0.5"></i>
@@ -1398,7 +1401,7 @@ async function loadPublishedWebsiteAlbums() {
                     </div>
                     <div class="d-flex align-items-center gap-2">
                         ${visBadge}
-                        <button class="btn btn-outline-danger btn-sm py-0 px-1.5" title="Von Website entfernen" onclick="unpublishAlbum('${alb.id}', '${safeTitle}')">
+                        <button class="btn btn-outline-danger btn-sm py-0 px-1.5" title="Von Website entfernen" onclick="unpublishAlbum('${safeIdJs}', '${safeTitleJs}')">
                             <i class="fas fa-trash-alt small"></i>
                         </button>
                     </div>
@@ -1435,7 +1438,7 @@ async function loadImmichDashboardData() {
                 }
                 const count = data.album?.count || 0;
                 if (inboxInfo) {
-                    inboxInfo.innerHTML = `Aktuell <strong>${count} Fotos/Medien</strong> im Sammelalbum «${data.album?.name || 'Mitglieder-Uploads'}» vorhanden.`;
+                    inboxInfo.innerHTML = `Aktuell <strong>${count} Fotos/Medien</strong> im Sammelalbum «${escapeHtml(data.album?.name || 'Mitglieder-Uploads')}» vorhanden.`;
                 }
                 if (inboxPill) {
                     if (count > 0) {
@@ -1458,7 +1461,7 @@ async function loadImmichDashboardData() {
         throw new Error('Server antwortete nicht mit Status 200');
     } catch (err) {
         console.warn('Konnte Immich-Dashboard nicht laden:', err);
-        if (nodeInfo) nodeInfo.innerHTML = `<span class="text-warning">Konnte Immich-Status nicht abrufen: ${err.message}</span>`;
+        if (nodeInfo) nodeInfo.innerHTML = `<span class="text-warning">Konnte Immich-Status nicht abrufen: ${escapeHtml(err.message)}</span>`;
         if (inboxInfo) inboxInfo.innerHTML = `Sammelalbum «Mitglieder-Uploads» bereit.`;
         if (liveBadge) {
             liveBadge.className = 'badge bg-warning-subtle text-warning border border-warning-subtle px-3 py-2 fw-bold';

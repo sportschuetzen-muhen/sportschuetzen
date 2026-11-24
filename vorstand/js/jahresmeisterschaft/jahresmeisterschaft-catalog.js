@@ -199,10 +199,10 @@ async function renderJMSchuetzenfesteTable() {
                 <td class="text-center" data-cell="is_active">${activeSwitch}</td>
                 <td class="text-end" data-cell="aktionen" style="white-space: nowrap;">
                     <div class="d-flex align-items-center justify-content-end gap-1 flex-nowrap">
-                        <button type="button" class="btn btn-sm btn-outline-primary py-1 px-2" onclick="openJMSchuetzenfestEditModal('${escapeHtml(item.id)}')" title="Bearbeiten">
+                        <button type="button" class="btn btn-sm btn-outline-primary py-1 px-2" onclick="openJMSchuetzenfestEditModal('${escapeHtml(escapeJs(item.id))}')" title="Bearbeiten">
                             <i class="fas fa-edit"></i>
                         </button>
-                        <button type="button" class="btn btn-sm btn-outline-danger py-1 px-2" onclick="deleteJMSchuetzenfest('${escapeHtml(item.id)}', '${escapeHtml(item.anlass)}')" title="Löschen">
+                        <button type="button" class="btn btn-sm btn-outline-danger py-1 px-2" onclick="deleteJMSchuetzenfest('${escapeHtml(escapeJs(item.id))}', '${escapeHtml(escapeJs(item.anlass))}')" title="Löschen">
                             <i class="fas fa-trash-alt"></i>
                         </button>
                     </div>

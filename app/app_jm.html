@@ -177,6 +177,7 @@
     const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg5ODI0MTM4LCJleHAiOjE5NDc1MDQxMzh9.N6UO60NvNYVRcYc4gcDzwNGp676PNM5SkqGcbayzY3M";
     const fmt=v=>isFinite(v)?Number(v).toFixed(2):"0.00";
     const arr=v=>Array.isArray(v)?v:[];
+    const escapeHtml=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
     let openRow=null;
 
     window.toggle=id=>{
@@ -220,7 +221,7 @@
         const subHint = (Number(ligaNr) === 2) 
             ? `<div style="font-size: 12px; color: #64748b; margin: -4px 0 10px 0;">💡 Schützinnen und Schützen erscheinen in der Rangliste, sobald ihr erstes Wertungsresultat vorliegt.</div>` 
             : '';
-        let html=`<div class="liga"><h2>${title}</h2>${subHint}
+        let html=`<div class="liga"><h2>${escapeHtml(title)}</h2>${subHint}
         <table><thead><tr>
         <th scope="col" class="col-rang">Rang</th>
         <th scope="col" class="col-name">Name</th>
@@ -240,8 +241,8 @@
             }
 
             html+=`<tr class="clickable ${rowCls}" tabindex="0" role="button" aria-expanded="false" aria-controls="${id}" data-detail-id="${id}">
-                <td class="col-rang"><b>${t.rang||"-"}</b>${label}</td>
-                <td class="col-name">${t.name||"-"}</td>
+                <td class="col-rang"><b>${escapeHtml(t.rang||"-")}</b>${label}</td>
+                <td class="col-name">${escapeHtml(t.name||"-")}</td>
                 <td class="col-total"><b>${fmt(t.total)}</b></td>
             </tr>
             <tr id="${id}" class="details"><td colspan="3"><div class="detail-grid">`;
@@ -257,13 +258,13 @@
                 const p=Number(s.prozent);
                 const isStreich=!used && streich>0 && Math.abs(p-streich)<0.0001;
                 if(isStreich) used=true;
-                html+=`<li class="${isStreich?"is-streich":""}"><span>${s.name}</span><span>${s.punkte} (${fmt(p)}%)</span></li>`;
+                html+=`<li class="${isStreich?"is-streich":""}"><span>${escapeHtml(s.name)}</span><span>${escapeHtml(s.punkte)} (${fmt(p)}%)</span></li>`;
             });
             html+=`</ul><div style="border-top:1px solid #cbd5e1; margin-top:6px; padding-top:6px; font-weight:bold; display:flex; justify-content:space-between; font-size:0.85rem;"><span>Gesamttotal:</span><span style="color:#0f3c5c;">${fmt(t.total)} % <small style="font-weight:normal; opacity:0.75;">(max. ${maxPercent || 800}%)</small></span></div></div><div class="detail-box"><h4><span>Mannschaft</span><span>Pkt</span></h4><ul class="two-col">`;
-            arr(t.mannschaft).forEach((m,j)=>{ html+=`<li><span>Runde ${j+1}</span><span>${m.punkte||"-"}</span></li>`; });
+            arr(t.mannschaft).forEach((m,j)=>{ html+=`<li><span>Runde ${j+1}</span><span>${escapeHtml(m.punkte||"-")}</span></li>`; });
             html+=`</ul></div><div class="detail-box"><h4><span>Auswärts</span><span>Pkt</span></h4><ul class="two-col">`;
             const au=arr(t.auswaerts);
-            if(au.length) au.forEach(a=> html+=`<li><span>${a.name}</span><span>${a.punkte}</span></li>`);
+            if(au.length) au.forEach(a=> html+=`<li><span>${escapeHtml(a.name)}</span><span>${escapeHtml(a.punkte)}</span></li>`);
             else html+=`<li style="color:#999">Keine Resultate</li>`;
             html+=`</ul></div></div></td></tr>`;
         });

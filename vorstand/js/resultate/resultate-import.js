@@ -562,7 +562,7 @@ async function handleGrenzlandPdfUpload(file) {
     alert("Fehler: PDF-Bibliothek (pdf.js) ist nicht geladen.");
     return;
   }
-  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
 
   const contestType = window._resultateContestType || 'grenzland';
   if (contestType !== 'grenzland') {
@@ -578,7 +578,7 @@ async function handleGrenzlandPdfUpload(file) {
 
   try {
     const arrayBuffer = await file.arrayBuffer();
-    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer, isEvalSupported: false }).promise;
 
     const allLines = [];
     for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {

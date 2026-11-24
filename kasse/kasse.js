@@ -324,7 +324,7 @@ const KasseModule = (function () {
           <div style="font-weight: 800; color: #38bdf8; font-size: 13px;">📲 EINGANG: ${escapeHtml(order.tableNumber)}</div>
           <div style="font-size: 12px; margin: 4px 0;">${itemsText}</div>
           <div style="display: flex; gap: 8px; margin-top: 6px;">
-            <button class="btn-primary" style="padding: 4px 10px; font-size: 12px;" onclick="KasseModule.loadIncomingOrderToCart('${escapeHtml(orderId)}')">
+            <button class="btn-primary" style="padding: 4px 10px; font-size: 12px;" onclick="KasseModule.loadIncomingOrderToCart('${escapeHtml(String(orderId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}')">
               In Bon übernehmen
             </button>
             <button class="btn-secondary" style="padding: 4px 10px; font-size: 12px;" onclick="this.parentElement.parentElement.parentElement.style.display='none'">
@@ -1605,7 +1605,7 @@ const KasseModule = (function () {
     }
 
     if (statusEl) {
-      statusEl.innerHTML = `<span style="color: #38bdf8;">⏳ Sende ${type === 'kitchen' ? 'Küchenbon' : 'Gastbeleg'} an ${ip}...</span>`;
+      statusEl.innerHTML = `<span style="color: #38bdf8;">⏳ Sende ${type === 'kitchen' ? 'Küchenbon' : 'Gastbeleg'} an ${escapeHtml(ip)}...</span>`;
     }
 
     const sslCheck = document.getElementById('setting-print-ssl');
@@ -1615,15 +1615,15 @@ const KasseModule = (function () {
       await EposPrint.testPrint(ip, type, driver, { useSsl });
       if (statusEl) {
         if (driver === 'epos_direct') {
-          statusEl.innerHTML = `<span style="color: #10b981; font-weight: bold;">🟢 Erfolgreich! ePOS-Testbon direkt an ${ip} gesendet (ohne Supabase).</span>`;
+          statusEl.innerHTML = `<span style="color: #10b981; font-weight: bold;">🟢 Erfolgreich! ePOS-Testbon direkt an ${escapeHtml(ip)} gesendet (ohne Supabase).</span>`;
         } else {
-          statusEl.innerHTML = `<span style="color: #10b981; font-weight: bold;">🟢 Erfolgreich! Testbon via LAN-Gateway an ${ip} gesendet.</span>`;
+          statusEl.innerHTML = `<span style="color: #10b981; font-weight: bold;">🟢 Erfolgreich! Testbon via LAN-Gateway an ${escapeHtml(ip)} gesendet.</span>`;
         }
       }
       showToast(`✓ Testdruck (${type}) übermittelt`);
     } catch (err) {
       if (statusEl) {
-        statusEl.innerHTML = `<span style="color: #ef4444; font-weight: bold;">🔴 Fehler: ${err.message || err}</span>`;
+        statusEl.innerHTML = `<span style="color: #ef4444; font-weight: bold;">🔴 Fehler: ${escapeHtml(err.message || err)}</span>`;
       }
       showToast(`⚠️ Testdruck fehlgeschlagen: ${err.message || err}`);
     }
@@ -1746,7 +1746,12 @@ const KasseModule = (function () {
 
   function escapeHtml(str) {
     if (!str) return '';
-    return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   async function updateLiveSalesBadge() {

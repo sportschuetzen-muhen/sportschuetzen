@@ -310,7 +310,7 @@ window.MemberShifts = (function () {
                                             👥 Schicht-Partner: ${otherHelpers.map(h => escapeHtml(h.helper_name)).join(', ')}
                                         </div>
                                     ` : ''}
-                                    <button class="btn btn-outline" style="width: 100%; font-size: 0.8rem; padding: 0.4rem; border-color: #fca5a5; color: #dc2626;" onclick="MemberShifts.cancelAssignment('${asg.id}', '${escapeHtml(shift.role_name)}')">
+                                    <button class="btn btn-outline" style="width: 100%; font-size: 0.8rem; padding: 0.4rem; border-color: #fca5a5; color: #dc2626;" onclick="MemberShifts.cancelAssignment('${escapeHtml(String(asg.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}', '${escapeHtml(String(shift.role_name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}')">
                                         ✕ Verhindert? Einsatz abgeben
                                     </button>
                                 </div>

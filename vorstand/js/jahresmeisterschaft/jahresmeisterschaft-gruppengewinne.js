@@ -797,7 +797,7 @@
             const rangFiles = getMergedRanglistenForComp(comp);
             const rangBadgesHtml = rangFiles.length > 0
                 ? rangFiles.map(rf => `
-                    <button type="button" class="badge bg-info-subtle text-info-emphasis border border-info-subtle fw-normal px-2 py-1 d-inline-flex align-items-center gap-1" style="font-size: 10.5px; cursor: pointer;" onclick="window.jmOpenRanglisteFile('${escapeHtml(rf.storage_bucket || 'jm-ranglisten')}', '${escapeHtml(rf.storage_path)}')" title="Gespeicherte Rangliste öffnen: ${escapeHtml(rf.filename || rf.title || 'Rangliste.pdf')} (${rf.size_kb || '?'} KB)">
+                    <button type="button" class="badge bg-info-subtle text-info-emphasis border border-info-subtle fw-normal px-2 py-1 d-inline-flex align-items-center gap-1" style="font-size: 10.5px; cursor: pointer;" onclick="window.jmOpenRanglisteFile('${escapeHtml(escapeJs(rf.storage_bucket || 'jm-ranglisten'))}', '${escapeHtml(escapeJs(rf.storage_path))}')" title="Gespeicherte Rangliste öffnen: ${escapeHtml(rf.filename || rf.title || 'Rangliste.pdf')} (${rf.size_kb || '?'} KB)">
                         <i class="fas fa-file-pdf text-danger"></i> ${escapeHtml(rf.is_group_ranking ? 'Gruppenrangliste' : 'Rangliste')} (${rf.size_kb || '?'} KB)
                     </button>
                 `).join('')
@@ -1910,7 +1910,7 @@
                         <strong>${currentMembers.length} Schützen & Punkte</strong> (Total: ${_jmCurrentEditingComp?.punkte_total || 0} Pkt.) aus der Jahresmeisterschaft «${escapeHtml(matchedTitle)}» geladen.
                     </div>
                 </div>
-                <button type="button" class="btn btn-xs btn-outline-success fw-semibold" onclick="window.jmPopulateShootersFromJMRawGrid('${escapeHtml(matchedTitle)}', false)">
+                <button type="button" class="btn btn-xs btn-outline-success fw-semibold" onclick="window.jmPopulateShootersFromJMRawGrid('${escapeHtml(escapeJs(matchedTitle))}', false)">
                     <i class="fas fa-sync-alt me-1"></i> Top 5 neu laden
                 </button>
             </div>
@@ -5208,7 +5208,7 @@
             if (window.pdfjsLib && window.jspdf && window.jspdf.jsPDF) {
                 try {
                     const arrayBuf = await file.arrayBuffer();
-                    const pdfDoc = await window.pdfjsLib.getDocument({ data: arrayBuf }).promise;
+                    const pdfDoc = await window.pdfjsLib.getDocument({ data: arrayBuf, isEvalSupported: false }).promise;
                     const numPages = pdfDoc.numPages;
 
                     // Nur bei überschaubarer Seitenzahl (<= 25 Seiten) im Browser neu komprimieren,
@@ -5424,7 +5424,7 @@
                     <div class="fw-semibold">${escapeHtml(rf.filename || rf.title || 'Rangliste.pdf')}</div>
                     <div class="text-muted" style="font-size: 9.5px;">${rf.size_kb || '?'} KB · Vollständige Rangliste (180-Tage-Link bereit)</div>
                 </div>
-                <button type="button" class="btn btn-xs btn-outline-primary ms-1 py-0 px-1.5" onclick="window.jmOpenRanglisteFile('${escapeHtml(rf.storage_bucket || RANGLISTEN_BUCKET)}', '${escapeHtml(rf.storage_path)}')" title="Rangliste im neuen Tab öffnen">
+                <button type="button" class="btn btn-xs btn-outline-primary ms-1 py-0 px-1.5" onclick="window.jmOpenRanglisteFile('${escapeHtml(escapeJs(rf.storage_bucket || RANGLISTEN_BUCKET))}', '${escapeHtml(escapeJs(rf.storage_path))}')" title="Rangliste im neuen Tab öffnen">
                     <i class="fas fa-external-link-alt"></i> Öffnen
                 </button>
             </div>

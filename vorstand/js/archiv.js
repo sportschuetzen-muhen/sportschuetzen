@@ -1842,12 +1842,12 @@ async function sendUserMessage() {
                                             <div class="font-monospace">${escapeHtml(src.content)}</div>
                                             <div class="mt-2 pt-2 border-top d-flex justify-content-end gap-2">
                                                 ${src.document_id ? `
-                                                <button type="button" class="btn btn-xs btn-outline-primary py-1 px-2.5 fw-semibold rounded-pill" onclick="openArchivDocModal('${src.document_id}')" style="font-size: 0.72rem;">
+                                                <button type="button" class="btn btn-xs btn-outline-primary py-1 px-2.5 fw-semibold rounded-pill" onclick="openArchivDocModal('${escapeHtml(escapeJs(src.document_id))}')" style="font-size: 0.72rem;">
                                                     <i class="fas fa-book-open-reader me-1"></i> Im Split-View öffnen
                                                 </button>
                                                 ` : ''}
                                                 ${cacheUrl ? `
-                                                <button type="button" onclick="openArchivDocOriginal('${escapeHtml(src.document_id || src.file_url)}')" class="btn btn-xs btn-primary py-1 px-2.5 fw-semibold rounded-pill text-white" style="font-size: 0.72rem;">
+                                                <button type="button" onclick="openArchivDocOriginal('${escapeHtml(escapeJs(src.document_id || src.file_url))}')" class="btn btn-xs btn-primary py-1 px-2.5 fw-semibold rounded-pill text-white" style="font-size: 0.72rem;">
                                                     <i class="fas fa-up-right-from-square me-1"></i> Original-Datei öffnen
                                                 </button>
                                                 ` : ''}

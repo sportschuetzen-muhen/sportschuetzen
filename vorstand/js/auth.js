@@ -798,6 +798,57 @@ async function doLogin() {
     }
 }
 
+function clearAllClubLocalSessionStorage() {
+    const exactKeys = [
+        'sportschuetzen_user',
+        'sm_member_session',
+        'sportschuetzen_pid',
+        'sb-supabase-muhen-auth-token',
+        'archiv_ai_token',
+        'archiv_ai_endpoint',
+        'archiv_ai_model',
+        'mr_active_transcripts',
+        'mr_session_meta',
+        'mr_speakers',
+        'sportschuetzen_members_cache',
+        'sportschuetzen_termine_cache',
+        'bh_bank_rules',
+        'bh_processed_camt_msgids',
+        'bh_cost_allocations',
+        'bh_kontenrahmen'
+    ];
+    exactKeys.forEach((k) => {
+        try { localStorage.removeItem(k); } catch (_) {}
+    });
+    try {
+        const prefixes = ['portal_', 'sb-', 'bh_', 'mr_', 'archiv_ai_', 'sportschuetzen_'];
+        Object.keys(localStorage).forEach((k) => {
+            if (prefixes.some((p) => k.startsWith(p))) {
+                localStorage.removeItem(k);
+            }
+        });
+    } catch (_) {}
+    try { sessionStorage.clear(); } catch (_) {}
+}
+
+async function logoutOneSignalWithTimeout(timeoutMs = 1500) {
+    if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') return;
+    window.OneSignalDeferred = window.OneSignalDeferred || [];
+    await Promise.race([
+        new Promise((resolve) => {
+            window.OneSignalDeferred.push(async function(OneSignal) {
+                try {
+                    if (OneSignal && typeof OneSignal.logout === 'function') {
+                        await OneSignal.logout();
+                    }
+                } catch (_) {}
+                resolve();
+            });
+        }),
+        new Promise((resolve) => setTimeout(resolve, timeoutMs))
+    ]);
+}
+
 async function doLogout() {
     try {
         const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
@@ -807,20 +858,8 @@ async function doLogout() {
     } catch (err) {
         console.warn("Fehler bei Supabase signOut:", err);
     }
-    localStorage.removeItem('portal_user');
-    localStorage.removeItem('portal_role');
-    localStorage.removeItem('portal_roles');
-    localStorage.removeItem('portal_login_id');
-    localStorage.removeItem('portal_personnumber');
-    localStorage.removeItem('portal_mailadresse');
-    localStorage.removeItem('portal_mailanzeige');
-    localStorage.removeItem('portal_rolle_extern');
-    localStorage.removeItem('portal_strasse');
-    localStorage.removeItem('portal_plz');
-    localStorage.removeItem('portal_ort');
-    localStorage.removeItem('portal_telefon');
-    sessionStorage.removeItem('csrf_token');
-    sessionStorage.removeItem('portal_session_id');
+    await logoutOneSignalWithTimeout();
+    clearAllClubLocalSessionStorage();
     csrfToken = null;
     currentRoles = [];
     if (window.Perms) window.Perms.reset();

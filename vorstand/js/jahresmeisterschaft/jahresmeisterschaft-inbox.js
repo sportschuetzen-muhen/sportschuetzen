@@ -5,6 +5,43 @@ let _jmPendingStandblaetter = [];
 let _jmArchivedStandblaetter = [];
 let _jmInboxActive = false;
 
+const TRUSTED_STANDBLATT_ORIGINS = new Set([
+    'https://v1-vorstand-api.dan-hunziker73.workers.dev',
+    'https://supabase-muhen.danfamily.uk'
+]);
+
+function isTrustedStandblattUrl(url) {
+    if (!url || typeof url !== 'string') return false;
+    try {
+        const parsed = new URL(url, window.location.origin);
+        return parsed.protocol === 'https:' && TRUSTED_STANDBLATT_ORIGINS.has(parsed.origin);
+    } catch (_) {
+        return false;
+    }
+}
+
+function bindStandblattInboxDelegation() {
+    if (window._jmInboxDelegationBound) return;
+    window._jmInboxDelegationBound = true;
+    document.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-jm-action]');
+        if (!btn) return;
+        const action = btn.dataset.jmAction;
+        const logId = btn.dataset.logId || '';
+        if (action === 'toggle') {
+            jmTogglePrüfbericht(logId);
+        } else if (action === 'ocr') {
+            jmRunOnDemandOcr(logId);
+        } else if (action === 'view') {
+            jmViewStandblattPhoto(btn.dataset.fileUrl || '', btn.dataset.photoTitle || 'Standblatt Belegfoto');
+        } else if (action === 'import') {
+            jmImportStandblatt(logId);
+        } else if (action === 'reject') {
+            jmRejectStandblatt(logId);
+        }
+    });
+}
+
 /**
  * Lädt alle eingereichten Standblätter aus contest_ocr_logs
  */
@@ -162,17 +199,18 @@ window.jmTogglePrüfbericht = jmTogglePrüfbericht;
 function renderJMStandblattDetailRow(item, canWrite) {
     const raw = item.raw_response || {};
     const ocr = raw.ocr_analysis || null;
-    const vorname = escapeHtml(raw.vorname || '');
-    const nachname = escapeHtml(raw.nachname || '');
-    const fullName = `${vorname} ${nachname}`.trim() || 'Unbekannt';
+    const safeId = escapeHtml(item.id);
+    const rawFullName = `${raw.vorname || ''} ${raw.nachname || ''}`.trim() || 'Unbekannt';
+    const rawAnlass = raw.anlass || 'Auswärtiges Schiessen';
+    const fullName = escapeHtml(rawFullName);
     const lizenz = escapeHtml(raw.lizenz ? String(raw.lizenz).padStart(6, '0') : '-');
     const jg = escapeHtml(raw.jahrgang ? String(raw.jahrgang) : '');
-    const anlass = escapeHtml(raw.anlass || 'Auswärtiges Schiessen');
-    const erzielt = parseFloat(raw.erzielt) || 0;
-    const maximal = parseFloat(raw.maximal) || 100;
-    const pct = maximal > 0 ? ((erzielt / maximal) * 100).toFixed(2) : '0.00';
-    const fileUrl = raw.fileUrl || '';
-    const dateStr = item.created_at ? new Date(item.created_at).toLocaleString('de-CH') : '-';
+    const anlass = escapeHtml(rawAnlass);
+    const erzielt = escapeHtml(String(parseFloat(raw.erzielt) || 0));
+    const maximal = escapeHtml(String(parseFloat(raw.maximal) || 100));
+    const pct = escapeHtml((parseFloat(raw.maximal) || 100) > 0 ? (((parseFloat(raw.erzielt) || 0) / (parseFloat(raw.maximal) || 100)) * 100).toFixed(2) : '0.00');
+    const fileUrl = isTrustedStandblattUrl(raw.fileUrl) ? raw.fileUrl : '';
+    const dateStr = escapeHtml(item.created_at ? new Date(item.created_at).toLocaleString('de-CH') : '-');
     const modelUsed = ocr ? (ocr.modelUsed || ocr.source || 'KI') : 'Nicht analysiert';
     const snippet = ocr ? (ocr.snippet || ocr.raw_text || '') : '';
 
@@ -222,7 +260,7 @@ function renderJMStandblattDetailRow(item, canWrite) {
                     <div><strong>⚠️ Manuelle Prüfung erforderlich:</strong> Die Angaben wurden noch nicht vollständig verifiziert. Bitte prüfe die Eingabe gegen das Originalfoto oder starte die KI-Erkennung.</div>
                 </div>
                 ${fileUrl && canWrite ? `
-                    <button type="button" class="btn btn-sm btn-outline-warning text-dark border-warning rounded-pill px-3 py-1 btn-ocr-ondemand-${item.id}" onclick="jmRunOnDemandOcr('${item.id}')">
+                    <button type="button" class="btn btn-sm btn-outline-warning text-dark border-warning rounded-pill px-3 py-1" data-jm-action="ocr" data-log-id="${safeId}">
                         <i class="fas fa-magic me-1"></i>KI-Prüfbericht jetzt durchführen
                     </button>
                 ` : ''}
@@ -236,7 +274,7 @@ function renderJMStandblattDetailRow(item, canWrite) {
                     <div>Dieses Standblatt besitzt noch keine automatische KI-Erkennung.</div>
                 </div>
                 ${fileUrl && canWrite ? `
-                    <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 py-1 btn-ocr-ondemand-${item.id}" onclick="jmRunOnDemandOcr('${item.id}')">
+                    <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 py-1" data-jm-action="ocr" data-log-id="${safeId}">
                         <i class="fas fa-magic me-1"></i>KI-Prüfbericht jetzt durchführen
                     </button>
                 ` : ''}
@@ -250,9 +288,9 @@ function renderJMStandblattDetailRow(item, canWrite) {
         const nameIcon = s.nameStatus === 'MATCH' ? '✔️' : (s.nameStatus === 'PARTIAL' ? '⚠️' : '❌');
         const lizIcon = s.lizenzStatus === 'MATCH' ? '✔️' : '❌';
         ocrShooterHtml = `
-            <div>Status: <span class="fw-semibold">${nameIcon} ${s.nameStatus || 'UNBEKANNT'}</span></div>
+            <div>Status: <span class="fw-semibold">${nameIcon} ${escapeHtml(s.nameStatus || 'UNBEKANNT')}</span></div>
             ${detName ? `<div>Beleg-Name: <strong class="${isMismatch ? 'text-danger' : 'text-success'}">${escapeHtml(detName)}</strong> ${detShooter.lizenz ? `(Lizenz: ${escapeHtml(detShooter.lizenz)})` : ''}</div>` : ''}
-            <div>Lizenz-Status: <span class="fw-semibold">${lizIcon} ${s.lizenzStatus || 'UNBEKANNT'}</span></div>
+            <div>Lizenz-Status: <span class="fw-semibold">${lizIcon} ${escapeHtml(s.lizenzStatus || 'UNBEKANNT')}</span></div>
             ${s.jgFound ? `<div>Jahrgang: <span class="fw-semibold">✔️ MATCH</span></div>` : ''}
         `;
     }
@@ -262,9 +300,10 @@ function renderJMStandblattDetailRow(item, canWrite) {
     if (ocr && ocr.anlass) {
         const a = ocr.anlass;
         const aIcon = a.status === 'MATCH' ? '✔️' : (a.status === 'NEW_COL' ? '✨' : '⚠️');
+        const aStatusText = a.status === 'MATCH' ? 'In Tabelle gefunden' : (a.status === 'NEW_COL' ? 'Neue Spalte' : escapeHtml(a.status || ''));
         ocrAnlassHtml = `
             <div class="fw-semibold">${escapeHtml(a.erkannt || 'Auswärtiges Schiessen')}</div>
-            <small class="text-muted">Status: ${aIcon} ${a.status === 'MATCH' ? 'In Tabelle gefunden' : (a.status === 'NEW_COL' ? 'Neue Spalte' : a.status)}</small>
+            <small class="text-muted">Status: ${aIcon} ${aStatusText}</small>
         `;
     }
 
@@ -272,8 +311,8 @@ function renderJMStandblattDetailRow(item, canWrite) {
     let ocrPointsHtml = '<span class="text-muted small">Nicht analysiert</span>';
     if (ocr && ocr.ergebnis) {
         const e = ocr.ergebnis;
-        const pVal = e.punkte !== null && e.punkte !== undefined ? e.punkte : '???';
-        const maxVal = e.maximal ? ` / ${e.maximal} Pkt.` : '';
+        const pVal = escapeHtml(e.punkte !== null && e.punkte !== undefined ? String(e.punkte) : '???');
+        const maxVal = e.maximal ? ` / ${escapeHtml(String(e.maximal))} Pkt.` : '';
         const pStatus = e.status === 'MATCH' ? '✔️ MATCH' : (e.status === 'DISCREPANCY' ? '⚠️ ABWEICHUNG' : '❌ NOT_FOUND');
         ocrPointsHtml = `
             <span class="fs-6 fw-bold ${e.status === 'MATCH' ? 'text-success' : 'text-danger'}">${pVal}</span>${maxVal}
@@ -338,20 +377,20 @@ function renderJMStandblattDetailRow(item, canWrite) {
                 </div>
                 <div class="d-flex gap-2 flex-wrap">
                     ${fileUrl && canWrite && !isVerified ? `
-                        <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 btn-ocr-ondemand-${item.id}" onclick="jmRunOnDemandOcr('${item.id}')">
+                        <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" data-jm-action="ocr" data-log-id="${safeId}">
                             <i class="fas fa-magic me-1"></i>KI-Prüfbericht durchführen
                         </button>
                     ` : ''}
                     ${fileUrl ? `
-                        <button type="button" class="btn btn-sm btn-outline-info rounded-pill px-3" onclick="jmViewStandblattPhoto('${escapeHtml(fileUrl)}', '${escapeHtml(fullName + ' - ' + anlass)}')">
+                        <button type="button" class="btn btn-sm btn-outline-info rounded-pill px-3" data-jm-action="view" data-file-url="${escapeHtml(fileUrl)}" data-photo-title="${escapeHtml(rawFullName + ' - ' + rawAnlass)}">
                             <i class="fas fa-image me-1"></i>Standblatt-Original öffnen
                         </button>
                     ` : ''}
                     ${canWrite && raw.status !== 'imported' && raw.status !== 'rejected' ? `
-                        <button type="button" class="btn btn-sm btn-success rounded-pill px-3 fw-semibold shadow-xs" onclick="jmImportStandblatt('${item.id}')">
+                        <button type="button" class="btn btn-sm btn-success rounded-pill px-3 fw-semibold shadow-xs" data-jm-action="import" data-log-id="${safeId}">
                             <i class="fas fa-check me-1"></i>Resultat übernehmen
                         </button>
-                        <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-2.5" onclick="jmRejectStandblatt('${item.id}')">
+                        <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-2.5" data-jm-action="reject" data-log-id="${safeId}">
                             <i class="fas fa-times me-1"></i>Ablehnen
                         </button>
                     ` : ''}
@@ -374,8 +413,13 @@ async function jmRunOnDemandOcr(logId) {
         showError("Kein Belegfoto für diesen Eintrag hinterlegt.");
         return;
     }
+    if (!isTrustedStandblattUrl(fileUrl)) {
+        showError("Ungültige oder nicht vertrauenswürdige Beleg-URL blockiert.");
+        return;
+    }
 
-    const btns = document.querySelectorAll(`.btn-ocr-ondemand-${logId}, #btn-ocr-ondemand-${logId}`);
+    const escSelectorId = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') ? CSS.escape(String(logId)) : String(logId).replace(/[^a-zA-Z0-9_-]/g, '');
+    const btns = document.querySelectorAll(`[data-jm-action="ocr"][data-log-id="${escSelectorId}"]`);
     btns.forEach(btn => {
         btn.disabled = true;
         btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>KI analysiert...`;
@@ -515,26 +559,27 @@ function renderJMStandblattInboxTable() {
 
     const canWrite = (typeof hasWriteAccess === 'function') ? hasWriteAccess('jahresmeisterschaft') : true;
 
-    body.innerHTML = items.map((item, idx) => {
+    body.innerHTML = items.map((item) => {
         const raw = item.raw_response || {};
-        const vorname = escapeHtml(raw.vorname || '');
-        const nachname = escapeHtml(raw.nachname || '');
-        const fullName = `${vorname} ${nachname}`.trim() || 'Unbekannt';
+        const safeId = escapeHtml(item.id);
+        const rawFullName = `${raw.vorname || ''} ${raw.nachname || ''}`.trim() || 'Unbekannt';
+        const rawAnlass = raw.anlass || 'Auswärtiges Schiessen';
+        const fullName = escapeHtml(rawFullName);
         const lizenz = escapeHtml(raw.lizenz ? String(raw.lizenz).padStart(6, '0') : '-');
-        const anlass = escapeHtml(raw.anlass || 'Auswärtiges Schiessen');
+        const anlass = escapeHtml(rawAnlass);
         const erzielt = parseFloat(raw.erzielt) || 0;
         const maximal = parseFloat(raw.maximal) || 100;
         const pct = maximal > 0 ? ((erzielt / maximal) * 100).toFixed(2) : '0.00';
 
-        const dateStr = item.created_at ? new Date(item.created_at).toLocaleString('de-CH', {
+        const dateStr = escapeHtml(item.created_at ? new Date(item.created_at).toLocaleString('de-CH', {
             day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
-        }) : '-';
+        }) : '-');
 
-        const fileUrl = raw.fileUrl || '';
+        const fileUrl = isTrustedStandblattUrl(raw.fileUrl) ? raw.fileUrl : '';
         let belegHtml = '<span class="text-muted small">Kein Beleg</span>';
         if (fileUrl) {
             belegHtml = `
-                <button type="button" class="btn btn-sm btn-outline-info rounded-pill px-2.5 py-1" onclick="jmViewStandblattPhoto('${escapeHtml(fileUrl)}', '${escapeHtml(fullName + ' - ' + anlass)}')">
+                <button type="button" class="btn btn-sm btn-outline-info rounded-pill px-2.5 py-1" data-jm-action="view" data-file-url="${escapeHtml(fileUrl)}" data-photo-title="${escapeHtml(rawFullName + ' - ' + rawAnlass)}">
                     <i class="fas fa-image me-1"></i>Beleg
                 </button>
             `;
@@ -561,7 +606,7 @@ function renderJMStandblattInboxTable() {
         }
 
         return `
-            <tr id="inbox-row-${item.id}">
+            <tr id="inbox-row-${safeId}">
                 <td class="small text-muted text-nowrap">${dateStr}</td>
                 <td>${statusBadge}</td>
                 <td>
@@ -577,23 +622,23 @@ function renderJMStandblattInboxTable() {
                     <span class="text-muted small ms-1">/ ${maximal} Pkt (${pct}%)</span>
                 </td>
                 <td class="text-center">
-                    <button type="button" id="btn-toggle-report-${item.id}" class="btn btn-sm btn-outline-primary rounded-pill px-2.5 py-1" onclick="jmTogglePrüfbericht('${item.id}')">
+                    <button type="button" id="btn-toggle-report-${safeId}" class="btn btn-sm btn-outline-primary rounded-pill px-2.5 py-1" data-jm-action="toggle" data-log-id="${safeId}">
                         <i class="fas fa-table-list me-1"></i>Prüfbericht
                     </button>
                 </td>
                 <td class="text-center">${belegHtml}</td>
                 <td class="text-end text-nowrap">
                     ${canWrite ? `
-                        <button type="button" id="btn-import-${item.id}" class="btn btn-sm btn-success rounded-pill px-3 fw-semibold me-1 shadow-xs" onclick="jmImportStandblatt('${item.id}')">
+                        <button type="button" id="btn-import-${safeId}" class="btn btn-sm btn-success rounded-pill px-3 fw-semibold me-1 shadow-xs" data-jm-action="import" data-log-id="${safeId}">
                             <i class="fas fa-check me-1"></i>Übernehmen
                         </button>
-                        <button type="button" id="btn-reject-${item.id}" class="btn btn-sm btn-outline-danger rounded-pill px-2" title="Ablehnen" onclick="jmRejectStandblatt('${item.id}')">
+                        <button type="button" id="btn-reject-${safeId}" class="btn btn-sm btn-outline-danger rounded-pill px-2" title="Ablehnen" data-jm-action="reject" data-log-id="${safeId}">
                             <i class="fas fa-times"></i>
                         </button>
                     ` : '<span class="badge bg-secondary">Nur Ansicht</span>'}
                 </td>
             </tr>
-            <tr id="inbox-detail-${item.id}" class="d-none bg-light bg-opacity-25 border-bottom border-primary-subtle">
+            <tr id="inbox-detail-${safeId}" class="d-none bg-light bg-opacity-25 border-bottom border-primary-subtle">
                 <td colspan="8" class="p-3">
                     ${renderJMStandblattDetailRow(item, canWrite)}
                 </td>
@@ -651,24 +696,25 @@ function renderJMStandblattArchiveTable() {
 
     body.innerHTML = items.map(item => {
         const raw = item.raw_response || {};
-        const vorname = escapeHtml(raw.vorname || '');
-        const nachname = escapeHtml(raw.nachname || '');
-        const fullName = `${vorname} ${nachname}`.trim() || 'Unbekannt';
+        const safeId = escapeHtml(item.id);
+        const rawFullName = `${raw.vorname || ''} ${raw.nachname || ''}`.trim() || 'Unbekannt';
+        const rawAnlass = raw.anlass || 'Auswärtiges Schiessen';
+        const fullName = escapeHtml(rawFullName);
         const lizenz = escapeHtml(raw.lizenz ? String(raw.lizenz).padStart(6, '0') : '-');
-        const anlass = escapeHtml(raw.anlass || 'Auswärtiges Schiessen');
+        const anlass = escapeHtml(rawAnlass);
         const erzielt = parseFloat(raw.erzielt) || 0;
         const maximal = parseFloat(raw.maximal) || 100;
         const pct = maximal > 0 ? ((erzielt / maximal) * 100).toFixed(2) : '0.00';
 
-        const dateStr = item.created_at ? new Date(item.created_at).toLocaleString('de-CH', {
+        const dateStr = escapeHtml(item.created_at ? new Date(item.created_at).toLocaleString('de-CH', {
             day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
-        }) : '-';
+        }) : '-');
 
-        const fileUrl = raw.fileUrl || '';
+        const fileUrl = isTrustedStandblattUrl(raw.fileUrl) ? raw.fileUrl : '';
         let belegHtml = '<span class="text-muted small">Kein Beleg</span>';
         if (fileUrl) {
             belegHtml = `
-                <button type="button" class="btn btn-sm btn-outline-info rounded-pill px-2.5 py-1" onclick="jmViewStandblattPhoto('${escapeHtml(fileUrl)}', '${escapeHtml(fullName + ' - ' + anlass)}')">
+                <button type="button" class="btn btn-sm btn-outline-info rounded-pill px-2.5 py-1" data-jm-action="view" data-file-url="${escapeHtml(fileUrl)}" data-photo-title="${escapeHtml(rawFullName + ' - ' + rawAnlass)}">
                     <i class="fas fa-image me-1"></i>Beleg
                 </button>
             `;
@@ -692,13 +738,13 @@ function renderJMStandblattArchiveTable() {
                     <span class="text-muted small ms-1">/ ${maximal} Pkt (${pct}%)</span>
                 </td>
                 <td class="text-center">
-                    <button type="button" id="btn-toggle-report-${item.id}" class="btn btn-sm btn-outline-secondary rounded-pill px-2.5 py-1" onclick="jmTogglePrüfbericht('${item.id}')">
+                    <button type="button" id="btn-toggle-report-${safeId}" class="btn btn-sm btn-outline-secondary rounded-pill px-2.5 py-1" data-jm-action="toggle" data-log-id="${safeId}">
                         <i class="fas fa-table-list me-1"></i>Prüfbericht
                     </button>
                 </td>
                 <td class="text-center">${belegHtml}</td>
             </tr>
-            <tr id="inbox-detail-${item.id}" class="d-none bg-light bg-opacity-25 border-bottom">
+            <tr id="inbox-detail-${safeId}" class="d-none bg-light bg-opacity-25 border-bottom">
                 <td colspan="7" class="p-3">
                     ${renderJMStandblattDetailRow(item, false)}
                 </td>
@@ -713,6 +759,12 @@ window.renderJMStandblattArchiveTable = renderJMStandblattArchiveTable;
  */
 async function jmViewStandblattPhoto(url, title) {
     if (!url) return;
+    if (!isTrustedStandblattUrl(url)) {
+        if (typeof showError === 'function') {
+            showError("Ungültige oder nicht vertrauenswürdige Beleg-URL blockiert.");
+        }
+        return;
+    }
     const modalElem = document.getElementById('jm-standblatt-photo-modal');
     const imgElem = document.getElementById('jm-standblatt-photo-img');
     const titleElem = document.getElementById('jm-standblatt-photo-title');
@@ -746,7 +798,7 @@ async function jmViewStandblattPhoto(url, title) {
             }
         } catch (err) {
             console.warn('Fehler beim Laden des Standblatt-Fotos:', err);
-            imgElem.src = url;
+            imgElem.alt = 'Belegfoto konnte nicht geladen werden.';
         }
     }
 }
@@ -1127,8 +1179,9 @@ async function jmRejectStandblatt(logId) {
 }
 window.jmRejectStandblatt = jmRejectStandblatt;
 
-// Beim Start des Vorstands-Portals Badge initial prüfen
+// Beim Start des Vorstands-Portals Delegation aktivieren & Badge initial prüfen
 document.addEventListener("DOMContentLoaded", () => {
+    bindStandblattInboxDelegation();
     setTimeout(() => {
         loadPendingStandblaetter(true);
     }, 1200);

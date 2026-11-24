@@ -482,7 +482,7 @@ async function jmHandleFileUpload(file, type) {
             if (typeof pdfjsLib === 'undefined') {
                 throw new Error("PDF.js Bibliothek nicht geladen.");
             }
-            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
 
             const arrayBuffer = await file.arrayBuffer();
             _jmImportState.lastArrayBuffer = arrayBuffer;
@@ -494,7 +494,7 @@ async function jmHandleFileUpload(file, type) {
                 return;
             }
 
-            const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+            const pdf = await pdfjsLib.getDocument({ data: arrayBuffer, isEvalSupported: false }).promise;
             const fullLines = [];
             for (let i = 1; i <= pdf.numPages; i++) {
                 const page = await pdf.getPage(i);
@@ -628,7 +628,7 @@ async function jmProcessMannschaftFromPdf(arrayBuffer, fileName) {
     if (typeof pdfjsLib === 'undefined') {
         throw new Error("PDF.js Bibliothek nicht geladen.");
     }
-    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer, isEvalSupported: false }).promise;
     if (pdf.numPages < 1) {
         throw new Error("PDF enthält keine lesbaren Seiten.");
     }

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+rm -rf _site
+mkdir -p _site
+
+cp index.html app.js style.css manifest.json _site/
+if [ -f _headers ]; then
+  cp _headers _site/
+fi
+cp OneSignalSDKWorker.js OneSignalSDKUpdaterWorker.js _site/
+cp apple-touch-icon.png apple-touch-icon-precomposed.png sportschuetzen-muhen-intro.webm _site/
+cp -r icons app sportschuetzen-website vorstand kasse _site/
+
+# Entferne Test-, Doku-, Backup- und lokale CLI-Hilfsdateien aus dem öffentlichen Web-Artefakt (SEC-030 / SEC-043)
+rm -f _site/kasse/test-twint.html
+rm -rf _site/sportschuetzen-website/frontend/docs
+rm -f _site/sportschuetzen-website/*.js
+rm -f _site/sportschuetzen-website/*.bat
+rm -f _site/sportschuetzen-website/*.ps1
+rm -f _site/sportschuetzen-website/*.md
+rm -f _site/sportschuetzen-website/*.pdf
+rm -f _site/vorstand/*.md
+find _site -name "*.bak*" -type f -delete

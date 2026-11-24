@@ -1110,7 +1110,7 @@ window.AnlaesseModule = (function () {
                                             return `
                                                 <td style="background: #ffffff; padding: 12px; vertical-align: top; text-align: center;">
                                                     ${isManager ? `
-                                                    <button class="btn btn-sm btn-outline-dashed text-muted w-100 py-3 rounded-3" style="border: 1px dashed #cbd5e1; font-size: 0.8rem;" onclick="AnlaesseModule.openAddShiftModal('${escapeHtml(area)}', '${slot.startClean}', '${slot.endClean}')">
+                                                    <button class="btn btn-sm btn-outline-dashed text-muted w-100 py-3 rounded-3" style="border: 1px dashed #cbd5e1; font-size: 0.8rem;" onclick="AnlaesseModule.openAddShiftModal('${escapeHtml(escapeJs(area))}', '${escapeHtml(escapeJs(slot.startClean))}', '${escapeHtml(escapeJs(slot.endClean))}')">
                                                         <i class="fas fa-plus me-1 text-primary"></i>Schicht anlegen
                                                     </button>
                                                     ` : '<span class="text-muted small opacity-50">–</span>'}

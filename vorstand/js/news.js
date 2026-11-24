@@ -433,8 +433,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     throw lastError || new Error("Generierung konnte mit keinem verfügbaren Modell abgeschlossen werden.");
                 }
 
-                // Entwurf anzeigen
-                draftEditor.innerHTML = successData.html || "";
+                // Entwurf anzeigen (sanitisiert falls DOMPurify verfügbar)
+                const rawDraftHtml = successData.html || "";
+                draftEditor.innerHTML = (window.DOMPurify && typeof window.DOMPurify.sanitize === 'function')
+                    ? window.DOMPurify.sanitize(rawDraftHtml, { USE_PROFILES: { html: true } })
+                    : rawDraftHtml;
                 
                 // Social-Media Entwürfe befüllen
                 const igCaptionEl = document.getElementById('news-ig-caption');
@@ -745,16 +748,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 const imgSrc = firstImg 
                     ? (firstImg.startsWith('http') ? firstImg : `https://raw.githubusercontent.com/sportschuetzen-muhen/website/main/${firstImg}`)
                     : '';
+                const safeImgSrc = /^https?:\/\//i.test(imgSrc) ? escapeHtml(imgSrc) : '';
 
-                const tempDiv = document.createElement('div');
-                tempDiv.innerHTML = rep.content || '';
-                let excerpt = tempDiv.textContent || tempDiv.innerText || '';
+                const parsedDoc = (typeof DOMParser !== 'undefined')
+                    ? new DOMParser().parseFromString(rep.content || '', 'text/html')
+                    : null;
+                let excerpt = parsedDoc && parsedDoc.body ? (parsedDoc.body.textContent || '') : String(rep.content || '').replace(/<[^>]*>/g, ' ');
                 if (excerpt.length > 100) excerpt = excerpt.substring(0, 100) + '...';
 
                 html += `
                     <div class="card border shadow-sm p-3">
                         <div class="d-flex flex-column flex-sm-row gap-3 align-items-start align-items-sm-center">
-                            ${imgSrc ? `<img src="${imgSrc}" style="width: 70px; height: 70px; object-fit: cover; border-radius: 8px;" class="border flex-shrink-0">` : `<div style="width: 70px; height: 70px; border-radius: 8px; background: #e9ecef; display: flex; align-items: center; justify-content: center; font-size: 1.5rem;" class="flex-shrink-0">📰</div>`}
+                            ${safeImgSrc ? `<img src="${safeImgSrc}" style="width: 70px; height: 70px; object-fit: cover; border-radius: 8px;" class="border flex-shrink-0">` : `<div style="width: 70px; height: 70px; border-radius: 8px; background: #e9ecef; display: flex; align-items: center; justify-content: center; font-size: 1.5rem;" class="flex-shrink-0">📰</div>`}
                             <div class="flex-grow-1 overflow-hidden">
                                 <div class="d-flex flex-wrap gap-2 align-items-center mb-1">
                                     <span class="badge bg-primary">${escapeHtml(dateStr)}</span>
@@ -764,7 +769,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                 <p class="text-muted small mb-0">${escapeHtml(excerpt)}</p>
                             </div>
                             <div class="flex-shrink-0 align-self-end align-self-sm-center">
-                                <button type="button" class="btn btn-outline-danger btn-sm" onclick="openDeleteReportModal('${escapeHtml(rep.id)}')">
+                                <button type="button" class="btn btn-outline-danger btn-sm" onclick="openDeleteReportModal('${escapeHtml(escapeJs(rep.id))}')">
                                     <i class="fas fa-trash-alt me-1"></i>Löschen
                                 </button>
                             </div>

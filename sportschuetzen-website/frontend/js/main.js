@@ -62,18 +62,24 @@ function escapeHtml(str) {
 function setSanitizedHtml(el, rawHtml) {
     if (!el) return;
     const html = String(rawHtml || '');
+    if (window.DOMPurify && typeof window.DOMPurify.sanitize === 'function') {
+        el.innerHTML = window.DOMPurify.sanitize(html, { USE_PROFILES: { html: true } });
+        return;
+    }
     if (typeof el.setHTML === 'function') {
         el.setHTML(html);
         return;
     }
     const tpl = document.createElement('template');
     tpl.innerHTML = html;
-    tpl.content.querySelectorAll('script, iframe, object, embed, style, link').forEach(n => n.remove());
+    tpl.content.querySelectorAll('script, iframe, object, embed, style, link, svg, math, foreignobject, form, base, meta').forEach(n => n.remove());
     tpl.content.querySelectorAll('*').forEach(node => {
         Array.from(node.attributes).forEach(attr => {
             const name = attr.name.toLowerCase();
-            const val = attr.value.trim().toLowerCase();
-            if (name.startsWith('on') || ((name === 'href' || name === 'src') && val.startsWith('javascript:'))) {
+            const val = attr.value.replace(/[\u0000-\u0020]+/g, '').toLowerCase();
+            if (name.startsWith('on') || name === 'formaction' || name === 'xlink:href' || name === 'srcdoc' || name === 'data') {
+                node.removeAttribute(attr.name);
+            } else if ((name === 'href' || name === 'src') && !/^(https?:|mailto:|tel:|\/|#)/.test(val)) {
                 node.removeAttribute(attr.name);
             }
         });
@@ -564,13 +570,16 @@ function displayReports(reports, container) {
             }
         }
         
-        // Create a short excerpt from the HTML content without gluing adjacent block elements together
+        // Create a short excerpt from the HTML content without executing scripts or loading media
         const spacedHtml = String(r.content || '')
             .replace(/<\/(p|div|li|h[1-6]|blockquote|tr)>/gi, ' </$1>')
             .replace(/<br\s*\/?>/gi, ' ');
-        const tempDiv = document.createElement('div');
-        tempDiv.innerHTML = spacedHtml;
-        let excerpt = (tempDiv.textContent || tempDiv.innerText || "").replace(/\s+/g, ' ').trim();
+        const parsedDoc = (typeof DOMParser !== 'undefined')
+            ? new DOMParser().parseFromString(spacedHtml, 'text/html')
+            : null;
+        let excerpt = (parsedDoc && parsedDoc.body ? (parsedDoc.body.textContent || '') : spacedHtml.replace(/<[^>]*>/g, ' '))
+            .replace(/\s+/g, ' ')
+            .trim();
         if (excerpt.length > 120) {
             excerpt = excerpt.substring(0, 120).trimEnd() + '...';
         }

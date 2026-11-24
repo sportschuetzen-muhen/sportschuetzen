@@ -27,20 +27,7 @@ jobs:
 
       - name: Prepare clean frontend artifact
         run: |
-          mkdir -p _site
-          cp index.html app.js style.css manifest.json _site/
-          cp OneSignalSDKWorker.js OneSignalSDKUpdaterWorker.js _site/
-          cp apple-touch-icon.png apple-touch-icon-precomposed.png sportschuetzen-muhen-intro.webm _site/
-          cp -r icons app sportschuetzen-website vorstand kasse _site/
-
-          # Entferne Test-, Backup- und lokale CLI-Hilfsdateien aus dem öffentlichen Web-Artefakt
-          rm -f _site/kasse/test-twint.html
-          rm -f _site/sportschuetzen-website/*.js
-          rm -f _site/sportschuetzen-website/*.bat
-          rm -f _site/sportschuetzen-website/*.ps1
-          rm -f _site/sportschuetzen-website/*.md
-          rm -f _site/vorstand/*.md
-          find _site -name "*.bak*" -type f -delete
+          bash scripts/build-site.sh
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

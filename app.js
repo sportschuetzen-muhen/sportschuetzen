@@ -72,6 +72,28 @@ function escapeHtml(str) {
         .replace(/'/g, '&#39;');
 }
 
+function escapeJsAttr(str) {
+    return escapeHtml(
+        String(str ?? '')
+            .replace(/\\/g, '\\\\')
+            .replace(/'/g, "\\'")
+            .replace(/\r|\n/g, '')
+    );
+}
+
+function sanitizeSafeUrl(url) {
+    if (!url || typeof url !== 'string') return '';
+    const trimmed = url.trim();
+    if (trimmed.startsWith('/')) return trimmed;
+    try {
+        const parsed = new URL(trimmed, window.location.origin);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+            return parsed.href;
+        }
+    } catch (_) {}
+    return '';
+}
+
 function parseQuestionsSchema(raw) {
     if (!raw) return [];
     if (Array.isArray(raw)) return raw;
@@ -1030,23 +1052,25 @@ function renderTermine(data, activeLizenz) {
 
             const isAttending = t.attending === true || t.attending === "true";
             
-            let onYesClick = `submitRSVP('${t.id}', true)`;
+            const safeIdJs = escapeJsAttr(t.id);
+            const safeIdAttr = escapeHtml(t.id);
+            let onYesClick = `submitRSVP('${safeIdJs}', true)`;
             const hasDynamicQuestions = Array.isArray(t.questions_schema) && t.questions_schema.length > 0;
             if (t.frage_begleitung || t.frage_essen || hasDynamicQuestions) {
                 const cCount = (t.count !== undefined && t.count !== null && t.count !== "") ? Number(t.count) : 1;
                 const cEssen = (t.essen !== undefined && t.essen !== null && t.essen !== "") ? Number(t.essen) : ((t.food !== undefined && t.food !== null && t.food !== "") ? Number(t.food) : 1);
                 const cVegi = (t.vegi !== undefined && t.vegi !== null && t.vegi !== "") ? Number(t.vegi) : 0;
-                onYesClick = `openRSVPForm('${t.id}', ${!!t.frage_begleitung}, ${!!t.frage_essen}, ${cCount}, ${cEssen}, ${cVegi})`;
+                onYesClick = `openRSVPForm('${safeIdJs}', ${!!t.frage_begleitung}, ${!!t.frage_essen}, ${cCount}, ${cEssen}, ${cVegi})`;
             }
 
-            let onNoClick = `openAbmeldeForm('${t.id}')`;
+            let onNoClick = `openAbmeldeForm('${safeIdJs}')`;
             if (t.frage_grund === false || t.frage_grund === "false") {
-                onNoClick = `submitRSVP('${t.id}', false)`;
+                onNoClick = `submitRSVP('${safeIdJs}', false)`;
             }
 
             let docButton = '';
             if (t.dokument_url) {
-                const urls = t.dokument_url.split(',').map(u => u.trim()).filter(Boolean);
+                const urls = t.dokument_url.split(',').map(u => sanitizeSafeUrl(u)).filter(Boolean);
                 docButton = `<div style="margin-top: 5px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px; align-items: center; width: 100%;">`;
                 urls.forEach((url, idx) => {
                     let label = `📄 Dokument / Beilage`;
@@ -1059,8 +1083,8 @@ function renderTermine(data, activeLizenz) {
                         label = `📄 Einladung / Dokument öffnen`;
                     }
                     docButton += `
-                        <a href="${url}" target="_blank" rel="noopener" class="hero-doc-btn" style="margin: 0; width: 85%; max-width: 280px; box-sizing: border-box;">
-                             ${label}
+                        <a href="${escapeHtml(url)}" target="_blank" rel="noopener" class="hero-doc-btn" style="margin: 0; width: 85%; max-width: 280px; box-sizing: border-box;">
+                             ${escapeHtml(label)}
                         </a>
                     `;
                 });
@@ -1071,11 +1095,11 @@ function renderTermine(data, activeLizenz) {
             if (t.details) {
                 detailsBlock = `
                     <div style="margin-top: 10px; margin-bottom: 10px; width: 100%;">
-                        <button class="hero-details-toggle" type="button" aria-expanded="false" aria-controls="details-content-${t.id}" data-label-closed="📝 Details &amp; Traktanden anzeigen" data-label-open="✕ Details ausblenden">
+                        <button class="hero-details-toggle" type="button" aria-expanded="false" aria-controls="details-content-${safeIdAttr}" data-label-closed="📝 Details &amp; Traktanden anzeigen" data-label-open="✕ Details ausblenden">
                             📝 Details &amp; Traktanden anzeigen
                         </button>
-                        <div id="details-content-${t.id}" class="hero-details-content" style="display: none;">
-                            ${t.details}
+                        <div id="details-content-${safeIdAttr}" class="hero-details-content" style="display: none;">
+                            ${escapeHtml(t.details).replace(/\n/g, '<br>')}
                         </div>
                     </div>
                 `;
@@ -1138,8 +1162,8 @@ function renderTermine(data, activeLizenz) {
                 bodyContent += `<button type="button" class="hero-link" onclick="${onYesClick}">Doch Anmelden</button>`;
             } else {
                 bodyContent = `
-                    <h3 style="margin-top:0; color:#1e293b; font-size:1.2rem;">${t.titel}</h3>
-                    <p style="color:#64748b; font-size:0.9rem; font-weight:600; margin-bottom:15px;">📅 ${dateDisplay} ${yearVal !== currentYear ? yearVal : ''}</p>
+                    <h3 style="margin-top:0; color:#1e293b; font-size:1.2rem;">${escapeHtml(t.titel)}</h3>
+                    <p style="color:#64748b; font-size:0.9rem; font-weight:600; margin-bottom:15px;">📅 ${escapeHtml(dateDisplay)} ${yearVal !== currentYear ? escapeHtml(yearVal) : ''}</p>
                     ${docButton}
                     ${detailsBlock}
                     <p class="hero-subtitle">Bist du dabei?</p>
@@ -1151,30 +1175,30 @@ function renderTermine(data, activeLizenz) {
 
             if (t.showParticipants) {
                 prefetchParticipants(t.id);
-                bodyContent += `<button type="button" class="hero-link participants" onclick="showParticipants('${t.id}')">👥 Teilnehmer anzeigen</button>`;
+                bodyContent += `<button type="button" class="hero-link participants" onclick="showParticipants('${safeIdJs}')">👥 Teilnehmer anzeigen</button>`;
             }
 
             if (hasAnswered) {
                 // COMPACT ACCORDION MODE
                 heroWrap.insertAdjacentHTML('beforeend', `
-                <div class="hero-card compact" id="rsvp-${t.id}">
-                    <button type="button" class="compact-header" data-compact-target="hero-body-${t.id}" aria-expanded="false" aria-controls="hero-body-${t.id}">
+                <div class="hero-card compact" id="rsvp-${safeIdAttr}">
+                    <button type="button" class="compact-header" data-compact-target="hero-body-${safeIdAttr}" aria-expanded="false" aria-controls="hero-body-${safeIdAttr}">
                         <span class="compact-info">
-                            <strong>${t.titel}</strong>
-                            <span>📅 ${dateDisplay}</span>
+                            <strong>${escapeHtml(t.titel)}</strong>
+                            <span>📅 ${escapeHtml(dateDisplay)}</span>
                         </span>
                         <span class="hero-chip ${isAttending ? 'success' : 'error'}" style="margin:0; padding:6px 12px; font-size:1.2rem;">
                             ${isAttending ? '✅' : '❌'}
                         </span>
                     </button>
-                    <div class="compact-body" id="hero-body-${t.id}" style="display:none; flex-direction:column; text-align:center;">
+                    <div class="compact-body" id="hero-body-${safeIdAttr}" style="display:none; flex-direction:column; text-align:center;">
                         ${bodyContent}
                     </div>
                 </div>`);
             } else {
                 // NORMAL MODE (Unanswered)
                 heroWrap.insertAdjacentHTML('beforeend', `
-                <div class="hero-card" id="rsvp-${t.id}">
+                <div class="hero-card" id="rsvp-${safeIdAttr}">
                     <div class="hero-card-inner" style="display:flex; flex-direction:column; text-align:center;">
                         ${bodyContent}
                     </div>
@@ -1183,32 +1207,34 @@ function renderTermine(data, activeLizenz) {
         }
 
         normalCount++;
+        const safeMapLink = sanitizeSafeUrl(mapLink) || '#';
+        const safeDocUrls = t.dokument_url ? t.dokument_url.split(',').map(u => sanitizeSafeUrl(u)).filter(Boolean) : [];
         // Render HTML
         listHtml += `
         <div class="termin-row ${isExtern ? 'extern' : ''}">
             <div class="termin-date">
-                <span class="date-main">${dateDisplay}</span>
-                <span class="date-sub">${subLine}</span>
+                <span class="date-main">${escapeHtml(dateDisplay)}</span>
+                <span class="date-sub">${escapeHtml(subLine)}</span>
             </div>
             <div class="termin-content">
-                <span class="termin-title">${isExtern ? '🏠 ' : ''}${t.titel}</span>
+                <span class="termin-title">${isExtern ? '🏠 ' : ''}${escapeHtml(t.titel)}</span>
                 <div class="termin-meta">
-                    <a href="${mapLink}" target="_blank" rel="noopener" class="map-link">
-                        <span>${isExtern ? 'Schützenhaus' : '📍 ' + (t.ort || 'Muhen')}</span>
+                    <a href="${escapeHtml(safeMapLink)}" target="_blank" rel="noopener" class="map-link">
+                        <span>${isExtern ? 'Schützenhaus' : '📍 ' + escapeHtml(t.ort || 'Muhen')}</span>
                     </a>
-                    ${t.start ? `<span>🕒 ${t.start}</span>` : ""}
+                    ${t.start ? `<span>🕒 ${escapeHtml(t.start)}</span>` : ""}
                 </div>
                 ${t.status === 'provisorisch' ? '<span class="badge-prov">Provisorisch</span>' : ''}
                 ${isExtern ? '<span class="badge-extern">Haus belegt</span>' : ''}
                 ${t.isRSVP ? `
-                    <button type="button" class="badge-prov badge-rsvp-jump" data-jump-rsvp="${t.id}" style="background:${t.attending === true || t.attending === 'true' ? '#dcfce7; color:#15803d; border-color:#bbf7d0;' : (t.attending === false || t.attending === 'false' ? '#fee2e2; color:#b91c1c; border-color:#fecaca;' : '#e0f2fe; color:#0369a1; border-color:#bae6fd;')} font-size:0.75rem; font-weight:600; padding:2px 8px; border-radius:10px;">
+                    <button type="button" class="badge-prov badge-rsvp-jump" data-jump-rsvp="${safeIdAttr}" style="background:${t.attending === true || t.attending === 'true' ? '#dcfce7; color:#15803d; border-color:#bbf7d0;' : (t.attending === false || t.attending === 'false' ? '#fee2e2; color:#b91c1c; border-color:#fecaca;' : '#e0f2fe; color:#0369a1; border-color:#bae6fd;')} font-size:0.75rem; font-weight:600; padding:2px 8px; border-radius:10px;">
                         ${t.attending === true || t.attending === 'true' ? '✅ Angemeldet' : (t.attending === false || t.attending === 'false' ? '❌ Abgemeldet' : '📩 Anmeldung')}
                     </button>
                 ` : ''}
-                ${t.dokument_url ? `
+                ${safeDocUrls.length > 0 ? `
                     <div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:5px;">
-                        ${t.dokument_url.split(',').map((url, idx, arr) => `
-                            <a href="${url.trim()}" target="_blank" rel="noopener" class="badge-doc">
+                        ${safeDocUrls.map((url, idx, arr) => `
+                            <a href="${escapeHtml(url)}" target="_blank" rel="noopener" class="badge-doc">
                                 📄 ${arr.length > 1 ? `Dokument ${idx + 1}` : 'Dokument / Einladung'}
                             </a>
                         `).join('')}
@@ -1461,20 +1487,9 @@ async function initLogin() {
             return;
         }
 
-        // Falls von der Website aufgerufen und bereits angemeldet:
+        // Falls von der Website aufgerufen und bereits angemeldet (Same-Origin Session ohne Query-Ticket, SEC-027):
         if (redirectTarget) {
-            const sessionPayload = {
-                id: user.id,
-                lizenz: user.lizenz,
-                name: user.name,
-                vorname: user.vorname,
-                nachname: user.nachname,
-                role: user.role || 'member',
-                ts: Date.now()
-            };
-            const token = btoa(encodeURIComponent(JSON.stringify(sessionPayload)));
-            const sep = redirectTarget.includes('?') ? '&' : '?';
-            window.location.href = redirectTarget + sep + 'auth_session=' + encodeURIComponent(token);
+            window.location.href = redirectTarget;
             return;
         }
 
@@ -1541,10 +1556,7 @@ async function initLogin() {
                 }
 
                 if (redirectTarget) {
-                    const sessionPayload = { ...authedUser, ts: Date.now() };
-                    const token = btoa(encodeURIComponent(JSON.stringify(sessionPayload)));
-                    const sep = redirectTarget.includes('?') ? '&' : '?';
-                    window.location.href = redirectTarget + sep + 'auth_session=' + encodeURIComponent(token);
+                    window.location.href = redirectTarget;
                     return;
                 }
 
@@ -1865,22 +1877,11 @@ function finishSuccessfulLogin(user, mode) {
         }).catch(() => {});
     } catch (_) {}
 
-    // SSO-Check: Wenn von Website weitergeleitet, Session-Ticket zurücksenden (strikte Origin-Validierung)
+    // SSO-Check: Wenn von Website weitergeleitet, direkt zurückleiten (Same-Origin Supabase-Session, ohne Query-Ticket, SEC-027)
     const urlParams = new URLSearchParams(window.location.search);
     const redirectTarget = getValidatedRedirectTarget(urlParams);
     if (redirectTarget) {
-        const sessionPayload = {
-            id: user.id,
-            lizenz: user.lizenz,
-            name: user.name,
-            vorname: user.vorname,
-            nachname: user.nachname,
-            role: user.role || 'member',
-            ts: Date.now()
-        };
-        const token = btoa(encodeURIComponent(JSON.stringify(sessionPayload)));
-        const sep = redirectTarget.includes('?') ? '&' : '?';
-        window.location.href = redirectTarget + sep + 'auth_session=' + encodeURIComponent(token);
+        window.location.href = redirectTarget;
         return;
     }
 
@@ -2345,6 +2346,57 @@ document.addEventListener('app:resume', () => {
     checkUserPendenzenBadge();
 });
 
+function clearAllAppLocalSessionStorage() {
+    const exactKeys = [
+        'sportschuetzen_user',
+        'sm_member_session',
+        'sportschuetzen_pid',
+        'sb-supabase-muhen-auth-token',
+        'archiv_ai_token',
+        'archiv_ai_endpoint',
+        'archiv_ai_model',
+        'mr_active_transcripts',
+        'mr_session_meta',
+        'mr_speakers',
+        'sportschuetzen_members_cache',
+        'sportschuetzen_termine_cache',
+        'bh_bank_rules',
+        'bh_processed_camt_msgids',
+        'bh_cost_allocations',
+        'bh_kontenrahmen'
+    ];
+    exactKeys.forEach((k) => {
+        try { localStorage.removeItem(k); } catch (_) {}
+    });
+    try {
+        const prefixes = ['portal_', 'sb-', 'bh_', 'mr_', 'archiv_ai_', 'sportschuetzen_'];
+        Object.keys(localStorage).forEach((k) => {
+            if (prefixes.some((p) => k.startsWith(p))) {
+                localStorage.removeItem(k);
+            }
+        });
+    } catch (_) {}
+    try { sessionStorage.clear(); } catch (_) {}
+}
+
+async function logoutOneSignalWithTimeout(timeoutMs = 1500) {
+    if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') return;
+    window.OneSignalDeferred = window.OneSignalDeferred || [];
+    await Promise.race([
+        new Promise((resolve) => {
+            window.OneSignalDeferred.push(async function(OneSignal) {
+                try {
+                    if (OneSignal && typeof OneSignal.logout === 'function') {
+                        await OneSignal.logout();
+                    }
+                } catch (_) {}
+                resolve();
+            });
+        }),
+        new Promise((resolve) => setTimeout(resolve, timeoutMs))
+    ]);
+}
+
 window.logout = async function() {
     console.log("Logout Button geklickt");
     const confirmLogout = await showAppDialog({
@@ -2360,11 +2412,9 @@ window.logout = async function() {
         if (supa && supa.auth) {
             try { await supa.auth.signOut(); } catch (_) {}
         }
-        syncOneSignal(null); // OneSignal abmelden
+        await logoutOneSignalWithTimeout();
         updateAppIconBadge(0);
-        localStorage.removeItem('sportschuetzen_user');
-        localStorage.removeItem('sm_member_session');
-        localStorage.removeItem('sportschuetzen_pid');
+        clearAllAppLocalSessionStorage();
         location.reload();
     }
 };
@@ -3032,7 +3082,7 @@ function renderPollCard(t, heroWrap) {
             <div class="poll-result-item ${isMyChoice ? 'my-choice' : ''}">
                 <div class="poll-result-header">
                     <div class="poll-result-title">
-                        <span>${label}</span>
+                        <span>${escapeHtml(label)}</span>
                         ${isMyChoice ? '<span class="poll-my-badge">Deine Wahl</span>' : ''}
                     </div>
                     <div class="poll-result-percent">
@@ -3042,22 +3092,26 @@ function renderPollCard(t, heroWrap) {
                 <div class="poll-bar-track">
                     <div class="poll-bar-fill ${isMyChoice ? 'own-vote' : ''}" style="width: ${pct}%;"></div>
                 </div>
-                ${voterList ? `<div class="poll-voter-names">👥 ${voterList}</div>` : ''}
+                ${voterList ? `<div class="poll-voter-names">👥 ${escapeHtml(voterList)}</div>` : ''}
             </div>`;
         }).join('');
 
+        const safePollIdAttr = escapeHtml(t.id);
+        const safePollIdJs = escapeJsAttr(t.id);
+        const safeCardIdAttr = escapeHtml(cardId);
+
         cardHtml = `
-        <div class="poll-card compact" id="${cardId}">
-            <button type="button" class="compact-header" data-poll-toggle="${t.id}" aria-expanded="${isOpen ? 'true' : 'false'}" aria-controls="poll-body-${t.id}">
+        <div class="poll-card compact" id="${safeCardIdAttr}">
+            <button type="button" class="compact-header" data-poll-toggle="${safePollIdAttr}" aria-expanded="${isOpen ? 'true' : 'false'}" aria-controls="poll-body-${safePollIdAttr}">
                 <span class="compact-info">
-                    <strong>${eventTitle}</strong>
-                    <span>🗳️ Umfrage • 📅 ${dateRange} ${total > 0 ? `• ${total} Teilnehmer` : ''}</span>
+                    <strong>${escapeHtml(eventTitle)}</strong>
+                    <span>🗳️ Umfrage • 📅 ${escapeHtml(dateRange)} ${total > 0 ? `• ${total} Teilnehmer` : ''}</span>
                 </span>
                 <span class="hero-chip ${isAbsent ? 'error' : 'success'}" style="margin:0; padding:6px 12px; font-size:1.2rem;">
                     ${isAbsent ? '❌' : '✅'}
                 </span>
             </button>
-            <div class="compact-body" id="poll-body-${t.id}" style="display:${isOpen ? 'block' : 'none'}; padding:16px;">
+            <div class="compact-body" id="poll-body-${safePollIdAttr}" style="display:${isOpen ? 'block' : 'none'}; padding:16px;">
                 <div class="poll-status-banner ${statusClass}">
                     ${statusText}
                 </div>
@@ -3065,17 +3119,17 @@ function renderPollCard(t, heroWrap) {
                 ${buildDocButtonsHtml(t)}
                 ${buildDetailsHtml(t)}
 
-                <div class="poll-results-list" id="poll-results-list-${t.id}">
+                <div class="poll-results-list" id="poll-results-list-${safePollIdAttr}">
                     ${resultsListHtml}
                 </div>
 
                 <div class="poll-results-actions">
-                    <button type="button" class="poll-btn-edit" onclick="window.reopenPollVote('${t.id}')">
+                    <button type="button" class="poll-btn-edit" onclick="window.reopenPollVote('${safePollIdJs}')">
                         ✏️ Auswahl ändern
                     </button>
                     ${!isAbsent 
-                        ? `<button type="button" class="poll-btn-absagen" onclick="submitPollAbsent('${t.id}')">Absagen</button>` 
-                        : `<button type="button" class="poll-btn-edit" onclick="window.reopenPollVote('${t.id}')">Doch teilnehmen</button>`
+                        ? `<button type="button" class="poll-btn-absagen" onclick="submitPollAbsent('${safePollIdJs}')">Absagen</button>` 
+                        : `<button type="button" class="poll-btn-edit" onclick="window.reopenPollVote('${safePollIdJs}')">Doch teilnehmen</button>`
                     }
                 </div>
             </div>
@@ -3083,27 +3137,30 @@ function renderPollCard(t, heroWrap) {
 
     } else {
         // --- VOTING MODE (Neue Abstimmung oder Bearbeitungsmodus) ---
+        const safePollIdAttr = escapeHtml(t.id);
+        const safePollIdJs = escapeJsAttr(t.id);
+        const safeCardIdAttr = escapeHtml(cardId);
         const optionsHtml = (t.options || []).map((opt, i) => {
             const optId = String(opt.id || i);
             const label = fmtOption(opt);
             const isChecked = votedIds.includes(optId);
 
             return `
-            <label class="poll-select-card ${isChecked ? 'selected' : ''}" for="poll-opt-${t.id}-${i}">
+            <label class="poll-select-card ${isChecked ? 'selected' : ''}" for="poll-opt-${safePollIdAttr}-${i}">
                 <span class="poll-select-header">
-                    <input type="checkbox" id="poll-opt-${t.id}-${i}" name="poll-${t.id}" value="${optId}"
+                    <input type="checkbox" id="poll-opt-${safePollIdAttr}-${i}" name="poll-${safePollIdAttr}" value="${escapeHtml(optId)}"
                         ${isChecked ? 'checked' : ''}
                         onchange="this.closest('.poll-select-card').classList.toggle('selected', this.checked)">
-                    <span class="poll-select-label">${label}</span>
+                    <span class="poll-select-label">${escapeHtml(label)}</span>
                 </span>
             </label>`;
         }).join('');
 
         cardHtml = `
-        <div class="poll-card" id="${cardId}">
+        <div class="poll-card" id="${safeCardIdAttr}">
             <div class="poll-top-badge">🗳️ Terminumfrage</div>
-            <h3 class="poll-title">${eventTitle}</h3>
-            <div class="poll-meta">📅 ${dateRange}</div>
+            <h3 class="poll-title">${escapeHtml(eventTitle)}</h3>
+            <div class="poll-meta">📅 ${escapeHtml(dateRange)}</div>
             
             <div class="poll-prompt-box">
                 Welche Termine passen dir? (Mehrfachauswahl möglich)
@@ -3112,8 +3169,8 @@ function renderPollCard(t, heroWrap) {
             ${buildDetailsHtml(t)}
 
             <fieldset class="poll-fieldset">
-                <legend class="visually-hidden">Verfügbare Termine für ${eventTitle}</legend>
-                <div class="poll-voting-list" id="poll-options-${t.id}">
+                <legend class="visually-hidden">Verfügbare Termine für ${escapeHtml(eventTitle)}</legend>
+                <div class="poll-voting-list" id="poll-options-${safePollIdAttr}">
                     ${optionsHtml}
                 </div>
             </fieldset>
@@ -3121,15 +3178,15 @@ function renderPollCard(t, heroWrap) {
             ${buildPollQuestionsHtml(t)}
 
             <div class="poll-voting-actions">
-                <button type="button" class="poll-btn-submit" onclick="submitPollVote('${t.id}')">
+                <button type="button" class="poll-btn-submit" onclick="submitPollVote('${safePollIdJs}')">
                     ${isEditing ? 'Auswahl aktualisieren' : 'Antwort senden'}
                 </button>
                 ${isEditing ? `
-                    <button type="button" class="poll-btn-cancel" onclick="window.cancelPollEdit('${t.id}')">
+                    <button type="button" class="poll-btn-cancel" onclick="window.cancelPollEdit('${safePollIdJs}')">
                         Abbrechen
                     </button>
                 ` : ''}
-                <button type="button" class="poll-btn-cant" onclick="submitPollAbsent('${t.id}')">
+                <button type="button" class="poll-btn-cant" onclick="submitPollAbsent('${safePollIdJs}')">
                     Keiner dieser Termine passt mir (Absagen)
                 </button>
             </div>
@@ -3331,7 +3388,7 @@ window.showParticipants = async function(eventId) {
                 const name = (n.vorname || n.nachname)
                     ? `${n.nachname || ''} ${n.vorname || ''}`.trim()
                     : (n.name || `Lizenz ${n.lizenz || '?'}`);
-                return `<li><span>${name}</span> <span class="status-yes">✅</span></li>`;
+                return `<li><span>${escapeHtml(name)}</span> <span class="status-yes">✅</span></li>`;
               }).join('') 
             : '<li>Noch keine Anmeldungen.</li>';
     };

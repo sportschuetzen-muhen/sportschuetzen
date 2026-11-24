@@ -184,6 +184,13 @@ class SiteHeader extends HTMLElement {
         const internLink = this.querySelector('#nav-intern-link');
         if (!badge) return;
 
+        const escapeHeaderHtml = (str) => String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+
         const updateUI = () => {
             if (!window.AuthSession) return;
             const user = window.AuthSession.getUser();
@@ -203,22 +210,22 @@ class SiteHeader extends HTMLElement {
                 badge.innerHTML = `
                     <div class="nav-user-menu" id="nav-user-menu" style="position: relative;">
                         <button class="nav-user-chip" id="nav-user-chip-btn" type="button" aria-expanded="false" aria-haspopup="true" style="display: flex; align-items: center; gap: 0.4rem; background: rgba(15, 60, 92, 0.08); border: 1px solid rgba(15, 60, 92, 0.15); padding: 0.3rem 0.75rem; border-radius: 20px; font-size: 0.82rem; font-weight: 600; cursor: pointer; color: var(--text-color); font-family: inherit;">
-                            <span>👤 ${displayName}</span>
-                            <span style="background: ${isVorstand ? 'var(--accent-color)' : 'var(--primary-color)'}; color: white; font-size: 0.65rem; padding: 2px 6px; border-radius: 6px; text-transform: uppercase;">${roleText}</span>
+                            <span>👤 ${escapeHeaderHtml(displayName)}</span>
+                            <span style="background: ${isVorstand ? 'var(--accent-color)' : 'var(--primary-color)'}; color: white; font-size: 0.65rem; padding: 2px 6px; border-radius: 6px; text-transform: uppercase;">${escapeHeaderHtml(roleText)}</span>
                             <span style="font-size: 0.7rem; opacity: 0.6;">▾</span>
                         </button>
                         <div class="nav-user-dropdown" id="nav-user-dropdown-menu" style="display: none; position: absolute; right: 0; top: calc(100% + 8px); background: #ffffff; min-width: 220px; border-radius: 12px; box-shadow: 0 10px 25px rgba(15, 60, 92, 0.15); border: 1px solid rgba(15, 60, 92, 0.1); padding: 0.5rem 0; z-index: 1000; text-align: left;">
                             <div style="padding: 0.5rem 1rem; border-bottom: 1px solid rgba(0,0,0,0.06); font-size: 0.78rem; color: var(--text-muted);">
-                                Angemeldet als <b style="color: var(--primary-color); display: block;">${user.name || displayName}</b>
+                                Angemeldet als <b style="color: var(--primary-color); display: block;">${escapeHeaderHtml(user.name || displayName)}</b>
                             </div>
-                            <a href="${urls.intern}" class="dropdown-link" style="display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 1rem; color: var(--text-color); text-decoration: none; font-size: 0.88rem; font-weight: 600;">
+                            <a href="${escapeHeaderHtml(urls.intern)}" class="dropdown-link" style="display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 1rem; color: var(--text-color); text-decoration: none; font-size: 0.88rem; font-weight: 600;">
                                 <span>📂</span> <span>Mitgliederbereich &amp; Archiv</span>
                             </a>
-                            <a href="${urls.webApp}" class="dropdown-link" style="display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 1rem; color: var(--text-color); text-decoration: none; font-size: 0.88rem; font-weight: 600;">
+                            <a href="${escapeHeaderHtml(urls.webApp)}" class="dropdown-link" style="display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 1rem; color: var(--text-color); text-decoration: none; font-size: 0.88rem; font-weight: 600;">
                                 <span>🎯</span> <span>Schützen-App (PWA)</span>
                             </a>
                             ${isVorstand ? `
-                            <a href="${urls.portal}" class="dropdown-link" style="display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 1rem; color: var(--accent-color); text-decoration: none; font-size: 0.88rem; font-weight: 700; background: rgba(220, 38, 38, 0.04);">
+                            <a href="${escapeHeaderHtml(urls.portal)}" class="dropdown-link" style="display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 1rem; color: var(--accent-color); text-decoration: none; font-size: 0.88rem; font-weight: 700; background: rgba(220, 38, 38, 0.04);">
                                 <span>👑</span> <span>Vorstandsportal</span>
                             </a>` : ''}
                             <div style="height: 1px; background: rgba(0,0,0,0.06); margin: 0.4rem 0;"></div>
@@ -254,12 +261,12 @@ class SiteHeader extends HTMLElement {
                 }
 
                 if (logoutBtn) {
-                    logoutBtn.addEventListener('click', (e) => {
+                    logoutBtn.addEventListener('click', async (e) => {
                         e.preventDefault();
                         if (dropdownMenu) dropdownMenu.style.display = 'none';
                         if (chipBtn) chipBtn.setAttribute('aria-expanded', 'false');
                         if (window.AuthSession) {
-                            window.AuthSession.logout();
+                            await window.AuthSession.logout();
                         }
                     });
                 }

@@ -122,44 +122,19 @@
         }
 
         /**
-         * Prüft, ob ein auth_session Ticket in der URL übergeben wurde.
+         * Bereinigt allfällige veraltete ?auth_session= Query-Parameter aus der URL ohne Parsing/Persistierung (SEC-027).
+         * Die Authentifizierung erfolgt ausschliesslich über die verifizierte Same-Origin GoTrue-JWT-Session.
          */
         _checkUrlForAuthTicket() {
             try {
                 const urlParams = new URLSearchParams(window.location.search);
-                const ticket = urlParams.get('auth_session');
-                if (!ticket) return;
-
-                // Base64 decodieren (sicher mit UTF-8 Sonderzeichen)
-                const decodedStr = decodeURIComponent(atob(ticket));
-                const sessionData = JSON.parse(decodedStr);
-
-                if (sessionData && (sessionData.id || sessionData.name)) {
-                    // Unsignierte URL-Tickets dürfen niemals Vorstands-/Admin-Rechte gewähren.
-                    // Verifizierte Rollen werden ausschliesslich über die aktive GoTrue-JWT-Session geladen.
-                    const safeTicket = {
-                        id: String(sessionData.id || ''),
-                        lizenz: String(sessionData.lizenz || ''),
-                        vorname: String(sessionData.vorname || sessionData.name || 'Mitglied'),
-                        nachname: String(sessionData.nachname || ''),
-                        name: String(sessionData.name || sessionData.vorname || 'Mitglied'),
-                        email: '',
-                        role: 'member',
-                        roles: ['member'],
-                        is_board: false,
-                        savedAt: Date.now()
-                    };
-                    localStorage.setItem(STORAGE_KEY, JSON.stringify(safeTicket));
-                    localStorage.setItem('sportschuetzen_user', JSON.stringify(safeTicket));
-                }
-
-                // URL sauber bereinigen ohne Neuladen
+                if (!urlParams.has('auth_session')) return;
                 urlParams.delete('auth_session');
                 const cleanQuery = urlParams.toString() ? `?${urlParams.toString()}` : '';
                 const cleanUrl = window.location.pathname + cleanQuery + window.location.hash;
                 window.history.replaceState({}, document.title, cleanUrl);
             } catch (err) {
-                console.warn('⚠️ Fehler beim Einlesen des Auth-Tickets:', err);
+                console.warn('⚠️ Fehler beim Bereinigen der URL:', err);
             }
         }
 
@@ -292,16 +267,60 @@
         }
 
         /**
-         * Meldet das Mitglied auf der Homepage ab.
+         * Meldet das Mitglied auf der Homepage ab und bereinigt alle lokalen Shared-Device-Daten.
          */
-        logout(signOutSupabase = true) {
+        async logout(signOutSupabase = true) {
             if (signOutSupabase && this._supabase) {
                 try {
-                    this._supabase.auth.signOut().catch(() => {});
+                    await this._supabase.auth.signOut();
                 } catch (_) {}
             }
-            localStorage.removeItem(STORAGE_KEY);
-            localStorage.removeItem('sportschuetzen_user');
+            if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+                window.OneSignalDeferred = window.OneSignalDeferred || [];
+                await Promise.race([
+                    new Promise((resolve) => {
+                        window.OneSignalDeferred.push(async function(OneSignal) {
+                            try {
+                                if (OneSignal && typeof OneSignal.logout === 'function') {
+                                    await OneSignal.logout();
+                                }
+                            } catch (_) {}
+                            resolve();
+                        });
+                    }),
+                    new Promise((resolve) => setTimeout(resolve, 1500))
+                ]);
+            }
+            const exactKeys = [
+                STORAGE_KEY,
+                'sportschuetzen_user',
+                'sportschuetzen_pid',
+                'sb-supabase-muhen-auth-token',
+                'archiv_ai_token',
+                'archiv_ai_endpoint',
+                'archiv_ai_model',
+                'mr_active_transcripts',
+                'mr_session_meta',
+                'mr_speakers',
+                'sportschuetzen_members_cache',
+                'sportschuetzen_termine_cache',
+                'bh_bank_rules',
+                'bh_processed_camt_msgids',
+                'bh_cost_allocations',
+                'bh_kontenrahmen'
+            ];
+            exactKeys.forEach((k) => {
+                try { localStorage.removeItem(k); } catch (_) {}
+            });
+            try {
+                const prefixes = ['portal_', 'sb-', 'bh_', 'mr_', 'archiv_ai_', 'sportschuetzen_'];
+                Object.keys(localStorage).forEach((k) => {
+                    if (prefixes.some((p) => k.startsWith(p))) {
+                        localStorage.removeItem(k);
+                    }
+                });
+            } catch (_) {}
+            try { sessionStorage.clear(); } catch (_) {}
             this._hasVerifiedJwt = false;
             this._session = null;
             this._notify();
