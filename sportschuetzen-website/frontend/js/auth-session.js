@@ -52,11 +52,18 @@
                 if (window.supabase && typeof window.supabase.createClient === 'function') {
                     this._supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
                     window.supabaseClient = this._supabase;
-                    this._supabase.auth.onAuthStateChange(async (event, session) => {
+                    this._supabase.auth.onAuthStateChange((event, session) => {
                         if (event === 'SIGNED_IN' && session) {
-                            await this._syncFromSupabaseUser(session.user);
+                            const signedInUser = session.user;
+                            setTimeout(() => {
+                                this._syncFromSupabaseUser(signedInUser).catch((err) => {
+                                    console.warn('Fehler bei verzögerter Session-Synchronisierung:', err);
+                                });
+                            }, 0);
                         } else if (event === 'SIGNED_OUT') {
-                            this.logout(false);
+                            setTimeout(() => {
+                                this.logout(false);
+                            }, 0);
                         }
                     });
                 }
@@ -272,7 +279,10 @@
         async logout(signOutSupabase = true) {
             if (signOutSupabase && this._supabase) {
                 try {
-                    await this._supabase.auth.signOut();
+                    await Promise.race([
+                        this._supabase.auth.signOut().catch(() => {}),
+                        new Promise((resolve) => setTimeout(resolve, 2500))
+                    ]);
                 } catch (_) {}
             }
             if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {

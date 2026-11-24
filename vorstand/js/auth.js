@@ -183,162 +183,179 @@ function togglePasswordVisibility(inputId, iconId) {
 // =========================================================
 //  AUTHENTICATED STATE HELPER
 // =========================================================
+let _applyAuthInFlight = null;
+let _lastUnlockedAuthUid = null;
+
 async function applyAuthenticatedUser(authUser, loginIdentifier, profData, resolvedData) {
-    const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
-    const targetEmail = authUser.email;
-
-    // Rollen ermitteln (JWT app_metadata oder user_roles Tabelle)
-    let roles = (authUser.app_metadata && Array.isArray(authUser.app_metadata.roles)) ? authUser.app_metadata.roles : [];
-    if (roles.length === 0 && supa) {
-        try {
-            const { data: rData } = await supa.from('user_roles').select('role').eq('user_id', authUser.id);
-            if (rData && rData.length > 0) roles = rData.map(x => x.role);
-        } catch (rErr) {
-            console.warn("Konnte user_roles nicht abfragen:", rErr);
-        }
+    if (_applyAuthInFlight) {
+        return _applyAuthInFlight;
     }
 
-    let prof = profData;
-    if (!prof && supa) {
-        try {
-            const { data: pList } = await supa.from('admin_profiles')
-                .select('*')
-                .or(`auth_user_id.eq.${authUser.id},email.eq.${targetEmail}`);
-            if (pList && pList.length > 0) {
-                if (loginIdentifier) {
-                    prof = pList.find(x => x.username && x.username.toLowerCase() === loginIdentifier.toLowerCase())
-                        || pList.find(x => x.auth_user_id === authUser.id)
-                        || pList[0];
-                } else {
-                    prof = pList.find(x => x.auth_user_id === authUser.id) || pList[0];
+    const runApply = async () => {
+        const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
+        const targetEmail = authUser.email;
+
+        // Rollen ermitteln (JWT app_metadata oder user_roles Tabelle)
+        let roles = (authUser.app_metadata && Array.isArray(authUser.app_metadata.roles)) ? authUser.app_metadata.roles : [];
+        if (roles.length === 0 && supa) {
+            try {
+                const { data: rData } = await supa.from('user_roles').select('role').eq('user_id', authUser.id);
+                if (rData && rData.length > 0) roles = rData.map(x => x.role);
+            } catch (rErr) {
+                console.warn("Konnte user_roles nicht abfragen:", rErr);
+            }
+        }
+
+        let prof = profData;
+        if (!prof && supa) {
+            try {
+                const { data: pList } = await supa.from('admin_profiles')
+                    .select('*')
+                    .or(`auth_user_id.eq.${authUser.id},email.eq.${targetEmail}`);
+                if (pList && pList.length > 0) {
+                    if (loginIdentifier) {
+                        prof = pList.find(x => x.username && x.username.toLowerCase() === loginIdentifier.toLowerCase())
+                            || pList.find(x => x.auth_user_id === authUser.id)
+                            || pList[0];
+                    } else {
+                        prof = pList.find(x => x.auth_user_id === authUser.id) || pList[0];
+                    }
                 }
+            } catch (profErr) {
+                console.warn("admin_profiles Suche fehlgeschlagen:", profErr);
             }
-        } catch (profErr) {
-            console.warn("admin_profiles Suche fehlgeschlagen:", profErr);
         }
-    }
 
-    // Falls auth_user_id im Profil noch fehlt: verknüpfen
-    if (prof && prof.id && !prof.auth_user_id && authUser.id && supa) {
-        supa.from('admin_profiles').update({ auth_user_id: authUser.id }).eq('id', prof.id).then();
-    }
+        // Falls auth_user_id im Profil noch fehlt: verknüpfen
+        if (prof && prof.id && !prof.auth_user_id && authUser.id && supa) {
+            supa.from('admin_profiles').update({ auth_user_id: authUser.id }).eq('id', prof.id).then();
+        }
 
-    // =========================================================
-    //  STRIKTER VORSTAND-GATEKEEPER (SSO-Absicherung)
-    // =========================================================
-    const BOARD_ROLES = ['admin', 'vorstand', 'kassier', 'aktuar', 'schuetzenmeister', 'jungschuetzenleiter', 'vermieter', 'materialwart'];
-    
-    // Rollen zusammenführen aus JWT, user_roles UND admin_profiles.role_external
-    const combinedRoles = [...roles];
-    if (prof && prof.role_external) {
-        const extList = prof.role_external.split(',').map(r => r.trim().toLowerCase());
-        extList.forEach(r => {
-            if (!combinedRoles.map(x => String(x).toLowerCase()).includes(r)) {
-                combinedRoles.push(r);
-            }
-        });
-    }
-    if (prof && prof.username === 'admin' && !combinedRoles.map(x => String(x).toLowerCase()).includes('admin')) {
-        combinedRoles.push('admin');
-    }
-
-    const userRoleList = combinedRoles.map(r => String(r).trim().toLowerCase());
-    const hasBoardRole = userRoleList.some(r => BOARD_ROLES.includes(r));
-    const hasActiveAdminProfile = Boolean(prof && prof.id && prof.is_active !== false);
-
-    if (!hasBoardRole && !hasActiveAdminProfile) {
-        console.warn("⛔ ZUGRIFF VERWEIGERT: Benutzer ist reguläres Vereinsmitglied ohne Vorstandsfunktion.", { email: targetEmail, roles });
+        // =========================================================
+        //  STRIKTER VORSTAND-GATEKEEPER (SSO-Absicherung)
+        // =========================================================
+        const BOARD_ROLES = ['admin', 'vorstand', 'kassier', 'aktuar', 'schuetzenmeister', 'jungschuetzenleiter', 'vermieter', 'materialwart'];
         
-        // Vorstands-Storage bereinigen
-        localStorage.removeItem('portal_user');
-        localStorage.removeItem('portal_role');
-        localStorage.removeItem('portal_roles');
-        localStorage.removeItem('portal_login_id');
-        localStorage.removeItem('portal_personnumber');
-        localStorage.removeItem('portal_mailadresse');
-        localStorage.removeItem('portal_mailanzeige');
-        localStorage.removeItem('portal_rolle_extern');
-        sessionStorage.removeItem('portal_session_id');
-
-        const errDiv = document.getElementById('login-error');
-        const alertMsg = "Zugriff verweigert: Dieses Konto besitzt keine Berechtigung für das Vorstandsportal. Bitte melde dich in der Schützen-App an.";
-        if (errDiv) {
-            errDiv.textContent = alertMsg;
-            errDiv.classList.remove('d-none');
-            errDiv.style.display = 'block';
+        // Rollen zusammenführen aus JWT, user_roles UND admin_profiles.role_external
+        const combinedRoles = [...roles];
+        if (prof && prof.role_external) {
+            const extList = prof.role_external.split(',').map(r => r.trim().toLowerCase());
+            extList.forEach(r => {
+                if (!combinedRoles.map(x => String(x).toLowerCase()).includes(r)) {
+                    combinedRoles.push(r);
+                }
+            });
         }
-        if (typeof showError === 'function') showError(alertMsg);
+        if (prof && prof.username === 'admin' && !combinedRoles.map(x => String(x).toLowerCase()).includes('admin')) {
+            combinedRoles.push('admin');
+        }
 
-        // Nach 2 Sekunden Weiterleitung zur Mitglieder-App
-        setTimeout(() => {
-            const basePath = window.location.pathname.includes('/vorstand/')
-                ? window.location.pathname.replace(/\/vorstand\/?.*$/, '/')
-                : '/';
-            window.location.href = window.location.origin + basePath;
-        }, 2200);
-        return;
-    }
+        const userRoleList = combinedRoles.map(r => String(r).trim().toLowerCase());
+        const hasBoardRole = userRoleList.some(r => BOARD_ROLES.includes(r));
+        const hasActiveAdminProfile = Boolean(prof && prof.id && prof.is_active !== false);
 
-    window.currentUser = (prof && prof.display_name) || (resolvedData && resolvedData.name) || authUser.email.split('@')[0];
-    
-    // Gültige Vorstandsrollen filtern
-    let validBoardRoles = userRoleList.filter(r => BOARD_ROLES.includes(r));
-    if (validBoardRoles.length === 0) validBoardRoles = ['vorstand'];
+        if (!hasBoardRole && !hasActiveAdminProfile) {
+            _lastUnlockedAuthUid = null;
+            console.warn("⛔ ZUGRIFF VERWEIGERT: Benutzer ist reguläres Vereinsmitglied ohne Vorstandsfunktion.", { email: targetEmail, roles });
+            
+            // Vorstands-Storage bereinigen
+            localStorage.removeItem('portal_user');
+            localStorage.removeItem('portal_role');
+            localStorage.removeItem('portal_roles');
+            localStorage.removeItem('portal_login_id');
+            localStorage.removeItem('portal_personnumber');
+            localStorage.removeItem('portal_mailadresse');
+            localStorage.removeItem('portal_mailanzeige');
+            localStorage.removeItem('portal_rolle_extern');
+            sessionStorage.removeItem('portal_session_id');
 
-    // Priorisierung: 'admin' immer an erster Stelle, gefolgt von Fachrollen ('kassier', 'aktuar', etc.), zuletzt 'vorstand'
-    validBoardRoles.sort((a, b) => {
-        if (a === 'admin') return -1;
-        if (b === 'admin') return 1;
-        if (a === 'vorstand') return 1;
-        if (b === 'vorstand') return -1;
-        return a.localeCompare(b);
-    });
-
-    window.currentRoles = validBoardRoles;
-    window.userRole = window.currentRoles[0] || 'vorstand';
-    window.currentRole = window.userRole;
-
-    if (window.AppState) {
-        AppState.set('currentUser', window.currentUser);
-        AppState.set('currentRoles', window.currentRoles);
-        AppState.set('userRole', window.userRole);
-    }
-
-    localStorage.setItem('portal_user', window.currentUser);
-    localStorage.setItem('portal_role', window.userRole);
-    localStorage.setItem('portal_roles', window.currentRoles.join(','));
-    localStorage.setItem('portal_login_id', loginIdentifier || targetEmail);
-    localStorage.setItem('portal_mailadresse', targetEmail);
-    localStorage.setItem('portal_mailanzeige', targetEmail);
-    localStorage.setItem('portal_personnumber', (prof && prof.person_number) || (resolvedData && resolvedData.person_number) || '');
-    localStorage.setItem('portal_rolle_extern', (prof && prof.role_external) || '');
-    localStorage.setItem('portal_strasse', (prof && prof.street) || '');
-    localStorage.setItem('portal_plz', (prof && prof.zip) || '');
-    localStorage.setItem('portal_ort', (prof && prof.city) || '');
-    localStorage.setItem('portal_telefon', (prof && prof.phone) || '');
-
-    // Letzten Login aktualisieren
-    if (prof && prof.id && supa) {
-        supa.from('admin_profiles').update({ last_login_at: new Date().toISOString() }).eq('id', prof.id).then();
-    }
-
-    // Strikter AAL2-Gatekeeper für Konten mit eingerichteter 2FA (SP-2026-003 / SEC-037)
-    if (supa && supa.auth && supa.auth.mfa && typeof supa.auth.mfa.getAuthenticatorAssuranceLevel === 'function') {
-        try {
-            const { data: aalData, error: aalErr } = await supa.auth.mfa.getAuthenticatorAssuranceLevel();
-            if (!aalErr && aalData && aalData.nextLevel === 'aal2' && aalData.currentLevel !== 'aal2') {
-                openMfaVerifyModal({ authUser, loginIdentifier, profData: prof, resolvedData });
-                return false;
+            const errDiv = document.getElementById('login-error');
+            const alertMsg = "Zugriff verweigert: Dieses Konto besitzt keine Berechtigung für das Vorstandsportal. Bitte melde dich in der Schützen-App an.";
+            if (errDiv) {
+                errDiv.textContent = alertMsg;
+                errDiv.classList.remove('d-none');
+                errDiv.style.display = 'block';
             }
-        } catch (aalEx) {
-            console.warn("AAL-Prüfung fehlgeschlagen:", aalEx);
-        }
-    }
+            if (typeof showError === 'function') showError(alertMsg);
 
-    if (typeof showApp === 'function') showApp();
-    if (typeof pingPresence === 'function') pingPresence();
-    startPortalIdleMonitor();
-    return true;
+            // Nach 2 Sekunden Weiterleitung zur Mitglieder-App
+            setTimeout(() => {
+                const basePath = window.location.pathname.includes('/vorstand/')
+                    ? window.location.pathname.replace(/\/vorstand\/?.*$/, '/')
+                    : '/';
+                window.location.href = window.location.origin + basePath;
+            }, 2200);
+            return false;
+        }
+
+        window.currentUser = (prof && prof.display_name) || (resolvedData && resolvedData.name) || authUser.email.split('@')[0];
+        
+        // Gültige Vorstandsrollen filtern
+        let validBoardRoles = userRoleList.filter(r => BOARD_ROLES.includes(r));
+        if (validBoardRoles.length === 0) validBoardRoles = ['vorstand'];
+
+        // Priorisierung: 'admin' immer an erster Stelle, gefolgt von Fachrollen ('kassier', 'aktuar', etc.), zuletzt 'vorstand'
+        validBoardRoles.sort((a, b) => {
+            if (a === 'admin') return -1;
+            if (b === 'admin') return 1;
+            if (a === 'vorstand') return 1;
+            if (b === 'vorstand') return -1;
+            return a.localeCompare(b);
+        });
+
+        window.currentRoles = validBoardRoles;
+        window.userRole = window.currentRoles[0] || 'vorstand';
+        window.currentRole = window.userRole;
+
+        if (window.AppState) {
+            AppState.set('currentUser', window.currentUser);
+            AppState.set('currentRoles', window.currentRoles);
+            AppState.set('userRole', window.userRole);
+        }
+
+        localStorage.setItem('portal_user', window.currentUser);
+        localStorage.setItem('portal_role', window.userRole);
+        localStorage.setItem('portal_roles', window.currentRoles.join(','));
+        localStorage.setItem('portal_login_id', loginIdentifier || targetEmail);
+        localStorage.setItem('portal_mailadresse', targetEmail);
+        localStorage.setItem('portal_mailanzeige', targetEmail);
+        localStorage.setItem('portal_personnumber', (prof && prof.person_number) || (resolvedData && resolvedData.person_number) || '');
+        localStorage.setItem('portal_rolle_extern', (prof && prof.role_external) || '');
+        localStorage.setItem('portal_strasse', (prof && prof.street) || '');
+        localStorage.setItem('portal_plz', (prof && prof.zip) || '');
+        localStorage.setItem('portal_ort', (prof && prof.city) || '');
+        localStorage.setItem('portal_telefon', (prof && prof.phone) || '');
+
+        // Letzten Login aktualisieren
+        if (prof && prof.id && supa) {
+            supa.from('admin_profiles').update({ last_login_at: new Date().toISOString() }).eq('id', prof.id).then();
+        }
+
+        // Strikter AAL2-Gatekeeper für Konten mit eingerichteter 2FA (SP-2026-003 / SEC-037)
+        if (supa && supa.auth && supa.auth.mfa && typeof supa.auth.mfa.getAuthenticatorAssuranceLevel === 'function') {
+            try {
+                const { data: aalData, error: aalErr } = await supa.auth.mfa.getAuthenticatorAssuranceLevel();
+                if (!aalErr && aalData && aalData.nextLevel === 'aal2' && aalData.currentLevel !== 'aal2') {
+                    _lastUnlockedAuthUid = null;
+                    openMfaVerifyModal({ authUser, loginIdentifier, profData: prof, resolvedData });
+                    return false;
+                }
+            } catch (aalEx) {
+                console.warn("AAL-Prüfung fehlgeschlagen:", aalEx);
+            }
+        }
+
+        _lastUnlockedAuthUid = authUser?.id || null;
+        if (typeof showApp === 'function') showApp();
+        if (typeof pingPresence === 'function') pingPresence();
+        startPortalIdleMonitor();
+        return true;
+    };
+
+    _applyAuthInFlight = runApply().finally(() => {
+        _applyAuthInFlight = null;
+    });
+    return _applyAuthInFlight;
 }
 
 // =========================================================
@@ -445,14 +462,13 @@ window.submitMfaVerify = submitMfaVerify;
 async function cancelMfaVerify() {
     _pendingMfaContext = null;
     _pendingMfaFactorId = null;
+    _lastUnlockedAuthUid = null;
     const modalEl = document.getElementById('mfa-verify-modal');
     if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
         bootstrap.Modal.getInstance(modalEl)?.hide();
     }
-    try {
-        const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
-        if (supa && supa.auth) await supa.auth.signOut();
-    } catch (_) {}
+    const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
+    await signOutSupabaseWithTimeout(supa, 2500);
     clearAllClubLocalSessionStorage();
 }
 window.cancelMfaVerify = cancelMfaVerify;
@@ -1059,16 +1075,21 @@ async function logoutOneSignalWithTimeout(timeoutMs = 1500) {
     ]);
 }
 
+async function signOutSupabaseWithTimeout(supa, timeoutMs = 2500) {
+    if (!supa || !supa.auth || typeof supa.auth.signOut !== 'function') return;
+    await Promise.race([
+        supa.auth.signOut().catch((err) => {
+            console.warn("Fehler bei Supabase signOut:", err);
+        }),
+        new Promise((resolve) => setTimeout(resolve, timeoutMs))
+    ]);
+}
+
 async function doLogout() {
     stopPortalIdleMonitor();
-    try {
-        const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
-        if (supa && supa.auth) {
-            await supa.auth.signOut();
-        }
-    } catch (err) {
-        console.warn("Fehler bei Supabase signOut:", err);
-    }
+    _lastUnlockedAuthUid = null;
+    const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
+    await signOutSupabaseWithTimeout(supa, 2500);
     await logoutOneSignalWithTimeout();
     clearAllClubLocalSessionStorage();
     csrfToken = null;
@@ -1094,16 +1115,28 @@ async function doLogout() {
                 setTimeout(() => openRecoveryPasswordModal(), 300);
             }
 
-            // 2. Auth State Listener
-            supa.auth.onAuthStateChange(async (event, session) => {
+            // 2. Auth State Listener (synchron halten, um GoTrue Web-Lock-Deadlocks zu verhindern)
+            supa.auth.onAuthStateChange((event, session) => {
                 console.log("🔔 Supabase Auth Event:", event);
                 if (event === 'PASSWORD_RECOVERY') {
                     console.log("🔑 PASSWORD_RECOVERY Event ausgelöst!");
-                    openRecoveryPasswordModal();
+                    setTimeout(() => openRecoveryPasswordModal(), 0);
                 } else if (event === 'SIGNED_IN' && session && session.user) {
                     console.log("✨ Anmeldung via Auth Event:", session.user.email);
-                    await applyAuthenticatedUser(session.user, localStorage.getItem('portal_login_id') || session.user.email);
+                    const signedInUser = session.user;
+                    setTimeout(() => {
+                        if (isLoggingIn) return;
+                        const appScreen = document.getElementById('app-screen');
+                        if (_lastUnlockedAuthUid === signedInUser.id && appScreen && !appScreen.classList.contains('d-none')) {
+                            return;
+                        }
+                        applyAuthenticatedUser(
+                            signedInUser,
+                            localStorage.getItem('portal_login_id') || signedInUser.email
+                        ).catch((err) => console.warn("Fehler bei Auth-Event-Verarbeitung:", err));
+                    }, 0);
                 } else if (event === 'SIGNED_OUT') {
+                    _lastUnlockedAuthUid = null;
                     console.log("🚪 Abgemeldet via Supabase Auth");
                 }
             });
@@ -1112,8 +1145,11 @@ async function doLogout() {
             const { data } = await supa.auth.getSession();
             if (data && data.session && data.session.user) {
                 const user = data.session.user;
-                console.log("🔄 Supabase Session wiederhergestellt für:", user.email);
-                await applyAuthenticatedUser(user, localStorage.getItem('portal_login_id') || user.email);
+                const appScreen = document.getElementById('app-screen');
+                if (!isLoggingIn && !(_lastUnlockedAuthUid === user.id && appScreen && !appScreen.classList.contains('d-none'))) {
+                    console.log("🔄 Supabase Session wiederhergestellt für:", user.email);
+                    await applyAuthenticatedUser(user, localStorage.getItem('portal_login_id') || user.email);
+                }
             }
         };
 
