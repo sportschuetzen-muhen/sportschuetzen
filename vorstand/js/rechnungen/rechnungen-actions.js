@@ -313,7 +313,11 @@ window.rnSavePayment = async function(event, invoiceId) {
         if (modal) modal.hide();
       }
 
-      showSuccess(`✅ Zahlung für Rechnung ${invoiceId} erfolgreich erfasst (${res.status.toUpperCase()}, Rest: CHF ${window.RechnungsCore.formatSwissAmount(res.openAmount)}).`);
+      const extraOverpay = Number(res?.overpaymentAmount || 0);
+      const overpayInfo = extraOverpay > 0
+        ? ` (inkl. Überzahlung CHF ${window.RechnungsCore.formatSwissAmount(extraOverpay)} auf Konto 2040 Guthaben)`
+        : '';
+      showSuccess(`✅ Zahlung für Rechnung ${invoiceId} erfolgreich erfasst (${res.status.toUpperCase()}, Rest: CHF ${window.RechnungsCore.formatSwissAmount(res.openAmount)})${overpayInfo}.`);
 
       // Regel 6: PDF im Hintergrund aktualisieren
       if (typeof window.RechnungsCore.renderPdf === 'function') {
@@ -3680,22 +3684,22 @@ window.rnDeleteInvoicePrompt = async function(invoiceId) {
   }
 
   const isSent = inv && (typeof window.rnIsInvoiceSent === 'function' ? window.rnIsInvoiceSent(inv) : (inv.mail_status === 'versendet' || inv.mail_status === 'gesendet' || Boolean(inv.send_date)));
+  if (isSent) {
+    await window.rnUiAlert(
+      'Löschen gesperrt',
+      `Bereits versendete Rechnungen wie <strong>${escapeHtml(invoiceId)}</strong> können aus GoBD-Gründen nicht mehr gelöscht werden.<br><br>Bitte storniere die Rechnung stattdessen über <strong>«Stornieren»</strong>.`,
+      'warning'
+    );
+    return;
+  }
+
   const isJb = inv && inv.type === 'Jahresbeitrag';
   const isInv = inv && (inv.source_module === 'inventar' || inv.type === 'Materialverkauf' || inv.type === 'Depot / Pfand' || String(invoiceId).startsWith('DP-') || String(invoiceId).startsWith('INV-VERKAUF'));
-  let warnText = '';
-  if (isSent) {
-    warnText = `⚠️ ACHTUNG: Die Rechnung ${invoiceId} wurde bereits an den Empfänger versandt!\n\n` +
-      `Wenn du sie löschst, beachte bitte, dass der Empfänger das Dokument bereits vorliegen hat.\n` +
-      (isJb ? `Der Jahresbeitrag wird im Modul Jahresbeitrag automatisch auf den Status 'berechnet' zurückgesetzt und kann dort neu erzeugt werden.\n\n` : `\n`) +
-      (isInv ? `Die verknüpften Artikel im Inventar werden automatisch wieder ins Lager zurückgestellt bzw. das offene Depot storniert.\n\n` : `\n`) +
-      `Möchtest du die offene Rechnung ${invoiceId} wirklich unwiderruflich löschen?`;
-  } else {
-    warnText = `⚠️ Möchtest du die offene Rechnung ${invoiceId} wirklich unwiderruflich löschen?\n\n` +
+  const warnText = `⚠️ Möchtest du die offene Entwurfsrechnung ${invoiceId} wirklich unwiderruflich löschen?\n\n` +
       (isJb ? `Der Jahresbeitrag wird im Modul Jahresbeitrag automatisch auf den Status 'berechnet' zurückgesetzt und kann dort neu erzeugt werden.\n\n` : '') +
       (isInv ? `Die verknüpften Artikel im Inventar werden automatisch wieder ins Lager zurückgestellt bzw. das offene Depot storniert.\n\n` : '') +
       (!isJb && !isInv ? `Dadurch werden die Rechnungsdaten und alle Positionen in der Tabelle gelöscht.\n\n` : '') +
       `Fortfahren?`;
-  }
 
   const ok = await window.rnUiConfirm({
     title: `Rechnung ${escapeHtml(invoiceId)} löschen?`,
@@ -5070,38 +5074,34 @@ window.rnDeleteSelectedInvoices = async function() {
     .map(id => allInvoices.find(i => String(i.id).trim() === String(id).trim()))
     .filter(Boolean);
 
-  // 1. Trennung: Bezahlt / Storniert vs. Löschbar
+  // 1. Trennung: Bezahlt / Storniert / Versendet (GoBD) vs. Löschbare Entwürfe
+  const isSentFn = (inv) => typeof window.rnIsInvoiceSent === 'function' ? window.rnIsInvoiceSent(inv) : (inv.mail_status === 'versendet' || inv.mail_status === 'gesendet' || Boolean(inv.send_date));
   const protectedInvoices = selectedInvoices.filter(inv => {
     const st = String(inv.status || '').toLowerCase();
-    return st === 'bezahlt' || st === 'storniert' || (inv.total_paid && Number(inv.total_paid) > 0);
+    return st === 'bezahlt' || st === 'storniert' || (inv.total_paid && Number(inv.total_paid) > 0) || isSentFn(inv);
   });
   const deletableInvoices = selectedInvoices.filter(inv => {
     const st = String(inv.status || '').toLowerCase();
-    return st !== 'bezahlt' && st !== 'storniert' && (!inv.total_paid || Number(inv.total_paid) === 0);
+    return st !== 'bezahlt' && st !== 'storniert' && (!inv.total_paid || Number(inv.total_paid) === 0) && !isSentFn(inv);
   });
 
   if (deletableInvoices.length === 0) {
-    const msg = `Keine der ausgewählten Rechnungen kann gelöscht werden.<br><br>Alle ${protectedInvoices.length} ausgewählten Rechnungen sind bereits bezahlt/teilbezahlt oder storniert.`;
+    const msg = `Keine der ausgewählten Rechnungen kann gelöscht werden.<br><br>Alle ${protectedInvoices.length} ausgewählten Rechnungen sind bereits versendet, bezahlt/teilbezahlt oder storniert. Versendete unbezahlte Rechnungen kannst du stattdessen über <strong>«Stornieren»</strong> korrigieren.`;
     await window.rnUiAlert('Löschen nicht möglich', msg, 'warning');
     return;
   }
 
-  // 2. Analyse der löschbaren Rechnungen
-  const isSentFn = (inv) => typeof window.rnIsInvoiceSent === 'function' ? window.rnIsInvoiceSent(inv) : (inv.mail_status === 'versendet' || inv.mail_status === 'gesendet' || Boolean(inv.send_date));
-  const draftInvoices = deletableInvoices.filter(inv => !isSentFn(inv));
-  const sentInvoices = deletableInvoices.filter(inv => isSentFn(inv));
+  // 2. Analyse der löschbaren Entwürfe
+  const draftInvoices = deletableInvoices;
   const jbInvoices = deletableInvoices.filter(inv => inv.type === 'Jahresbeitrag');
 
-  let warnMsg = `⚠️ Möchtest du die ausgewählten ${deletableInvoices.length} Rechnungen wirklich unwiderruflich löschen?\n\n`;
+  let warnMsg = `⚠️ Möchtest du die ausgewählten ${deletableInvoices.length} Entwurfsrechnungen wirklich unwiderruflich löschen?\n\n`;
   warnMsg += `• Entwürfe / unversendet: ${draftInvoices.length}\n`;
-  if (sentInvoices.length > 0) {
-    warnMsg += `• Bereits versandt: ${sentInvoices.length} ⚠️ (Empfänger haben den Beleg bereits erhalten!)\n`;
-  }
   if (jbInvoices.length > 0) {
     warnMsg += `• Jahresbeiträge: ${jbInvoices.length} (Fallen im Fachmodul Jahresbeitrag automatisch auf den Status 'berechnet' zurück)\n`;
   }
   if (protectedInvoices.length > 0) {
-    warnMsg += `\n🔒 Hinweis: ${protectedInvoices.length} bezahlte/stornierte Rechnungen werden übersprungen und verbleiben unverändert im System.\n`;
+    warnMsg += `\n🔒 Hinweis: ${protectedInvoices.length} versendete, bezahlte oder stornierte Rechnungen werden aus GoBD-Gründen übersprungen (nutze für versendete Rechnungen ggf. «Stornieren»).\n`;
   }
   warnMsg += `\nFortfahren?`;
 

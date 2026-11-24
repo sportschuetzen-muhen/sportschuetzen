@@ -3178,6 +3178,11 @@ async function _bhProcessLinkedModulesAfterBankBooking(item, createdEntries, sb)
       if (!payRes || payRes.success === false) {
         throw new Error(payRes?.error || `Zahlung für Rechnung ${matchedInvoice.id} fehlgeschlagen.`);
       }
+      if (Number(payRes?.overpaymentAmount || 0) > 0) {
+        warnings.push(
+          `Rechnung ${matchedInvoice.id}: Überzahlung von CHF ${Number(payRes.overpaymentAmount).toFixed(2)} erkannt – bitte den Überschuss separat auf Passivkonto 2040 (Guthaben Mitglieder / Überzahlungen) ausweisen.`
+        );
+      }
       if (typeof window.RechnungsCore.renderPdf === 'function') {
         window.RechnungsCore.renderPdf(matchedInvoice.id, { forceRecreate: true }).catch(() => {});
       }

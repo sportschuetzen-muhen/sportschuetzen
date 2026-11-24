@@ -1519,6 +1519,9 @@ window.RechnungsCore = {
           paymentId: rpcRes.payment_id,
           status: rpcRes.status,
           openAmount: Number(rpcRes.open_amount || 0),
+          appliedAmount: Number(rpcRes.applied_amount ?? amount),
+          overpaymentAmount: Number(rpcRes.overpayment_amount ?? 0),
+          overpaymentAccount: rpcRes.overpayment_account || null,
           journalId: rpcRes.journal_entry_id
         };
       }

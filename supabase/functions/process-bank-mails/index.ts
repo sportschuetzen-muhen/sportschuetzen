@@ -31,6 +31,7 @@ interface ParsedEmailMessage {
   subject: string;
   dateStr: string;
   plainText: string;
+  authVerification: Record<string, unknown>;
 }
 
 interface ParsedPaymentInfo {
@@ -330,6 +331,66 @@ function parseHeaders(headerBlock: string): Record<string, string> {
   return map;
 }
 
+function parseAllHeaders(headerBlock: string): Record<string, string[]> {
+  const unfolded = headerBlock.replace(/\r?\n[ \t]+/g, " ");
+  const map: Record<string, string[]> = {};
+  for (const line of unfolded.split(/\r?\n/)) {
+    const idx = line.indexOf(":");
+    if (idx > 0) {
+      const k = line.slice(0, idx).trim().toLowerCase();
+      const v = line.slice(idx + 1).trim();
+      if (!map[k]) map[k] = [];
+      map[k].push(v);
+    }
+  }
+  return map;
+}
+
+function extractMailAuthMeta(allHeaders: Record<string, string[]>, rawSender: string): Record<string, unknown> {
+  const authLines = [
+    ...(allHeaders["authentication-results"] || []),
+    ...(allHeaders["arc-authentication-results"] || []),
+  ];
+  const fromMatch = String(rawSender || "").match(/<([^>\s]+@[^>\s]+)>/) || String(rawSender || "").match(/([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})/i);
+  const fromAddress = (fromMatch ? fromMatch[1] : "").trim().toLowerCase();
+
+  let spf: string | null = null;
+  let dkim: string | null = null;
+  let dmarc: string | null = null;
+  let dmarcHeaderFrom: string | null = null;
+  let dkimDomain: string | null = null;
+
+  for (const line of authLines) {
+    const spfMatch = line.match(/\bspf=([a-z0-9_-]+)/i);
+    if (spfMatch && !spf) spf = spfMatch[1].toLowerCase();
+
+    const dkimMatch = line.match(/\bdkim=([a-z0-9_-]+)/i);
+    if (dkimMatch && !dkim) {
+      dkim = dkimMatch[1].toLowerCase();
+      const dMatch = line.match(/\bheader\.d=([^\s;]+)/i);
+      if (dMatch) dkimDomain = dMatch[1].toLowerCase();
+    }
+
+    const dmarcMatch = line.match(/\bdmarc=([a-z0-9_-]+)/i);
+    if (dmarcMatch && !dmarc) {
+      dmarc = dmarcMatch[1].toLowerCase();
+      const hfMatch = line.match(/\bheader\.from=([^\s;]+)/i);
+      if (hfMatch) dmarcHeaderFrom = hfMatch[1].toLowerCase();
+    }
+  }
+
+  return {
+    from_address: fromAddress || null,
+    is_raiffeisen_sender: fromAddress === "noreply@ebanking.raiffeisen.ch",
+    spf,
+    dkim,
+    dkim_domain: dkimDomain,
+    dmarc,
+    dmarc_header_from: dmarcHeaderFrom,
+    raw_auth_headers: authLines.slice(0, 4).map((l) => l.slice(0, 300)),
+  };
+}
+
 function htmlToPlainText(html: string): string {
   return html
     .replace(/<style[\s\S]*?<\/style>/gi, " ")
@@ -410,6 +471,7 @@ function parseRawRfc822Email(
 
   const { headerBlock } = splitHeaderAndBody(rawStr);
   const headers = parseHeaders(headerBlock);
+  const allHeaders = parseAllHeaders(headerBlock);
 
   const outPlain: string[] = [];
   const outHtml: string[] = [];
@@ -421,16 +483,18 @@ function parseRawRfc822Email(
   }
 
   const rawMsgId = (headers["message-id"] || "").replace(/[<>]/g, "").trim();
+  const decodedFrom = decodeRfc2047Header(headers["from"] || "");
 
   return {
     uid: meta.uid,
     folder: meta.folder,
     uidValidity: meta.uidValidity,
     messageId: rawMsgId,
-    from: decodeRfc2047Header(headers["from"] || ""),
+    from: decodedFrom,
     subject: decodeRfc2047Header(headers["subject"] || ""),
     dateStr: headers["date"] || "",
     plainText,
+    authVerification: extractMailAuthMeta(allHeaders, decodedFrom),
   };
 }
 
@@ -532,12 +596,14 @@ Deno.serve(async (req) => {
   }
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
+  const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY") || "";
   const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
   const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
   // Authentifizierungsprüfung:
   // 1. Cron-Aufruf mit x-cron-secret (wird über verify_bank_ingest_secret im Vault geprüft)
-  // 2. ODER Autorisierter Benutzer mit vermietung.manage
+  // 2. ODER Service-Role-Bearer-Token (strikter nicht-leerer Vergleich)
+  // 3. ODER Autorisierter Benutzer mit vermietung.manage via public.rbac_allows()
   const cronSecret = req.headers.get("x-cron-secret");
   let isAuthorized = false;
 
@@ -546,23 +612,41 @@ Deno.serve(async (req) => {
     if (validSecret === true) isAuthorized = true;
   }
 
-  if (!isAuthorized) {
-    const authHeader = req.headers.get("Authorization");
-    if (authHeader) {
-      const token = authHeader.replace("Bearer ", "");
-      const { data: userRes } = await supabase.auth.getUser(token);
-      if (userRes && userRes.user) {
-        const { data: hasPerm } = await supabase.rpc("user_has_permission", {
-          p_user_id: userRes.user.id,
-          p_permission: "vermietung.manage",
-        });
-        if (hasPerm === true) isAuthorized = true;
-      }
-    }
+  const authHeader = (req.headers.get("Authorization") || "").trim();
+  if (!isAuthorized && supabaseServiceKey && authHeader === `Bearer ${supabaseServiceKey}`) {
+    isAuthorized = true;
   }
 
-  if (!isAuthorized && req.headers.get("Authorization")?.includes(supabaseServiceKey)) {
-    isAuthorized = true;
+  if (!isAuthorized && authHeader) {
+    const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+    if (token && (!supabaseAnonKey || token !== supabaseAnonKey)) {
+      const { data: userRes } = await supabase.auth.getUser(token);
+      if (userRes?.user) {
+        if (supabaseAnonKey) {
+          const callerClient = createClient(supabaseUrl, supabaseAnonKey, {
+            global: { headers: { Authorization: `Bearer ${token}` } },
+            auth: { persistSession: false },
+          });
+          const { data: hasPerm } = await callerClient.rpc("rbac_allows", {
+            required_permissions: ["vermietung.manage"],
+          });
+          if (hasPerm === true) isAuthorized = true;
+        } else {
+          const { data: isDeact } = await supabase.rpc("is_deactivated_admin", { p_uid: userRes.user.id });
+          if (isDeact !== true) {
+            const { data: roles } = await supabase.from("user_roles").select("role").eq("user_id", userRes.user.id);
+            const roleList = (roles || []).map((r: any) => String(r.role || "").toLowerCase()).filter(Boolean);
+            if (roleList.includes("admin")) {
+              isAuthorized = true;
+            } else if (roleList.length > 0) {
+              const { data: perms } = await supabase.from("role_permissions").select("permission").in("role", roleList);
+              const permSet = new Set((perms || []).map((p: any) => String(p.permission || "")));
+              if (permSet.has("*") || permSet.has("vermietung.manage")) isAuthorized = true;
+            }
+          }
+        }
+      }
+    }
   }
 
   if (!isAuthorized) {
@@ -684,6 +768,7 @@ Deno.serve(async (req) => {
             rent_date: rentDate,
             result: "processing",
             raw_excerpt: excerpt,
+            auth_verification: msg.authVerification,
           })
           .select("id")
           .single();

@@ -4,6 +4,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.8";
 const IMMICH_API_URL = Deno.env.get("IMMICH_INTERNAL_URL") || "http://192.168.68.120:2283";
 let IMMICH_API_KEY = Deno.env.get("IMMICH_API_KEY") || "";
 const DEFAULT_ALBUM_ID = "6184f06d-be38-426b-8737-1bec29ab045e"; // Mitglieder-Uploads
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 Deno.serve(async (req: Request) => {
   // CORS Preflight
@@ -183,6 +184,12 @@ Deno.serve(async (req: Request) => {
 
     const memberName = (formData.get("memberName") as string) || userIdentifier;
     const requestedAlbumId = String(formData.get("albumId") || "").trim();
+    if (isGalleryManager && requestedAlbumId && !UUID_RE.test(requestedAlbumId)) {
+      return new Response(JSON.stringify({ error: "Ungültige UUID für albumId." }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" }
+      });
+    }
     const targetAlbumId = (isGalleryManager && requestedAlbumId) ? requestedAlbumId : DEFAULT_ALBUM_ID;
     const fileBytes = await file.arrayBuffer();
     const blob = new Blob([fileBytes], { type: file.type || "application/octet-stream" });

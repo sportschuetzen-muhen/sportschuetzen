@@ -835,13 +835,6 @@ async function submitGvManualRSVP() {
                 .eq('event_id', String(eventId))
                 .eq('lizenz', String(lizenz).trim());
             if (delErr) throw new Error(delErr.message);
-
-            await supa.from('poll_responses_log').insert({
-                event_id: String(eventId),
-                lizenz: String(lizenz).trim(),
-                action: 'reset_to_open',
-                zeitstempel: new Date().toISOString()
-            });
         } else {
             const isAttending = (statusVal === 'ja');
             const { error: upErr } = await supa.from('poll_responses').upsert({
@@ -854,17 +847,6 @@ async function submitGvManualRSVP() {
                 grund: grundVal
             }, { onConflict: 'event_id,lizenz' });
             if (upErr) throw new Error(upErr.message);
-
-            await supa.from('poll_responses_log').insert({
-                event_id: String(eventId),
-                lizenz: String(lizenz).trim(),
-                action: isAttending ? 'attending' : 'declined',
-                count: countVal,
-                essen: essenVal,
-                vegi: vegiVal,
-                grund: grundVal,
-                zeitstempel: new Date().toISOString()
-            });
         }
 
         // Lokalen State in window.currentGvData aktualisieren

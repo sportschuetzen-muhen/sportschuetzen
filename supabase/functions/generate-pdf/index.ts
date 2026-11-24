@@ -4559,7 +4559,16 @@ Deno.serve(async (req: Request) => {
       });
     }
   }
-  const curYear = payload.year ? String(payload.year) : new Date().getFullYear().toString();
+  const curYear = payload.year !== undefined && payload.year !== null && String(payload.year).trim() !== ""
+    ? String(payload.year).trim()
+    : new Date().getFullYear().toString();
+  if (!/^(19|20)\d{2}$/.test(curYear)) {
+    return new Response(JSON.stringify({ success: false, error: "Ungültige Jahresangabe (erwartet YYYY)." }), {
+      status: 400,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+  const SAFE_RECORD_ID_RE = /^[A-Za-z0-9._-]{1,80}$/;
 
   try {
     let pdfBytes: Uint8Array;
@@ -4572,8 +4581,14 @@ Deno.serve(async (req: Request) => {
     // FALL 1: RECHNUNGS-PDF GENERIEREN
     // --------------------------------------------------------------------------
     if (action === "generate-invoice" || action === "generateInvoicePDF") {
-      const invId = payload.invoiceId || "";
+      const invId = String(payload.invoiceId || "").trim();
       if (!invId) throw new Error("Rechnungs-ID (invoiceId) ist zwingend erforderlich.");
+      if (!SAFE_RECORD_ID_RE.test(invId) || invId.includes("..")) {
+        return new Response(JSON.stringify({ success: false, error: "Ungültiges Format für Rechnungs-ID." }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
       recordId = invId;
 
       // Daten aus DB nachladen falls unvollständig
@@ -4705,8 +4720,14 @@ Deno.serve(async (req: Request) => {
     // FALL 2: MIETVERTRAG GENERIEREN
     // --------------------------------------------------------------------------
     else if (action === "generate-contract" || action === "generateRentalContractPDF") {
-      const bookId = payload.bookingId || payload.invoiceId || "";
+      const bookId = String(payload.bookingId || payload.invoiceId || "").trim();
       if (!bookId) throw new Error("Mietvertrags- oder Buchungs-ID ist zwingend erforderlich.");
+      if (!SAFE_RECORD_ID_RE.test(bookId) || bookId.includes("..")) {
+        return new Response(JSON.stringify({ success: false, error: "Ungültiges Format für Buchungs-ID." }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
       recordId = bookId;
 
       // Buchung serverseitig prüfen (verhindert unbefugte Vertragsgenerierung, Re-Download & Betragsmanipulation durch anon)
@@ -4794,7 +4815,13 @@ Deno.serve(async (req: Request) => {
     // --------------------------------------------------------------------------
     else if (action === "compile-gv-dossier" || action === "compileGVDossier") {
       const year = Number(payload.year || curYear);
-      const campId = payload.campaignId || "";
+      const campId = String(payload.campaignId || "").trim();
+      if (campId && (!SAFE_RECORD_ID_RE.test(campId) || campId.includes(".."))) {
+        return new Response(JSON.stringify({ success: false, error: "Ungültiges Format für campaignId." }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
       const gvData = (payload as any).gvData || {};
       recordId = campId || `GV-DOSSIER-${year}`;
 
@@ -4836,7 +4863,13 @@ Deno.serve(async (req: Request) => {
     // FALL 5: FREIER VORSTANDSBRIEF (DIN 5008 FENSTER RECHTS)
     // --------------------------------------------------------------------------
     else if (action === "generate-letter" || action === "generateLetterPDF") {
-      const letId = payload.letterId || `BRIEF-${curYear}-${Date.now().toString().slice(-4)}`;
+      const letId = String(payload.letterId || `BRIEF-${curYear}-${Date.now().toString().slice(-4)}`).trim();
+      if (!SAFE_RECORD_ID_RE.test(letId) || letId.includes("..")) {
+        return new Response(JSON.stringify({ success: false, error: "Ungültiges Format für letterId." }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
       recordId = letId;
 
       const recipient = payload.recipient || {
@@ -4930,6 +4963,12 @@ Deno.serve(async (req: Request) => {
     // --------------------------------------------------------------------------
     // WORM-ARCHIVIERUNG (OR 957ff): Existierendes Archiv prüfen
     // --------------------------------------------------------------------------
+    if (recordId && (!SAFE_RECORD_ID_RE.test(recordId) || recordId.includes(".."))) {
+      return new Response(JSON.stringify({ success: false, error: "Ungültiges Format für recordId." }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
     const storageBucket = "operatives-storage";
     const archiveCategory = action.includes("contract") ? "contracts" : (action.includes("gv") ? "gv" : (action.includes("letter") ? "letters" : (action.includes("endschiessen") ? "endschiessen" : "invoices")));
     const archivePath = `archive/${curYear}/${archiveCategory}/${recordId || "doc"}.pdf`;

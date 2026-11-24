@@ -6,6 +6,8 @@ let IMMICH_API_KEY = Deno.env.get("IMMICH_API_KEY") || "";
 const WORKER_BASE = "https://sportschuetzen-website-worker.dan-hunziker73.workers.dev";
 const IMMICH_PUBLIC_HOST = "https://immich-muhen.danfamily.uk";
 const INBOX_ALBUM_ID = "6184f06d-be38-426b-8737-1bec29ab045e";
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (val: unknown): val is string => typeof val === "string" && UUID_RE.test(val.trim());
 
 // Supabase DB Zugriff via Service Role
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "http://api-gw:8000";
@@ -355,6 +357,20 @@ Deno.serve(async (req: Request) => {
       if (postAction === "curate_inbox") {
         const { selectedIds = [], targetAlbumId, unselectedIds = [], unselectedAction = 'keep', archiveAlbumId } = body;
 
+        if (!Array.isArray(selectedIds) || !Array.isArray(unselectedIds)) {
+          return new Response(JSON.stringify({ error: "selectedIds und unselectedIds müssen Arrays sein" }), {
+            status: 400,
+            headers: { ...corsHeaders, "Content-Type": "application/json" }
+          });
+        }
+        if ((targetAlbumId && !isUuid(targetAlbumId)) || (archiveAlbumId && !isUuid(archiveAlbumId)) ||
+            !selectedIds.every(isUuid) || !unselectedIds.every(isUuid)) {
+          return new Response(JSON.stringify({ error: "Ungültige UUID in albumId oder assetIds" }), {
+            status: 400,
+            headers: { ...corsHeaders, "Content-Type": "application/json" }
+          });
+        }
+
         let movedToTarget = 0;
         let movedToArchive = 0;
         let deletedCount = 0;
@@ -598,8 +614,8 @@ Deno.serve(async (req: Request) => {
       // B. ALBUM SYNCHRONISIEREN (SYNC)
       // -------------------------------------------------------
       const { albumId, websiteTitle, visibility, category } = body;
-      if (!albumId) {
-        return new Response(JSON.stringify({ error: "albumId erforderlich" }), {
+      if (!albumId || !isUuid(albumId)) {
+        return new Response(JSON.stringify({ error: "Gültige UUID für albumId erforderlich" }), {
           status: 400,
           headers: { ...corsHeaders, "Content-Type": "application/json" }
         });
@@ -624,6 +640,7 @@ Deno.serve(async (req: Request) => {
       const enrichedAssets = await Promise.all(
         rawAssets.map(async (basicAsset: any) => {
           try {
+            if (!isUuid(basicAsset?.id)) return basicAsset;
             const detailRes = await fetch(`${IMMICH_API_URL}/api/assets/${basicAsset.id}`, {
               headers: { "x-api-key": IMMICH_API_KEY }
             });

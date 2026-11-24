@@ -321,6 +321,27 @@ Deno.serve(async (req) => {
   // Deduplizieren
   recipients = Array.from(new Set(recipients));
 
+  const reqModuleRef = String(payload.moduleRef || payload.module || "allgemein").trim();
+  let isStandblattCcOnly = false;
+  if (
+    recipients.length === 0 &&
+    callerUser &&
+    !payload.to &&
+    !payload.systemMailKey &&
+    payload.ccSystemMailKey === "Info_Mail_Standblatt_Upload" &&
+    reqModuleRef === "jahresmeisterschaft"
+  ) {
+    try {
+      const { data: sysSbMails } = await supabase.rpc("get_system_mail_array", {
+        p_schluessel: "Info_Mail_Standblatt_Upload",
+      });
+      if (sysSbMails && Array.isArray(sysSbMails) && sysSbMails.length > 0) {
+        recipients = Array.from(new Set(sysSbMails.map((s: string) => String(s || "").trim()).filter(Boolean)));
+        isStandblattCcOnly = true;
+      }
+    } catch (_) {}
+  }
+
   if (recipients.length === 0) {
     return new Response(JSON.stringify({ success: false, error: "Keine gültigen Empfänger angegeben." }), {
       status: 400,
@@ -365,8 +386,6 @@ Deno.serve(async (req) => {
     : (payload.bcc ? payload.bcc.split(/[,;]/).map((s) => s.trim()).filter(Boolean) : []))
     .map(stripHeaderChars)
     .filter(Boolean);
-
-  const reqModuleRef = String(payload.moduleRef || payload.module || "allgemein").trim();
 
   // RBAC-Prüfung für authentifizierte Benutzer (SP-2026-002 / SEC-013 & SEC-014: gesperrte Admins blockiert, modulgenaue Rechte geladen)
   let isAuthorizedBoardManager = false;
@@ -433,7 +452,8 @@ Deno.serve(async (req) => {
       !payload.bcc &&
       hasNoAttachments;
 
-    // Standblatt-Upload: Empfänger muss leer oder eine verifizierte aktive/passive Mitglieder-E-Mail sein (kein offenes Relay!)
+    // Standblatt-Upload: Empfänger muss leer (nur Info_Mail_Standblatt_Upload) oder exakt die EIGENEN
+    // primary_email des angemeldeten Mitglieds sein (inkl. PIN-Login via pin_<pn>@..., kein horizontales Relay!)
     let isMemberStandblattFlow = false;
     if (
       Boolean(callerUser) &&
@@ -442,21 +462,65 @@ Deno.serve(async (req) => {
       !payload.cc &&
       bccList.length === 0 &&
       hasNoAttachments &&
-      recipients.length <= 1
+      (isStandblattCcOnly || recipients.length === 1)
     ) {
-      if (recipients.length === 0) {
+      if (isStandblattCcOnly) {
         isMemberStandblattFlow = true;
       } else {
         const targetEmail = recipients[0].trim().toLowerCase();
-        const { data: memberMatch } = await supabase
+        let ownEmail = "";
+        const { data: byUid } = await supabase
           .from("members")
-          .select("person_number")
-          .ilike("primary_email", targetEmail)
+          .select("primary_email")
+          .eq("auth_user_id", callerUser.id)
           .or("is_active.eq.true,is_passive.eq.true")
           .limit(1)
           .maybeSingle();
-        if (memberMatch) {
+        if (byUid?.primary_email) {
+          ownEmail = String(byUid.primary_email).trim().toLowerCase();
+        }
+        if (!ownEmail && callerUser.email) {
+          const pinMatch = String(callerUser.email).trim().match(/^pin_(\d+)@pin\.sportschuetzen-muhen\.local$/i);
+          if (pinMatch) {
+            const { data: byPn } = await supabase
+              .from("members")
+              .select("primary_email")
+              .eq("person_number", pinMatch[1])
+              .or("is_active.eq.true,is_passive.eq.true")
+              .limit(1)
+              .maybeSingle();
+            if (byPn?.primary_email) ownEmail = String(byPn.primary_email).trim().toLowerCase();
+          } else {
+            const { data: byMail } = await supabase
+              .from("members")
+              .select("primary_email")
+              .ilike("primary_email", String(callerUser.email).trim().toLowerCase())
+              .or("is_active.eq.true,is_passive.eq.true")
+              .limit(1)
+              .maybeSingle();
+            if (byMail?.primary_email) ownEmail = String(byMail.primary_email).trim().toLowerCase();
+          }
+        }
+        if (ownEmail && ownEmail === targetEmail) {
           isMemberStandblattFlow = true;
+        }
+      }
+
+      if (isMemberStandblattFlow) {
+        const { data: withinLimit } = await supabase.rpc("check_auth_rate_limit", {
+          p_action: "standblatt_mail",
+          p_identifier: String(callerUser.id),
+          p_max_attempts: 10,
+          p_window_minutes: 60,
+        });
+        if (withinLimit === false) {
+          return new Response(
+            JSON.stringify({
+              success: false,
+              error: "Zu viele Standblatt-E-Mails in kurzer Zeit. Bitte warte kurz.",
+            }),
+            { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
         }
       }
     }
