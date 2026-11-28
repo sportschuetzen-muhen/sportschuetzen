@@ -316,22 +316,56 @@ function loadTeilnehmer() {
 let _knownCompetitions = [];
 let _knownShooters = [];
 
-function getUploadAuthHeaders(extra = {}) {
-    let bearerToken = null;
+function readStoredUploadAccessToken() {
     try {
         const raw = localStorage.getItem('sb-supabase-muhen-auth-token');
         if (raw) {
             const parsed = JSON.parse(raw);
             const tok = parsed?.access_token || parsed?.currentSession?.access_token;
             const exp = parsed?.expires_at || parsed?.currentSession?.expires_at;
-            if (tok && (!exp || (exp * 1000) > Date.now())) {
-                bearerToken = tok;
+            if (tok && (!exp || (exp * 1000) > (Date.now() + 30000))) {
+                return tok;
             }
         }
     } catch (_) {}
+    return null;
+}
+
+async function getFreshUploadAccessToken() {
+    const storedToken = readStoredUploadAccessToken();
+    if (storedToken) return storedToken;
+
+    try {
+        if (window.parent && window.parent !== window) {
+            if (typeof window.parent.getAppSupabase === 'function') {
+                const supa = window.parent.getAppSupabase();
+                if (supa?.auth?.getSession) {
+                    const { data: sessionData } = await supa.auth.getSession();
+                    const refreshedTok = sessionData?.session?.access_token || null;
+                    if (refreshedTok) return refreshedTok;
+                }
+            }
+            if (typeof window.parent._supabaseAccessToken === 'string' && window.parent._supabaseAccessToken.trim()) {
+                return window.parent._supabaseAccessToken.trim();
+            }
+        }
+    } catch (_) {}
+
+    return null;
+}
+
+function getUploadAuthHeaders(extra = {}, bearerToken = null) {
+    const token = bearerToken || readStoredUploadAccessToken() || SUPABASE_ANON_KEY;
     return {
         "apikey": SUPABASE_ANON_KEY,
-        "Authorization": `Bearer ${bearerToken || SUPABASE_ANON_KEY}`,
+        "Authorization": `Bearer ${token}`,
+        ...extra
+    };
+}
+
+function getWorkerAuthHeaders(accessToken, extra = {}) {
+    return {
+        "Authorization": `Bearer ${accessToken}`,
         ...extra
     };
 }
@@ -987,10 +1021,18 @@ async function processImageStandblatt(base64Data, user) {
     let isMismatchImg = false;
 
     try {
+        const accessToken = await getFreshUploadAccessToken();
+        if (!accessToken) {
+            clearTimeout(timeoutId);
+            if (progress) progress.cancel();
+            showAiStatus("⚠️ Deine Sitzung ist abgelaufen. Bitte öffne die Startseite (Haus-Icon) und melde dich kurz neu an, damit die KI-Vorprüfung und der Upload funktionieren.", "warning");
+            return;
+        }
+
         const ocrUrl = WORKER_OCR_URL.replace('action=ocr', 'action=ocr_standblatt');
         const res = await fetch(ocrUrl, {
             method: "POST",
-            headers: getUploadAuthHeaders({ "Content-Type": "application/json" }),
+            headers: getWorkerAuthHeaders(accessToken, { "Content-Type": "application/json" }),
             signal: abortController.signal,
             body: JSON.stringify({
                 image: base64Data,
@@ -1008,7 +1050,13 @@ async function processImageStandblatt(base64Data, user) {
         clearTimeout(timeoutId);
 
         if (!res.ok) {
-            throw new Error(`Server antwortete mit Status ${res.status}`);
+            const errData = await res.json().catch(() => ({}));
+            if (res.status === 401) {
+                if (progress) progress.cancel();
+                showAiStatus("⚠️ Deine Sitzung ist abgelaufen. Bitte öffne die Startseite (Haus-Icon) und melde dich kurz neu an, damit die KI-Vorprüfung und der Upload funktionieren.", "warning");
+                return;
+            }
+            throw new Error(errData?.error || `Server antwortete mit Status ${res.status}`);
         }
 
         const data = await res.json();
@@ -1306,10 +1354,15 @@ document.getElementById("uploadForm").onsubmit = async (e) => {
             return;
         }
 
+        const accessToken = await getFreshUploadAccessToken();
+        if (!accessToken) {
+            throw new Error("Deine Sitzung ist abgelaufen. Bitte öffne die Startseite (Haus-Icon) und melde dich kurz neu an.");
+        }
+
         // 1. Upload an Worker übermitteln (Cloudflare R2 Speicher, authentifiziert via Supabase JWT)
         const res = await fetch(`${WORKER_UPLOAD_URL}?action=upload_standblatt`, {
             method: "POST",
-            headers: getUploadAuthHeaders({ "Content-Type": "application/json" }),
+            headers: getWorkerAuthHeaders(accessToken, { "Content-Type": "application/json" }),
             body: JSON.stringify({
                 action: "upload_standblatt",
                 anlass: anlass || "Auswärtiges Schiessen",
@@ -1323,7 +1376,13 @@ document.getElementById("uploadForm").onsubmit = async (e) => {
         });
 
         if (!res.ok) {
-            throw new Error("Fehler beim Übermitteln an den Speicher.");
+            const errData = await res.json().catch(() => null);
+            throw new Error(
+                errData?.error ||
+                (res.status === 401
+                    ? "Deine Sitzung ist abgelaufen. Bitte melde dich auf der Startseite kurz neu an."
+                    : "Fehler beim Übermitteln an den Speicher.")
+            );
         }
 
         let fileName = null;
@@ -1359,9 +1418,9 @@ document.getElementById("uploadForm").onsubmit = async (e) => {
         const logId = `sb_${shooterToSubmit.lizenz || shooterToSubmit.id}_${Date.now()}`;
 
         // 2. Supabase Audit-Log & Inbox (in contest_ocr_logs protokollieren mit Status 'pending' & ocr_analysis)
-        await fetch(`${SUPABASE_REST_URL}/contest_ocr_logs`, {
+        const logRes = await fetch(`${SUPABASE_REST_URL}/contest_ocr_logs`, {
             method: "POST",
-            headers: getUploadAuthHeaders({ "Content-Type": "application/json" }),
+            headers: getUploadAuthHeaders({ "Content-Type": "application/json" }, accessToken),
             body: JSON.stringify({
                 id: logId,
                 contest_type: "standblatt",
@@ -1390,6 +1449,10 @@ document.getElementById("uploadForm").onsubmit = async (e) => {
                 created_by: String(user.lizenz || user.id)
             })
         });
+
+        if (!logRes.ok) {
+            throw new Error("Das Standblatt konnte nicht in der Datenbank protokolliert werden. Bitte versuche es erneut.");
+        }
 
         // 3. E-Mail-Bestätigung an Schützen & Kopie an System-Mails (Info_Mail_Standblatt_Upload)
         try {
@@ -1443,7 +1506,7 @@ document.getElementById("uploadForm").onsubmit = async (e) => {
             let tplBody = '';
             try {
                 const tplRes = await fetch(`${SUPABASE_REST_URL}/document_templates?code=eq.jm_standblatt_eingereicht&select=mail_subject,mail_body`, {
-                    headers: getUploadAuthHeaders()
+                    headers: getUploadAuthHeaders({}, accessToken)
                 });
                 if (tplRes.ok) {
                     const tplData = await tplRes.json();
@@ -1497,7 +1560,7 @@ document.getElementById("uploadForm").onsubmit = async (e) => {
 
             await fetch("https://supabase-muhen.danfamily.uk/functions/v1/send-email", {
                 method: "POST",
-                headers: getUploadAuthHeaders({ "Content-Type": "application/json" }),
+                headers: getUploadAuthHeaders({ "Content-Type": "application/json" }, accessToken),
                 body: JSON.stringify({
                     to: shooterEmail || undefined,
                     ccSystemMailKey: "Info_Mail_Standblatt_Upload",
