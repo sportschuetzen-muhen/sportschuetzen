@@ -3310,7 +3310,7 @@
                     sentCount++;
                 } catch (sendErr) {
                     failCount++;
-                    console.warn(`Fehler beim Senden an ${m.primary_email}:`, sendErr);
+                    console.warn(`Fehler beim Senden an Mitglied #${m.person_number || '?'}:`, sendErr?.message || sendErr);
                 }
             }
 

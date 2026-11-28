@@ -495,22 +495,46 @@ async function sendRentalWorkflowEmail(action, d, settings) {
     'club_email': clubEmail
   };
 
-  let renderedSubject = tpl.mail_subject;
-  let renderedBody = tpl.mail_body;
+  const esc = typeof escapeHtml === 'function' ? escapeHtml : (v) => String(v ?? '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  const sanitizeHref = (u) => {
+    const trimmed = String(u ?? '').trim();
+    if (!trimmed) return '';
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol === 'https:' ? esc(parsed.toString()) : '';
+    } catch (_) {
+      return '';
+    }
+  };
+  const isHtmlTemplate = /<[a-z][\s\S]*>/i.test(tpl.mail_body || '');
+
+  let renderedSubject = String(tpl.mail_subject || '');
+  let renderedBody = String(tpl.mail_body || '');
 
   Object.entries(placeholderMap).forEach(([k, v]) => {
     const rx = new RegExp(`\\{{1,2}${k}\\}{1,2}`, 'gi');
-    renderedSubject = renderedSubject.replace(rx, v);
-    renderedBody = renderedBody.replace(rx, v);
+    const rawVal = v === undefined || v === null ? '' : String(v);
+    renderedSubject = renderedSubject.replace(rx, () => rawVal);
+    if (isHtmlTemplate) {
+      let safeVal = k.toLowerCase().endsWith('_url') ? sanitizeHref(rawVal) : esc(rawVal);
+      if (k.toLowerCase() === 'bemerkung' || k.toLowerCase() === 'bank_hinweis') {
+        safeVal = safeVal.replace(/\r?\n/g, '<br>');
+      }
+      renderedBody = renderedBody.replace(rx, () => safeVal);
+    } else {
+      renderedBody = renderedBody.replace(rx, () => rawVal);
+    }
   });
+  renderedSubject = renderedSubject.replace(/[\r\n]+/g, ' ').trim();
 
-  // Body in HTML-Inhalt umwandeln: Falls bereits HTML vorhanden (aus ClubWysiwyg), direkt verwenden; sonst Absätze bilden
+  // Body in HTML-Inhalt umwandeln: Falls HTML-Vorlage, direkt verwenden; sonst Absätze einmalig escapen
   let bodyContentHtml = '';
-  if (/<[a-z][\s\S]*>/i.test(renderedBody)) {
+  if (isHtmlTemplate) {
     bodyContentHtml = renderedBody;
   } else {
-    bodyContentHtml = renderedBody.split(/\n\s*\n/).map(p => 
-      `<p style="margin:0 0 12px 0; line-height: 1.55;">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`
+    bodyContentHtml = renderedBody.split(/\n\s*\n/).map(p =>
+      `<p style="margin:0 0 12px 0; line-height: 1.55;">${esc(p).replace(/\r?\n/g, '<br>')}</p>`
     ).join('');
   }
 

@@ -495,10 +495,19 @@ function nav(id, title, btn) {
     } else {
         const targetIframe = targetPage ? targetPage.querySelector('iframe') : null;
         if (targetIframe) {
-            if (!targetIframe.getAttribute('src') && targetIframe.dataset.src) {
+            const rawSrc = targetIframe.getAttribute('src');
+            if (!rawSrc && targetIframe.dataset.src) {
                 targetIframe.src = targetIframe.dataset.src;
-            } else if (targetIframe.contentWindow) {
-                targetIframe.contentWindow.postMessage({ type: 'app:resume', source: 'nav' }, '*');
+            } else if (rawSrc && targetIframe.contentWindow) {
+                try {
+                    const targetOrigin = new URL(rawSrc, window.location.href).origin;
+                    const originTrusted = typeof window.isTrustedAppOrigin === 'function'
+                        ? window.isTrustedAppOrigin(targetOrigin)
+                        : (targetOrigin === window.location.origin && targetOrigin !== 'null');
+                    if (targetOrigin === window.location.origin && originTrusted) {
+                        targetIframe.contentWindow.postMessage({ type: 'app:resume', source: 'nav' }, targetOrigin);
+                    }
+                } catch (_) {}
             }
         }
     }
@@ -1503,7 +1512,7 @@ async function initLogin() {
             const { data: sessionData, error: sessErr } = await supa.auth.getSession();
             if (!sessErr && sessionData && sessionData.session && sessionData.session.user) {
                 window._supabaseAccessToken = sessionData.session.access_token || null;
-                console.log("✅ Aktive Supabase SSO-Session erkannt:", sessionData.session.user.email);
+                console.log("✅ Aktive Supabase SSO-Session erkannt.");
                 
                 let authedUser = null;
                 try {
@@ -2439,7 +2448,7 @@ function syncOneSignal(user) {
                 // Nur einloggen wenn nicht bereits diese ID gesetzt ist
                 if (OneSignal.User.externalId !== pid) {
                     await OneSignal.login(pid);
-                    console.log("OneSignal: Identität synchronisiert für PID", pid);
+                    console.log("OneSignal: Identität synchronisiert.");
                 }
 
                 // Die 6 kostenlosen Tags (Vorname, Nachname, Name, Lizenz, Personenkreis, Vorstand)

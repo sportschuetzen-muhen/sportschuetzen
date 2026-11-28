@@ -297,8 +297,24 @@
         if (document.visibilityState === "visible") loadAllData();
     });
 
+    function isTrustedAppOrigin(origin) {
+        if (!origin || origin === "null") return false;
+        if ([
+            "https://sportschuetzen-muhen.ch",
+            "https://www.sportschuetzen-muhen.ch",
+            "https://sps-b55.pages.dev",
+            "https://sportschuetzen-muhen.github.io"
+        ].includes(origin)) return true;
+        if (/^https:\/\/[a-z0-9-]+\.sps-b55\.pages\.dev$/i.test(origin)) return true;
+        if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/i.test(origin)) return true;
+        return false;
+    }
+
     window.addEventListener("message", e => {
-        if (e.data && e.data.type === "app:resume") loadAllData();
+        if (!e.origin || e.origin === "null") return;
+        if (e.origin !== window.location.origin || !isTrustedAppOrigin(e.origin)) return;
+        if (e.source !== window.parent) return;
+        if (e.data && typeof e.data === "object" && e.data.type === "app:resume") loadAllData();
     });
 
     if (document.readyState === "loading") {

@@ -2601,6 +2601,7 @@ window.bhPrintJournalBeleg = function(entriesOrIds, customTitle, recipientData) 
     window.bhAlert('Popup blockiert', 'Der Popup-Blocker ist aktiv. Bitte erlaube Popups für diese Seite, um den Beleg zu drucken.', 'warning');
     return;
   }
+  printWindow.opener = null;
 
   printWindow.document.write(`
     <!DOCTYPE html>
@@ -4889,12 +4890,30 @@ window.bhExportKontoauszugCsv = function(kontoCode) {
       dateSuffix: false
     });
   } else {
+    const safeCsvCell = (val) => {
+      if (window.UIExportKit && typeof window.UIExportKit._sanitizeCellValue === 'function') {
+        return String(window.UIExportKit._sanitizeCellValue(String(val ?? '')));
+      }
+      const s = String(val ?? '');
+      const t = s.trim();
+      if (/^[-–—]$/.test(t) || /^[+-]?\d+(?:['\u2019]?\d{3})*(?:[.,]\d+)?$/.test(t) || (/^\+\d[\d\s()./-]{5,}$/.test(t) && !/[=;|!,*]/.test(t))) {
+        return s;
+      }
+      return /^[\s\t\r\n]*[=+\-@\t\r]/.test(s) ? "'" + s : s;
+    };
     let csv = `Konto: ${acc.konto} - ${acc.bezeichnung} (${cat.main}) - Jahr: ${window._bhYear}\n`;
     csv += `ID;Datum;Beleg-Nr;Beschreibung;Gegenkonto;Gegenkonto-Name;Soll;Haben;Saldo\n`;
     csvRows.forEach(r => {
-      const descClean = String(r.beschreibung || '').replace(/;/g, ',').replace(/"/g, '""');
-      const gNameClean = String(r.gegenkonto_name || '').replace(/;/g, ',').replace(/"/g, '""');
-      csv += `${r.id};${r.datum};${r.beleg_nr};"${descClean}";${r.gegenkonto};"${gNameClean}";${r.soll};${r.haben};${r.saldo}\n`;
+      const idClean = safeCsvCell(r.id);
+      const dateClean = safeCsvCell(r.datum);
+      const belegClean = safeCsvCell(r.beleg_nr);
+      const descClean = safeCsvCell(r.beschreibung).replace(/;/g, ',').replace(/"/g, '""');
+      const gegenClean = safeCsvCell(r.gegenkonto);
+      const gNameClean = safeCsvCell(r.gegenkonto_name).replace(/;/g, ',').replace(/"/g, '""');
+      const sollClean = safeCsvCell(r.soll);
+      const habenClean = safeCsvCell(r.haben);
+      const saldoClean = safeCsvCell(r.saldo);
+      csv += `${idClean};${dateClean};${belegClean};"${descClean}";${gegenClean};"${gNameClean}";${sollClean};${habenClean};${saldoClean}\n`;
     });
     const blob = new Blob(["\uFEFF" + csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);

@@ -380,7 +380,7 @@ window.jbOpenInvoicePdfSafe = async function(url, ev) {
     ? await window.resolvePrivateStorageUrl(url, 3600)
     : url;
   const sep = resolvedUrl.includes('?') ? '&' : '?';
-  window.open(`${resolvedUrl}${sep}t=${Date.now()}`, '_blank');
+  window.open(`${resolvedUrl}${sep}t=${Date.now()}`, '_blank', 'noopener,noreferrer');
 };
 
 function jbEnsureOverviewModals() {

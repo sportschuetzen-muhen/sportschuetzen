@@ -9,7 +9,7 @@ window.userRole = localStorage.getItem('portal_role') || (window.currentRoles[0]
 window.currentRole = window.userRole; 
 window.csrfToken = null;
 
-console.log("🔐 Auth-State geladen:", { user: window.currentUser, roles: window.currentRoles });
+console.log("🔐 Auth-State geladen:", { authenticated: Boolean(window.currentUser), rolesCount: window.currentRoles.length });
 
 // Worker-Version abfragen und zur Diagnose im Entwicklerfenster loggen
 (async function checkWorkerVersion() {
@@ -127,7 +127,7 @@ async function apiFetch(module, paramsOrObj, options) {
         url = WORKER_URL + "?module=" + module + (qs ? "&" + qs : "");
     }
 
-    console.log('📡 apiFetch:', method, url);
+    console.log('📡 apiFetch:', method, module, action || '');
     return fetch(url, fetchOptions);
 }
 
@@ -256,7 +256,7 @@ async function applyAuthenticatedUser(authUser, loginIdentifier, profData, resol
 
         if (!hasBoardRole && !hasActiveAdminProfile) {
             _lastUnlockedAuthUid = null;
-            console.warn("⛔ ZUGRIFF VERWEIGERT: Benutzer ist reguläres Vereinsmitglied ohne Vorstandsfunktion.", { email: targetEmail, roles });
+            console.warn("⛔ ZUGRIFF VERWEIGERT: Benutzer ist reguläres Vereinsmitglied ohne Vorstandsfunktion.");
             
             // Vorstands-Storage bereinigen
             localStorage.removeItem('portal_user');
@@ -952,7 +952,7 @@ async function doLogin() {
             throw new Error("Supabase Auth-Dienst ist momentan nicht erreichbar.");
         }
 
-        console.log("🔐 Starte Supabase Auth-Check für:", u);
+        console.log("🔐 Starte Supabase Auth-Check...");
         let targetEmail = u.includes('@') ? u : null;
         let resolvedData = null;
 
@@ -962,7 +962,7 @@ async function doLogin() {
             if (!rpcErr && res && res.success && res.email) {
                 targetEmail = res.email;
                 resolvedData = res;
-                console.log("✅ Identifikator aufgelöst zu Auth-E-Mail:", targetEmail);
+                console.log("✅ Identifikator erfolgreich aufgelöst.");
             }
         } catch (rpcEx) {
             console.warn("⚠️ Identifier RPC fehlgeschlagen, versuche Direktanmeldung:", rpcEx.message);
@@ -992,7 +992,7 @@ async function doLogin() {
         });
 
         if (!authErr && authData && authData.user) {
-            console.log("✅ Supabase Auth erfolgreich:", authData.user.email);
+            console.log("✅ Supabase Auth erfolgreich.");
             const unlocked = await applyAuthenticatedUser(authData.user, u, null, resolvedData);
             if (unlocked) {
                 showSuccess('Willkommen, ' + window.currentUser + '! (Supabase Auth)');
@@ -1122,7 +1122,7 @@ async function doLogout() {
                     console.log("🔑 PASSWORD_RECOVERY Event ausgelöst!");
                     setTimeout(() => openRecoveryPasswordModal(), 0);
                 } else if (event === 'SIGNED_IN' && session && session.user) {
-                    console.log("✨ Anmeldung via Auth Event:", session.user.email);
+                    console.log("✨ Anmeldung via Auth Event.");
                     const signedInUser = session.user;
                     setTimeout(() => {
                         if (isLoggingIn) return;
@@ -1147,7 +1147,7 @@ async function doLogout() {
                 const user = data.session.user;
                 const appScreen = document.getElementById('app-screen');
                 if (!isLoggingIn && !(_lastUnlockedAuthUid === user.id && appScreen && !appScreen.classList.contains('d-none'))) {
-                    console.log("🔄 Supabase Session wiederhergestellt für:", user.email);
+                    console.log("🔄 Supabase Session wiederhergestellt.");
                     await applyAuthenticatedUser(user, localStorage.getItem('portal_login_id') || user.email);
                 }
             }

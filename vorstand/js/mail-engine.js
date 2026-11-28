@@ -64,7 +64,8 @@
         };
 
         const targetUrl = `${SUPABASE_URL}/functions/v1/${FUNCTION_NAME}`;
-        console.log(`📤 [Mail-Engine] Sende Mail via Supabase Edge Function an:`, options.to);
+        const recipientCount = Array.isArray(options.to) ? options.to.length : (options.to ? 1 : 0);
+        console.log(`📤 [Mail-Engine] Sende Mail via Supabase Edge Function (Empfänger: ${recipientCount}, Modul: ${options.module || 'allgemein'}).`);
 
         try {
             const resp = await fetch(targetUrl, {

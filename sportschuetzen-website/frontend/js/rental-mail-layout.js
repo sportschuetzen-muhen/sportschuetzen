@@ -218,20 +218,39 @@ ${cardHtml}
       ...placeholderMap
     };
 
-    let subject = tpl.mail_subject;
-    let body = tpl.mail_body;
+    const isHtmlTemplate = /<[a-z][\s\S]*>/i.test(tpl.mail_body || '');
+    const sanitizeUrlAttr = (u) => {
+      const trimmed = String(u ?? '').trim();
+      if (!trimmed) return '';
+      try {
+        const parsed = new URL(trimmed);
+        return parsed.protocol === 'https:' ? escHtml(parsed.toString()) : '';
+      } catch (_) {
+        return '';
+      }
+    };
+
+    let subject = String(tpl.mail_subject || '');
+    let body = String(tpl.mail_body || '');
     Object.entries(mergedMap).forEach(([k, v]) => {
       const rx = new RegExp(`\\{{1,2}${k}\\}{1,2}`, 'gi');
       const rawVal = v == null ? '' : String(v);
       subject = subject.replace(rx, () => rawVal);
-      // URLs nicht HTML-escapen, Textwerte im Body sauber escapen
-      const safeBodyVal = k.endsWith('_url') ? rawVal : escHtml(rawVal);
-      body = body.replace(rx, () => safeBodyVal);
+      if (isHtmlTemplate) {
+        let safeBodyVal = k.toLowerCase().endsWith('_url') ? sanitizeUrlAttr(rawVal) : escHtml(rawVal);
+        if (k.toLowerCase() === 'bemerkung' || k.toLowerCase() === 'bank_hinweis') {
+          safeBodyVal = safeBodyVal.replace(/\r?\n/g, '<br>');
+        }
+        body = body.replace(rx, () => safeBodyVal);
+      } else {
+        body = body.replace(rx, () => rawVal);
+      }
     });
+    subject = subject.replace(/[\r\n]+/g, ' ').trim();
 
-    const bodyHtml = /<[a-z][\s\S]*>/i.test(body)
+    const bodyHtml = isHtmlTemplate
       ? body
-      : body.split(/\n\s*\n/).map(p => `<p>${escHtml(p).replace(/\n/g, '<br>')}</p>`).join('');
+      : body.split(/\n\s*\n/).map(p => `<p>${escHtml(p).replace(/\r?\n/g, '<br>')}</p>`).join('');
 
     const cfg = RENTAL_BANNER_CONFIG[tplCode] || { color: '#0f3c5c', title: subject };
     const html = buildRentalEmailHtml(subject, cfg.color, bodyHtml, s, { bannerTitle: cfg.title || subject });

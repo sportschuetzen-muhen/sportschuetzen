@@ -1535,7 +1535,10 @@ function openPdfBase64(base64Str) {
         const byteArray = new Uint8Array(byteNumbers);
         const blob = new Blob([byteArray], {type: 'application/pdf'});
         const fileURL = URL.createObjectURL(blob);
-        window.open(fileURL, '_blank');
+        window.open(fileURL, '_blank', 'noopener,noreferrer');
+        setTimeout(() => {
+            try { URL.revokeObjectURL(fileURL); } catch (_) {}
+        }, 60000);
     } catch (err) {
         console.error("❌ openPdfBase64 Fehler beim Dekodieren:", err);
     }

@@ -2456,6 +2456,13 @@ window.bhPrintGVReport = function() {
   }
   
   const printWindow = window.open('', '_blank');
+  if (!printWindow) {
+    if (window.UIConfirmKit) {
+      window.UIConfirmKit.alert({ title: 'Popup blockiert', message: 'Das Druckfenster konnte nicht geöffnet werden. Bitte erlaube Popups für diese Seite.', type: 'warning' });
+    }
+    return;
+  }
+  printWindow.opener = null;
   printWindow.document.write(`
     <html>
       <head>

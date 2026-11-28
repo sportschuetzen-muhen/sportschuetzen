@@ -68,13 +68,29 @@ export async function loadMailTemplate(supabase: Supa, code: string): Promise<Ro
   return data;
 }
 
-function escapeHtml(str: string): string {
+export function escapeHtml(str: string): string {
   return String(str ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+function sanitizeMailHeader(str: string): string {
+  return String(str ?? "").replace(/[\r\n]+/g, " ").trim();
+}
+
+function sanitizeMailUrl(rawUrl: string): string {
+  const trimmed = String(rawUrl ?? "").trim();
+  if (!trimmed) return "";
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return "";
+    return escapeHtml(parsed.toString());
+  } catch (_) {
+    return "";
+  }
 }
 
 function formatDateCH(iso?: string | null): string {
@@ -141,11 +157,29 @@ export function buildRentalPlaceholders(d: Row | null, s: Record<string, string>
   return { ...map, ...extra };
 }
 
-export function applyPlaceholders(text: string, map: Record<string, string>): string {
+export function applyPlaceholders(
+  text: string,
+  map: Record<string, string>,
+  options: { mode?: "text" | "html"; multilineKeys?: Set<string> } = {},
+): string {
+  const mode = options.mode || "text";
+  const multilineKeys = options.multilineKeys || new Set<string>();
   let out = text || "";
   for (const [k, v] of Object.entries(map)) {
     const rx = new RegExp(`\\{{1,2}${k}\\}{1,2}`, "gi");
-    out = out.replace(rx, () => v ?? "");
+    const rawVal = v ?? "";
+    let replacement = rawVal;
+    if (mode === "html") {
+      if (k.toLowerCase().endsWith("_url")) {
+        replacement = sanitizeMailUrl(rawVal);
+      } else {
+        replacement = escapeHtml(rawVal);
+        if (multilineKeys.has(k.toLowerCase())) {
+          replacement = replacement.replace(/\r?\n/g, "<br>");
+        }
+      }
+    }
+    out = out.replace(rx, () => replacement);
   }
   return out;
 }
@@ -326,13 +360,16 @@ export async function renderRentalMail(
     );
   }
   const map = buildRentalPlaceholders(rental, settings, extra);
-  const subject = applyPlaceholders(tpl.mail_subject, map);
-  const body = applyPlaceholders(tpl.mail_body, map);
-  const bodyHtml = /<[a-z][\s\S]*>/i.test(body)
-    ? body
-    : body
+  const isHtmlTemplate = /<[a-z][\s\S]*>/i.test(tpl.mail_body || "");
+  const subject = sanitizeMailHeader(applyPlaceholders(tpl.mail_subject, map, { mode: "text" }));
+  const bodyHtml = isHtmlTemplate
+    ? applyPlaceholders(tpl.mail_body, map, {
+        mode: "html",
+        multilineKeys: new Set(["bemerkung", "bank_hinweis"]),
+      })
+    : applyPlaceholders(tpl.mail_body, map, { mode: "text" })
         .split(/\n\s*\n/)
-        .map((p) => `<p>${escapeHtml(p).replace(/\n/g, "<br>")}</p>`)
+        .map((p) => `<p>${escapeHtml(p).replace(/\r?\n/g, "<br>")}</p>`)
         .join("");
   const html = buildRentalEmailHtml(
     subject,

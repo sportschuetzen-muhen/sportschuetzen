@@ -628,7 +628,7 @@ Deno.serve(async (req) => {
       return hasAny(["jahresmeisterschaft.view", "jahresmeisterschaft.manage", "resultate.view", "resultate.manage"]);
     }
     if (bucketName === "vereins-dokumente") {
-      return true;
+      return hasAny(["archiv.view", "archiv.manage", "dokumente.view", "dokumente.manage"]);
     }
     return false;
   };

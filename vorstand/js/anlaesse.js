@@ -1314,6 +1314,7 @@ window.AnlaesseModule = (function () {
             alert('Popup-Blocker verhindert das Druckfenster. Bitte Popups erlauben.');
             return;
         }
+        printWin.opener = null;
 
         const distinctAreas = Array.from(new Set(state.shifts.map(s => s.area))).filter(Boolean);
 

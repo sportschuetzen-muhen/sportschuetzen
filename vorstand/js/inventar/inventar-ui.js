@@ -1465,6 +1465,7 @@ window.printInventarBestand = function(scope = 'current') {
         invAlert('Popup blockiert', 'Popup-Fenster wurde vom Browser blockiert. Bitte erlaube Popups für diese Seite.', 'warning');
         return;
     }
+    printWin.opener = null;
 
     printWin.document.write(`
         <!DOCTYPE html>

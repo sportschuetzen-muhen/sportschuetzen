@@ -2548,6 +2548,28 @@
   // 12. ZENTRALER SHEETJS EXPORT-SERVICE (UIExportKit)
   // ===========================================================================
   const UIExportKit = {
+    _sanitizeCellValue(val) {
+      if (typeof val !== 'string' || val.length === 0) return val;
+      const trimmed = val.trim();
+      if (/^[-–—]$/.test(trimmed)) return val;
+      if (/^[+-]?\d+(?:['\u2019]?\d{3})*(?:[.,]\d+)?$/.test(trimmed)) return val;
+      if (/^\+\d[\d\s()./-]{5,}$/.test(trimmed) && !/[=;|!,*]/.test(trimmed)) return val;
+      if (/^[\s\t\r\n]*[=+\-@\t\r]/.test(val)) {
+        return "'" + val;
+      }
+      return val;
+    },
+
+    _sanitizeRowObj(row) {
+      if (!row || typeof row !== 'object') return row;
+      const out = {};
+      Object.keys(row).forEach(k => {
+        const v = row[k];
+        out[k] = (v !== undefined && v !== null) ? this._sanitizeCellValue(v) : '';
+      });
+      return out;
+    },
+
     /**
      * Exportiert eine gerenderte HTML-Tabelle direkt in eine Excel-Datei (.xlsx).
      * Beachtet TableKit-Ausblendungen (.tk-col-hidden) und filtert UI-Artefakte heraus.
@@ -2645,7 +2667,7 @@
             if (!isNaN(rawNum)) val = rawNum;
           }
 
-          rowData.push(val);
+          rowData.push(this._sanitizeCellValue(val));
         });
 
         aoa.push(rowData);
@@ -2701,16 +2723,16 @@
       let ws;
       if (options.headers && typeof options.headers === 'object') {
         const keys = Object.keys(options.headers);
-        const headerLabels = Object.values(options.headers);
+        const headerLabels = Object.values(options.headers).map(h => this._sanitizeCellValue(h));
         const aoa = [headerLabels];
 
         dataArray.forEach(row => {
-          const r = keys.map(k => (row[k] !== undefined && row[k] !== null) ? row[k] : '');
+          const r = keys.map(k => (row[k] !== undefined && row[k] !== null) ? this._sanitizeCellValue(row[k]) : '');
           aoa.push(r);
         });
         ws = XLSX.utils.aoa_to_sheet(aoa);
       } else {
-        ws = XLSX.utils.json_to_sheet(dataArray);
+        ws = XLSX.utils.json_to_sheet(dataArray.map(r => this._sanitizeRowObj(r)));
       }
 
       if (Array.isArray(options.columnWidths)) {
@@ -2749,14 +2771,14 @@
       let ws;
       if (options.headers && typeof options.headers === 'object') {
         const keys = Object.keys(options.headers);
-        const headerLabels = Object.values(options.headers);
+        const headerLabels = Object.values(options.headers).map(h => this._sanitizeCellValue(h));
         const aoa = [headerLabels];
         dataArray.forEach(row => {
-          aoa.push(keys.map(k => (row[k] !== undefined && row[k] !== null) ? row[k] : ''));
+          aoa.push(keys.map(k => (row[k] !== undefined && row[k] !== null) ? this._sanitizeCellValue(row[k]) : ''));
         });
         ws = XLSX.utils.aoa_to_sheet(aoa);
       } else {
-        ws = XLSX.utils.json_to_sheet(dataArray);
+        ws = XLSX.utils.json_to_sheet(dataArray.map(r => this._sanitizeRowObj(r)));
       }
 
       const csvContent = '\uFEFF' + XLSX.utils.sheet_to_csv(ws, { FS: ';' });

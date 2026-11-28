@@ -800,7 +800,7 @@ Deno.serve(async (req) => {
           vertragsnr: contractNumber || "Unbekannt",
           betrag: amount ? amount.toFixed(2) : "0.00",
           sollbetrag: "–",
-          hinweis: `Das System konnte die Bank-Mail nicht eindeutig zuordnen.<br><b>Grund:</b> ${errMsg}`,
+          hinweis: `Das System konnte die Bank-Mail nicht eindeutig zuordnen.\nGrund: ${errMsg}`,
           rental: null,
         });
 
@@ -837,7 +837,7 @@ Deno.serve(async (req) => {
           vertragsnr: contractNumber || "–",
           betrag: amount.toFixed(2),
           sollbetrag: "–",
-          hinweis: `Bei der Verbuchung trat ein Datenbankfehler auf:<br><code>${errDetail}</code>`,
+          hinweis: `Bei der Verbuchung trat ein Datenbankfehler auf:\n${errDetail}`,
           rental: null,
         });
 
@@ -872,20 +872,20 @@ Deno.serve(async (req) => {
         await imap.uidMove(item.uid, FOLDER_ERROR);
 
         const detailHinweis = [
-          `<b>Vertrag im Mail:</b> ${contractNumber || "–"}`,
-          payerName ? `<b>Mieter:</b> ${payerName}` : null,
-          payerAddress ? `<b>Adresse:</b> ${payerAddress}` : null,
-          rentDate ? `<b>Mietdatum im Mail:</b> ${new Date(rentDate).toLocaleDateString("de-CH")}` : null,
-          `<b>Betrag:</b> CHF ${amount.toFixed(2)}`,
-          `<b>Grund:</b> ${rpcRes.message || "Keine passende Reservation gefunden."}`,
-        ].filter(Boolean).join("<br>");
+          `Vertrag im Mail: ${contractNumber || "–"}`,
+          payerName ? `Mieter: ${payerName}` : null,
+          payerAddress ? `Adresse: ${payerAddress}` : null,
+          rentDate ? `Mietdatum im Mail: ${new Date(rentDate).toLocaleDateString("de-CH")}` : null,
+          `Betrag: CHF ${amount.toFixed(2)}`,
+          `Grund: ${rpcRes.message || "Keine passende Reservation gefunden."}`,
+        ].filter(Boolean).join("\n");
 
         await sendBankReport(supabase, settings, {
           ergebnis: `❓ Keine passende Reservation: ${contractNumber || payerName || "Unbekannt"}`,
           vertragsnr: contractNumber || "–",
           betrag: amount.toFixed(2),
           sollbetrag: "–",
-          hinweis: `Das System konnte die Zahlung keinem offenen Vertrag zuordnen:<br>${detailHinweis}`,
+          hinweis: `Das System konnte die Zahlung keinem offenen Vertrag zuordnen:\n${detailHinweis}`,
           rental: null,
         });
 
@@ -912,7 +912,7 @@ Deno.serve(async (req) => {
           vertragsnr: displayVnr,
           betrag: amount.toFixed(2),
           sollbetrag: sollAmount,
-          hinweis: `Erhalten: <b>CHF ${amount.toFixed(2)}</b> &bull; Erwartet (Soll): <b>CHF ${sollAmount}</b>.<br>Buchung wurde nicht automatisch freigegeben.`,
+          hinweis: `Erhalten: CHF ${amount.toFixed(2)} • Erwartet (Soll): CHF ${sollAmount}.\nBuchung wurde nicht automatisch freigegeben.`,
           rental: rentalData,
         });
 
@@ -939,7 +939,7 @@ Deno.serve(async (req) => {
           vertragsnr: displayVnr,
           betrag: amount.toFixed(2),
           sollbetrag: sollAmount,
-          hinweis: `Für die stornierte Reservation <b>${displayVnr}</b> ging eine Zahlung von CHF ${amount.toFixed(2)} ein. Bitte Fall klären.`,
+          hinweis: `Für die stornierte Reservation ${displayVnr} ging eine Zahlung von CHF ${amount.toFixed(2)} ein. Bitte Fall klären.`,
           rental: rentalData,
         });
 
@@ -1005,7 +1005,7 @@ Deno.serve(async (req) => {
         sollbetrag: sollAmount,
         hinweis: isAlready
           ? `Zahlung war bereits im Vermietungsmodul erfasst. Mail wurde nach '${FOLDER_DONE}' verschoben.`
-          : `Zahlungsstufe 1 (Info-Mail Bank) im Vermietungsmodul gesetzt und Bestätigungs-Mails an Mieter &amp; Wirtschaft versandt (FiBu-Buchung folgt über CAMT).`,
+          : `Zahlungsstufe 1 (Info-Mail Bank) im Vermietungsmodul gesetzt und Bestätigungs-Mails an Mieter & Wirtschaft versandt (FiBu-Buchung folgt über CAMT).`,
         rental: rentalData,
       });
 

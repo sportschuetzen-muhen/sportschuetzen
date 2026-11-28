@@ -1300,7 +1300,7 @@
         const res = await window.generatePdfViaEngine(payload);
         if (res && res.success && res.pdfUrl) {
           const urlToOpen = res.pdfUrl.includes('?') ? `${res.pdfUrl}&t=${Date.now()}` : `${res.pdfUrl}?t=${Date.now()}`;
-          window.open(urlToOpen, '_blank');
+          window.open(urlToOpen, '_blank', 'noopener,noreferrer');
         } else if (res && res.success && res.pdfBase64 && typeof openPdfBase64 === 'function') {
           openPdfBase64(res.pdfBase64);
         } else {

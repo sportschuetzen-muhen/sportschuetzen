@@ -29,6 +29,36 @@
     const CLUB_EMAIL = 'info@sportschuetzen-muhen.ch';
     const CLUB_WEBSITE = 'www.sportschuetzen-muhen.ch';
 
+    function openPdfBase64Safe(base64Str) {
+        if (!base64Str) return;
+        if (typeof window.openPdfBase64 === 'function') {
+            window.openPdfBase64(base64Str);
+            return;
+        }
+        try {
+            const cleanBase64 = String(base64Str).replace(/^data:application\/pdf;base64,/i, '').replace(/\s+/g, '');
+            const byteCharacters = atob(cleanBase64);
+            const byteNumbers = new Array(byteCharacters.length);
+            for (let i = 0; i < byteCharacters.length; i++) {
+                byteNumbers[i] = byteCharacters.charCodeAt(i);
+            }
+            const blob = new Blob([new Uint8Array(byteNumbers)], { type: 'application/pdf' });
+            const fileURL = URL.createObjectURL(blob);
+            window.open(fileURL, '_blank', 'noopener,noreferrer');
+            setTimeout(() => {
+                try { URL.revokeObjectURL(fileURL); } catch (_) {}
+            }, 60000);
+        } catch (err) {
+            console.error("❌ openPdfBase64Safe Fehler:", err);
+        }
+    }
+
+    function openPdfUrlSafe(rawUrl) {
+        if (!rawUrl || !String(rawUrl).startsWith('http')) return;
+        const sep = rawUrl.includes('?') ? '&' : '?';
+        window.open(`${rawUrl}${sep}t=${Date.now()}`, '_blank', 'noopener,noreferrer');
+    }
+
     // Hilfsfunktion: Wandelt Ländereingaben in normierte 2-stellige ISO 3166-1 alpha-2 Codes um (SIX-Pflicht)
     function normalizeCountryCode(country) {
         if (!country) return "CH";
@@ -281,15 +311,9 @@
 
                 // PDF im neuen Browser-Tab mit Cache-Busting öffnen
                 if (result.pdfUrl && result.pdfUrl.startsWith('http')) {
-                    const urlToOpen = result.pdfUrl.includes('?') ? `${result.pdfUrl}&t=${Date.now()}` : `${result.pdfUrl}?t=${Date.now()}`;
-                    window.open(urlToOpen, '_blank');
+                    openPdfUrlSafe(result.pdfUrl);
                 } else if (result.pdfBase64) {
-                    if (typeof openPdfBase64 === 'function') {
-                        openPdfBase64(result.pdfBase64);
-                    } else {
-                        const win = window.open();
-                        win?.document.write(`<iframe src="${result.pdfBase64}" frameborder="0" style="border:0; top:0; left:0; bottom:0; right:0; width:100%; height:100%;" allowfullscreen></iframe>`);
-                    }
+                    openPdfBase64Safe(result.pdfBase64);
                 }
 
                 if (typeof loadRechnungenData === 'function') {
@@ -390,11 +414,10 @@
                 if (typeof window.jbOpenInvoicePdfSafe === 'function') {
                     window.jbOpenInvoicePdfSafe(res.pdfUrl);
                 } else {
-                    const sep = res.pdfUrl.includes('?') ? '&' : '?';
-                    window.open(`${res.pdfUrl}${sep}t=${Date.now()}`, '_blank');
+                    openPdfUrlSafe(res.pdfUrl);
                 }
-            } else if (res.pdfBase64 && typeof openPdfBase64 === 'function') {
-                openPdfBase64(res.pdfBase64);
+            } else if (res.pdfBase64) {
+                openPdfBase64Safe(res.pdfBase64);
             }
 
             if (typeof loadJahresbeitragData === 'function') {
@@ -494,9 +517,9 @@
                         showSuccess("🎉 Mietvertrag PDF erfolgreich generiert!");
                     }
                     if (res.pdfUrl && res.pdfUrl.startsWith('http')) {
-                        window.open(res.pdfUrl, '_blank');
-                    } else if (res.pdfBase64 && typeof openPdfBase64 === 'function') {
-                        openPdfBase64(res.pdfBase64);
+                        openPdfUrlSafe(res.pdfUrl);
+                    } else if (res.pdfBase64) {
+                        openPdfBase64Safe(res.pdfBase64);
                     }
                 }
                 return res;
@@ -570,9 +593,9 @@
 
             if (options.openInNewTab !== false) {
                 if (res.pdfUrl && res.pdfUrl.startsWith('http')) {
-                    window.open(res.pdfUrl, '_blank');
-                } else if (res.pdfBase64 && typeof openPdfBase64 === 'function') {
-                    openPdfBase64(res.pdfBase64);
+                    openPdfUrlSafe(res.pdfUrl);
+                } else if (res.pdfBase64) {
+                    openPdfBase64Safe(res.pdfBase64);
                 }
             }
 
@@ -645,9 +668,9 @@
 
             if (options.openInNewTab !== false) {
                 if (res.pdfUrl && res.pdfUrl.startsWith('http')) {
-                    window.open(res.pdfUrl, '_blank');
-                } else if (res.pdfBase64 && typeof openPdfBase64 === 'function') {
-                    openPdfBase64(res.pdfBase64);
+                    openPdfUrlSafe(res.pdfUrl);
+                } else if (res.pdfBase64) {
+                    openPdfBase64Safe(res.pdfBase64);
                 }
             }
 
@@ -697,9 +720,9 @@
 
             if (options.openInNewTab !== false) {
                 if (res.pdfUrl && res.pdfUrl.startsWith('http')) {
-                    window.open(res.pdfUrl, '_blank');
-                } else if (res.pdfBase64 && typeof openPdfBase64 === 'function') {
-                    openPdfBase64(res.pdfBase64);
+                    openPdfUrlSafe(res.pdfUrl);
+                } else if (res.pdfBase64) {
+                    openPdfBase64Safe(res.pdfBase64);
                 }
             }
 
@@ -767,9 +790,9 @@
 
             if (options.openInNewTab !== false) {
                 if (res.pdfUrl && res.pdfUrl.startsWith('http')) {
-                    window.open(res.pdfUrl, '_blank');
-                } else if (res.pdfBase64 && typeof openPdfBase64 === 'function') {
-                    openPdfBase64(res.pdfBase64);
+                    openPdfUrlSafe(res.pdfUrl);
+                } else if (res.pdfBase64) {
+                    openPdfBase64Safe(res.pdfBase64);
                 }
             }
 
@@ -824,9 +847,9 @@
 
             if (options.openInNewTab !== false) {
                 if (res.pdfUrl && res.pdfUrl.startsWith('http')) {
-                    window.open(res.pdfUrl, '_blank');
-                } else if (res.pdfBase64 && typeof openPdfBase64 === 'function') {
-                    openPdfBase64(res.pdfBase64);
+                    openPdfUrlSafe(res.pdfUrl);
+                } else if (res.pdfBase64) {
+                    openPdfBase64Safe(res.pdfBase64);
                 }
             }
 

@@ -17,6 +17,62 @@ interface SendPushPayload {
   simulate?: boolean;
 }
 
+const ALLOWED_PUSH_MAIN_HOSTS = new Set([
+  "sportschuetzen-muhen.ch",
+  "www.sportschuetzen-muhen.ch",
+  "sps-b55.pages.dev",
+]);
+
+function isAllowedPushPath(pathname: string, prefix = ""): boolean {
+  return (
+    pathname === `${prefix}/` ||
+    pathname === `${prefix}/index.html` ||
+    pathname.startsWith(`${prefix}/app/`) ||
+    pathname.startsWith(`${prefix}/sportschuetzen-website/frontend/`) ||
+    pathname.startsWith(`${prefix}/vorstand/`)
+  );
+}
+
+function validatePushTargetUrl(rawUrl?: string | null): { valid: boolean; normalized: string | null; error?: string } {
+  if (rawUrl === undefined || rawUrl === null) return { valid: true, normalized: null };
+  const trimmed = String(rawUrl).trim();
+  if (!trimmed) return { valid: true, normalized: null };
+  if (trimmed.length > 512) {
+    return { valid: false, normalized: null, error: "Ziel-URL ist zu lang (maximal 512 Zeichen)." };
+  }
+  if (/[\u0000-\u001F\u007F\\]/.test(trimmed) || /(?:^|[/?#])\.{2}(?:[/?#]|$)|%2e/i.test(trimmed)) {
+    return { valid: false, normalized: null, error: "Ungültige Ziel-URL: Unzulässige Zeichen oder Pfad-Navigation." };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch (_) {
+    return { valid: false, normalized: null, error: "Ungültige Ziel-URL: Bitte gib eine vollständige HTTPS-URL ein." };
+  }
+  if (parsed.protocol !== "https:" || parsed.username !== "" || parsed.password !== "" || parsed.port !== "") {
+    return { valid: false, normalized: null, error: "Ungültige Ziel-URL: Nur Standard-HTTPS-Links ohne Zugangsdaten sind erlaubt." };
+  }
+  const host = parsed.hostname.toLowerCase();
+  const pathname = parsed.pathname || "/";
+  if (ALLOWED_PUSH_MAIN_HOSTS.has(host)) {
+    if (!isAllowedPushPath(pathname, "")) {
+      return { valid: false, normalized: null, error: "Ungültige Ziel-URL: Dieser Pfad ist für Push-Mitteilungen nicht freigegeben." };
+    }
+    return { valid: true, normalized: parsed.toString() };
+  }
+  if (host === "sportschuetzen-muhen.github.io") {
+    if (!isAllowedPushPath(pathname, "/sportschuetzen")) {
+      return { valid: false, normalized: null, error: "Ungültige Ziel-URL: Dieser GitHub-Pages-Pfad ist nicht freigegeben." };
+    }
+    return { valid: true, normalized: parsed.toString() };
+  }
+  return {
+    valid: false,
+    normalized: null,
+    error: "Ungültige Ziel-URL: Es sind nur HTTPS-Links auf freigegebene Vereins-Seiten erlaubt.",
+  };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -33,6 +89,7 @@ Deno.serve(async (req: Request) => {
     const authHeader = req.headers.get("Authorization") || "";
     const callerToken = authHeader.replace(/^Bearer\s+/i, "").trim();
     const isServiceRole = Boolean(callerToken && supabaseServiceKey && callerToken === supabaseServiceKey);
+    let callerUser: any = null;
 
     if (!isServiceRole) {
       if (!callerToken) {
@@ -48,6 +105,7 @@ Deno.serve(async (req: Request) => {
           { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
+      callerUser = user;
 
       let hasPushManage = false;
       const { data: adminRows } = await supa
@@ -89,6 +147,18 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    const urlValidation = validatePushTargetUrl(target_url);
+    if (!urlValidation.valid) {
+      return new Response(
+        JSON.stringify({ success: false, error: urlValidation.error || "Ungültige Ziel-URL." }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    const safeTargetUrl = urlValidation.normalized;
+    const resolvedSentBy = isServiceRole
+      ? (String(sent_by_user || "").trim().slice(0, 120) || "System")
+      : (String(callerUser?.email || callerUser?.id || "Vorstand").trim().slice(0, 120));
+
     // 1. OneSignal Konfiguration aus system_app_configs abrufen
     const { data: configs } = await supa
       .from("system_app_configs")
@@ -116,8 +186,8 @@ Deno.serve(async (req: Request) => {
           message,
           target_group,
           target_person_number: target_person_number || null,
-          target_url: target_url || null,
-          sent_by_user: sent_by_user || "Vorstand",
+          target_url: safeTargetUrl,
+          sent_by_user: resolvedSentBy,
           recipients_count: 0,
           onesignal_id: "simulated_" + Date.now(),
           status: "simulated",
@@ -146,8 +216,8 @@ Deno.serve(async (req: Request) => {
       contents: { de: message, en: message }
     };
 
-    if (target_url && target_url.trim() !== "") {
-      oneSignalPayload.url = target_url.trim();
+    if (safeTargetUrl) {
+      oneSignalPayload.url = safeTargetUrl;
     }
 
     if (target_group === "alle") {
@@ -192,8 +262,8 @@ Deno.serve(async (req: Request) => {
         message,
         target_group,
         target_person_number: target_person_number || null,
-        target_url: target_url || null,
-        sent_by_user: sent_by_user || "Vorstand",
+        target_url: safeTargetUrl,
+        sent_by_user: resolvedSentBy,
         recipients_count: osData.recipients || 0,
         onesignal_id: osData.id || null,
         status: isSuccess ? "sent" : "failed",

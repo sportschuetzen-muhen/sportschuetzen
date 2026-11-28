@@ -55,6 +55,18 @@ const CONTESTS: ContestConfig[] = [
   },
 ];
 
+function neutralizeSpreadsheetFormula(val: unknown): unknown {
+  if (typeof val !== "string" || val.length === 0) return val;
+  const trimmed = val.trim();
+  if (/^[-–—]$/.test(trimmed)) return val;
+  if (/^[+-]?\d+(?:['\u2019]?\d{3})*(?:[.,]\d+)?$/.test(trimmed)) return val;
+  if (/^\+\d[\d\s()./-]{5,}$/.test(trimmed) && !/[=;|!,*]/.test(trimmed)) return val;
+  if (/^[\s\t\r\n]*[=+\-@\t\r]/.test(val)) {
+    return "'" + val;
+  }
+  return val;
+}
+
 Deno.serve(async (req: Request) => {
   // CORS Preflight
   if (req.method === "OPTIONS") {
@@ -78,7 +90,15 @@ Deno.serve(async (req: Request) => {
     }
 
     const currentYear = new Date().getFullYear();
-    const targetYear = yearParam ? parseInt(String(yearParam), 10) : currentYear;
+    const targetYear = yearParam !== undefined && yearParam !== null && String(yearParam).trim() !== ""
+      ? parseInt(String(yearParam), 10)
+      : currentYear;
+    if (!Number.isInteger(targetYear) || targetYear < 1900 || targetYear > 2100) {
+      return new Response(
+        JSON.stringify({ success: false, error: "Ungültiges Jahr (erlaubt: 1900–2100)." }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
 
     // 1. Supabase Client initialisieren & Berechtigung prüfen
     const supabaseUrl = Deno.env.get("SUPABASE_URL") || "https://supabase-muhen.danfamily.uk";
@@ -318,11 +338,11 @@ Deno.serve(async (req: Request) => {
             }
 
             const rowData: any = {
-              schuetze: s.name || "Unbekannt",
-              lizenz: lizenz,
+              schuetze: neutralizeSpreadsheetFormula(String(s.name || "Unbekannt")),
+              lizenz: neutralizeSpreadsheetFormula(String(lizenz)),
               stellung: stellung,
               runde: r,
-              mannschaft: team || "Pool",
+              mannschaft: neutralizeSpreadsheetFormula(String(team || "Pool")),
               punkte: totalPoints,
             };
 
@@ -517,12 +537,12 @@ Deno.serve(async (req: Request) => {
 
         // A: Schütze
         const cellName = rRow.getCell(1);
-        cellName.value = ds.name;
+        cellName.value = neutralizeSpreadsheetFormula(String(ds.name)) as string;
         cellName.alignment = { vertical: "middle", horizontal: "left" };
 
         // B: Lizenz
         const cellLic = rRow.getCell(2);
-        cellLic.value = lizenz;
+        cellLic.value = neutralizeSpreadsheetFormula(String(lizenz)) as string;
         cellLic.alignment = { vertical: "middle", horizontal: "center" };
 
         // C: Stellung
@@ -712,7 +732,7 @@ Deno.serve(async (req: Request) => {
 
         // A: Mannschaft
         const cellMName = mRow.getCell(1);
-        cellMName.value = teamName;
+        cellMName.value = neutralizeSpreadsheetFormula(String(teamName)) as string;
         cellMName.font = { bold: true };
         cellMName.alignment = { vertical: "middle", horizontal: "left" };
 

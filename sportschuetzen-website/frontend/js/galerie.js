@@ -98,7 +98,8 @@ async function initGallery() {
 
     // Prüfe auf dynamische URL-Parameter (z.B. verein.html?album=XYZ&immichHost=...)
     const urlParams = new URLSearchParams(window.location.search);
-    const activeHost = urlParams.get("immichHost") || IMMICH_CONFIG.immichHost;
+    const rawParamHost = (urlParams.get("immichHost") || "").replace(/\/+$/, "");
+    const activeHost = rawParamHost === "https://immich-muhen.danfamily.uk" ? rawParamHost : IMMICH_CONFIG.immichHost;
     const activeKey = urlParams.get("album") || IMMICH_CONFIG.sharedLinkKey;
 
     // 1. Immich API Abfrage via Cloudflare Worker Proxy falls explizit in URL übergeben

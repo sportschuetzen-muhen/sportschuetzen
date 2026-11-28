@@ -222,6 +222,7 @@ Deno.serve(async (req: Request) => {
 
     const isBlockAction = (action === "block" || action === "blockCalendar");
     const isListAction = (action === "list");
+    let verifiedPublicRental: any = null;
 
     if (isListAction) {
       if (!hasCalView) {
@@ -249,7 +250,7 @@ Deno.serve(async (req: Request) => {
       }
       const { data: rentalCheck } = await supabaseAdmin
         .from("rental_requests")
-        .select("id, booking_number, start_date, status, is_inquiry, google_calendar_event_id")
+        .select("id, booking_number, start_date, status, is_inquiry, google_calendar_event_id, first_name, last_name")
         .eq("booking_number", anonBookingId)
         .maybeSingle();
 
@@ -261,6 +262,7 @@ Deno.serve(async (req: Request) => {
           headers: { ...corsHeaders, "Content-Type": "application/json" }
         });
       }
+      verifiedPublicRental = rentalCheck;
     }
 
     const saKey = await getServiceAccountKey();
@@ -285,9 +287,17 @@ Deno.serve(async (req: Request) => {
       const day2Iso = formatDateIso(nextDay);
       const day3Iso = formatDateIso(dayAfterNext);
 
-      let initials = payload.initials || "";
-      if (!initials && (payload.vorname || payload.nachname)) {
-        initials = `${(payload.vorname || "").charAt(0)}${(payload.nachname || "").charAt(0)}`.toUpperCase();
+      let initials = "";
+      if (!hasCalManage && verifiedPublicRental) {
+        const fn = String(verifiedPublicRental.first_name || "").trim();
+        const ln = String(verifiedPublicRental.last_name || "").trim();
+        initials = `${fn.charAt(0)}${ln.charAt(0)}`.toUpperCase();
+      } else {
+        initials = String(payload.initials || "").replace(/[\u0000-\u001F\u007F]/g, "").trim();
+        if (!initials && (payload.vorname || payload.nachname)) {
+          initials = `${String(payload.vorname || "").trim().charAt(0)}${String(payload.nachname || "").trim().charAt(0)}`.toUpperCase();
+        }
+        initials = initials.slice(0, 20);
       }
       if (!initials) initials = "Kunde";
 

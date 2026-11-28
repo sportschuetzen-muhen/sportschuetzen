@@ -256,7 +256,7 @@ async function executeMailSend() {
         mannschaft: mailWizard.cachedModules.mannschaft?.teams?.map(t => t.name),
         gruppe:     mailWizard.cachedModules.gruppe?.teams?.map(t => t.name)
     });
-    console.log('[Mail] Empfänger:', final.map(p => p.email));
+    console.log('[Mail] Empfänger-Anzahl:', final.length);
     console.log('[Mail] PDFs:', Object.entries(mailWizard.pdfAttachments).filter(([k,v])=>v&&k!=='none').map(([k])=>k));
 
     const mails = final.map(p => p.email).filter(Boolean);

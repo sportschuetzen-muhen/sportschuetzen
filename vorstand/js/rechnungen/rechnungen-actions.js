@@ -396,12 +396,16 @@ window.rnGeneratePDFOnly = async function(invoiceId, name) {
       showSuccess("🎉 Schweizer QR-Rechnung erfolgreich generiert!");
       if (result.pdfUrl && result.pdfUrl.startsWith('http')) {
         const urlToOpen = result.pdfUrl.includes('?') ? `${result.pdfUrl}&t=${Date.now()}` : `${result.pdfUrl}?t=${Date.now()}`;
-        window.open(urlToOpen, '_blank');
+        window.open(urlToOpen, '_blank', 'noopener,noreferrer');
       } else if (result.pdfBase64) {
         if (typeof openPdfBase64 === 'function') {
           openPdfBase64(result.pdfBase64);
         } else {
-          window.open(result.pdfBase64, '_blank');
+          const cleanB64 = String(result.pdfBase64).replace(/^data:application\/pdf;base64,/i, '').replace(/\s+/g, '');
+          const bytes = Uint8Array.from(atob(cleanB64), c => c.charCodeAt(0));
+          const blobUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+          window.open(blobUrl, '_blank', 'noopener,noreferrer');
+          setTimeout(() => { try { URL.revokeObjectURL(blobUrl); } catch (_) {} }, 60000);
         }
       }
       await loadRechnungenData(true);
@@ -433,7 +437,7 @@ window.rnOpenInvoicePdf = async function(invoiceId, pdfUrl, name, event) {
 
   // Falls Google Drive URL: direkt im neuen Tab öffnen
   if (pdfUrl && pdfUrl.includes('drive.google.com')) {
-    window.open(pdfUrl, '_blank');
+    window.open(pdfUrl, '_blank', 'noopener,noreferrer');
     return;
   }
 
@@ -445,12 +449,12 @@ window.rnOpenInvoicePdf = async function(invoiceId, pdfUrl, name, event) {
     try {
       const checkResp = await fetch(resolvedUrl, { method: 'HEAD' });
       if (checkResp.ok) {
-        window.open(getBustedUrl(resolvedUrl), '_blank');
+        window.open(getBustedUrl(resolvedUrl), '_blank', 'noopener,noreferrer');
         return;
       }
       console.warn(`[PDF] Storage-Objekt für ${invoiceId} nicht gefunden (HTTP ${checkResp.status}). Generiere on-the-fly neu...`);
     } catch (_) {
-      window.open(getBustedUrl(resolvedUrl), '_blank');
+      window.open(getBustedUrl(resolvedUrl), '_blank', 'noopener,noreferrer');
       return;
     }
   }

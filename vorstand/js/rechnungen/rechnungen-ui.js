@@ -1242,6 +1242,7 @@ window.rnPrintRevisionReport = function() {
     }
     return;
   }
+  printWindow.opener = null;
 
   printWindow.document.write(`
     <!DOCTYPE html>

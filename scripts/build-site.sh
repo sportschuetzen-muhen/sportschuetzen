@@ -15,10 +15,13 @@ cp -r icons app sportschuetzen-website vorstand kasse _site/
 # Entferne Test-, Doku-, Backup- und lokale CLI-Hilfsdateien aus dem öffentlichen Web-Artefakt (SEC-030 / SEC-043)
 rm -f _site/kasse/test-twint.html
 rm -rf _site/sportschuetzen-website/frontend/docs
+rm -rf _site/sportschuetzen-website/assets
 rm -f _site/sportschuetzen-website/*.js
 rm -f _site/sportschuetzen-website/*.bat
 rm -f _site/sportschuetzen-website/*.ps1
 rm -f _site/sportschuetzen-website/*.md
 rm -f _site/sportschuetzen-website/*.pdf
 rm -f _site/vorstand/*.md
+rm -f _site/vorstand/js/manager/manager-touch-legacy.js
+rm -f _site/vorstand/js/{buchhaltung,gv,inventar,jahresbeitrag,jahresmeisterschaft,mitglieder,rechnungen,umfragen,vermietung}.js
 find _site -name "*.bak*" -type f -delete

@@ -1072,7 +1072,7 @@ window.toggleEndschiessenPublish = toggleEndschiessenPublish;
  */
 function openEndschiessenLiveScreen() {
     const year = window.EndschiessenState.currentYear;
-    window.open(`live-endschiessen.html?jahr=${year}`, '_blank');
+    window.open(`live-endschiessen.html?jahr=${year}`, '_blank', 'noopener,noreferrer');
 }
 window.openEndschiessenLiveScreen = openEndschiessenLiveScreen;
 

@@ -3,6 +3,26 @@
 //  PUSH-MITTEILUNGEN - Benutzeroberfläche & Interaktion
 // ==============================================================================
 
+function escapePushHtml(str) {
+  if (typeof window.escapeHtml === 'function') return window.escapeHtml(str);
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function isSafePushHref(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return parsed.protocol === 'https:';
+  } catch (_) {
+    return false;
+  }
+}
+
 const PushUI = {
   containerId: 'view-push',
   state: {
@@ -203,7 +223,7 @@ const PushUI = {
                 <ul class="dropdown-dropdown dropdown-menu dropdown-menu-end">
                   <li><a class="dropdown-item small" href="javascript:void(0)" onclick="PushUI.setQuickUrl('https://sps-b55.pages.dev/')">🏠 Web-App Startseite</a></li>
                   <li><a class="dropdown-item small" href="javascript:void(0)" onclick="PushUI.setQuickUrl('https://sps-b55.pages.dev/?tab=umfragen')">🗓️ Anlässe &amp; Umfragen</a></li>
-                  <li><a class="dropdown-item small" href="javascript:void(0)" onclick="PushUI.setQuickUrl('https://sps-b55.pages.dev/app_jm.html')">🏅 Jahresmeisterschaft KK</a></li>
+                  <li><a class="dropdown-item small" href="javascript:void(0)" onclick="PushUI.setQuickUrl('https://sps-b55.pages.dev/app/app_jm.html')">🏅 Jahresmeisterschaft KK</a></li>
                   <li><a class="dropdown-item small" href="javascript:void(0)" onclick="PushUI.setQuickUrl('https://sps-b55.pages.dev/app/upload.html')">📸 Standblatt einreichen</a></li>
                 </ul>
               </div>
@@ -564,19 +584,19 @@ const PushUI = {
                 <tr><td colspan="6" class="text-center text-muted py-4">Noch keine Push-Mitteilungen versendet.</td></tr>
               ` : list.map(item => `
                 <tr>
-                  <td class="small text-nowrap text-muted">${new Date(item.created_at).toLocaleString('de-CH')}</td>
+                  <td class="small text-nowrap text-muted">${escapePushHtml(new Date(item.created_at).toLocaleString('de-CH'))}</td>
                   <td style="max-width: 320px;">
-                    <div class="fw-bold text-dark">${item.title}</div>
-                    <div class="small text-muted text-truncate" title="${item.message}">${item.message}</div>
-                    ${item.target_url ? `<a href="${item.target_url}" target="_blank" class="small text-primary text-decoration-none"><i class="fas fa-link me-1"></i>Link</a>` : ''}
+                    <div class="fw-bold text-dark">${escapePushHtml(item.title)}</div>
+                    <div class="small text-muted text-truncate" title="${escapePushHtml(item.message)}">${escapePushHtml(item.message)}</div>
+                    ${isSafePushHref(item.target_url) ? `<a href="${escapePushHtml(item.target_url)}" target="_blank" rel="noopener noreferrer" class="small text-primary text-decoration-none"><i class="fas fa-link me-1"></i>Link</a>` : ''}
                   </td>
                   <td>
                     <span class="badge bg-light text-dark border">
-                      ${item.target_group === 'alle' ? '👥 Alle' : (item.target_group === 'aktiv' ? '🎯 Aktive' : (item.target_group === 'passiv' ? '☕ Passive' : (item.target_group === 'vorstand' ? '👑 Vorstand' : `👤 Lizenz ${item.target_person_number}`)))}
+                      ${item.target_group === 'alle' ? '👥 Alle' : (item.target_group === 'aktiv' ? '🎯 Aktive' : (item.target_group === 'passiv' ? '☕ Passive' : (item.target_group === 'vorstand' ? '👑 Vorstand' : `👤 Lizenz ${escapePushHtml(item.target_person_number)}`)))}
                     </span>
                   </td>
-                  <td class="small text-muted">${item.sent_by_user}</td>
-                  <td><span class="fw-bold">${item.recipients_count}</span></td>
+                  <td class="small text-muted">${escapePushHtml(item.sent_by_user)}</td>
+                  <td><span class="fw-bold">${Number(item.recipients_count) || 0}</span></td>
                   <td>
                     ${item.status === 'sent' 
                       ? '<span class="badge bg-success-subtle text-success border border-success-subtle">✅ Zugestellt</span>'
