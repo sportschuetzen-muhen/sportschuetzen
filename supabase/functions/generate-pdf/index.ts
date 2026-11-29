@@ -1519,22 +1519,40 @@ async function generateInvoicePdf(
             mergedFiles.push(f);
           });
 
+          const PUBLIC_RANGLISTE_SHARE_BASE = "https://rangliste.sportschuetzen-muhen.ch/d";
           const signedLinks: Array<{ label: string; url: string }> = [];
           for (const rf of mergedFiles) {
             try {
               const bucket = rf.storage_bucket || "jm-ranglisten";
-              const { data: sData } = await supabaseClient.storage
-                .from(bucket)
-                .createSignedUrl(rf.storage_path, signedExpiresSec);
-              if (sData?.signedUrl) {
-                const publicSignedUrl = String(sData.signedUrl).replace(
-                  /^https?:\/\/(api-gw|kong):8000/,
-                  externalDomain
-                );
-                signedLinks.push({
-                  label: rf.is_group_ranking ? "Gruppenrangliste öffnen" : "Rangliste öffnen",
-                  url: publicSignedUrl,
+              const label = rf.is_group_ranking ? "Gruppenrangliste öffnen" : "Rangliste öffnen";
+              let shareUrl = "";
+
+              try {
+                const { data: shareData, error: shareErr } = await supabaseClient.rpc("create_or_get_document_share_link", {
+                  p_bucket: bucket,
+                  p_storage_path: rf.storage_path,
+                  p_filename: rf.filename || rf.title || null,
+                  p_expires_days: 180,
                 });
+                if (!shareErr && shareData?.code) {
+                  shareUrl = `${PUBLIC_RANGLISTE_SHARE_BASE}/${shareData.code}`;
+                }
+              } catch (_) {}
+
+              if (!shareUrl) {
+                const { data: sData } = await supabaseClient.storage
+                  .from(bucket)
+                  .createSignedUrl(rf.storage_path, signedExpiresSec);
+                if (sData?.signedUrl) {
+                  shareUrl = String(sData.signedUrl).replace(
+                    /^https?:\/\/(api-gw|kong):8000/,
+                    externalDomain
+                  );
+                }
+              }
+
+              if (shareUrl) {
+                signedLinks.push({ label, url: shareUrl });
               }
             } catch (_) {}
           }

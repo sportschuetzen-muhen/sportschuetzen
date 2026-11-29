@@ -5106,6 +5106,7 @@
 
     const RANGLISTEN_BUCKET = 'jm-ranglisten';
     const SIGNED_URL_EXPIRES_SECONDS = 180 * 24 * 60 * 60; // 180 Tage = 15'552'000 Sekunden
+    const PUBLIC_RANGLISTE_SHARE_BASE = 'https://rangliste.sportschuetzen-muhen.ch/d';
 
     /**
      * Erzeugt einen sauberen, standardisierten Dateinamen je Rangliste analog zur Jahresmeisterschaft.
@@ -5397,6 +5398,33 @@
             console.warn('[Ranglisten-Storage] Konnte Signed URL nicht erstellen:', err);
             return null;
         }
+    }
+
+    /**
+     * Erzeugt bzw. holt einen kurzen, geschützten Ranglisten-Proxy-Link
+     * (https://rangliste.sportschuetzen-muhen.ch/d/<code>) mit Fallback auf Signed URL.
+     */
+    async function jmGetPublicRanglisteShareUrl(fileObj, expiresDays = 180) {
+        const supa = getSupa();
+        if (!supa || !fileObj || !fileObj.storage_path) return null;
+        const bucket = fileObj.storage_bucket || RANGLISTEN_BUCKET;
+        try {
+            const { data, error } = await supa.rpc('create_or_get_document_share_link', {
+                p_bucket: bucket,
+                p_storage_path: fileObj.storage_path,
+                p_filename: fileObj.filename || fileObj.title || null,
+                p_expires_days: expiresDays
+            });
+            if (!error && data && data.code) {
+                return `${PUBLIC_RANGLISTE_SHARE_BASE}/${data.code}`;
+            }
+            if (error) {
+                console.warn('[Ranglisten-Share] Kurzlink-RPC fehlgeschlagen, weiche auf Signed URL aus:', error);
+            }
+        } catch (err) {
+            console.warn('[Ranglisten-Share] Kurzlink-Erzeugung fehlgeschlagen, weiche auf Signed URL aus:', err);
+        }
+        return await jmGetSignedRanglisteUrl(fileObj, expiresDays * 24 * 60 * 60);
     }
 
     /**
@@ -5818,17 +5846,17 @@
                 shareSubLabelPlain = `Einzelgewinn${stichName ? ` (${stichName})` : ''}`;
             }
 
-            // Für alle hinterlegten Ranglisten dieses Schiessens 180-Tage-Links generieren (keine Ranglisten-PDF-Anhänge)
+            // Für alle hinterlegten Ranglisten dieses Schiessens 180-Tage-Kurzlinks generieren (keine Ranglisten-PDF-Anhänge)
             const rangFiles = getMergedRanglistenForComp(comp);
             const signedLinks = [];
             for (const rf of rangFiles) {
-                const signedUrl = await jmGetSignedRanglisteUrl(rf, SIGNED_URL_EXPIRES_SECONDS);
-                if (signedUrl) {
+                const publicShareUrl = await jmGetPublicRanglisteShareUrl(rf, 180);
+                if (publicShareUrl) {
                     signedLinks.push({
                         label: rf.is_group_ranking ? 'Gruppenrangliste (PDF)' : 'Rangliste (PDF)',
                         filename: rf.filename || rf.title || 'Rangliste.pdf',
                         sizeKb: rf.size_kb || null,
-                        url: signedUrl
+                        url: publicShareUrl
                     });
                 }
             }
