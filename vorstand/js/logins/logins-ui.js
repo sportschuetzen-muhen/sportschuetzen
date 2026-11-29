@@ -31,7 +31,7 @@ function renderLoginsShell() {
       <li class="nav-item">
         <a class="nav-link fw-medium" id="tab-btn-app_login" href="#"
            onclick="loginsSetTab('app_login'); return false;">
-          <i class="fas fa-users me-1.5 text-info"></i>Vereinsmitglieder (PIN) <span class="badge bg-secondary ms-1.5 rounded-pill" id="logins-badge-app_login">0</span>
+          <i class="fas fa-users me-1.5 text-info"></i>Vereinsmitglieder (App-Zugang) <span class="badge bg-secondary ms-1.5 rounded-pill" id="logins-badge-app_login">0</span>
         </a>
       </li>
       <li class="nav-item">
@@ -119,10 +119,10 @@ function loginsRenderTable() {
   const sortDir  = LoginsState.sortDir[tab];
   const canWrite = typeof hasWriteAccess === 'function' ? hasWriteAccess('logins') : true;
 
-  // Show/Hide Add button
+  // Show/Hide Add button (nur für Vorstand & Admins)
   const addBtn = document.getElementById('btn-logins-add');
   if (addBtn) {
-    if (tab === 'login_sessions' || tab === 'role_permissions') {
+    if (tab !== 'login_daten') {
       addBtn.classList.add('d-none');
     } else {
       if (canWrite) addBtn.classList.remove('d-none');
@@ -388,11 +388,11 @@ function renderLoginDatenTable(rows, canWrite) {
         <table class="table table-hover align-middle mb-0" id="logins-table-admin" style="min-width:850px">
           <thead class="table-light text-secondary border-bottom" style="font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.5px;">
             <tr>
-              ${th('username','Benutzername','username')}
+              ${th('username','Kürzel (intern)','username')}
               ${th('personnumber','PersonNr','personnumber')}
               ${th('rolle','Rollen','rolle')}
               ${th('anzeigename','Anzeigename','anzeigename')}
-              ${th('mailadresse','E-Mail (Auth)','mailadresse')}
+              ${th('mailadresse','E-Mail (Login)','mailadresse')}
               <th data-col-id="auth_status" class="text-center">Auth-Status</th>
               <th style="width: 50px;"></th>
             </tr>
@@ -407,40 +407,50 @@ function renderAppLoginTable(rows, canWrite) {
   const th = (key, label, colId) =>
     `<th data-col-id="${colId || key}" style="cursor:pointer;white-space:nowrap;user-select:none;" onclick="loginsSort('${key}')">${label}${loginsSortIcon(key)}</th>`;
 
-  const editBtn = canWrite
-    ? (r) => `<button class="btn btn-sm btn-outline-primary py-0 px-2 rounded-2" title="PIN bearbeiten" onclick='loginsOpenEdit(${JSON.stringify(r)})'>
-                <i class="fas fa-pencil-alt"></i>
-              </button>`
-    : () => '';
+  const rows_html = rows.map(r => {
+    const hasEmail = Boolean(r.email && String(r.email).trim());
+    const isActiveAuth = Boolean(r.passwort_hash);
+    const fullName = `${r.firstname || ''} ${r.lastname || ''}`.trim();
+    let statusHtml = '';
+    if (!hasEmail) {
+      statusHtml = '<span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill py-1 px-2"><i class="fas fa-envelope-open me-1"></i>Keine E-Mail</span>';
+    } else if (isActiveAuth) {
+      statusHtml = '<span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill py-1 px-2"><i class="fas fa-shield-check me-1"></i>Konto aktiv</span>';
+    } else {
+      statusHtml = '<span class="badge bg-warning-subtle text-warning border border-warning-subtle rounded-pill py-1 px-2"><i class="fas fa-clock me-1"></i>Noch nicht aktiviert</span>';
+    }
 
-  const rows_html = rows.map(r => `
+    const actionHtml = (canWrite && hasEmail)
+      ? `<button class="btn btn-xs btn-outline-primary py-0 px-2 rounded-pill shadow-xs" style="font-size:0.74rem;" title="Bestätigungscode zum Festlegen/Zurücksetzen des Passworts senden" onclick="loginsSendMemberAccessMail('${escapeHtml(escapeJs(r.email))}', '${escapeHtml(escapeJs(fullName))}')"><i class="fas fa-paper-plane me-1"></i>Zugangs-Mail</button>`
+      : '';
+
+    return `
     <tr>
       <td data-col-id="personnumber" class="tk-col-personnumber"><span class="badge bg-light text-muted border font-monospace">${escapeHtml(r.personnumber)}</span></td>
-      <td data-col-id="addressnumber_pin" class="tk-col-addressnumber_pin"><span class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace px-2 py-1">${escapeHtml(r.addressnumber_pin || '–')}</span></td>
       <td data-col-id="firstname" class="tk-col-firstname fw-medium">${escapeHtml(r.firstname)}</td>
       <td data-col-id="lastname" class="tk-col-lastname fw-medium">${escapeHtml(r.lastname)}</td>
       <td data-col-id="email" class="tk-col-email text-muted small">${escapeHtml(r.email || '—')}</td>
-      <td data-col-id="status" class="tk-col-status text-center">
-        ${r.addressnumber_pin 
-          ? '<span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill py-1 px-2"><i class="fas fa-check-circle me-1"></i>PIN aktiv</span>' 
-          : '<span class="badge bg-light text-muted border rounded-pill py-1 px-2"><i class="fas fa-minus me-1"></i>Kein PIN</span>'}
-      </td>
-      <td class="text-end" style="white-space: nowrap;">${editBtn(r)}</td>
-    </tr>`).join('');
+      <td data-col-id="status" class="tk-col-status text-center">${statusHtml}</td>
+      <td class="text-end" style="white-space: nowrap;">${actionHtml}</td>
+    </tr>`;
+  }).join('');
 
   return `
+    <div class="alert alert-info py-2 px-3 small mb-3 border-0 shadow-xs rounded-3" style="background-color: #f0f7ff; color: #0b4375;">
+      <i class="fas fa-info-circle me-1.5 text-primary"></i>
+      Mitglieder melden sich in der App und auf der Website ausschliesslich mit ihrer <strong>E-Mail-Adresse</strong> und einem eigenen <strong>Passwort (mind. 8 Zeichen)</strong> an. Fehlt eine E-Mail-Adresse, trage sie bitte im Mitglieder-Modul nach.
+    </div>
     <div class="card shadow-xs border rounded-3 overflow-hidden">
       <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0" id="logins-table-members" style="min-width:750px">
+        <table class="table table-hover align-middle mb-0" id="logins-table-members" style="min-width:700px">
           <thead class="table-light text-secondary border-bottom" style="font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.5px;">
             <tr>
               ${th('personnumber','PersonNr (SSV)','personnumber')}
-              ${th('addressnumber_pin','PIN (AddressNr)','addressnumber_pin')}
               ${th('firstname','Vorname','firstname')}
               ${th('lastname','Nachname','lastname')}
-              ${th('email','E-Mail','email')}
-              <th data-col-id="status" class="text-center">Status</th>
-              <th style="width: 50px;"></th>
+              ${th('email','E-Mail (Login)','email')}
+              <th data-col-id="status" class="text-center">Zugangs-Status</th>
+              <th style="width: 130px;" class="text-end">Aktion</th>
             </tr>
           </thead>
           <tbody>${rows_html}</tbody>
@@ -665,12 +675,12 @@ function loginDatenForm(r) {
         <div class="card-body p-3">
           <div class="row g-3">
             <div class="col-md-6">
-              <label class="form-label fw-bold small">Benutzername <span class="text-danger">*</span></label>
+              <label class="form-label fw-bold small">Internes Kürzel <span class="text-danger">*</span></label>
               <div class="input-group">
-                <span class="input-group-text bg-light text-muted"><i class="fas fa-at"></i></span>
+                <span class="input-group-text bg-light text-muted"><i class="fas fa-tag"></i></span>
                 <input type="text" class="form-control" id="lf-username" value="${v('username')}" placeholder="z.B. d.muster" required>
               </div>
-              <div class="form-text small text-muted">Eindeutiger Benutzername für das Portal-Login.</div>
+              <div class="form-text small text-muted">Nur intern für Audit &amp; Protokolle (Login erfolgt über die E-Mail-Adresse).</div>
             </div>
             <div class="col-md-6">
               <label class="form-label fw-bold small">Anzeigename <span class="text-danger">*</span></label>
@@ -678,12 +688,12 @@ function loginDatenForm(r) {
               <div class="form-text small text-muted">Vollständiger Name für Begrüssung &amp; Logs.</div>
             </div>
             <div class="col-12">
-              <label class="form-label fw-bold small">E-Mail-Adresse (Supabase Auth) <span class="text-danger">*</span></label>
+              <label class="form-label fw-bold small">E-Mail-Adresse (Login &amp; Supabase Auth) <span class="text-danger">*</span></label>
               <div class="input-group">
                 <span class="input-group-text bg-light text-muted"><i class="fas fa-envelope"></i></span>
                 <input type="email" class="form-control" id="lf-mailadresse" value="${escapeHtml(r ? (r.mailadresse || r.mailanzeige || '') : '')}" placeholder="name@email.ch" required>
               </div>
-              <div class="form-text small text-muted">Primäre Adresse für Auth-Login &amp; Passwort-Reset.</div>
+              <div class="form-text small text-muted">Einzige Anmelde-Adresse für Portal-Login &amp; Passwort-Reset.</div>
             </div>
           </div>
         </div>
@@ -723,106 +733,14 @@ function loginDatenForm(r) {
             <div class="col-md-7">
               <div class="input-group">
                 <span class="input-group-text bg-light text-muted"><i class="fas fa-lock"></i></span>
-                <input type="password" class="form-control" id="lf-passwort" autocomplete="new-password" value="" placeholder="${r ? 'Leer lassen = unverändert' : 'Mindestens 6 Zeichen eingeben'}">
+                <input type="password" class="form-control" id="lf-passwort" autocomplete="new-password" minlength="12" value="" placeholder="${r ? 'Leer lassen = unverändert' : 'Mindestens 12 Zeichen eingeben'}">
                 <button class="btn btn-outline-secondary" type="button" onclick="loginsTogglePw('lf-passwort')">
                   <i class="fas fa-eye"></i>
                 </button>
               </div>
             </div>
             <div class="col-md-5 small text-muted">
-              ${r ? 'Nur ausfüllen, wenn ein neues Passwort gesetzt werden soll (min. 6 Zeichen).' : 'Initiales Passwort für diesen Zugang (mindestens 6 Zeichen).'}
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>`;
-}
-
-function appLoginForm(r) {
-  const v = (field) => escapeHtml(r ? (r[field] || '') : '');
-  const curPN = r ? String(r.personnumber || '').trim() : '';
-
-  const members = [...(window._mglData || [])]
-    .filter(m => {
-      const isDeceased = m.Deceased == 1 || m.Deceased === true || m.Deceased === '1' || String(m.Deceased).toLowerCase() === 'true' || Boolean(m.Todesdatum) || String(m.Status || '').toLowerCase().includes('verstorben');
-      const isExited = Boolean(m.Vereinsaustritt) || Boolean(m.ExitDate) || String(m.Status || '').toLowerCase().includes('ausgetreten') || String(m.Status || '').toLowerCase().includes('ehemalig');
-      return !isDeceased && !isExited;
-    })
-    .sort((a, b) => {
-      const na = `${a.LastName || ''} ${a.FirstName || ''}`.trim().toLowerCase();
-      const nb = `${b.LastName || ''} ${b.FirstName || ''}`.trim().toLowerCase();
-      return na.localeCompare(nb, 'de');
-    });
-
-  const appMemberOptions = members.map(m => {
-    const pn = String(m.PersonNumber || '').trim();
-    const isSel = curPN && curPN === pn;
-    const fn = m.FirstName || '';
-    const ln = m.LastName || '';
-    const hasPin = Boolean(m.AddressNumber);
-    return `<option value="${escapeHtml(pn)}" ${isSel ? 'selected' : ''}>${escapeHtml(ln)} ${escapeHtml(fn)} (${escapeHtml(pn)})${hasPin ? ' [PIN vorhanden]' : ' [Kein PIN]'}</option>`;
-  }).join('');
-
-  return `
-    <div class="container-fluid p-0">
-      <!-- Sektion 1: Mitgliedsauswahl -->
-      <div class="card mb-3 border shadow-xs rounded-3 overflow-hidden bg-white">
-        <div class="card-header bg-light py-2 px-3 border-bottom">
-          <span class="fw-bold text-info small text-uppercase">
-            <i class="fas fa-user-check me-1.5"></i>1. Vereinsmitglied (public.members)
-          </span>
-        </div>
-        <div class="card-body p-3">
-          ${r ? `
-            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
-              <div>
-                <h6 class="mb-0 fw-bold text-dark">${escapeHtml(r.firstname)} ${escapeHtml(r.lastname)}</h6>
-                <span class="badge bg-light text-muted border font-monospace mt-1">PersonNr: ${escapeHtml(r.personnumber)}</span>
-              </div>
-              <input type="hidden" id="af-personnumber" value="${escapeHtml(r.personnumber)}">
-              <input type="hidden" id="af-firstname" value="${escapeHtml(r.firstname)}">
-              <input type="hidden" id="af-lastname" value="${escapeHtml(r.lastname)}">
-            </div>
-          ` : `
-            <label class="form-label fw-bold small text-dark mb-1">Vereinsmitglied auswählen <span class="text-danger">*</span></label>
-            <select class="form-select" id="af-member-select" onchange="loginsOnAppMemberSelect(this.value)">
-              <option value="">-- Mitglied auswählen --</option>
-              ${appMemberOptions}
-            </select>
-            <input type="hidden" id="af-personnumber" value="">
-            <input type="hidden" id="af-firstname" value="">
-            <input type="hidden" id="af-lastname" value="">
-            <div class="form-text small text-muted mt-1">
-              Wähle das Vereinsmitglied aus den Stammdaten, für das ein PIN vergeben oder angepasst werden soll.
-            </div>
-          `}
-        </div>
-      </div>
-
-      <!-- Sektion 2: PIN & Zugang -->
-      <div class="card border shadow-xs rounded-3 overflow-hidden bg-white">
-        <div class="card-header bg-light py-2 px-3 border-bottom d-flex justify-content-between align-items-center">
-          <span class="fw-bold text-info small text-uppercase">
-            <i class="fas fa-key me-1.5"></i>2. 6-Stelliger App-PIN (AddressNumber)
-          </span>
-          <button type="button" class="btn btn-xs btn-outline-info rounded-pill py-0.5 px-2.5 shadow-xs" onclick="loginsGeneratePin()">
-            <i class="fas fa-dice me-1"></i> 🎲 PIN generieren
-          </button>
-        </div>
-        <div class="card-body p-3">
-          <div class="row g-3">
-            <div class="col-md-6">
-              <label class="form-label fw-bold small">PIN-Code <span class="text-danger">*</span></label>
-              <div class="input-group">
-                <span class="input-group-text bg-light text-muted"><i class="fas fa-hashtag"></i></span>
-                <input type="text" class="form-control font-monospace fw-bold" id="af-pin" value="${v('addressnumber_pin')}" placeholder="z.B. 012345" maxlength="6">
-              </div>
-              <div class="form-text small text-muted">Wird beim Speichern automatisch 6-stellig formatiert.</div>
-            </div>
-            <div class="col-md-6">
-              <label class="form-label fw-bold small">E-Mail (Stammdaten)</label>
-              <input type="text" class="form-control bg-light" id="af-email" value="${escapeHtml(r ? (r.email || '') : '')}" readonly>
-              <div class="form-text small text-muted">Aus den Mitglieds-Stammdaten (für Benachrichtigungen).</div>
+              ${r ? 'Nur ausfüllen, wenn ein neues Passwort gesetzt werden soll (mind. 12 Zeichen).' : 'Initiales Passwort für diesen Zugang (mindestens 12 Zeichen).'}
             </div>
           </div>
         </div>

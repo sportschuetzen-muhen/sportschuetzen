@@ -204,8 +204,8 @@ const RBAC_MODULES = [
     module: 'Logins & Rollen',
     icon: 'fa-user-lock',
     permissions: [
-      { key: 'logins.view', label: '👁️ Einsehen (Read-Only)', desc: 'Kachel & Navigation freischalten, Logins, PINs & Sessions einsehen' },
-      { key: 'logins.manage', label: '✏️ Verwalten (Schreiben)', desc: 'Benutzer, Passwörter, PINs & Rollen-Matrix verwalten' }
+      { key: 'logins.view', label: '👁️ Einsehen (Read-Only)', desc: 'Kachel & Navigation freischalten, Logins, App-Zugänge & Sessions einsehen' },
+      { key: 'logins.manage', label: '✏️ Verwalten (Schreiben)', desc: 'Benutzer, Passwörter, App-Zugänge & Rollen-Matrix verwalten' }
     ]
   }
 ];

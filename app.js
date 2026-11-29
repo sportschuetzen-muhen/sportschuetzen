@@ -1334,24 +1334,81 @@ function getAppSupabase() {
 //  LOGIN UI HELPER & STATE
 // ==============================================================================
 
-window.togglePasswordVisibility = function(inputId, iconId) {
+const APP_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+window._pendingAuthUser = null;
+window._requiredPasswordMinLength = 8;
+
+function isValidAppEmail(val) {
+    return APP_EMAIL_REGEX.test(String(val || '').trim());
+}
+
+function formatAppAuthError(err, minLen) {
+    const raw = String(err?.message || err || '');
+    const lower = raw.toLowerCase();
+    if (lower.includes('zu viele fehlgeschlagene')) return raw;
+    if (lower.includes('over_email_send_rate_limit') || lower.includes('rate limit')) {
+        return 'Aus Sicherheitsgründen kann nur eine Anfrage pro Minute gesendet werden. Bitte warte kurz.';
+    }
+    if (lower.includes('pwned') || lower.includes('known to be weak') || lower.includes('easy to guess') || lower.includes('breach') || lower.includes('compromised')) {
+        return 'Dieses Passwort ist in bekannten Datenlecks aufgetaucht und darf nicht verwendet werden. Bitte wähle ein anderes Passwort.';
+    }
+    if (lower.includes('weak_password') || lower.includes('password should be at least')) {
+        return `Das Passwort muss mindestens ${minLen || 8} Zeichen lang sein und darf nicht in bekannten Datenlecks vorkommen.`;
+    }
+    if (lower.includes('same_password') || lower.includes('different from the old password')) {
+        return 'Bitte wähle ein neues Passwort, das sich vom bisherigen unterscheidet.';
+    }
+    if (lower.includes('invalid login credentials')) {
+        return 'E-Mail-Adresse oder Passwort ungültig. Falls du noch kein Passwort festgelegt hast, nutze «Passwort festlegen / vergessen».';
+    }
+    if (lower.includes('email not confirmed')) {
+        return 'Deine E-Mail-Adresse wurde noch nicht bestätigt. Bitte nutze «Passwort festlegen / vergessen».';
+    }
+    return raw || 'Anmeldung fehlgeschlagen. Bitte überprüfe deine Eingaben.';
+}
+
+async function buildSyncedAppUser(supa, authUser) {
+    const { data: syncRes, error: syncErr } = await supa.rpc('sync_member_auth_session');
+    if (syncErr || !syncRes || !syncRes.success) {
+        return null;
+    }
+    const rawId = syncRes.person_number || syncRes.address_number || authUser.id;
+    const rawLiz = syncRes.person_number || syncRes.address_number || '';
+    return {
+        id: String(rawId),
+        lizenz: rawLiz ? String(rawLiz).padStart(6, '0') : '',
+        person_number: syncRes.person_number || null,
+        address_number: syncRes.address_number || null,
+        vorname: syncRes.firstname || syncRes.display_name,
+        nachname: syncRes.lastname || '',
+        name: syncRes.display_name,
+        email: syncRes.email || authUser.email,
+        role: syncRes.primary_role || 'member',
+        roles: syncRes.roles || ['member'],
+        is_board: Boolean(syncRes.is_board),
+        is_passive: Boolean(syncRes.is_passive),
+        personenkreis: syncRes.personenkreis || (syncRes.is_passive ? 'passiv' : 'aktiv')
+    };
+}
+
+window.togglePasswordVisibility = function(inputId, iconId, btnId) {
     const inp = document.getElementById(inputId);
     const icon = document.getElementById(iconId);
-    const btn = document.getElementById('login-pw-toggle-btn');
+    const btn = document.getElementById(btnId || 'login-pw-toggle-btn');
     if (!inp) return;
     if (inp.type === 'password') {
         inp.type = 'text';
         if (icon) icon.textContent = '🙈';
         if (btn) {
             btn.setAttribute('aria-pressed', 'true');
-            btn.setAttribute('aria-label', 'PIN oder Passwort ausblenden');
+            btn.setAttribute('aria-label', 'Passwort ausblenden');
         }
     } else {
         inp.type = 'password';
         if (icon) icon.textContent = '👁️';
         if (btn) {
             btn.setAttribute('aria-pressed', 'false');
-            btn.setAttribute('aria-label', 'PIN oder Passwort anzeigen');
+            btn.setAttribute('aria-label', 'Passwort anzeigen');
         }
     }
 };
@@ -1360,55 +1417,73 @@ window.showMainLogin = function() {
     const mainStep = document.getElementById('login-step-main');
     const ssoStep = document.getElementById('sso-step-input');
     const verifyStep = document.getElementById('sso-step-verify');
+    const setPwStep = document.getElementById('sso-step-set-password');
     const errDiv = document.getElementById('login-error');
     const infoDiv = document.getElementById('login-info');
     if (mainStep) mainStep.style.display = 'block';
     if (ssoStep) ssoStep.style.display = 'none';
     if (verifyStep) verifyStep.style.display = 'none';
+    if (setPwStep) setPwStep.style.display = 'none';
     if (errDiv) errDiv.style.display = 'none';
     if (infoDiv) infoDiv.style.display = 'none';
 };
 
-window.openForgotPinOrOtp = async function() {
+window.showSetPasswordStep = function(minLen, customHint) {
+    const reqLen = minLen || 8;
+    window._requiredPasswordMinLength = reqLen;
+
     const mainStep = document.getElementById('login-step-main');
     const ssoStep = document.getElementById('sso-step-input');
     const verifyStep = document.getElementById('sso-step-verify');
+    const setPwStep = document.getElementById('sso-step-set-password');
+    const hintDiv = document.getElementById('sso-pw-policy-hint');
+    const errDiv = document.getElementById('sso-set-pw-error');
+    const pw1 = document.getElementById('sso-new-password');
+    const pw2 = document.getElementById('sso-confirm-password');
+
+    if (mainStep) mainStep.style.display = 'none';
+    if (ssoStep) ssoStep.style.display = 'none';
+    if (verifyStep) verifyStep.style.display = 'none';
+    if (setPwStep) setPwStep.style.display = 'block';
+    if (errDiv) errDiv.style.display = 'none';
+
+    if (hintDiv) {
+        hintDiv.textContent = customHint || (reqLen >= 12
+            ? 'Da du Vorstandsrechte besitzt, muss dein neues Passwort mindestens 12 Zeichen lang sein.'
+            : 'Bitte wähle ein sicheres Passwort mit mindestens 8 Zeichen.');
+    }
+    if (pw1) {
+        pw1.value = '';
+        pw1.minLength = reqLen;
+        pw1.placeholder = `Mindestens ${reqLen} Zeichen`;
+        pw1.focus();
+    }
+    if (pw2) {
+        pw2.value = '';
+        pw2.minLength = reqLen;
+    }
+};
+
+window.openForgotPinOrOtp = function() {
+    const mainStep = document.getElementById('login-step-main');
+    const ssoStep = document.getElementById('sso-step-input');
+    const verifyStep = document.getElementById('sso-step-verify');
+    const setPwStep = document.getElementById('sso-step-set-password');
     const directInput = document.getElementById('login-direct-identifier');
     const mailInput = document.getElementById('sso-mail-identifier');
-    const previewDiv = document.getElementById('sso-resolved-preview');
     const errDiv = document.getElementById('sso-mail-error');
 
     if (mainStep) mainStep.style.display = 'none';
     if (verifyStep) verifyStep.style.display = 'none';
+    if (setPwStep) setPwStep.style.display = 'none';
     if (ssoStep) ssoStep.style.display = 'block';
     if (errDiv) errDiv.style.display = 'none';
 
     const currentVal = (directInput?.value || '').trim();
-    if (mailInput) mailInput.value = currentVal;
-
-    if (currentVal) {
-        try {
-            const idRes = await fetch(`${SUPABASE_REST_URL}/rpc/resolve_login_identifier`, {
-                method: 'POST',
-                headers: { ...getSupabaseHeaders(), 'Content-Type': 'application/json' },
-                body: JSON.stringify({ p_identifier: currentVal })
-            });
-            if (idRes.ok) {
-                const idData = await idRes.json();
-                if (idData && idData.success && idData.email) {
-                    const masked = maskEmail(idData.email);
-                    if (previewDiv) {
-                        previewDiv.innerHTML = `💡 Wir haben für <b>${escapeHtml(idData.name || currentVal)}</b> die Adresse <b>${escapeHtml(masked)}</b> hinterlegt. Klicke auf «Anmeldecode senden», um den Code zu erhalten.`;
-                        previewDiv.style.display = 'block';
-                    }
-                    return;
-                }
-            }
-        } catch (_) {}
+    if (mailInput) {
+        mailInput.value = isValidAppEmail(currentVal) ? currentVal : '';
+        mailInput.focus();
     }
-
-    if (previewDiv) previewDiv.style.display = 'none';
-    if (mailInput && !currentVal) mailInput.focus();
 };
 
 function maskEmail(email) {
@@ -1427,6 +1502,7 @@ window.resetSsoForm = function() {
     showMainLogin();
     window._ssoPendingEmail = null;
     window._ssoResolvedData = null;
+    window._pendingAuthUser = null;
 };
 
 // --- HASHING FUNKTION (SHA-256) ---
@@ -1438,25 +1514,61 @@ async function sha256(message) {
 }
 
 async function initLogin() {
-    const userStr = localStorage.getItem('sportschuetzen_user');
     const wrapper = document.getElementById('app-wrapper');
     const loginOverlay = document.getElementById('login-overlay');
 
     // SSO-Check: Weiterleitungsparameter von Vereins-Homepage prüfen (strikte Origin-Validierung)
     const urlParams = new URLSearchParams(window.location.search);
     const redirectTarget = getValidatedRedirectTarget(urlParams);
+    const hashStr = window.location.hash || '';
+    const isSetPasswordAction = urlParams.get('action') === 'set_password'
+        || hashStr.includes('type=recovery')
+        || hashStr.includes('type=invite');
 
     const supa = getAppSupabase();
+    let activeSession = null;
     if (supa && supa.auth) {
         try {
             const { data: sessionData } = await supa.auth.getSession();
             if (sessionData?.session?.access_token) {
-                window._supabaseAccessToken = sessionData.session.access_token;
+                const sessionEmail = String(sessionData.session.user?.email || '').trim().toLowerCase();
+                // Veraltete synthetische PIN-Session sofort bereinigen (Migration 150)
+                if (/^pin_\d+@pin\.sportschuetzen-muhen\.local$/.test(sessionEmail)) {
+                    try { await supa.auth.signOut(); } catch (_) {}
+                    localStorage.removeItem('sportschuetzen_user');
+                    localStorage.removeItem('sm_member_session');
+                    window._supabaseAccessToken = null;
+                } else {
+                    activeSession = sessionData.session;
+                    window._supabaseAccessToken = activeSession.access_token;
+                }
             }
         } catch (_) {}
     }
 
-    // 1. Prüfen, ob bereits lokal angemeldet
+    // Falls kein gültiges GoTrue-JWT vorliegt: veraltete lokale PIN-Reste bereinigen -> Login-Maske
+    if (!activeSession) {
+        localStorage.removeItem('sportschuetzen_user');
+        localStorage.removeItem('sm_member_session');
+        if (wrapper) wrapper.style.display = 'none';
+        if (loginOverlay) loginOverlay.style.display = 'flex';
+        showMainLogin();
+        return;
+    }
+
+    // Falls Link aus Passwort-Setzen / Reset-Mail geöffnet wurde: zwingend neues Passwort verlangen
+    if (isSetPasswordAction && activeSession.user) {
+        const synced = await buildSyncedAppUser(supa, activeSession.user);
+        window._pendingAuthUser = synced;
+        if (wrapper) wrapper.style.display = 'none';
+        if (loginOverlay) loginOverlay.style.display = 'flex';
+        const minLen = synced && synced.is_board ? 12 : 8;
+        showSetPasswordStep(minLen);
+        return;
+    }
+
+    // 1. Bestehende lokale Session nur mit verifizierter GoTrue-Session verwenden
+    const userStr = localStorage.getItem('sportschuetzen_user');
     if (userStr) {
         let user = JSON.parse(userStr);
         if (user.lizenz && user.lizenz.length < 6 && !isNaN(user.lizenz)) {
@@ -1464,39 +1576,14 @@ async function initLogin() {
             localStorage.setItem('sportschuetzen_user', JSON.stringify(user));
         }
 
-        // Falls bestehende lokale PIN-Session noch kein signiertes GoTrue-Token hat, still upgraden
-        if (!window._supabaseAccessToken && user && user.name && user.lizenz && supa && supa.auth) {
-            try {
-                const upRes = await fetch(`${SUPABASE_REST_URL}/rpc/verify_member_pin`, {
-                    method: 'POST',
-                    headers: { ...getSupabaseHeaders(), 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ p_identifier: user.name, p_pin: user.lizenz })
-                });
-                if (upRes.ok) {
-                    const upData = await upRes.json();
-                    if (upData && upData.success && upData.pin_auth_email) {
-                        const { data: authData } = await supa.auth.signInWithPassword({
-                            email: upData.pin_auth_email,
-                            password: user.lizenz
-                        });
-                        if (authData?.session?.access_token) {
-                            window._supabaseAccessToken = authData.session.access_token;
-                        }
-                    }
-                }
-            } catch (_) {}
-        }
-
         syncOneSignal(user);
 
-        // Falls Vorstandsportal angefordert wurde und Benutzer Vorstandsmitglied ist:
         if (user && user.is_board && (window.location.search.includes('portal=vorstand') || urlParams.get('portal') === 'vorstand')) {
             const basePath = window.location.pathname.endsWith('/') ? window.location.pathname : window.location.pathname.substring(0, window.location.pathname.lastIndexOf('/') + 1);
             window.location.replace(window.location.origin + basePath + 'vorstand/index.html' + window.location.search + window.location.hash);
             return;
         }
 
-        // Falls von der Website aufgerufen und bereits angemeldet (Same-Origin Session ohne Query-Ticket, SEC-027):
         if (redirectTarget) {
             window.location.href = redirectTarget;
             return;
@@ -1506,96 +1593,65 @@ async function initLogin() {
         return;
     }
 
-    // 2. Prüfen, ob eine Supabase Auth Session (z.B. durch Magic-Link) vorliegt
-    if (supa && supa.auth) {
+    // 2. Aktive GoTrue-Session ohne lokalen Cache -> Profil aus Supabase synchronisieren
+    if (activeSession && activeSession.user) {
+        let authedUser = null;
         try {
-            const { data: sessionData, error: sessErr } = await supa.auth.getSession();
-            if (!sessErr && sessionData && sessionData.session && sessionData.session.user) {
-                window._supabaseAccessToken = sessionData.session.access_token || null;
-                console.log("✅ Aktive Supabase SSO-Session erkannt.");
-                
-                let authedUser = null;
-                try {
-                    const { data: syncRes } = await supa.rpc('sync_member_auth_session');
-                    if (syncRes && syncRes.success) {
-                        authedUser = {
-                            id: String(syncRes.person_number || syncRes.address_number || sessionData.session.user.id),
-                            lizenz: String(syncRes.person_number || syncRes.address_number || '').padStart(6, '0'),
-                            vorname: syncRes.firstname || syncRes.display_name,
-                            nachname: syncRes.lastname || '',
-                            name: syncRes.display_name,
-                            email: syncRes.email,
-                            role: syncRes.primary_role || 'member',
-                            is_board: Boolean(syncRes.is_board),
-                            is_passive: Boolean(syncRes.is_passive),
-                            personenkreis: syncRes.personenkreis || (syncRes.is_passive ? 'passiv' : 'aktiv')
-                        };
-                    }
-                } catch (sErr) {
-                    console.warn("Konnte member_auth_session nicht synchronisieren:", sErr);
-                }
-
-                if (!authedUser) {
-                    const emailUser = sessionData.session.user.email;
-                    const uName = emailUser.split('@')[0];
-                    authedUser = {
-                        id: sessionData.session.user.id,
-                        lizenz: '',
-                        vorname: uName,
-                        nachname: '',
-                        name: uName,
-                        email: emailUser,
-                        role: 'member'
-                    };
-                }
-
-                localStorage.setItem('sportschuetzen_user', JSON.stringify(authedUser));
-                localStorage.setItem('sm_member_session', JSON.stringify(authedUser));
-                syncOneSignal(authedUser);
-
-                // URL Hash sauber bereinigen
-                if (window.location.hash) {
-                    window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
-                }
-
-                if (authedUser && authedUser.is_board && (window.location.search.includes('portal=vorstand') || urlParams.get('portal') === 'vorstand')) {
-                    const basePath = window.location.pathname.endsWith('/') ? window.location.pathname : window.location.pathname.substring(0, window.location.pathname.lastIndexOf('/') + 1);
-                    window.location.replace(window.location.origin + basePath + 'vorstand/index.html' + window.location.search + window.location.hash);
-                    return;
-                }
-
-                if (redirectTarget) {
-                    window.location.href = redirectTarget;
-                    return;
-                }
-
-                showApp(authedUser);
-                return;
-            }
-        } catch (authEx) {
-            console.warn("Supabase Auth Auto-Restore Hinweis:", authEx);
+            authedUser = await buildSyncedAppUser(supa, activeSession.user);
+        } catch (sErr) {
+            console.warn("Konnte member_auth_session nicht synchronisieren:", sErr);
         }
+
+        if (!authedUser) {
+            try { await supa.auth.signOut(); } catch (_) {}
+            if (wrapper) wrapper.style.display = 'none';
+            if (loginOverlay) loginOverlay.style.display = 'flex';
+            showMainLogin();
+            return;
+        }
+
+        localStorage.setItem('sportschuetzen_user', JSON.stringify(authedUser));
+        localStorage.setItem('sm_member_session', JSON.stringify(authedUser));
+        syncOneSignal(authedUser);
+
+        if (window.location.hash) {
+            window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
+        }
+
+        if (authedUser && authedUser.is_board && (window.location.search.includes('portal=vorstand') || urlParams.get('portal') === 'vorstand')) {
+            const basePath = window.location.pathname.endsWith('/') ? window.location.pathname : window.location.pathname.substring(0, window.location.pathname.lastIndexOf('/') + 1);
+            window.location.replace(window.location.origin + basePath + 'vorstand/index.html' + window.location.search + window.location.hash);
+            return;
+        }
+
+        if (redirectTarget) {
+            window.location.href = redirectTarget;
+            return;
+        }
+
+        showApp(authedUser);
+        return;
     }
 
-    // 3. Wenn nicht eingeloggt: Login-Maske anzeigen
+    // 3. Fallback: Login-Maske anzeigen
     if (wrapper) wrapper.style.display = 'none';
     if (loginOverlay) loginOverlay.style.display = 'flex';
     showMainLogin();
 }
 
-// --- DIREKT-ANMELDUNG (Name + PIN / Passwort) ---
+// --- DIREKT-ANMELDUNG (E-Mail + Passwort via Supabase GoTrue) ---
 window.doMemberLogin = async function() {
     const directInput = document.getElementById('login-direct-identifier');
     const pwdInput = document.getElementById('login-password');
     const errorDiv = document.getElementById('login-error');
     const btn = document.getElementById('login-btn');
 
-    const identifier = (directInput?.value || '').trim();
-    const pin = (pwdInput?.value || '').trim();
+    const email = (directInput?.value || '').trim().toLowerCase();
+    const password = (pwdInput?.value || '');
 
-    if (!identifier || !pin) {
+    if (!isValidAppEmail(email) || !password) {
         if (errorDiv) {
-            errorDiv.textContent = "Bitte deinen Namen und PIN/Passwort eingeben.";
+            errorDiv.textContent = "Bitte gib eine gültige E-Mail-Adresse und dein Passwort ein.";
             errorDiv.style.display = 'block';
         }
         return;
@@ -1608,72 +1664,42 @@ window.doMemberLogin = async function() {
     }
 
     try {
-        let authenticatedUser = null;
-
-        // 1. Serverseitige Verifikation via RPC verify_member_pin (inkl. GoTrue Session-Provisioning)
-        const res = await fetch(`${SUPABASE_REST_URL}/rpc/verify_member_pin`, {
-            method: 'POST',
-            headers: { ...getSupabaseHeaders(), 'Content-Type': 'application/json' },
-            body: JSON.stringify({ p_identifier: identifier, p_pin: pin })
-        });
-
-        if (res.ok) {
-            const data = await res.json();
-            if (data && data.success && data.user) {
-                authenticatedUser = data.user;
-                // Echte signierte GoTrue JWT-Session für das Mitglied abrufen
-                if (data.pin_auth_email) {
-                    const supa = getAppSupabase();
-                    if (supa && supa.auth) {
-                        const { data: authData, error: authErr } = await supa.auth.signInWithPassword({
-                            email: data.pin_auth_email,
-                            password: pin
-                        });
-                        if (!authErr && authData?.session?.access_token) {
-                            window._supabaseAccessToken = authData.session.access_token;
-                        }
-                    }
-                }
-            } else if (data && data.is_admin && data.email) {
-                // Vorstandskonto erkannt -> Passwort-Login via Supabase GoTrue Auth
-                const supa = getAppSupabase();
-                if (supa && supa.auth) {
-                    const { data: authData, error: authErr } = await supa.auth.signInWithPassword({
-                        email: data.email,
-                        password: pin
-                    });
-
-                    if (!authErr && authData && authData.user) {
-                        if (authData.session?.access_token) {
-                            window._supabaseAccessToken = authData.session.access_token;
-                        }
-                        const nameParts = (data.name || 'Vorstand').split(' ');
-                        authenticatedUser = {
-                            id: String(data.person_number || authData.user.id).padStart(6, '0'),
-                            lizenz: String(data.person_number || '').padStart(6, '0'),
-                            vorname: nameParts[0] || 'Vorstand',
-                            nachname: nameParts.slice(1).join(' ') || '',
-                            name: data.name || 'Vorstand',
-                            email: data.email,
-                            role: data.role || 'vorstand',
-                            is_board: true
-                        };
-                    } else {
-                        throw new Error("Passwort ungültig. Bitte überprüfe dein Passwort.");
-                    }
-                }
-            } else if (data && data.error) {
-                throw new Error(data.error);
-            }
-        } else {
+        const supa = getAppSupabase();
+        if (!supa || !supa.auth) {
             throw new Error("Anmeldedienst momentan nicht erreichbar. Bitte versuche es erneut.");
         }
 
-        if (authenticatedUser) {
-            finishSuccessfulLogin(authenticatedUser, 'pin');
-        } else {
-            throw new Error("Name oder PIN/Passwort ungültig. Bitte überprüfe deine Eingabe oder nutze «PIN vergessen? Code per Mail».");
+        const { data: authData, error: authErr } = await supa.auth.signInWithPassword({
+            email: email,
+            password: password
+        });
+
+        if (authErr || !authData?.user) {
+            throw new Error(formatAppAuthError(authErr));
         }
+
+        if (authData.session?.access_token) {
+            window._supabaseAccessToken = authData.session.access_token;
+        }
+
+        const authenticatedUser = await buildSyncedAppUser(supa, authData.user);
+        if (!authenticatedUser) {
+            try { await supa.auth.signOut(); } catch (_) {}
+            throw new Error("Für diese E-Mail-Adresse ist kein aktives Vereinsprofil hinterlegt. Bitte wende dich an den Vorstand.");
+        }
+
+        // Soft-Migration: bestehendes Passwort entspricht noch nicht der neuen Mindestlänge
+        const requiredLen = authenticatedUser.is_board ? 12 : 8;
+        if (password.length < requiredLen) {
+            window._pendingAuthUser = authenticatedUser;
+            const hint = authenticatedUser.is_board
+                ? 'Aus Sicherheitsgründen benötigen Vorstands- und Admin-Konten neu ein Passwort mit mindestens 12 Zeichen. Bitte lege jetzt ein neues Passwort fest.'
+                : 'Aus Sicherheitsgründen benötigen Mitglieder-Konten neu ein Passwort mit mindestens 8 Zeichen. Bitte lege jetzt ein neues Passwort fest.';
+            showSetPasswordStep(requiredLen, hint);
+            return;
+        }
+
+        finishSuccessfulLogin(authenticatedUser, 'password');
 
     } catch (e) {
         console.error("Login Fehler:", e);
@@ -1689,16 +1715,16 @@ window.doMemberLogin = async function() {
     }
 };
 
-// --- SSO SCHRITT 2: Anmeldecode per Mail anfordern ---
+// --- SCHRITT 2: Bestätigungscode per Mail anfordern (nur zum Passwort festlegen / zurücksetzen) ---
 window.sendSsoOtpCode = async function() {
     const mailInput = document.getElementById('sso-mail-identifier');
     const errDiv = document.getElementById('sso-mail-error');
     const sendBtn = document.getElementById('sso-send-btn');
-    const identifier = (mailInput?.value || '').trim();
+    const email = (mailInput?.value || '').trim().toLowerCase();
 
-    if (!identifier) {
+    if (!isValidAppEmail(email)) {
         if (errDiv) {
-            errDiv.textContent = "Bitte deinen Namen (Vorname Nachname) oder deine E-Mail eingeben.";
+            errDiv.textContent = "Bitte gib eine gültige E-Mail-Adresse ein.";
             errDiv.style.display = 'block';
         }
         return;
@@ -1707,61 +1733,58 @@ window.sendSsoOtpCode = async function() {
     if (errDiv) errDiv.style.display = 'none';
     if (sendBtn) {
         sendBtn.disabled = true;
-        sendBtn.textContent = "Prüfe & sende...";
+        sendBtn.textContent = "Sende Code...";
     }
 
     try {
         const supa = getAppSupabase();
         if (!supa || !supa.auth) throw new Error("Supabase-Verbindung steht momentan nicht zur Verfügung.");
 
-        const idRes = await fetch(`${SUPABASE_REST_URL}/rpc/resolve_login_identifier`, {
-            method: 'POST',
-            headers: { ...getSupabaseHeaders(), 'Content-Type': 'application/json' },
-            body: JSON.stringify({ p_identifier: identifier })
-        });
+        window._ssoPendingEmail = email;
 
-        if (!idRes.ok) throw new Error("Verbindungsfehler bei der Benutzerprüfung.");
-
-        const idData = await idRes.json();
-        if (!idData || !idData.success || !idData.email) {
-            throw new Error((idData && idData.error) ? idData.error : "Keine hinterlegte E-Mail-Adresse für diese Eingabe gefunden.");
-        }
-
-        const targetEmail = idData.email;
-        window._ssoPendingEmail = targetEmail;
-        window._ssoResolvedData = idData;
-
-        const returnUrl = window.location.href.split('#')[0];
+        const returnUrlObj = new URL(window.location.href.split('#')[0]);
+        returnUrlObj.searchParams.set('action', 'set_password');
         const { error: otpErr } = await supa.auth.signInWithOtp({
-            email: targetEmail,
+            email: email,
             options: {
-                emailRedirectTo: returnUrl,
+                emailRedirectTo: returnUrlObj.toString(),
                 shouldCreateUser: true
             }
         });
 
-        if (otpErr) throw otpErr;
+        // Rate-Limit anzeigen, aber bei unbekannter E-Mail generisch fortfahren (kein Account-Enumeration-Leak)
+        if (otpErr) {
+            const msg = String(otpErr.message || '').toLowerCase();
+            if (msg.includes('over_email_send_rate_limit') || msg.includes('rate limit')) {
+                throw new Error(formatAppAuthError(otpErr));
+            }
+            console.info("OTP-Anfrage generisch behandelt.");
+        }
 
         document.getElementById('sso-step-input').style.display = 'none';
         document.getElementById('sso-step-verify').style.display = 'block';
-        document.getElementById('sso-sent-email').textContent = maskEmail(targetEmail);
-        document.getElementById('sso-otp-code').focus();
+        document.getElementById('sso-sent-email').textContent = maskEmail(email);
+        const otpInput = document.getElementById('sso-otp-code');
+        if (otpInput) {
+            otpInput.value = '';
+            otpInput.focus();
+        }
 
     } catch (err) {
-        console.error("SSO Sende-Fehler:", err);
+        console.error("OTP Sende-Fehler:", err);
         if (errDiv) {
-            errDiv.textContent = err.message || "Fehler beim Versenden des Anmeldecodes.";
+            errDiv.textContent = err.message || "Fehler beim Versenden des Bestätigungscodes.";
             errDiv.style.display = 'block';
         }
     } finally {
         if (sendBtn) {
             sendBtn.disabled = false;
-            sendBtn.textContent = "✉️ Anmeldecode senden";
+            sendBtn.textContent = "✉️ Bestätigungscode senden";
         }
     }
 };
 
-// --- SSO SCHRITT 3: 6-Stelligen Code verifizieren ---
+// --- SCHRITT 3: 6-stelligen Code verifizieren -> weiter zu Schritt 4 (Passwort festlegen) ---
 window.verifySsoOtpCode = async function() {
     const codeInput = document.getElementById('sso-otp-code');
     const errorDiv = document.getElementById('sso-verify-error');
@@ -1770,7 +1793,7 @@ window.verifySsoOtpCode = async function() {
 
     if (!code || code.length < 6) {
         if (errorDiv) {
-            errorDiv.textContent = "Bitte den 6-stelligen Bestätigungscode aus der E-Mail eingeben.";
+            errorDiv.textContent = "Bitte gib den 6-stelligen Bestätigungscode aus der E-Mail ein.";
             errorDiv.style.display = 'block';
         }
         return;
@@ -1792,67 +1815,24 @@ window.verifySsoOtpCode = async function() {
             type: 'email'
         });
 
-        if (authErr) throw authErr;
+        if (authErr || !authData?.user) throw authErr || new Error("Code ungültig.");
 
-        let authedUser = null;
-        try {
-            const { data: syncRes } = await supa.rpc('sync_member_auth_session');
-            if (syncRes && syncRes.success) {
-                authedUser = {
-                    id: String(syncRes.person_number || syncRes.address_number || authData.user.id),
-                    lizenz: String(syncRes.person_number || syncRes.address_number || '').padStart(6, '0'),
-                    vorname: syncRes.firstname || syncRes.display_name,
-                    nachname: syncRes.lastname || '',
-                    name: syncRes.display_name,
-                    email: syncRes.email,
-                    role: syncRes.primary_role || 'member',
-                    is_board: Boolean(syncRes.is_board),
-                    person_number: syncRes.person_number
-                };
-            }
-        } catch (_) {}
-
-        if (window._ssoResolvedData && window._ssoResolvedData.person_number) {
-            const rData = window._ssoResolvedData;
-            if (!authedUser || (rData.person_number && String(authedUser.person_number || authedUser.id) !== String(rData.person_number) && !authedUser.is_board)) {
-                const nameParts = (rData.name || 'Mitglied').split(' ');
-                authedUser = {
-                    id: String(rData.person_number).padStart(6, '0'),
-                    lizenz: String(rData.person_number).padStart(6, '0'),
-                    vorname: nameParts[0] || 'Mitglied',
-                    nachname: nameParts.slice(1).join(' ') || '',
-                    name: rData.name || 'Mitglied',
-                    email: window._ssoPendingEmail,
-                    role: rData.type || 'member',
-                    person_number: rData.person_number,
-                    is_board: rData.type === 'admin',
-                    is_passive: Boolean(rData.is_passive),
-                    personenkreis: rData.personenkreis || (rData.is_passive ? 'passiv' : 'aktiv')
-                };
-            }
+        if (authData.session?.access_token) {
+            window._supabaseAccessToken = authData.session.access_token;
         }
 
-        if (!authedUser) {
-            const rData = window._ssoResolvedData || {};
-            const nameParts = (rData.name || 'Mitglied').split(' ');
-            authedUser = {
-                id: String(rData.person_number || authData.user.id).padStart(6, '0'),
-                lizenz: String(rData.person_number || '').padStart(6, '0'),
-                vorname: nameParts[0] || 'Mitglied',
-                nachname: nameParts.slice(1).join(' ') || '',
-                name: rData.name || 'Mitglied',
-                email: window._ssoPendingEmail,
-                role: rData.type || 'member',
-                is_board: rData.type === 'admin',
-                is_passive: Boolean(rData.is_passive),
-                personenkreis: rData.personenkreis || (rData.is_passive ? 'passiv' : 'aktiv')
-            };
+        const syncedUser = await buildSyncedAppUser(supa, authData.user);
+        if (!syncedUser) {
+            try { await supa.auth.signOut(); } catch (_) {}
+            throw new Error("Kein aktives Vereinsprofil für diese E-Mail-Adresse gefunden.");
         }
 
-        finishSuccessfulLogin(authedUser, 'sso');
+        window._pendingAuthUser = syncedUser;
+        const minLen = syncedUser.is_board ? 12 : 8;
+        showSetPasswordStep(minLen);
 
     } catch (err) {
-        console.error("SSO Verifikationsfehler:", err);
+        console.error("OTP Verifikationsfehler:", err);
         if (errorDiv) {
             errorDiv.textContent = (err.message && err.message.includes('Token has expired'))
                 ? "Der Code ist abgelaufen. Bitte fordere einen neuen an."
@@ -1862,7 +1842,83 @@ window.verifySsoOtpCode = async function() {
     } finally {
         if (verifyBtn) {
             verifyBtn.disabled = false;
-            verifyBtn.textContent = "✅ Jetzt anmelden";
+            verifyBtn.textContent = "➡️ Code prüfen & Passwort festlegen";
+        }
+    }
+};
+
+// --- SCHRITT 4: Neues Passwort speichern & anmelden ---
+window.submitSetNewPassword = async function() {
+    const pw1Input = document.getElementById('sso-new-password');
+    const pw2Input = document.getElementById('sso-confirm-password');
+    const errorDiv = document.getElementById('sso-set-pw-error');
+    const btn = document.getElementById('sso-set-pw-btn');
+
+    const newPw = pw1Input?.value || '';
+    const confirmPw = pw2Input?.value || '';
+    const minLen = window._requiredPasswordMinLength || 8;
+
+    if (newPw.length < minLen) {
+        if (errorDiv) {
+            errorDiv.textContent = `Das Passwort muss mindestens ${minLen} Zeichen lang sein.`;
+            errorDiv.style.display = 'block';
+        }
+        return;
+    }
+
+    if (newPw !== confirmPw) {
+        if (errorDiv) {
+            errorDiv.textContent = "Die beiden Passwörter stimmen nicht überein.";
+            errorDiv.style.display = 'block';
+        }
+        return;
+    }
+
+    if (errorDiv) errorDiv.style.display = 'none';
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Speichere Passwort...";
+    }
+
+    try {
+        const supa = getAppSupabase();
+        if (!supa || !supa.auth) throw new Error("Supabase Auth nicht verfügbar.");
+
+        const { data: updateData, error: updateErr } = await supa.auth.updateUser({
+            password: newPw
+        });
+
+        if (updateErr) {
+            throw new Error(formatAppAuthError(updateErr, minLen));
+        }
+
+        let authedUser = window._pendingAuthUser;
+        if (!authedUser && updateData?.user) {
+            authedUser = await buildSyncedAppUser(supa, updateData.user);
+        }
+        if (!authedUser) {
+            throw new Error("Passwort gespeichert, aber Vereinsprofil konnte nicht geladen werden. Bitte melde dich neu an.");
+        }
+
+        window._pendingAuthUser = null;
+
+        // ?action=set_password aus der URL entfernen
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('action');
+        window.history.replaceState({}, document.title, cleanUrl.pathname + cleanUrl.search);
+
+        finishSuccessfulLogin(authedUser, 'password_set');
+
+    } catch (err) {
+        console.error("Passwort-Speicherfehler:", err);
+        if (errorDiv) {
+            errorDiv.textContent = err.message || "Das Passwort konnte nicht gespeichert werden.";
+            errorDiv.style.display = 'block';
+        }
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = "✅ Passwort speichern & anmelden";
         }
     }
 };
@@ -2644,8 +2700,24 @@ function wireStaticEventHandlers() {
         });
     }
 
+    const ssoSetPwForm = document.getElementById('sso-set-pw-form');
+    if (ssoSetPwForm && !ssoSetPwForm.dataset.wired) {
+        ssoSetPwForm.dataset.wired = '1';
+        ssoSetPwForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            markFormTouched(ssoSetPwForm);
+            window.submitSetNewPassword();
+        });
+    }
+
     const pwToggleBtn = document.getElementById('login-pw-toggle-btn');
-    if (pwToggleBtn) pwToggleBtn.addEventListener('click', () => window.togglePasswordVisibility('login-password', 'login-pw-icon'));
+    if (pwToggleBtn) pwToggleBtn.addEventListener('click', () => window.togglePasswordVisibility('login-password', 'login-pw-icon', 'login-pw-toggle-btn'));
+
+    const newPwToggleBtn = document.getElementById('sso-new-pw-toggle-btn');
+    if (newPwToggleBtn) newPwToggleBtn.addEventListener('click', () => window.togglePasswordVisibility('sso-new-password', 'sso-new-pw-icon', 'sso-new-pw-toggle-btn'));
+
+    const confirmPwToggleBtn = document.getElementById('sso-confirm-pw-toggle-btn');
+    if (confirmPwToggleBtn) confirmPwToggleBtn.addEventListener('click', () => window.togglePasswordVisibility('sso-confirm-password', 'sso-confirm-pw-icon', 'sso-confirm-pw-toggle-btn'));
 
     const btnToMailOtp = document.getElementById('btn-to-mail-otp');
     if (btnToMailOtp) btnToMailOtp.addEventListener('click', () => window.openForgotPinOrOtp());

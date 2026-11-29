@@ -452,8 +452,8 @@ Deno.serve(async (req) => {
       !payload.bcc &&
       hasNoAttachments;
 
-    // Standblatt-Upload: Empfänger muss leer (nur Info_Mail_Standblatt_Upload) oder exakt die EIGENEN
-    // primary_email des angemeldeten Mitglieds sein (inkl. PIN-Login via pin_<pn>@..., kein horizontales Relay!)
+    // Standblatt-Upload: Empfänger muss leer (nur Info_Mail_Standblatt_Upload) oder exakt die EIGENE
+    // primary_email des angemeldeten Mitglieds sein (kein horizontales Relay!)
     let isMemberStandblattFlow = false;
     if (
       Boolean(callerUser) &&
@@ -480,26 +480,14 @@ Deno.serve(async (req) => {
           ownEmail = String(byUid.primary_email).trim().toLowerCase();
         }
         if (!ownEmail && callerUser.email) {
-          const pinMatch = String(callerUser.email).trim().match(/^pin_(\d+)@pin\.sportschuetzen-muhen\.local$/i);
-          if (pinMatch) {
-            const { data: byPn } = await supabase
-              .from("members")
-              .select("primary_email")
-              .eq("person_number", pinMatch[1])
-              .or("is_active.eq.true,is_passive.eq.true")
-              .limit(1)
-              .maybeSingle();
-            if (byPn?.primary_email) ownEmail = String(byPn.primary_email).trim().toLowerCase();
-          } else {
-            const { data: byMail } = await supabase
-              .from("members")
-              .select("primary_email")
-              .ilike("primary_email", String(callerUser.email).trim().toLowerCase())
-              .or("is_active.eq.true,is_passive.eq.true")
-              .limit(1)
-              .maybeSingle();
-            if (byMail?.primary_email) ownEmail = String(byMail.primary_email).trim().toLowerCase();
-          }
+          const { data: byMail } = await supabase
+            .from("members")
+            .select("primary_email")
+            .ilike("primary_email", String(callerUser.email).trim().toLowerCase())
+            .or("is_active.eq.true,is_passive.eq.true")
+            .limit(1)
+            .maybeSingle();
+          if (byMail?.primary_email) ownEmail = String(byMail.primary_email).trim().toLowerCase();
         }
         if (ownEmail && ownEmail === targetEmail) {
           isMemberStandblattFlow = true;

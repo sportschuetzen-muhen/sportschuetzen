@@ -62,22 +62,29 @@ async function fetchLoginsData() {
       };
     });
 
-    // 2. App-Mitglieder aus public.members
+    // 2. App-Mitglieder aus public.members (aktive & berechtigte Passivmitglieder)
     const { data: members, error: mErr } = await supa
       .from('members')
-      .select('person_number, address_number, first_name, last_name, primary_email, is_active, auth_user_id')
-      .eq('is_active', true)
+      .select('person_number, first_name, last_name, primary_email, is_active, is_passive, deceased, club_exit_date, auth_user_id')
+      .or('is_active.eq.true,is_passive.eq.true')
       .order('last_name');
     if (mErr) throw mErr;
 
-    LoginsState.app_login = (members || []).map(m => ({
-      personnumber: m.person_number,
-      addressnumber_pin: m.address_number ? String(m.address_number).padStart(6, '0') : '',
-      firstname: m.first_name,
-      lastname: m.last_name,
-      email: m.primary_email,
-      passwort_hash: Boolean(m.auth_user_id)
-    }));
+    const todayIso = new Date().toISOString().slice(0, 10);
+    LoginsState.app_login = (members || [])
+      .filter(m => {
+        if (m.is_active) return true;
+        if (!m.is_passive || m.deceased) return false;
+        if (m.club_exit_date && String(m.club_exit_date).slice(0, 10) <= todayIso) return false;
+        return true;
+      })
+      .map(m => ({
+        personnumber: m.person_number,
+        firstname: m.first_name,
+        lastname: m.last_name,
+        email: m.primary_email,
+        passwort_hash: Boolean(m.auth_user_id || (m.primary_email && authEmails.has(m.primary_email.toLowerCase())))
+      }));
 
     // 3. Login-Sessions aus public.login_sessions
     const { data: sessions, error: sErr } = await supa
@@ -226,14 +233,14 @@ async function loginsSave() {
                     || 'vorstand';
       const passwort = document.getElementById('lf-passwort')?.value?.trim() || '';
 
-      if (!username) throw new Error("Benutzername ist ein Pflichtfeld.");
-      if (!email) throw new Error("E-Mail-Adresse ist ein Pflichtfeld für Supabase Auth.");
+      if (!username) throw new Error("Internes Kürzel ist ein Pflichtfeld.");
+      if (!email) throw new Error("E-Mail-Adresse ist ein Pflichtfeld für den Login.");
 
       const rolesArr = rolleRaw.split(',').map(r => r.trim().toLowerCase()).filter(Boolean);
 
       // 1. Profil in public.admin_profiles & public.user_roles speichern (inklusive direktem Passwort-Provisioning)
-      if (passwort && passwort.length < 6) {
-        throw new Error("Das Passwort muss mindestens 6 Zeichen lang sein.");
+      if (passwort && passwort.length < 12) {
+        throw new Error("Das Passwort für Vorstands- und Admin-Konten muss mindestens 12 Zeichen lang sein.");
       }
 
       const editAdminId = (mode === 'edit' && record?.id) ? record.id : null;
@@ -271,42 +278,6 @@ async function loginsSave() {
 
       showSuccess('Admin-Profil erfolgreich in Supabase gespeichert!');
       await fetchLoginsData();
-
-    } else {
-      const pn = parseInt(document.getElementById('af-personnumber')?.value?.trim());
-      const pin = document.getElementById('af-pin')?.value?.trim() || '';
-
-      if (!pn || isNaN(pn)) throw new Error("Bitte ein gültiges Vereinsmitglied aus den Stammdaten auswählen.");
-      if (!pin) throw new Error("PIN ist ein Pflichtfeld (6-stellig).");
-
-      const paddedPin = pin.padStart(6, '0');
-      const { error } = await supa.from('members').update({
-        address_number: paddedPin,
-        updated_at: new Date().toISOString()
-      }).eq('person_number', pn);
-
-      if (error) throw error;
-
-      // RAM Cache aktualisieren
-      if (Array.isArray(window._mglData)) {
-        const cachedMember = window._mglData.find(x => String(x.PersonNumber) === String(pn));
-        if (cachedMember) cachedMember.AddressNumber = paddedPin;
-      }
-
-      const modalEl = document.getElementById('logins-modal');
-      if (modalEl) {
-        const modalInstance = bootstrap.Modal.getInstance(modalEl) || bootstrap.Modal.getOrCreateInstance(modalEl);
-        modalInstance.hide();
-      }
-      setTimeout(() => {
-        document.querySelectorAll('.modal-backdrop').forEach(el => el.remove());
-        document.body.classList.remove('modal-open');
-        document.body.style.removeProperty('overflow');
-        document.body.style.removeProperty('padding-right');
-      }, 300);
-
-      showSuccess('App-Mitglied PIN erfolgreich in Supabase gespeichert!');
-      await fetchLoginsData();
     }
   } catch (e) {
     showError("Fehler beim Speichern: " + e.message);
@@ -319,13 +290,17 @@ async function loginsSave() {
 async function loginsConfirmDelete() {
   const tab    = LoginsState.activeTab;
   const record = window._loginsEditRow;
-  if (!record) return;
+  if (!record || tab !== 'login_daten') return;
 
-  const label = tab === 'login_daten'
-    ? `Admin "${record.username}"`
-    : `App-Mitglied "${record.firstname} ${record.lastname}"`;
-
-  if (!confirm(`⚠️ Wirklich löschen?\n\n${label}\n\nDieser Vorgang kann nicht rückgängig gemacht werden!`)) return;
+  const label = `Admin «${record.username}» (${record.mailadresse || ''})`;
+  const ok = await UIConfirmKit.confirm({
+    title: 'Admin-Profil wirklich löschen?',
+    message: `Möchtest du ${label} wirklich dauerhaft entfernen? Dieser Vorgang kann nicht rückgängig gemacht werden.`,
+    type: 'danger',
+    confirmText: 'Ja, löschen',
+    cancelText: 'Abbrechen'
+  });
+  if (!ok) return;
 
   const btn = document.getElementById('logins-btn-delete');
   try {
@@ -333,16 +308,8 @@ async function loginsConfirmDelete() {
     const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
     if (!supa) throw new Error("Supabase Client nicht verfügbar.");
 
-    if (tab === 'login_daten') {
-      const { error } = await supa.rpc('delete_admin_profile', { p_username: record.username });
-      if (error) throw error;
-    } else {
-      const { error } = await supa.from('members').update({
-        address_number: null,
-        updated_at: new Date().toISOString()
-      }).eq('person_number', record.personnumber);
-      if (error) throw error;
-    }
+    const { error } = await supa.rpc('delete_admin_profile', { p_username: record.username });
+    if (error) throw error;
 
     bootstrap.Modal.getInstance(document.getElementById('logins-modal'))?.hide();
     showSuccess('Eintrag gelöscht.');
@@ -355,7 +322,14 @@ async function loginsConfirmDelete() {
 }
 
 async function loginsSync() {
-  if (!confirm('🔄 Mitglieder-Stammdaten mit Logins synchronisieren?\n\nDies übernimmt fehlende E-Mails aus den Mitgliederdaten für den Vorstand und gleicht alle PINs ab.')) return;
+  const ok = await UIConfirmKit.confirm({
+    title: 'Stammdaten synchronisieren',
+    message: 'Mitglieder-Stammdaten mit den Vorstands-Logins synchronisieren? Fehlende E-Mails und PersonNumbers werden aus den Mitgliederdaten übernommen.',
+    type: 'primary',
+    confirmText: 'Synchronisieren',
+    cancelText: 'Abbrechen'
+  });
+  if (!ok) return;
 
   const btn = document.getElementById('btn-logins-sync');
   try {
@@ -452,14 +426,19 @@ window.loginsSendInvite = async function(email, username) {
     showError("Keine E-Mail-Adresse hinterlegt.");
     return;
   }
-  if (!confirm(`Möchtest du eine Aktivierungs- / Passwort-Reset-Mail an ${email} (${username || 'Admin'}) senden?`)) {
-    return;
-  }
+  const ok = await UIConfirmKit.confirm({
+    title: 'Aktivierungs-Mail senden',
+    message: `Möchtest du eine Aktivierungs- / Passwort-Reset-Mail an ${email} (${username || 'Admin'}) senden?`,
+    type: 'primary',
+    confirmText: 'Mail senden',
+    cancelText: 'Abbrechen'
+  });
+  if (!ok) return;
   try {
     const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
     if (!supa) throw new Error("Supabase Client nicht verfügbar.");
 
-    const redirectUrl = window.location.origin + window.location.pathname;
+    const redirectUrl = window.location.origin + window.location.pathname + '?portal=vorstand';
     const { error } = await supa.auth.resetPasswordForEmail(email, {
       redirectTo: redirectUrl
     });
@@ -480,6 +459,54 @@ window.loginsSendInvite = async function(email, username) {
     showSuccess(`✅ Aktivierungs-Mail erfolgreich an ${email} gesendet!`);
   } catch (err) {
     showError(`Fehler beim Senden der Aktivierungs-Mail: ${err.message}`);
+  }
+};
+
+window.loginsSendMemberAccessMail = async function(email, displayName) {
+  if (!email) {
+    showError("Keine E-Mail-Adresse hinterlegt.");
+    return;
+  }
+  const ok = await UIConfirmKit.confirm({
+    title: 'Zugangs-Mail an Mitglied senden',
+    message: `Möchtest du einen Bestätigungscode zum Festlegen/Zurücksetzen des Passworts an ${email} (${displayName || 'Mitglied'}) senden?`,
+    type: 'primary',
+    confirmText: 'Zugangs-Mail senden',
+    cancelText: 'Abbrechen'
+  });
+  if (!ok) return;
+  try {
+    const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
+    if (!supa) throw new Error("Supabase Client nicht verfügbar.");
+
+    const basePath = window.location.pathname.includes('/vorstand/')
+      ? window.location.pathname.replace(/\/vorstand\/?.*$/, '/index.html')
+      : '/index.html';
+    const redirectUrl = window.location.origin + basePath + '?action=set_password';
+
+    const { error } = await supa.auth.signInWithOtp({
+      email: email.trim().toLowerCase(),
+      options: {
+        shouldCreateUser: true,
+        emailRedirectTo: redirectUrl
+      }
+    });
+    if (error) throw error;
+
+    try {
+      await supa.rpc('log_auth_mail_event', {
+        p_event_type: 'invite',
+        p_recipient_email: email.trim().toLowerCase(),
+        p_recipient_name: displayName || 'Mitglied',
+        p_record_id: 'member_access_' + Date.now()
+      });
+    } catch (logErr) {
+      console.warn("Mail-Log Protokollierung fehlgeschlagen:", logErr);
+    }
+
+    showSuccess(`✅ Zugangs-Mail erfolgreich an ${email} gesendet!`);
+  } catch (err) {
+    showError(`Fehler beim Senden der Zugangs-Mail: ${err.message}`);
   }
 };
 

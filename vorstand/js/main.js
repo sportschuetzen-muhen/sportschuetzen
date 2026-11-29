@@ -1469,8 +1469,8 @@ async function submitChangePassword(e) {
     const confirmPw = document.getElementById('cp-confirm-password').value;
     const submitBtn = document.getElementById('cp-submit-btn');
 
-    if (newPw.length < 6) {
-        showError("Das neue Passwort muss mindestens 6 Zeichen lang sein!");
+    if (newPw.length < 12) {
+        showError("Das neue Passwort für Vorstands- und Admin-Konten muss mindestens 12 Zeichen lang sein!");
         return;
     }
 
@@ -1498,6 +1498,10 @@ async function submitChangePassword(e) {
                 console.log("✅ Passwort via Supabase Auth aktualisiert!");
             }
             if (updateErr) {
+                const raw = String(updateErr.message || '').toLowerCase();
+                if (raw.includes('pwned') || raw.includes('known to be weak') || raw.includes('easy to guess') || raw.includes('compromised')) {
+                    throw new Error("Dieses Passwort ist in bekannten Datenlecks aufgetaucht und darf nicht verwendet werden. Bitte wähle ein anderes Passwort.");
+                }
                 throw new Error("Fehler bei Supabase Auth: " + updateErr.message);
             }
         }

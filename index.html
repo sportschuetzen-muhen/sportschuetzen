@@ -181,31 +181,28 @@ OneSignalDeferred.push(async function (OneSignal) {
         <h1 class="login-title">Anmeldung</h1>
         <p class="login-desc" id="login-subtitle">Melde dich mit deinen Zugangsdaten an</p>
         
-        <!-- SCHRITT 1: Direkt-Anmeldung (Name + PIN oder Passwort) -->
+        <!-- SCHRITT 1: Direkt-Anmeldung (E-Mail + Passwort) -->
         <div id="login-step-main">
             <form id="login-main-form" autocomplete="on" novalidate>
                 <div class="login-form-group">
-                    <label for="login-direct-identifier">Name, E-Mail oder Lizenz-Nr.</label>
-                    <div id="login-id-hint" class="login-input-hint">
-                        💡 Vor- &amp; Nachname (Gross-/Klein &amp; Reihenfolge egal)
-                    </div>
+                    <label for="login-direct-identifier">E-Mail-Adresse</label>
                     <div class="login-input-wrapper">
-                        <span class="login-input-icon" aria-hidden="true">👤</span>
-                        <input type="text" id="login-direct-identifier" name="identifier" placeholder="z.B. Max Muster oder max@muster.ch" autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" aria-describedby="login-id-hint" aria-invalid="false" data-error="login-id-error" required>
+                        <span class="login-input-icon" aria-hidden="true">✉️</span>
+                        <input type="email" id="login-direct-identifier" name="email" placeholder="z.B. max@muster.ch" autocomplete="username" inputmode="email" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" aria-invalid="false" data-error="login-id-error" required>
                     </div>
-                    <span id="login-id-error" class="field-error-msg">Bitte gib deinen Namen, deine E-Mail-Adresse oder deine Lizenz-Nr. ein.</span>
+                    <span id="login-id-error" class="field-error-msg">Bitte gib eine gültige E-Mail-Adresse ein.</span>
                 </div>
 
                 <div class="login-form-group">
-                    <label for="login-password">PIN oder Passwort</label>
+                    <label for="login-password">Passwort</label>
                     <div class="login-input-wrapper">
                         <span class="login-input-icon" aria-hidden="true">🔒</span>
-                        <input type="password" id="login-password" name="password" placeholder="6-stelliger PIN oder Passwort" autocomplete="current-password" enterkeyhint="go" aria-invalid="false" data-error="login-pw-error" required>
-                        <button type="button" id="login-pw-toggle-btn" class="login-pw-toggle" aria-pressed="false" aria-label="PIN oder Passwort anzeigen" title="PIN anzeigen/ausblenden">
+                        <input type="password" id="login-password" name="password" placeholder="Dein Passwort" autocomplete="current-password" enterkeyhint="go" aria-invalid="false" data-error="login-pw-error" required>
+                        <button type="button" id="login-pw-toggle-btn" class="login-pw-toggle" aria-pressed="false" aria-label="Passwort anzeigen" title="Passwort anzeigen/ausblenden">
                             <span id="login-pw-icon" aria-hidden="true">👁️</span>
                         </button>
                     </div>
-                    <span id="login-pw-error" class="field-error-msg">Bitte gib deinen PIN oder dein Passwort ein.</span>
+                    <span id="login-pw-error" class="field-error-msg">Bitte gib dein Passwort ein.</span>
                 </div>
 
                 <div id="login-error" class="login-alert-danger" role="alert" style="display:none;"></div>
@@ -218,7 +215,7 @@ OneSignalDeferred.push(async function (OneSignal) {
 
             <div class="login-footer-links">
                 <button type="button" id="btn-to-mail-otp" class="btn-help-link">
-                    ✉️ PIN vergessen? Code per Mail
+                    🔑 Passwort festlegen / vergessen
                 </button>
                 <button type="button" id="btn-open-login-help" class="btn-help-link">
                     ❓ Hilfe zur Anmeldung
@@ -226,41 +223,40 @@ OneSignalDeferred.push(async function (OneSignal) {
             </div>
         </div>
 
-        <!-- SCHRITT 2 (FALLBACK): E-Mail Code anfordern -->
+        <!-- SCHRITT 2: Bestätigungscode für Passwort-Vergabe / Reset anfordern -->
         <div id="sso-step-input" style="display:none;">
             <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:12px; padding:12px; margin-bottom:14px; font-size:0.84rem; color:#1e40af; text-align:left; line-height:1.4;">
-                <div style="font-weight:700; margin-bottom:4px;">📬 Anmeldung via Einmalcode</div>
-                <div id="sso-mail-desc">Gib deinen Namen oder deine E-Mail ein. Wir senden dir einen Bestätigungscode an deine hinterlegte E-Mail-Adresse.</div>
+                <div style="font-weight:700; margin-bottom:4px;">🔑 Passwort festlegen oder zurücksetzen</div>
+                <div id="sso-mail-desc">Gib deine im Verein hinterlegte E-Mail-Adresse ein. Wir senden dir einen 6-stelligen Bestätigungscode, mit dem du ein neues Passwort festlegen kannst.</div>
             </div>
 
             <form id="sso-mail-form" novalidate>
                 <div class="login-form-group">
-                    <label for="sso-mail-identifier">Name oder E-Mail</label>
+                    <label for="sso-mail-identifier">E-Mail-Adresse</label>
                     <div class="login-input-wrapper">
-                        <span class="login-input-icon" aria-hidden="true">👤</span>
-                        <input type="text" id="sso-mail-identifier" name="ssoIdentifier" placeholder="z.B. Max Muster oder E-Mail" autocomplete="name" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="send" aria-invalid="false" data-error="sso-id-error" required>
+                        <span class="login-input-icon" aria-hidden="true">✉️</span>
+                        <input type="email" id="sso-mail-identifier" name="ssoEmail" placeholder="z.B. max@muster.ch" autocomplete="email" inputmode="email" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="send" aria-invalid="false" data-error="sso-id-error" required>
                     </div>
-                    <span id="sso-id-error" class="field-error-msg">Bitte gib deinen Namen oder deine E-Mail-Adresse ein.</span>
-                    <div id="sso-resolved-preview" role="status" aria-live="polite" style="display:none; margin-top:8px;" class="login-alert-info"></div>
+                    <span id="sso-id-error" class="field-error-msg">Bitte gib eine gültige E-Mail-Adresse ein.</span>
                 </div>
 
                 <div id="sso-mail-error" class="login-alert-danger" role="alert" style="display:none;"></div>
 
                 <button id="sso-send-btn" type="submit" class="btn-main login-btn-submit">
-                    ✉️ Anmeldecode senden
+                    ✉️ Bestätigungscode senden
                 </button>
                 <button id="sso-send-back-btn" type="button" class="btn-back-link">
-                    ← Zurück zur PIN-Anmeldung
+                    ← Zurück zur Anmeldung
                 </button>
             </form>
         </div>
 
-        <!-- SCHRITT 3: 6-Stelliger Bestätigungscode eingeben -->
+        <!-- SCHRITT 3: 6-Stelligen Bestätigungscode eingeben -->
         <div id="sso-step-verify" style="display:none;">
             <div class="login-verify-banner">
-                <div class="login-verify-title">📬 E-Mail wurde gesendet!</div>
-                <div>Wir haben einen <b>Anmelde-Link</b> und einen <b>6-stelligen Code</b> an <span id="sso-sent-email" style="font-weight:700;"></span> gesendet.</div>
-                <div class="login-verify-hint">💡 Klicke auf den Link im E-Mail oder gib den Code unten ein.</div>
+                <div class="login-verify-title">📬 Bestätigungscode angefordert</div>
+                <div>Falls <span id="sso-sent-email" style="font-weight:700;"></span> bei uns hinterlegt ist, haben wir dir einen <b>6-stelligen Code</b> gesendet (bitte auch Spam-Ordner prüfen).</div>
+                <div class="login-verify-hint">💡 Nach der Code-Eingabe legst du dein neues Passwort fest.</div>
             </div>
 
             <form id="sso-verify-form" novalidate>
@@ -273,10 +269,50 @@ OneSignalDeferred.push(async function (OneSignal) {
                 <div id="sso-verify-error" class="login-alert-danger" role="alert" style="display:none;"></div>
 
                 <button id="sso-verify-btn" type="submit" class="btn-main login-btn-submit">
-                    ✅ Jetzt anmelden
+                    ➡️ Code prüfen &amp; Passwort festlegen
                 </button>
                 <button id="sso-back-btn" class="btn-back-link" type="button">
                     ← Zurück zur Anmeldung
+                </button>
+            </form>
+        </div>
+
+        <!-- SCHRITT 4: Neues Passwort festlegen -->
+        <div id="sso-step-set-password" style="display:none;">
+            <div style="background:#ecfdf5; border:1px solid #a7f3d0; border-radius:12px; padding:12px; margin-bottom:14px; font-size:0.84rem; color:#065f46; text-align:left; line-height:1.4;">
+                <div style="font-weight:700; margin-bottom:4px;">🔐 Neues Passwort festlegen</div>
+                <div id="sso-pw-policy-hint">Bitte wähle ein sicheres Passwort mit mindestens 8 Zeichen.</div>
+            </div>
+
+            <form id="sso-set-pw-form" novalidate>
+                <div class="login-form-group">
+                    <label for="sso-new-password">Neues Passwort</label>
+                    <div class="login-input-wrapper">
+                        <span class="login-input-icon" aria-hidden="true">🔒</span>
+                        <input type="password" id="sso-new-password" name="newPassword" placeholder="Mindestens 8 Zeichen" minlength="8" autocomplete="new-password" enterkeyhint="next" aria-invalid="false" data-error="sso-new-pw-error" required>
+                        <button type="button" id="sso-new-pw-toggle-btn" class="login-pw-toggle" aria-pressed="false" aria-label="Passwort anzeigen" title="Passwort anzeigen/ausblenden">
+                            <span id="sso-new-pw-icon" aria-hidden="true">👁️</span>
+                        </button>
+                    </div>
+                    <span id="sso-new-pw-error" class="field-error-msg">Bitte gib ein Passwort mit der geforderten Mindestlänge ein.</span>
+                </div>
+
+                <div class="login-form-group">
+                    <label for="sso-confirm-password">Passwort bestätigen</label>
+                    <div class="login-input-wrapper">
+                        <span class="login-input-icon" aria-hidden="true">🔒</span>
+                        <input type="password" id="sso-confirm-password" name="confirmPassword" placeholder="Passwort wiederholen" minlength="8" autocomplete="new-password" enterkeyhint="done" aria-invalid="false" data-error="sso-confirm-pw-error" required>
+                        <button type="button" id="sso-confirm-pw-toggle-btn" class="login-pw-toggle" aria-pressed="false" aria-label="Passwort anzeigen" title="Passwort anzeigen/ausblenden">
+                            <span id="sso-confirm-pw-icon" aria-hidden="true">👁️</span>
+                        </button>
+                    </div>
+                    <span id="sso-confirm-pw-error" class="field-error-msg">Bitte wiederhole dein neues Passwort.</span>
+                </div>
+
+                <div id="sso-set-pw-error" class="login-alert-danger" role="alert" style="display:none;"></div>
+
+                <button id="sso-set-pw-btn" type="submit" class="btn-main login-btn-submit">
+                    ✅ Passwort speichern &amp; anmelden
                 </button>
             </form>
         </div>
@@ -294,23 +330,23 @@ OneSignalDeferred.push(async function (OneSignal) {
         </div>
         <div class="modal-body" style="font-size:0.88rem; line-height:1.55; color:#374151;">
             <div style="margin-bottom:14px;">
-                <div style="font-weight:700; color:#111827; margin-bottom:3px;">1. Wo finde ich meinen 6-stelligen PIN?</div>
-                <div>Dein PIN entspricht deiner persönlichen SSV-Adressnummer. Du findest ihn auf deinen Einladungen zur Generalversammlung, im Schützen-Ausweis oder Lizenzbüchlein.</div>
+                <div style="font-weight:700; color:#111827; margin-bottom:3px;">1. Wie melde ich mich an?</div>
+                <div>Melde dich mit deiner im Verein hinterlegten <b>E-Mail-Adresse</b> und deinem persönlichen <b>Passwort</b> an (mindestens 8 Zeichen; für Vorstandsmitglieder mindestens 12 Zeichen).</div>
             </div>
 
             <div style="margin-bottom:14px;">
-                <div style="font-weight:700; color:#111827; margin-bottom:3px;">2. PIN vergessen oder nicht zur Hand?</div>
-                <div>Klicke einfach auf <b>«PIN vergessen? Code per Mail»</b>. Du kannst deinen Namen eingeben und dir einen sicheren Einmalcode an deine hinterlegte E-Mail-Adresse senden lassen.</div>
+                <div style="font-weight:700; color:#111827; margin-bottom:3px;">2. Erstes Mal hier oder Passwort vergessen?</div>
+                <div>Klicke auf <b>«Passwort festlegen / vergessen»</b>, gib deine E-Mail-Adresse ein und bestätige den 6-stelligen Code aus der E-Mail. Danach kannst du direkt dein eigenes Passwort festlegen.</div>
             </div>
 
             <div style="margin-bottom:14px;">
-                <div style="font-weight:700; color:#111827; margin-bottom:3px;">3. E-Mail-Adresse auch nicht bekannt?</div>
-                <div>Gib im Feld einfach deinen <b>Vornamen und Nachnamen</b> ein (z.B. <i>Max Muster</i>). Das System ermittelt deine hinterlegte E-Mail-Adresse automatisch und sendet den Code dorthin.</div>
+                <div style="font-weight:700; color:#111827; margin-bottom:3px;">3. Geteilte E-Mail-Adresse im Haushalt?</div>
+                <div>Jede Person benötigt für den Login eine eigene E-Mail-Adresse (bei Gmail funktionieren z. B. auch Alias-Adressen wie <i>name+partner@gmail.com</i>). Melde dich bei Bedarf kurz beim Vorstand.</div>
             </div>
 
             <div style="background-color:#eff6ff; border-left:4px solid #3b82f6; padding:12px; border-radius:8px; font-size:0.84rem; color:#1e40af; margin-top:14px;">
                 💡 <b>Noch keine E-Mail im Verein hinterlegt?</b><br>
-                Falls für deinen Namen noch keine Adresse registriert ist, wende dich kurz an den Vorstand (z.B. Daniel Hunziker oder Kassier). Wir hinterlegen deine Daten gerne für dich.
+                Falls für dich noch keine E-Mail-Adresse registriert ist, wende dich kurz an den Vorstand (z.B. Daniel Hunziker oder Kassier). Wir hinterlegen deine Daten gerne für dich.
             </div>
         </div>
         <div class="modal-footer" style="margin-top:20px; text-align:right;">

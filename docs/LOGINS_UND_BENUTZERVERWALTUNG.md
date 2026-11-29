@@ -1,7 +1,7 @@
 # Fachdokumentation: Logins, Authentifizierung & Berechtigungsverwaltung
 
 > **Status:** PRODUKTIV (Supabase Single Source of Truth)  
-> **Stand:** Oktober 2026  
+> **Stand:** November 2026 (Migration 150)  
 > **Tabellen:** `public.admin_profiles`, `public.login_sessions`, `public.user_roles`, `public.role_permissions`, `auth.users`, `public.members`  
 > **Frontend:** [`vorstand/js/logins/`](file:///c:/Users/danhu/.gemini/antigravity/scratch/migration%20supabase/vorstand/js/logins/) (`logins-core.js`, `logins-ui.js`, `logins-actions.js`, `logins-events.js`, `logins.js`), [`vorstand/js/auth.js`](file:///c:/Users/danhu/.gemini/antigravity/scratch/migration%20supabase/vorstand/js/auth.js), [`app.js`](file:///c:/Users/danhu/.gemini/antigravity/scratch/migration%20supabase/app.js)  
 > **Relevanz für KI:** Definiert die Authentifizierungs- und Autorisierungsarchitektur für alle drei Frontends (Vorstand-Portal, Mitglieder-App PWA und Vereins-Website), das entkoppelte RBAC-Berechtigungsmodell, die Session-Überwachung und die Ablösung alter Google-Sheet-Mechanismen.
@@ -18,8 +18,8 @@ Das Modul **Logins & Benutzerverwaltung** regelt den gesamten Lebenszyklus von B
 ├────────────────────────────────────────────────┬────────────────────────────────────────────────┤
 │ 1. Vorstand & System-Administratoren           │ 2. Vereinsmitglieder (PWA & Website)           │
 │    - Voller Zugriff auf Vorstandsportal        │    - Zugriff auf Schiessdaten, Standblatt, RSVP│
-│    - Authentifizierung: Supabase Auth (GoTrue) │    - Authentifizierung: PIN (SSV AddressNr)     │
-│    - Passwörter: bcrypt (Salt + Multi-Round)   │      oder direkte Supabase-Mitglieds-Auth      │
+│    - Login: E-Mail + Passwort (mind. 12 Z.)    │    - Login: E-Mail + Passwort (mind. 8 Z.)     │
+│    - Passwörter: GoTrue bcrypt + HIBP + TOTP   │    - Erstzugang/Reset: 6-stelliger Mail-Code   │
 │    - Berechtigungen: Entkoppeltes RBAC Matrix  │    - Stammdatenquelle: public.members          │
 └────────────────────────────────────────────────┴────────────────────────────────────────────────┘
 ```
@@ -125,7 +125,7 @@ erDiagram
 | Tab | Bezeichnung | Datenquelle | Hauptfunktionen |
 | :--- | :--- | :--- | :--- |
 | **Tab 1** | **Vorstand & Admins** | `public.admin_profiles` & `public.user_roles` | Verwaltung von Vorstandskonten, Rollen, Vorstandsfunktionen, Verknüpfung mit Mitgliedern, Passwortvergabe, Versenden von GoTrue-Einladungsmails. |
-| **Tab 2** | **Vereinsmitglieder (PIN)** | `public.members` | Übersicht aller aktiven Vereinsmitglieder, Anzeige der 6-stelligen SSV-AddressNumber (PIN), Status des App-Zugangs. |
+| **Tab 2** | **Vereinsmitglieder (App-Zugang)** | `public.members` | Übersicht aller aktiven und berechtigten Passivmitglieder, E-Mail-Login-Status (`Konto aktiv` / `Noch nicht aktiviert` / `Keine E-Mail`) sowie Versand von Zugangs-Mails zur Passwort-Vergabe. |
 | **Tab 3** | **Aktive Sitzungen & Audit** | `public.login_sessions` | Live-Präsenzanzeige (wer ist aktuell online?), KPI-Karten (Sitzungen gesamt, Aktive Vorstände online, Durchschnittsdauer), Sitzungs-Auditlog. |
 | **Tab 4** | **Rollen & Berechtigungen** | `public.role_permissions` | Interaktives RBAC-Berechtigungsgrid mit Schaltern pro Rolle und Aktion, Live-Persistierung in PostgreSQL, Wildcard-Schutz für Admins. |
 
@@ -134,18 +134,16 @@ erDiagram
 ## 5. Authentifizierungs- & Autorisierungsabläufe
 
 ### 5.1 Vorstand-Login (`vorstand/js/auth.js`)
-1. Der Benutzer gibt Benutzername, E-Mail oder Mitgliedsnummer ein.
-2. `public.resolve_login_identifier(identifier)` löst die Eingabe serverseitig in die registrierte `auth.users`-E-Mail auf.
-3. Client sendet Anmeldeanforderung via `supabase.auth.signInWithPassword({ email, password })`.
-4. Bei Erfolg ermittelt `applyAuthenticatedUser()` die Rollen aus `public.user_roles` und initialisiert den Session-State (`portal_user`, `portal_role`, `portal_roles`).
-5. `public.ping_login_session()` registriert die Sitzung in `public.login_sessions`.
+1. Der Benutzer gibt ausschliesslich seine registrierte **E-Mail-Adresse** und sein **Passwort (mind. 12 Zeichen)** ein. `admin_profiles.username` dient nur noch als internes Kürzel für Audit/Protokolle.
+2. Client sendet die Anmeldung direkt via `supabase.auth.signInWithPassword({ email, password })` (ohne vorgelagerte Identifier-Auflösung). Bestehende Vorstandspasswörter unter 12 Zeichen erzwingen per Soft-Migration das sofortige Setzen eines neuen Passworts (`#recovery-password-modal`).
+3. Bei Erfolg ermittelt `applyAuthenticatedUser()` die Rollen aus `public.user_roles`, prüft den TOTP-AAL2-Gatekeeper und initialisiert den Session-State (`portal_user`, `portal_role`, `portal_roles`).
+4. `public.ping_login_session()` registriert die Sitzung in `public.login_sessions`.
 
-### 5.2 Vereinheitlichtes Login & Freitext-Identifikation (PWA, Website & Vorstand)
-1. **Kein öffentliches Dropdown (Datenschutz & Privacy):** Zur Verhinderung von Adress-Scraping und zum Schutz der Privatsphäre existiert kein öffentliches Mitglieder-Dropdown mehr. Der Benutzer gibt seinen Namen (Vorname Nachname oder Nachname Vorname, Gross-/Kleinschreibung und Leerzeichen beliebig), seine E-Mail oder seine Lizenznummer in ein einziges universelles Eingabefeld ein.
-2. **Standard-Weg (Direkt-Login mit PIN / Passwort):** Eingabe von Name/E-Mail + PIN (für Mitglieder) bzw. Passwort (für Vorstand) -> 1 Klick auf «Anmelden».
-3. **Serverseitige Verifikation (`public.verify_member_pin` RPC):** Prüft die Kombination serverseitig in PostgreSQL ohne Klartext-Exposition von PINs im Browser-DOM. Erkennt Vorstandsmitglieder und schaltet automatisch auf die GoTrue-Passwort-Validierung um.
-4. **PIN vergessen? (E-Mail OTP Fallback):** Ist der PIN nicht bekannt, klickt das Mitglied auf «PIN vergessen? Code per Mail». Das System ermittelt über `public.resolve_login_identifier` die hinterlegte Mailadresse (mit maskierter Vorschau) und versendet einen 6-stelligen Bestätigungscode. Fehlt eine Mailadresse, erhält der Nutzer einen freundlichen Hinweis zur Kontaktaufnahme mit dem Vorstand.
-5. **Einheitliches Look & Feel:** Alle Einstiegspunkte (App, Website-SSO-Weiterleitung, Vorstandsportal) teilen dasselbe Kartendesign im Corporate Design der Sportschützen Muhen.
+### 5.2 Einheitliches E-Mail- & Passwort-Login (PWA & Website, Migration 150)
+1. **Ausschliesslich E-Mail + Passwort:** In der PWA (`index.html` / `app.js`) und auf der Website (`intern.html` -> SSO-Weiterleitung zur PWA) ist ausschliesslich die im Verein hinterlegte E-Mail-Adresse als Benutzername zulässig. Namens-, Lizenznummern- und 6-stellige PIN-Anmeldungen wurden vollständig entfernt (`verify_member_pin` und `resolve_login_identifier` sind gedroppt).
+2. **Passwort-Richtlinie:** Mitglieder benötigen mindestens **8 Zeichen**, Vorstands- und Admin-Konten mindestens **12 Zeichen**. GoTrue prüft Passwörter zusätzlich serverseitig gegen geleakte Passwörter (`GOTRUE_PASSWORD_HIBP_ENABLED=true`).
+3. **Erstzugang & Passwort vergessen (E-Mail-Code):** Der 6-stellige E-Mail-Code (`signInWithOtp` / `verifyOtp`) dient ausschliesslich zum Festlegen oder Zurücksetzen des Passworts (kein passwortloser Dauer-Login). Nach Verifikation des Codes erzwingt Schritt 4 (`#sso-step-set-password`) zwingend das Speichern eines neuen Passworts via `updateUser()`. Unbekannte E-Mail-Adressen erhalten generische Antworten ohne Account-Enumeration; der Trigger `enforce_known_member_or_admin_signup` blockiert Fremd-Registrierungen weiterhin serverseitig.
+4. **Interne Hintergrund-Identifikatoren:** `public.members.address_number` (SSV-Lizenz-/Adressnummer) und `person_number` bleiben im Hintergrund für Mitglieder-Stammdaten, Resultate, RSVP, Push und GV-Dossier erhalten, werden aber im Login nicht mehr sichtbar oder als Geheimnis genutzt.
 
 ### 5.3 Passwort-Reset & Aktivierungs-Workflow
 * **Ausstehendes Konto:** Wurde ein Admin neu angelegt, aber noch kein Passwort gesetzt, steht der Status auf *«Ausstehend»*.
@@ -326,10 +324,9 @@ Wird ein neues Fachmodul zum Vereinsportal hinzugefügt, wird dieses **automatis
 
 ---
 
-## 13. PWA-Login: Öffentliche Mitglieder-Lese-Policy & Manueller Eingabe-Leitfaden (Migration 70)
+## 13. PWA-Login: Historische Hinweise (Migration 70 — abgelöst durch Migration 150)
 
-* **Öffentliche RLS-Lese-Policy für `anon`:** Nach der RBAC-Harmonisierung (Migration 49) war `public.members` ausschliesslich für authentifizierte Vorstandsmitglieder lesbar. Nicht angemeldete Besucher der Mitglieder-App (PWA) erhielten bei leerem Browser-Cache (`localStorage`) ein leeres Resultat, wodurch das Dropdown auf «Lade Teilnehmer...» verharrte. Migration 70 gewährt der Rolle `anon` gezieltes SELECT auf aktive Mitglieder (`is_active = true`).
-* **Manueller Eingabe-Leitfaden & Flexibilität:** Das Direkteingabefeld im Login-Modal führt Benutzer mit klaren Platzhaltern und Hinweisen («z.B. Max Muster oder Muster Max, E-Mail, Lizenz-Nr...»). Die serverseitige Auflösung via `public.resolve_login_identifier()` akzeptiert Vorname Nachname oder Nachname Vorname ohne Rücksicht auf Gross-/Kleinschreibung.
+* **Hinweis (Stand November 2026):** Die damalige `anon`-Lese-Policy auf `public.members` sowie das Namens-/PIN-Login wurden im Zuge der Sicherheits-Härtung (Migrationen 141–143) und der Umstellung auf E-Mail + Passwort (Migration 150) vollständig abgelöst. `anon` besitzt keinen direkten Lesezugriff auf `public.members`.
 
 ---
 
@@ -420,6 +417,17 @@ Wird ein neues Fachmodul zum Vereinsportal hinzugefügt, wird dieses **automatis
      COMMIT;
      ```
   3. **Nachkontrolle & Neu-Einrichtung:** Verbleibende Faktoren prüfen, Vorgang dokumentieren und bei der nächsten Anmeldung direkt wieder einen TOTP-Faktor im Profil-Modal einrichten.
+
+---
+
+## 20. Ablösung von PIN- & Namens-Login auf E-Mail + Passwort (Migration 150, `2026-11-29`)
+
+* **Einheitliche Authentifizierung über alle Plattformen:** PWA (`index.html`, `app.js`), Website (`sportschuetzen-website/frontend/intern.html` -> SSO-Weiterleitung) und Vorstandsportal (`vorstand/index.html`, `vorstand/js/auth.js`) akzeptieren als Benutzername ausschliesslich die **E-Mail-Adresse** und als Geheimnis ein reguläres **Passwort** (Mitglieder mind. **8 Zeichen**, Vorstand/Admin mind. **12 Zeichen**).
+* **Entfernung von PIN & Identifier-Auflösung:** Die RPCs `public.verify_member_pin(text, text)` und `public.resolve_login_identifier(text)` sowie alle synthetischen `pin_<pn>@pin.sportschuetzen-muhen.local`-Konten inkl. Sessions wurden entfernt (`Migration 150`). `public.members.address_number` bleibt ausschliesslich als internes SSV-Stammdatum (Mitglieder, Resultate, GV) erhalten; `public.admin_profiles.username` bleibt als internes Audit-Kürzel bestehen.
+* **GoTrue-Härtung & Konto-Rate-Limit auf CT 117:** Aktiviert sind `GOTRUE_PASSWORD_MIN_LENGTH=8`, `GOTRUE_PASSWORD_HIBP_ENABLED=true` (Prüfung gegen geleakte Passwörter) sowie der Postgres-Hook `public.password_verification_attempt(jsonb)` (`GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_ENABLED=true`), der nach 10 fehlgeschlagenen Passwort-Versuchen pro Konto für 15 Minuten sperrt (`public.auth_rate_limits`).
+* **E-Mail-Code nur zum Setzen/Zurücksetzen & Soft-Migration:** Einmalcodes per E-Mail (`signInWithOtp` / `verifyOtp`) dienen in der PWA ausschliesslich dem Festlegen oder Zurücksetzen des Passworts (anschliessend Pflichtschritt `#sso-step-set-password`); im Vorstandsportal wurde der passwortlose Magic-Link-Login entfernt. Bestehende Konten mit zu kurzem Passwort werden beim nächsten Login automatisch per Soft-Migration zum Passwort-Upgrade aufgefordert.
+* **Verwaltung & Datenhygiene:** Tab 2 im Logins-Modul (`Vereinsmitglieder (App-Zugang)`) zeigt statt PINs den Aktivierungsstatus und ermöglicht den Versand von Zugangs-Mails (`loginsSendMemberAccessMail`). Pro Person gilt eine eigene E-Mail-Adresse (bei Bedarf Gmail-Alias wie `name+partner@gmail.com`); ein dedizierter E-Mail-Wechsel-Prozess folgt in Phase 2.
+
 
 
 

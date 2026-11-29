@@ -564,7 +564,7 @@
                         if (user && !hasJwt) {
                             const statusMsg = document.getElementById('pin-login-status') || (loggedOutView ? loggedOutView.querySelector('p') : null);
                             if (statusMsg) {
-                                statusMsg.textContent = 'Aus Sicherheitsgründen benötigt der Mitgliederbereich eine bestätigte E-Mail-Anmeldung (OTP-Code). Bitte melde dich über die Schützen-App neu an.';
+                                statusMsg.textContent = 'Aus Sicherheitsgründen benötigt der Mitgliederbereich eine aktuelle Anmeldung mit E-Mail und Passwort. Bitte melde dich über die Schützen-App neu an.';
                             }
                         }
                     }

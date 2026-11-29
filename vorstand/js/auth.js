@@ -553,12 +553,42 @@ function startPortalIdleMonitor() {
 // =========================================================
 //  MODALS & PASSWORT-RESET / MAGIC-LINK
 // =========================================================
+const PORTAL_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PORTAL_MIN_PASSWORD_LEN = 12;
+let _requirePasswordUpgrade = false;
+
+function isValidPortalEmail(val) {
+    return PORTAL_EMAIL_REGEX.test(String(val || '').trim());
+}
+
+function formatPortalPasswordError(err) {
+    const raw = String(err?.message || err || '');
+    const lower = raw.toLowerCase();
+    if (lower.includes('zu viele fehlgeschlagene')) return raw;
+    if (lower.includes('pwned') || lower.includes('known to be weak') || lower.includes('easy to guess') || lower.includes('breach') || lower.includes('compromised')) {
+        return 'Dieses Passwort ist in bekannten Datenlecks aufgetaucht und darf nicht verwendet werden. Bitte wähle ein anderes Passwort.';
+    }
+    if (lower.includes('weak_password') || lower.includes('password should be at least')) {
+        return `Das Passwort muss mindestens ${PORTAL_MIN_PASSWORD_LEN} Zeichen lang sein und darf nicht in bekannten Datenlecks vorkommen.`;
+    }
+    if (lower.includes('same_password') || lower.includes('different from the old password')) {
+        return 'Bitte wähle ein neues Passwort, das sich vom bisherigen unterscheidet.';
+    }
+    return raw || 'Vorgang fehlgeschlagen.';
+}
+
 function openForgotPasswordModal() {
     const alertDiv = document.getElementById('forgot-pw-alert');
     if (alertDiv) alertDiv.classList.add('d-none');
+    const btn = document.getElementById('btn-forgot-pw-submit');
+    if (btn) {
+        btn.classList.remove('d-none');
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fas fa-paper-plane me-1"></i> Reset-Link anfordern';
+    }
     const existingVal = (document.getElementById('login-user')?.value || '').trim();
     const input = document.getElementById('forgot-pw-input');
-    if (input && existingVal) input.value = existingVal;
+    if (input) input.value = isValidPortalEmail(existingVal) ? existingVal : '';
 
     const modalEl = document.getElementById('forgot-password-modal');
     if (modalEl) {
@@ -574,42 +604,22 @@ function openForgotPasswordModal() {
 }
 window.openForgotPasswordModal = openForgotPasswordModal;
 
-function openMagicLinkModal() {
-    const alertDiv = document.getElementById('magic-link-alert');
-    if (alertDiv) alertDiv.classList.add('d-none');
-    const existingVal = (document.getElementById('login-user')?.value || '').trim();
-    const input = document.getElementById('magic-link-input');
-    if (input && existingVal) input.value = existingVal;
-
-    const modalEl = document.getElementById('magic-link-modal');
-    if (modalEl) {
-        const cancelBtn = document.getElementById('btn-magic-link-cancel');
-        if (cancelBtn) {
-            cancelBtn.textContent = 'Abbrechen';
-            cancelBtn.className = 'btn btn-light py-2 text-muted small';
-        }
-        const submitBtn = document.getElementById('btn-magic-link-submit');
-        if (submitBtn) {
-            submitBtn.classList.remove('d-none');
-            submitBtn.disabled = false;
-            submitBtn.innerHTML = '<i class="fas fa-magic me-1"></i> Anmelde-Link senden';
-        }
-
-        if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
-            const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
-            modal.show();
-        } else {
-            modalEl.classList.add('show');
-            modalEl.style.display = 'block';
-        }
-        setTimeout(() => input?.focus(), 300);
-    }
-}
-window.openMagicLinkModal = openMagicLinkModal;
-
-function openRecoveryPasswordModal() {
+function openRecoveryPasswordModal(customDesc) {
     const alertDiv = document.getElementById('recovery-alert');
     if (alertDiv) alertDiv.classList.add('d-none');
+    const descEl = document.getElementById('recovery-modal-desc');
+    if (descEl) {
+        descEl.textContent = customDesc || `Dein Identitätsnachweis war erfolgreich. Bitte vergib jetzt ein neues Passwort für dein Vorstands-Konto (mind. ${PORTAL_MIN_PASSWORD_LEN} Zeichen).`;
+    }
+    const pw1 = document.getElementById('recovery-new-pw');
+    const pw2 = document.getElementById('recovery-confirm-pw');
+    if (pw1) pw1.value = '';
+    if (pw2) pw2.value = '';
+    const btn = document.getElementById('btn-recovery-submit');
+    if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fas fa-check-circle me-1"></i> Passwort speichern & anmelden';
+    }
     const modalEl = document.getElementById('recovery-password-modal');
     if (modalEl) {
         if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
@@ -619,20 +629,21 @@ function openRecoveryPasswordModal() {
             modalEl.classList.add('show');
             modalEl.style.display = 'block';
         }
+        setTimeout(() => pw1?.focus(), 300);
     }
 }
 window.openRecoveryPasswordModal = openRecoveryPasswordModal;
 
 async function submitForgotPassword(e) {
     if (e && e.preventDefault) e.preventDefault();
-    const inputVal = (document.getElementById('forgot-pw-input')?.value || '').trim();
+    const inputVal = (document.getElementById('forgot-pw-input')?.value || '').trim().toLowerCase();
     const btn = document.getElementById('btn-forgot-pw-submit');
     const alertDiv = document.getElementById('forgot-pw-alert');
 
-    if (!inputVal) {
+    if (!isValidPortalEmail(inputVal)) {
         if (alertDiv) {
             alertDiv.className = 'alert alert-danger py-2 px-3 small mb-3';
-            alertDiv.textContent = 'Bitte Benutzername oder E-Mail eingeben.';
+            alertDiv.textContent = 'Bitte gib eine gültige E-Mail-Adresse ein.';
             alertDiv.classList.remove('d-none');
         }
         return;
@@ -646,62 +657,40 @@ async function submitForgotPassword(e) {
 
     if (btn) {
         btn.disabled = true;
-        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Prüfe & sende...';
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Sende Link...';
     }
 
     try {
-        let targetEmail = null;
-
-        // 1. Zuerst via RPC auflösen (Username / SSV-Nummer / Mail)
-        try {
-            const { data: res } = await supa.rpc('resolve_login_identifier', { p_identifier: inputVal });
-            if (res && res.success && res.type === 'admin' && res.email) {
-                targetEmail = res.email;
-            }
-        } catch (rpcEx) {
-            console.warn("Identifier resolution failed:", rpcEx);
-        }
-
-        // 2. Falls noch nicht gefunden und Eingabe eine E-Mail ist: strikt in admin_profiles prüfen
-        if (!targetEmail && inputVal.includes('@')) {
-            const { data: apList } = await supa.from('admin_profiles')
-                .select('email')
-                .ilike('email', inputVal.trim())
-                .limit(1);
-            if (apList && apList.length > 0) {
-                targetEmail = apList[0].email;
-            }
-        }
-
-        if (!targetEmail) {
-            throw new Error(`Keine hinterlegte Vorstands-E-Mail-Adresse für «${inputVal}» gefunden. Bitte die für das Vorstandsportal registrierte Adresse eingeben.`);
-        }
-
         const basePath = window.location.pathname.includes('/vorstand')
             ? window.location.pathname.replace(/\/vorstand\/?.*$/, '/vorstand/index.html')
             : '/vorstand/index.html';
         const redirectUrl = window.location.origin + basePath + '?portal=vorstand';
-        const { error: resetErr } = await supa.auth.resetPasswordForEmail(targetEmail, {
+        const { error: resetErr } = await supa.auth.resetPasswordForEmail(inputVal, {
             redirectTo: redirectUrl
         });
 
-        if (resetErr) throw resetErr;
-
-        // Audit-Log in public.mail_logs via SECURITY DEFINER RPC (Single Source of Truth / Postausgang)
-        try {
-            await supa.rpc('log_auth_mail_event', {
-                p_event_type: 'pwd_reset',
-                p_recipient_email: targetEmail,
-                p_recipient_name: inputVal,
-                p_record_id: 'pwd_reset_' + Date.now()
-            });
-        } catch (logErr) {
-            console.warn("Konnte mail_logs nicht aktualisieren:", logErr);
+        if (resetErr) {
+            const msgLower = String(resetErr.message || '').toLowerCase();
+            if (msgLower.includes('over_email_send_rate_limit') || msgLower.includes('error sending') || msgLower.includes('unexpected_failure')) {
+                throw resetErr;
+            }
+            // Andere Fehler generisch behandeln, um Account-Enumeration zu verhindern
+        } else {
+            try {
+                await supa.rpc('log_auth_mail_event', {
+                    p_event_type: 'pwd_reset',
+                    p_recipient_email: inputVal,
+                    p_recipient_name: inputVal,
+                    p_record_id: 'pwd_reset_' + Date.now()
+                });
+            } catch (logErr) {
+                console.warn("Konnte mail_logs nicht aktualisieren:", logErr);
+            }
         }
 
         if (alertDiv) {
             alertDiv.className = 'alert alert-success py-2.5 px-3 small mb-3';
-            alertDiv.innerHTML = `<i class="fas fa-check-circle me-1"></i> Ein Reset-Link wurde erfolgreich an <strong>${escapeHtml(targetEmail)}</strong> gesendet!<br><span class="mt-1 d-block">Bitte prüfe deinen Posteingang sowie den <strong>Spam-/Junk-Ordner</strong>.</span><small class="text-muted d-block mt-1"><i class="fas fa-paper-plane me-1"></i>Vorgang im System-Postausgang (Mail-Log) erfasst.</small>`;
+            alertDiv.innerHTML = `<i class="fas fa-check-circle me-1"></i> Falls <strong>${escapeHtml(inputVal)}</strong> als Vorstandskonto hinterlegt ist, wurde ein Reset-Link gesendet.<br><span class="mt-1 d-block">Bitte prüfe deinen Posteingang sowie den <strong>Spam-/Junk-Ordner</strong>.</span>`;
             alertDiv.classList.remove('d-none');
         }
         if (btn) btn.classList.add('d-none');
@@ -709,7 +698,7 @@ async function submitForgotPassword(e) {
         console.error("Fehler bei submitForgotPassword:", err);
         let msg = err.message || 'Fehler beim Versenden des Links.';
         if (msg.includes('Error sending confirmation email') || msg.includes('unexpected_failure')) {
-            msg = 'Der E-Mail-Dienst (GoTrue SMTP) auf der Supabase-Instanz konnte die Nachricht nicht versenden. Bitte mit Benutzername und Passwort anmelden oder den Server-Admin bezüglich SMTP kontaktieren.';
+            msg = 'Der E-Mail-Dienst (GoTrue SMTP) auf der Supabase-Instanz konnte die Nachricht nicht versenden. Bitte melde dich mit E-Mail und Passwort an oder kontaktiere den Administrator.';
         } else if (msg.includes('over_email_send_rate_limit')) {
             msg = 'Aus Sicherheitsgründen kann nur eine Anfrage pro Minute gesendet werden. Bitte warte kurz vor einem erneuten Versuch.';
         }
@@ -726,138 +715,17 @@ async function submitForgotPassword(e) {
     }
 }
 
-async function submitMagicLink(e) {
-    if (e && e.preventDefault) e.preventDefault();
-    const inputVal = (document.getElementById('magic-link-input')?.value || '').trim();
-    const btn = document.getElementById('btn-magic-link-submit');
-    const alertDiv = document.getElementById('magic-link-alert');
-
-    if (!inputVal) {
-        if (alertDiv) {
-            alertDiv.className = 'alert alert-danger py-2 px-3 small mb-3';
-            alertDiv.textContent = 'Bitte Benutzername oder E-Mail eingeben.';
-            alertDiv.classList.remove('d-none');
-        }
-        return;
-    }
-
-    const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
-    if (!supa || !supa.auth) {
-        showError("Supabase Auth ist nicht verfügbar.");
-        return;
-    }
-
-    if (btn) {
-        btn.disabled = true;
-        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Sende Anmelde-Link...';
-    }
-
-    try {
-        let targetEmail = null;
-
-        // 1. Zuerst via RPC auflösen (Username / SSV-Nummer / Mail)
-        try {
-            const { data: res } = await supa.rpc('resolve_login_identifier', { p_identifier: inputVal });
-            if (res && res.success) {
-                if (res.type === 'admin' && res.email) {
-                    targetEmail = res.email;
-                } else if (res.type === 'member') {
-                    throw new Error(`«${res.name || inputVal}» ist als Vereinsmitglied registriert. Das Vorstandsportal ist ausschliesslich dem Vorstand vorbehalten. Bitte nutze die Schützen-App.`);
-                }
-            }
-        } catch (rpcEx) {
-            if (rpcEx.message && rpcEx.message.includes('Vereinsmitglied')) {
-                throw rpcEx;
-            }
-            console.warn("Identifier resolution failed:", rpcEx);
-        }
-
-        // 2. Falls noch nicht gefunden und Eingabe eine E-Mail ist: strikt in admin_profiles prüfen
-        if (!targetEmail && inputVal.includes('@')) {
-            const { data: apList } = await supa.from('admin_profiles')
-                .select('email')
-                .ilike('email', inputVal.trim())
-                .limit(1);
-            if (apList && apList.length > 0) {
-                targetEmail = apList[0].email;
-            }
-        }
-
-        if (!targetEmail) {
-            throw new Error(`Keine hinterlegte Vorstands-E-Mail-Adresse für «${inputVal}» gefunden. Bitte die für das Vorstandsportal registrierte Adresse eingeben.`);
-        }
-
-        const basePath = window.location.pathname.includes('/vorstand')
-            ? window.location.pathname.replace(/\/vorstand\/?.*$/, '/vorstand/index.html')
-            : '/vorstand/index.html';
-        const redirectUrl = window.location.origin + basePath + '?portal=vorstand';
-        const { error: otpErr } = await supa.auth.signInWithOtp({
-            email: targetEmail,
-            options: {
-                emailRedirectTo: redirectUrl,
-                shouldCreateUser: false
-            }
-        });
-
-        if (otpErr) throw otpErr;
-
-        // Audit-Log in public.mail_logs via SECURITY DEFINER RPC (Single Source of Truth / Postausgang)
-        try {
-            await supa.rpc('log_auth_mail_event', {
-                p_event_type: 'magic_link',
-                p_recipient_email: targetEmail,
-                p_recipient_name: inputVal,
-                p_record_id: 'magic_link_' + Date.now()
-            });
-        } catch (logErr) {
-            console.warn("Konnte mail_logs nicht aktualisieren:", logErr);
-        }
-
-        if (alertDiv) {
-            alertDiv.className = 'alert alert-success py-2.5 px-3 small mb-3';
-            alertDiv.innerHTML = `<i class="fas fa-check-circle me-1"></i> Der Anmelde-Link wurde an <strong>${escapeHtml(targetEmail)}</strong> gesendet!<br><span class="mt-1 d-block">Klicke in der E-Mail auf den Link, um dich sofort anzumelden (bitte auch <strong>Spam-/Junk-Ordner</strong> prüfen).</span><small class="text-muted d-block mt-1"><i class="fas fa-paper-plane me-1"></i>Vorgang im System-Postausgang (Mail-Log) erfasst.</small>`;
-            alertDiv.classList.remove('d-none');
-        }
-        if (btn) btn.classList.add('d-none');
-        const cancelBtn = document.getElementById('btn-magic-link-cancel');
-        if (cancelBtn) {
-            cancelBtn.textContent = 'OK';
-            cancelBtn.className = 'btn btn-primary py-2.5 fw-bold rounded-3 shadow-sm';
-        }
-    } catch (err) {
-        console.error("Fehler bei submitMagicLink:", err);
-        let msg = err.message || 'Fehler beim Versenden des Anmelde-Links.';
-        if (msg.includes('Error sending confirmation email') || msg.includes('unexpected_failure')) {
-            msg = 'Der E-Mail-Dienst (GoTrue SMTP) auf der Supabase-Instanz konnte die Nachricht nicht versenden. Bitte mit Benutzername und Passwort anmelden oder den Server-Admin bezüglich SMTP kontaktieren.';
-        } else if (msg.includes('Signups not allowed for otp') || msg.includes('otp_disabled')) {
-            msg = 'Für diese Vorstands-E-Mail existiert noch kein aktives Supabase-Auth-Konto. Bitte zuerst mit Benutzername und Passwort anmelden.';
-        } else if (msg.includes('over_email_send_rate_limit')) {
-            msg = 'Aus Sicherheitsgründen kann nur eine Anfrage pro Minute gesendet werden. Bitte warte kurz vor einem erneuten Versuch.';
-        }
-        if (alertDiv) {
-            alertDiv.className = 'alert alert-danger py-2 px-3 small mb-3';
-            alertDiv.textContent = msg;
-            alertDiv.classList.remove('d-none');
-        }
-    } finally {
-        if (btn && !alertDiv?.classList.contains('alert-success')) {
-            btn.disabled = false;
-            btn.innerHTML = '<i class="fas fa-magic me-1"></i> Anmelde-Link senden';
-        }
-    }
-}
-
 async function submitRecoveryPassword(e) {
     if (e && e.preventDefault) e.preventDefault();
-    const newPw = (document.getElementById('recovery-new-pw')?.value || '').trim();
-    const confirmPw = (document.getElementById('recovery-confirm-pw')?.value || '').trim();
+    const newPw = (document.getElementById('recovery-new-pw')?.value || '');
+    const confirmPw = (document.getElementById('recovery-confirm-pw')?.value || '');
     const btn = document.getElementById('btn-recovery-submit');
     const alertDiv = document.getElementById('recovery-alert');
 
-    if (newPw.length < 6) {
+    if (newPw.length < PORTAL_MIN_PASSWORD_LEN) {
         if (alertDiv) {
             alertDiv.className = 'alert alert-danger py-2 px-3 small mb-3';
-            alertDiv.textContent = 'Das Passwort muss mindestens 6 Zeichen lang sein.';
+            alertDiv.textContent = `Das Passwort für Vorstands- und Admin-Konten muss mindestens ${PORTAL_MIN_PASSWORD_LEN} Zeichen lang sein.`;
             alertDiv.classList.remove('d-none');
         }
         return;
@@ -890,6 +758,8 @@ async function submitRecoveryPassword(e) {
 
         if (updateErr) throw updateErr;
 
+        _requirePasswordUpgrade = false;
+
         if (alertDiv) {
             alertDiv.className = 'alert alert-success py-2 px-3 small mb-3';
             alertDiv.innerHTML = '<i class="fas fa-check-circle me-1"></i> Passwort erfolgreich geändert! Du wirst angemeldet...';
@@ -905,17 +775,17 @@ async function submitRecoveryPassword(e) {
 
             if (updateData && updateData.user) {
                 await applyAuthenticatedUser(updateData.user, updateData.user.email);
-                showSuccess("Willkommen zurück! Passwort wurde erfolgreich aktualisiert.");
+                showSuccess("Willkommen zurück! Dein Passwort wurde erfolgreich aktualisiert.");
             } else {
                 location.reload();
             }
-        }, 1200);
+        }, 900);
 
     } catch (err) {
         console.error("Fehler bei submitRecoveryPassword:", err);
         if (alertDiv) {
             alertDiv.className = 'alert alert-danger py-2 px-3 small mb-3';
-            alertDiv.textContent = err.message || 'Passwort-Aktualisierung fehlgeschlagen.';
+            alertDiv.textContent = formatPortalPasswordError(err);
             alertDiv.classList.remove('d-none');
         }
         if (btn) {
@@ -925,17 +795,17 @@ async function submitRecoveryPassword(e) {
     }
 }
 
-// === LOGIN / LOGOUT (Supabase Native Auth Integration) ===
+// === LOGIN / LOGOUT (Supabase Native Auth Integration — nur E-Mail + Passwort) ===
 let isLoggingIn = false;
 async function doLogin() {
     if (isLoggingIn) return;
-    const u = (document.getElementById('login-user')?.value || '').trim();
-    const p = (document.getElementById('login-pw')?.value || '').trim();
+    const u = (document.getElementById('login-user')?.value || '').trim().toLowerCase();
+    const p = (document.getElementById('login-pw')?.value || '');
     const btn = document.getElementById('btn-login-submit') || document.querySelector('button[onclick="doLogin()"]');
     const errDiv = document.getElementById('login-error');
     
-    if (!u || !p) {
-        setLoginError("Bitte Benutzername/E-Mail und Passwort eingeben.");
+    if (!isValidPortalEmail(u) || !p) {
+        setLoginError("Bitte gib deine E-Mail-Adresse und dein Passwort ein.");
         return;
     }
     
@@ -952,56 +822,35 @@ async function doLogin() {
             throw new Error("Supabase Auth-Dienst ist momentan nicht erreichbar.");
         }
 
-        console.log("🔐 Starte Supabase Auth-Check...");
-        let targetEmail = u.includes('@') ? u : null;
-        let resolvedData = null;
-
-        // Identifikator auflösen (Username / SSV-PersonNumber / PIN -> E-Mail)
-        try {
-            const { data: res, error: rpcErr } = await supa.rpc('resolve_login_identifier', { p_identifier: u });
-            if (!rpcErr && res && res.success && res.email) {
-                targetEmail = res.email;
-                resolvedData = res;
-                console.log("✅ Identifikator erfolgreich aufgelöst.");
-            }
-        } catch (rpcEx) {
-            console.warn("⚠️ Identifier RPC fehlgeschlagen, versuche Direktanmeldung:", rpcEx.message);
-        }
-
-        if (!targetEmail) {
-            setLoginError("Anmeldung fehlgeschlagen: Benutzername oder E-Mail nicht gefunden.");
-            showError("Benutzername oder E-Mail nicht gefunden.");
-            const userInput = document.getElementById('login-user');
-            if (userInput) {
-                userInput.focus();
-                userInput.select();
-            }
-            return;
-        }
-
-        if (resolvedData && resolvedData.type === 'member') {
-            const memberMsg = `«${resolvedData.name || u}» ist als Vereinsmitglied registriert. Das Vorstandsportal ist ausschliesslich dem Vorstand vorbehalten. Bitte nutze die Schützen-App.`;
-            setLoginError(memberMsg);
-            showError("Keine Berechtigung für das Vorstandsportal.");
-            return;
-        }
-
         const { data: authData, error: authErr } = await supa.auth.signInWithPassword({
-            email: targetEmail,
+            email: u,
             password: p
         });
 
         if (!authErr && authData && authData.user) {
-            console.log("✅ Supabase Auth erfolgreich.");
-            const unlocked = await applyAuthenticatedUser(authData.user, u, null, resolvedData);
+            // Soft-Migration: bestehendes Vorstandspasswort < 12 Zeichen -> Passwort-Upgrade erzwingen
+            if (p.length < PORTAL_MIN_PASSWORD_LEN) {
+                _requirePasswordUpgrade = true;
+                openRecoveryPasswordModal(
+                    `Aus Sicherheitsgründen benötigen Vorstands- und Admin-Konten neu ein Passwort mit mindestens ${PORTAL_MIN_PASSWORD_LEN} Zeichen. Bitte lege jetzt ein neues Passwort fest.`
+                );
+                return;
+            }
+
+            const unlocked = await applyAuthenticatedUser(authData.user, u, null, null);
             if (unlocked) {
-                showSuccess('Willkommen, ' + window.currentUser + '! (Supabase Auth)');
+                showSuccess('Willkommen, ' + window.currentUser + '!');
             }
         } else {
             console.warn("ℹ️ Supabase Auth Passwort-Check ergab:", authErr ? authErr.message : "Keine Session");
-            let errorMsg = "Login fehlgeschlagen: Passwort oder Benutzername ungültig.";
-            if (authErr && authErr.message && authErr.message.includes('Email not confirmed')) {
-                errorMsg = "E-Mail-Adresse wurde noch nicht bestätigt. Bitte Posteingang prüfen.";
+            let errorMsg = "Anmeldung fehlgeschlagen: E-Mail-Adresse oder Passwort ungültig.";
+            if (authErr && authErr.message) {
+                const lower = authErr.message.toLowerCase();
+                if (lower.includes('zu viele fehlgeschlagene')) {
+                    errorMsg = authErr.message;
+                } else if (lower.includes('email not confirmed')) {
+                    errorMsg = "Deine E-Mail-Adresse wurde noch nicht bestätigt. Bitte prüfe deinen Posteingang.";
+                }
             }
             setLoginError(errorMsg);
             showError(errorMsg);
@@ -1125,7 +974,7 @@ async function doLogout() {
                     console.log("✨ Anmeldung via Auth Event.");
                     const signedInUser = session.user;
                     setTimeout(() => {
-                        if (isLoggingIn) return;
+                        if (isLoggingIn || _requirePasswordUpgrade) return;
                         const appScreen = document.getElementById('app-screen');
                         if (_lastUnlockedAuthUid === signedInUser.id && appScreen && !appScreen.classList.contains('d-none')) {
                             return;
@@ -1397,7 +1246,7 @@ window.removeMfaTotpFactor = async function(factorId) {
     const confirmed = window.UIConfirmKit
         ? await window.UIConfirmKit.confirm({
             title: '2FA wirklich deaktivieren?',
-            message: 'Dein Vorstandskonto wird künftig nur noch mit Benutzername und Passwort geschützt. Möchtest du die Zwei-Faktor-Authentifizierung wirklich entfernen?',
+            message: 'Dein Vorstandskonto wird künftig nur noch mit E-Mail-Adresse und Passwort geschützt. Möchtest du die Zwei-Faktor-Authentifizierung wirklich entfernen?',
             type: 'danger',
             confirmText: 'Ja, 2FA deaktivieren',
             cancelText: 'Abbrechen'
