@@ -5,13 +5,18 @@
 //
 // Features:
 // - Verbindet per TLS-IMAP (Port 993) zum Vereins-Postfach info@sportschuetzen-muhen.ch
-// - Scannt Ordner 'Raiffeisen' (alle Mails, ideal für Filter & Testmails) sowie
+// - Legt vollständige Ordnerstruktur unter 'Vermietungen/' inkl. IMAP SUBSCRIBE
+//   & Modified-UTF-7 an (Raiffeisen/Verarbeitet, Raiffeisen/Fehler, Anfragen,
+//   Mietverträge, Zahlung erhalten, Stornierungen, Info Wirtschaftsteam, Mahnungen)
+// - Scannt 'Vermietungen/Raiffeisen' (sowie übergangsweise altes 'Raiffeisen') und
 //   'INBOX' (FROM noreply@ebanking.raiffeisen.ch AND SUBJECT Gutschrift)
 // - Parst Vertragsnummer (z.B. V-2026-0050) und Gutschriftsbetrag + 3-Punkte-Fallback
 // - Verbucht via RPC confirm_rental_payment() in Supabase (Single Source of Truth)
 // - Sendet Bestätigungsmail (vm_bestaetigung) an Mieter & vm_info_wirtschaft an Wirtschaftsteam
-// - Verschiebt Mail per IMAP MOVE nach 'Raiffeisen/Verarbeitet' bzw. 'Raiffeisen/Fehler'
+// - Verschiebt Bank-Mail per IMAP MOVE nach 'Vermietungen/Raiffeisen/Verarbeitet' bzw. '.../Fehler'
 // - Erstellt Rapport (vm_bank_report) an Verteiler Info_Mail_Bank_Eingang
+// - Räumt erledigte Vermietungs-Info-Mails in 'INBOX' nach 7 Tagen automatisch
+//   in die passenden Unterordner unter 'Vermietungen/' auf (Warn-/Alarm-Mails bleiben in INBOX)
 // ==============================================================================
 
 import { corsHeaders } from "../_shared/cors.ts";
@@ -49,6 +54,38 @@ interface ParsedPaymentInfo {
 // ==============================================================================
 // 1. Binärsicherer TLS-IMAP-Client für Infomaniak (Port 993)
 // ==============================================================================
+function encodeImapUtf7(str: string): string {
+  let out = "";
+  let nonAscii = "";
+
+  const flushNonAscii = () => {
+    if (!nonAscii) return;
+    const bytes = new Uint8Array(nonAscii.length * 2);
+    for (let i = 0; i < nonAscii.length; i++) {
+      const code = nonAscii.charCodeAt(i);
+      bytes[i * 2] = (code >> 8) & 0xff;
+      bytes[i * 2 + 1] = code & 0xff;
+    }
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    const b64 = btoa(bin).replace(/\//g, ",").replace(/=+$/, "");
+    out += `&${b64}-`;
+    nonAscii = "";
+  };
+
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (code >= 0x20 && code <= 0x7e) {
+      flushNonAscii();
+      out += code === 0x26 ? "&-" : str[i];
+    } else {
+      nonAscii += str[i];
+    }
+  }
+  flushNonAscii();
+  return out;
+}
+
 class ImapBankClient {
   private conn: Deno.TlsConn | null = null;
   private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
@@ -159,23 +196,54 @@ class ImapBankClient {
     return folders;
   }
 
-  async ensureFolder(folder: string, existingFolders: Set<string>) {
-    if (existingFolders.has(folder.toLowerCase())) return;
-    try {
-      await this.runCommand(`CREATE "${this.escapeQuoted(folder)}"`);
-      existingFolders.add(folder.toLowerCase());
-      console.log(`📁 IMAP-Ordner '${folder}' erstellt.`);
-    } catch (err) {
-      const msg = String(err?.message || err);
-      if (!/ALREADYEXISTS/i.test(msg)) {
-        throw err;
+  async listSubscribedFolders(): Promise<string[]> {
+    const lines = await this.runCommand(`LSUB "" "*"`);
+    const folders: string[] = [];
+    for (const line of lines) {
+      const m = line.match(/^\*\s+LSUB\s+\([^)]*\)\s+(?:"[^"]*"|NIL)\s+(.+)$/i);
+      if (m) {
+        let name = m[1].trim();
+        if (name.startsWith('"') && name.endsWith('"')) {
+          name = name.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+        }
+        folders.push(name);
       }
-      existingFolders.add(folder.toLowerCase());
+    }
+    return folders;
+  }
+
+  async ensureFolder(folder: string, existingFolders: Set<string>, subscribedFolders: Set<string>) {
+    const encoded = encodeImapUtf7(folder);
+    const key = encoded.toLowerCase();
+    const quoted = this.escapeQuoted(encoded);
+
+    if (!existingFolders.has(key)) {
+      try {
+        await this.runCommand(`CREATE "${quoted}"`);
+        existingFolders.add(key);
+        console.log(`📁 IMAP-Ordner '${folder}' erstellt.`);
+      } catch (err) {
+        const msg = String(err?.message || err);
+        if (!/ALREADYEXISTS/i.test(msg)) {
+          throw err;
+        }
+        existingFolders.add(key);
+      }
+    }
+
+    if (!subscribedFolders.has(key)) {
+      try {
+        await this.runCommand(`SUBSCRIBE "${quoted}"`);
+        subscribedFolders.add(key);
+      } catch (subErr) {
+        console.warn(`Warnung bei IMAP SUBSCRIBE '${folder}':`, subErr);
+      }
     }
   }
 
   async selectFolder(folder: string): Promise<{ uidValidity: string }> {
-    const lines = await this.runCommand(`SELECT "${this.escapeQuoted(folder)}"`);
+    const encoded = encodeImapUtf7(folder);
+    const lines = await this.runCommand(`SELECT "${this.escapeQuoted(encoded)}"`);
     let uidValidity = "0";
     for (const line of lines) {
       const m = line.match(/\[UIDVALIDITY\s+(\d+)\]/i);
@@ -196,6 +264,33 @@ class ImapBankClient {
       }
     }
     return uids;
+  }
+
+  async uidFetchHeaders(uid: string): Promise<string | null> {
+    const tag = this.nextTag();
+    await this.writeString(`${tag} UID FETCH ${uid} (BODY.PEEK[HEADER.FIELDS (SUBJECT FROM DATE)])\r\n`);
+    let rawBytes: Uint8Array | null = null;
+
+    while (true) {
+      const line = await this.readLine();
+      if (line.startsWith(`${tag} `)) {
+        if (!line.startsWith(`${tag} OK`)) {
+          throw new Error(`IMAP UID FETCH HEADER ${uid} fehlgeschlagen: ${line}`);
+        }
+        if (!rawBytes) return null;
+        let out = "";
+        for (let i = 0; i < rawBytes.length; i++) {
+          out += String.fromCharCode(rawBytes[i]);
+        }
+        return out;
+      }
+      const litMatch = line.match(/\{(\d+)\}\s*$/);
+      if (litMatch) {
+        const len = parseInt(litMatch[1], 10);
+        rawBytes = await this.readExactBytes(len);
+        await this.readLine();
+      }
+    }
   }
 
   async uidFetchRaw(uid: string): Promise<Uint8Array | null> {
@@ -222,7 +317,7 @@ class ImapBankClient {
   }
 
   async uidMove(uid: string, targetFolder: string) {
-    const escaped = this.escapeQuoted(targetFolder);
+    const escaped = this.escapeQuoted(encodeImapUtf7(targetFolder));
     try {
       await this.runCommand(`UID MOVE ${uid} "${escaped}"`);
     } catch (_) {
@@ -588,7 +683,125 @@ async function buildIngestKey(msg: ParsedEmailMessage): Promise<string> {
 }
 
 // ==============================================================================
-// 3. HTTP Handler
+// 3. Ordner-Struktur & 7-Tage-Auto-Archivierung für Vermietungs-Info-Mails
+// ==============================================================================
+const FOLDER_ROOT = "Vermietungen";
+const FOLDER_QUEUE = "Vermietungen/Raiffeisen";
+const FOLDER_DONE = "Vermietungen/Raiffeisen/Verarbeitet";
+const FOLDER_ERROR = "Vermietungen/Raiffeisen/Fehler";
+const FOLDER_INQUIRIES = "Vermietungen/Anfragen";
+const FOLDER_CONTRACTS = "Vermietungen/Mietverträge";
+const FOLDER_PAID = "Vermietungen/Zahlung erhalten";
+const FOLDER_CANCELLED = "Vermietungen/Stornierungen";
+const FOLDER_WIRTSCHAFT = "Vermietungen/Info Wirtschaftsteam";
+const FOLDER_REMINDERS = "Vermietungen/Mahnungen";
+const LEGACY_FOLDER_QUEUE = "Raiffeisen";
+const ARCHIVE_AFTER_DAYS = 7;
+
+const ALL_RENTAL_FOLDERS = [
+  FOLDER_ROOT,
+  FOLDER_QUEUE,
+  FOLDER_DONE,
+  FOLDER_ERROR,
+  FOLDER_INQUIRIES,
+  FOLDER_CONTRACTS,
+  FOLDER_PAID,
+  FOLDER_CANCELLED,
+  FOLDER_WIRTSCHAFT,
+  FOLDER_REMINDERS,
+];
+
+function formatImapDate(d: Date): string {
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  const mon = months[d.getUTCMonth()];
+  const year = d.getUTCFullYear();
+  return `${day}-${mon}-${year}`;
+}
+
+function classifyRentalInboxMail(rawSubject: string): string | null {
+  const s = String(rawSubject || "").replace(/\s+/g, " ").trim();
+  if (!s || /^(re|aw|fwd|wg)\s*:/i.test(s)) return null;
+
+  // Warn-, Fehler- und Alarm-Mails verbleiben bewusst in INBOX bis zur manuellen Klärung
+  const ALERT_SYMBOLS = ["\u26A0", "\u274C", "\u2753", "\uD83D\uDEA8"]; // ⚠, ❌, ❓, 🚨
+  if (
+    ALERT_SYMBOLS.some((sym) => s.includes(sym)) ||
+    /\b(Dringend|Fehler|Systemfehler|NOTFALL-SYSTEM|Zahlung zu niedrig|Keine passende Reservation|stornierten Vertrag)\b/i.test(s)
+  ) {
+    return null;
+  }
+
+  if (/Bank-Mail/i.test(s) && (/Zahlung bestätigt/i.test(s) || /Bereits bezahlt/i.test(s))) {
+    return FOLDER_DONE;
+  }
+  if (/Terminanfrage.*Schützenstube/i.test(s) || /Neue Vorab-Terminanfrage/i.test(s)) {
+    return FOLDER_INQUIRIES;
+  }
+  if (/Mietvertrag\s+Schützenstube/i.test(s)) {
+    return FOLDER_CONTRACTS;
+  }
+  if (/Zahlung erhalten.*Schützenstube/i.test(s) || /Schlüsselübergabe\s+Schützenstube/i.test(s)) {
+    return FOLDER_PAID;
+  }
+  if (/Reservation storniert.*Schützenstube/i.test(s)) {
+    return FOLDER_CANCELLED;
+  }
+  if (/Schützenhaus-Reservation bezahlt/i.test(s)) {
+    return FOLDER_WIRTSCHAFT;
+  }
+  if (/Zahlungserinnerung.*Schützenstube/i.test(s)) {
+    return FOLDER_REMINDERS;
+  }
+
+  return null;
+}
+
+async function archiveOldRentalInfoMails(
+  imap: ImapBankClient,
+  clubEmail: string
+): Promise<{ uid: string; subject: string; target: string }[]> {
+  const archived: { uid: string; subject: string; target: string }[] = [];
+  const cutoff = new Date(Date.now() - ARCHIVE_AFTER_DAYS * 86400 * 1000);
+  const beforeStr = formatImapDate(cutoff);
+
+  await imap.selectFolder("INBOX");
+  const uids = await imap.uidSearch(`FROM "${clubEmail}" BEFORE ${beforeStr}`);
+  if (uids.length === 0) return archived;
+
+  const recentCandidates = [...uids].reverse().slice(0, 200);
+  const expectedSender = clubEmail.trim().toLowerCase();
+
+  for (const uid of recentCandidates) {
+    if (archived.length >= 50) break;
+    try {
+      const rawHdr = await imap.uidFetchHeaders(uid);
+      if (!rawHdr) continue;
+
+      const headers = parseHeaders(rawHdr);
+      const rawFrom = decodeRfc2047Header(headers["from"] || "");
+      const fromMatch =
+        rawFrom.match(/<([^>\s]+@[^>\s]+)>/) ||
+        rawFrom.match(/([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})/i);
+      const fromAddr = (fromMatch ? fromMatch[1] : "").trim().toLowerCase();
+      if (fromAddr !== expectedSender) continue;
+
+      const subject = decodeRfc2047Header(headers["subject"] || "");
+      const target = classifyRentalInboxMail(subject);
+      if (!target) continue;
+
+      await imap.uidMove(uid, target);
+      archived.push({ uid, subject: subject.slice(0, 120), target });
+    } catch (uidErr) {
+      console.warn(`Warnung beim Archivieren von INBOX UID ${uid}:`, uidErr);
+    }
+  }
+
+  return archived;
+}
+
+// ==============================================================================
+// 4. HTTP Handler
 // ==============================================================================
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -672,28 +885,37 @@ Deno.serve(async (req) => {
     );
   }
 
-  const FOLDER_QUEUE = "Raiffeisen";
-  const FOLDER_DONE = "Raiffeisen/Verarbeitet";
-  const FOLDER_ERROR = "Raiffeisen/Fehler";
-
   const imap = new ImapBankClient();
   try {
     await imap.connect(imapHost, imapPort);
     await imap.login(imapUser, imapPass);
 
     const existingFolders = new Set((await imap.listFolders()).map((f) => f.toLowerCase()));
-    await imap.ensureFolder(FOLDER_QUEUE, existingFolders);
-    await imap.ensureFolder(FOLDER_DONE, existingFolders);
-    await imap.ensureFolder(FOLDER_ERROR, existingFolders);
+    let subscribedFolders = new Set<string>();
+    try {
+      subscribedFolders = new Set((await imap.listSubscribedFolders()).map((f) => f.toLowerCase()));
+    } catch (subListErr) {
+      console.warn("IMAP LSUB fehlgeschlagen (fahre mit SUBSCRIBE fort):", subListErr);
+    }
+
+    for (const folder of ALL_RENTAL_FOLDERS) {
+      await imap.ensureFolder(folder, existingFolders, subscribedFolders);
+    }
 
     // Mails abrufen:
-    // 1. Alle Mails im Ordner 'Raiffeisen' (z.B. via Webmail-Filter oder Testmails von beliebigen Absendern)
+    // 1. Alle Mails in 'Vermietungen/Raiffeisen' (sowie übergangsweise altes 'Raiffeisen')
     // 2. Gutschrifts-Mails in 'INBOX' von noreply@ebanking.raiffeisen.ch mit Betreff 'Gutschrift'
     const targets: { folder: string; uid: string; uidValidity: string }[] = [];
     const scanSpecs: { folder: string; criteria: string }[] = [
       { folder: FOLDER_QUEUE, criteria: "ALL" },
-      { folder: "INBOX", criteria: `FROM "noreply@ebanking.raiffeisen.ch" SUBJECT "Gutschrift"` },
     ];
+    if (existingFolders.has(LEGACY_FOLDER_QUEUE.toLowerCase())) {
+      scanSpecs.push({ folder: LEGACY_FOLDER_QUEUE, criteria: "ALL" });
+    }
+    scanSpecs.push({
+      folder: "INBOX",
+      criteria: `FROM "noreply@ebanking.raiffeisen.ch" SUBJECT "Gutschrift"`,
+    });
 
     for (const spec of scanSpecs) {
       const { uidValidity } = await imap.selectFolder(spec.folder);
@@ -705,18 +927,12 @@ Deno.serve(async (req) => {
       }
     }
 
-    if (targets.length === 0) {
-      return new Response(
-        JSON.stringify({ success: true, processed: 0, mailbox: imapUser, message: "Keine neuen Bank-Mails vorhanden." }),
-        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
-
-    const settings = await loadRentalSettings(supabase);
     const resultsSummary: any[] = [];
-    let currentSelectedFolder = "";
+    if (targets.length > 0) {
+      const settings = await loadRentalSettings(supabase);
+      let currentSelectedFolder = "";
 
-    for (const item of targets) {
+      for (const item of targets) {
       if (currentSelectedFolder !== item.folder) {
         await imap.selectFolder(item.folder);
         currentSelectedFolder = item.folder;
@@ -1010,6 +1226,15 @@ Deno.serve(async (req) => {
       });
 
       resultsSummary.push({ id: ingestKey, contract: effectiveVnr, result: isAlready ? "already_paid" : "success" });
+      }
+    }
+
+    // Erledigte Vermietungs-Info-Mails in INBOX älter als 7 Tage automatisch wegsortieren
+    let archivedSummary: { uid: string; subject: string; target: string }[] = [];
+    try {
+      archivedSummary = await archiveOldRentalInfoMails(imap, imapUser);
+    } catch (archErr) {
+      console.error("Warnung beim Auto-Archivieren älterer Vermietungs-Mails:", archErr);
     }
 
     return new Response(
@@ -1018,6 +1243,8 @@ Deno.serve(async (req) => {
         mailbox: imapUser,
         processed: resultsSummary.length,
         results: resultsSummary,
+        archived_count: archivedSummary.length,
+        archived: archivedSummary,
       }),
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );

@@ -236,9 +236,9 @@ async function renderBankAutomationTab() {
           <div class="alert alert-light border small mb-0 py-2.5">
             <div class="fw-bold text-dark mb-1"><i class="fas fa-folder-open text-warning me-1"></i>Infomaniak-Ordner Workflow:</div>
             <ol class="ps-3 mb-0 text-muted" style="font-size:0.8rem;">
-              <li>Scannt alle Mails im Ordner <code>Raiffeisen</code> sowie <code>INBOX</code>-Gutschriften von <code>noreply@ebanking.raiffeisen.ch</code>.</li>
-              <li>Automation liest den Betrag &amp; Vertrag, verbucht die Zahlung und verschiebt das Mail nach <code>Raiffeisen/Verarbeitet</code>.</li>
-              <li>Bei Unklarheiten oder Unterzahlung verschiebt das System nach <code>Raiffeisen/Fehler</code> und sendet ein Admin-Mail.</li>
+              <li>Scannt alle Mails in <code>Vermietungen/Raiffeisen</code> (sowie <code>INBOX</code>-Gutschriften von <code>noreply@ebanking.raiffeisen.ch</code>).</li>
+              <li>Verbucht erkannte Zahlungen automatisch und verschiebt das Bank-Mail nach <code>Vermietungen/Raiffeisen/Verarbeitet</code> (bei Abweichungen nach <code>Vermietungen/Raiffeisen/Fehler</code> mit Admin-Rapport).</li>
+              <li>Räumt erledigte Vermietungs-Info-Mails im Posteingang nach <strong>7 Tagen</strong> automatisch in die passenden Unterordner unter <code>Vermietungen/</code> auf (<code>Anfragen</code>, <code>Mietverträge</code>, <code>Zahlung erhalten</code>, <code>Stornierungen</code>, <code>Info Wirtschaftsteam</code>, <code>Mahnungen</code>); Warn- &amp; Alarm-Mails bleiben im Posteingang.</li>
             </ol>
           </div>
         </div>
