@@ -441,21 +441,32 @@ window.rnOpenInvoicePdf = async function(invoiceId, pdfUrl, name, event) {
     return;
   }
 
-  // Falls Supabase Storage URL vorhanden: in signierte URL auflösen und prüfen, ob erreichbar
+  // Falls Supabase Storage URL vorhanden: in signierte URL auflösen und via Blob-URL öffnen
   if (pdfUrl && pdfUrl.startsWith('http')) {
-    const resolvedUrl = (typeof window.resolvePrivateStorageUrl === 'function')
-      ? await window.resolvePrivateStorageUrl(pdfUrl, 3600)
-      : pdfUrl;
-    try {
-      const checkResp = await fetch(resolvedUrl, { method: 'HEAD' });
-      if (checkResp.ok) {
+    if (typeof window.openPrivatePdfViaBlob === 'function') {
+      const blobRes = await window.openPrivatePdfViaBlob(pdfUrl, {
+        title: `${invoiceId || 'Rechnung'}.pdf`,
+        onNotFound: true
+      });
+      if (blobRes && blobRes.ok) {
+        return;
+      }
+      console.warn(`[PDF] Storage-Objekt für ${invoiceId} nicht gefunden (HTTP ${blobRes?.status || '?'}). Generiere on-the-fly neu...`);
+    } else {
+      const resolvedUrl = (typeof window.resolvePrivateStorageUrl === 'function')
+        ? await window.resolvePrivateStorageUrl(pdfUrl, 3600)
+        : pdfUrl;
+      try {
+        const checkResp = await fetch(resolvedUrl, { method: 'HEAD' });
+        if (checkResp.ok) {
+          window.open(getBustedUrl(resolvedUrl), '_blank', 'noopener,noreferrer');
+          return;
+        }
+        console.warn(`[PDF] Storage-Objekt für ${invoiceId} nicht gefunden (HTTP ${checkResp.status}). Generiere on-the-fly neu...`);
+      } catch (_) {
         window.open(getBustedUrl(resolvedUrl), '_blank', 'noopener,noreferrer');
         return;
       }
-      console.warn(`[PDF] Storage-Objekt für ${invoiceId} nicht gefunden (HTTP ${checkResp.status}). Generiere on-the-fly neu...`);
-    } catch (_) {
-      window.open(getBustedUrl(resolvedUrl), '_blank', 'noopener,noreferrer');
-      return;
     }
   }
 

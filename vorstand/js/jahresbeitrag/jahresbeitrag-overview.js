@@ -376,6 +376,10 @@ window.jbOpenInvoicePdfSafe = async function(url, ev) {
     try { ev.stopPropagation(); } catch (_) {}
   }
   if (!url) return;
+  if (typeof window.openPrivatePdfViaBlob === 'function') {
+    await window.openPrivatePdfViaBlob(url, { title: 'Rechnung.pdf' });
+    return;
+  }
   const resolvedUrl = (typeof window.resolvePrivateStorageUrl === 'function')
     ? await window.resolvePrivateStorageUrl(url, 3600)
     : url;
@@ -606,7 +610,7 @@ function jbRenderRows(data) {
 
           <!-- 2. PDF RECHNUNG -->
           ${r.pdf_url ? `
-            <a href="${r.pdf_url}${r.pdf_url.includes('?') ? '&' : '?'}t=${Date.now()}" onclick="jbOpenInvoicePdfSafe('${escapeJs(r.pdf_url)}', event)" target="_blank" class="btn btn-xs btn-outline-danger btn-sm py-1 px-2.5 rounded-2 d-flex align-items-center justify-content-center"
+            <a href="#" onclick="jbOpenInvoicePdfSafe('${escapeJs(r.pdf_url)}', event)" class="btn btn-xs btn-outline-danger btn-sm py-1 px-2.5 rounded-2 d-flex align-items-center justify-content-center"
                title="PDF-Rechnung öffnen" style="min-width: 32px;">
               <i class="fas fa-file-pdf"></i>
             </a>` : (Number(r.Gesamt || 0) > 0 ? `
@@ -909,7 +913,7 @@ function jbRenderModalContent(header, pos, m, name) {
         </div>
         <div class="d-flex gap-2">
           ${header.pdf_url ? `
-            <a href="${header.pdf_url}${header.pdf_url.includes('?') ? '&' : '?'}t=${Date.now()}" onclick="jbOpenInvoicePdfSafe('${escapeJs(header.pdf_url)}', event)" target="_blank" class="btn btn-sm btn-outline-danger shadow-sm fw-semibold">
+            <a href="#" onclick="jbOpenInvoicePdfSafe('${escapeJs(header.pdf_url)}', event)" class="btn btn-sm btn-outline-danger shadow-sm fw-semibold">
               <i class="fas fa-file-pdf me-1"></i> PDF-Rechnung öffnen
             </a>
           ` : ((canEdit && Number(header.Gesamt || 0) > 0) ? `

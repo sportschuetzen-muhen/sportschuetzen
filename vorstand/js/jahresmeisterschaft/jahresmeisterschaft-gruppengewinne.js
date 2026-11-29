@@ -58,10 +58,18 @@
     }
 
     /**
+     * Prüft, ob ein Schütze ein reiner Einzelgewinner ohne Gruppenanteil ist.
+     */
+    function isPureEinzelMember(m) {
+        if (!m) return false;
+        return Number(m.anteil_gruppe || 0) <= 0 && Number(m.anteil_einzel || 0) > 0;
+    }
+
+    /**
      * Prüft, ob der Gruppenanteil eines Schützen bereits abgerechnet bzw. geschützt ist.
      */
     function isMemberGroupProtected(m) {
-        if (!m) return false;
+        if (!m || isPureEinzelMember(m)) return false;
         return (
             m.status === 'verrechnet' ||
             m.status === 'in_zahlung' ||
@@ -76,8 +84,10 @@
     function getEffectiveGroupMembers(members) {
         const list = Array.isArray(members) ? members : [];
         if (list.length === 0) return [];
-        const withGroupShare = list.filter(m => Number(m.anteil_gruppe || 0) > 0 || isMemberGroupProtected(m));
-        return withGroupShare.length > 0 ? withGroupShare : list;
+        const nonPureEinzel = list.filter(m => !isPureEinzelMember(m));
+        const withGroupShare = nonPureEinzel.filter(m => Number(m.anteil_gruppe || 0) > 0 || isMemberGroupProtected(m));
+        if (withGroupShare.length > 0) return withGroupShare;
+        return nonPureEinzel.length > 0 ? nonPureEinzel : list;
     }
 
     /**
@@ -767,10 +777,13 @@
                         const shareVal = split.totalAmt;
                         
                         let detailHint = '';
+                        let inlineEinzelBadge = '';
                         if (antGruppe > 0 && antEinzel > 0) {
                             detailHint = ` [Grp: ${fmtCurr(antGruppe)} + ${escapeHtml(m.stich_name || 'Einzel')}: ${fmtCurr(antEinzel)}]`;
+                            inlineEinzelBadge = `<span class="ms-1 text-primary fw-semibold">(Grp ${fmtCurr(antGruppe)} + 🎯 ${escapeHtml(m.stich_name || 'Einzel')} ${fmtCurr(antEinzel)})</span>`;
                         } else if (antEinzel > 0) {
                             detailHint = ` [${escapeHtml(m.stich_name || 'Einzel')}]`;
+                            inlineEinzelBadge = `<span class="ms-1 text-info-emphasis fw-semibold">(🎯 ${escapeHtml(m.stich_name || 'Einzel')})</span>`;
                         }
 
                         const shareStr = shareVal > 0 ? ` · ${fmtCurr(shareVal)}${detailHint}` : '';
@@ -783,7 +796,7 @@
                                     ? 'Gruppenanteil verrechnet · Einzelgewinn noch offen für Übertrag in Jahresbeitrag'
                                     : (shareVal > 0 ? 'Noch offen für Übertrag in Jahresbeitrag' : 'Kein Überschuss')));
                         return `<span class="badge ${pillCls} border fw-normal px-2 py-1" style="font-size: 11px;" title="${escapeHtml(m.schuetze_name)}: ${m.punkte || 0} Pkt.${shareStr} (${statusHint})">
-                            ${icon}${escapeHtml(m.schuetze_name)} (${ptsStr})${shareVal > 0 ? `<span class="text-muted ms-1">${fmtCurr(shareVal)}</span>` : ''}
+                            ${icon}${escapeHtml(m.schuetze_name)} (${ptsStr})${shareVal > 0 ? `<span class="text-muted ms-1">${fmtCurr(shareVal)}</span>${inlineEinzelBadge}` : ''}
                         </span>`;
                     }).join('')}
                    </div>`
@@ -809,8 +822,10 @@
                 ? '<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2 py-1">🎯 Einzelschützen</span>'
                 : `<span class="badge bg-light text-dark border px-2 py-1">${escapeHtml(comp.gruppe_name || 'Strohaus')}</span>`;
 
+            const hasAnyEinzel = isEinzelOnly || einzelTotal > 0 || members.some(m => Number(m.anteil_einzel || 0) > 0);
+
             return `
-                <tr data-id="${comp.id}" data-type="${anlassTyp}" data-status="${allVerrechnet ? 'verrechnet' : 'offen'}">
+                <tr data-id="${comp.id}" data-type="${anlassTyp}" data-has-einzel="${hasAnyEinzel ? '1' : '0'}" data-status="${allVerrechnet ? 'verrechnet' : 'offen'}">
                     <td class="ps-3">
                         <div class="fw-bold text-dark d-flex align-items-center gap-1">${typBadge}${escapeHtml(comp.anlass_name)}</div>
                         <div class="d-flex flex-wrap align-items-center gap-1 mt-1" style="font-size: 11px;">
@@ -1159,7 +1174,7 @@
             } else if (_jmCurrentTypeFilter === 'gruppe') {
                 typeMatch = (rType === 'gruppe');
             } else if (_jmCurrentTypeFilter === 'einzel') {
-                typeMatch = (rType === 'einzel');
+                typeMatch = (rType === 'einzel' || r.getAttribute('data-has-einzel') === '1');
             } else if (_jmCurrentTypeFilter === 'kombiniert') {
                 typeMatch = (rType === 'kombiniert');
             }
@@ -5385,14 +5400,22 @@
     }
 
     /**
-     * Öffnet eine gespeicherte Rangliste in einem neuen Browser-Tab.
+     * Öffnet eine gespeicherte Rangliste in einem neuen Browser-Tab (über Blob-URL ohne sichtbaren Supabase-Link).
      */
     async function jmOpenRanglisteFile(bucket, storagePath) {
-        const url = await jmGetSignedRanglisteUrl({
+        const resolveUrl = () => jmGetSignedRanglisteUrl({
             storage_bucket: bucket || RANGLISTEN_BUCKET,
             storage_path: storagePath
         }, SIGNED_URL_EXPIRES_SECONDS);
 
+        const titleName = String(storagePath || 'Rangliste.pdf').split('/').pop() || 'Rangliste.pdf';
+
+        if (typeof window.openPrivatePdfViaBlob === 'function') {
+            const res = await window.openPrivatePdfViaBlob(resolveUrl, { title: titleName });
+            if (res && res.ok) return;
+        }
+
+        const url = await resolveUrl();
         if (url) {
             window.open(url, '_blank', 'noopener');
         } else if (window.UIConfirmKit) {

@@ -1382,12 +1382,12 @@ async function generateInvoicePdf(
   drawClubLegalFooter(currentPage, 12 * MM);
 
   // ============================================================================
-  // OPTIONALES BEIBLATT: ZUSAMMENSETZUNG GRUPPENGEWINNE (KONTO 1301) BEI JAHRESBEITRAG
+  // OPTIONALES BEIBLATT: ZUSAMMENSETZUNG SCHÜTZENGEWINNE (KONTO 1301) BEI JAHRESBEITRAG
   // ============================================================================
-  const hasGgPosition = (positions || []).some((p: any) =>
-    String(p.konto || "") === "1301" ||
-    String(p.description || p.text || p.beschreibung || "").toLowerCase().includes("gruppengewinn")
-  );
+  const hasGgPosition = (positions || []).some((p: any) => {
+    const desc = String(p.description || p.text || p.beschreibung || "").toLowerCase();
+    return String(p.konto || "") === "1301" || desc.includes("gruppengewinn") || desc.includes("einzelgewinn");
+  });
   const isJbInvoice = String(docType || "").toLowerCase().includes("jahresbeitrag") || hasGgPosition;
 
   if (isJbInvoice && supabaseClient) {
@@ -1459,27 +1459,52 @@ async function generateInvoicePdf(
         const ggItems: any[] = [];
         let totalGgShare = 0;
 
+        const isPureEinzelMem = (m: any) =>
+          Number(m?.anteil_gruppe || 0) <= 0 && Number(m?.anteil_einzel || 0) > 0;
+
         for (const comp of (compsData || [])) {
           const members = Array.isArray(comp.members) ? comp.members : [];
           const myMem = members.find((m: any) => String(m.person_number || "").trim() === targetPn);
           if (!myMem) continue;
 
-          const doppel = Number(comp.gruppendoppel ?? 30);
-          const gewinn = Number(comp.gruppengewinn ?? 0);
-          const ueberschuss = Math.max(0, gewinn - doppel);
-          const count = members.length > 0 ? members.length : Number(comp.anzahl_schuetzen || 5);
-          const defShare = count > 0 && ueberschuss > 0 ? Math.round((ueberschuss / count) * 20) / 20 : 0;
-          const myShare = Number(myMem.betrag !== undefined && myMem.betrag !== null ? myMem.betrag : defShare);
+          const typ = String(comp.anlass_typ || "gruppe").toLowerCase();
+          const isEinzelOnly = typ === "einzel";
+          const isGruppeOnly = typ === "gruppe";
 
-          if (myShare <= 0 && ueberschuss <= 0) continue;
+          const nonPureEinzel = members.filter((m: any) => !isPureEinzelMem(m));
+          const withGrpShare = nonPureEinzel.filter((m: any) => Number(m?.anteil_gruppe || 0) > 0);
+          const groupMembers = isEinzelOnly
+            ? members
+            : (withGrpShare.length > 0 ? withGrpShare : (nonPureEinzel.length > 0 ? nonPureEinzel : members));
+
+          const doppel = isEinzelOnly ? 0 : Number(comp.gruppendoppel ?? 30);
+          const gewinn = isEinzelOnly ? 0 : Number(comp.gruppengewinn ?? 0);
+          const ueberschuss = isEinzelOnly ? 0 : Math.max(0, gewinn - doppel);
+          const count = groupMembers.length > 0 ? groupMembers.length : Number(comp.anzahl_schuetzen || 5);
+          const defShare = (!isEinzelOnly && count > 0 && ueberschuss > 0)
+            ? Math.round((ueberschuss / count) * 20) / 20
+            : 0;
+
+          const hasExplicitSplit = myMem.anteil_gruppe !== undefined && myMem.anteil_gruppe !== null;
+          const grpAmt = isEinzelOnly
+            ? 0
+            : (hasExplicitSplit ? Number(myMem.anteil_gruppe || 0) : Number(myMem.betrag ?? defShare));
+          const einzelAmt = isGruppeOnly
+            ? 0
+            : Number(myMem.anteil_einzel ?? (isEinzelOnly ? (myMem.betrag ?? 0) : 0));
+          const myShare = (myMem.betrag !== undefined && myMem.betrag !== null)
+            ? Number(myMem.betrag || 0)
+            : (grpAmt + einzelAmt);
+
+          if (myShare <= 0) continue;
           if (myMem.payout_method && myMem.payout_method !== "jahresbeitrag") continue;
 
-          const sortedTeam = [...members].sort((a: any, b: any) => (Number(b.punkte) || 0) - (Number(a.punkte) || 0));
+          const sortedTeam = [...groupMembers].sort((a: any, b: any) => (Number(b.punkte) || 0) - (Number(a.punkte) || 0));
           const teamStr = sortedTeam
             .map((tm: any) => `${tm.schuetze_name || ""}${tm.punkte ? " (" + tm.punkte + ")" : ""}`)
             .join(", ");
 
-          const calcPtsSum = Math.round(members.reduce((acc: number, m: any) => acc + (Number(m.punkte) || 0), 0) * 10) / 10;
+          const calcPtsSum = Math.round(groupMembers.reduce((acc: number, m: any) => acc + (Number(m.punkte) || 0), 0) * 10) / 10;
           const totalPts = comp.punkte_total || (calcPtsSum > 0 ? calcPtsSum : null);
 
           // Ranglisten zusammenführen und 180-Tage-Links erzeugen
@@ -1518,6 +1543,11 @@ async function generateInvoicePdf(
           ggItems.push({
             anlassName: String(comp.anlass_name || "Auswärtiges Schiessen"),
             gruppeName: String(comp.gruppe_name || "Strohaus"),
+            isEinzelOnly,
+            isPureEinzelForMe: isEinzelOnly || (grpAmt === 0 && einzelAmt > 0),
+            grpAmt,
+            einzelAmt,
+            stichName: String(myMem.stich_name || "").trim(),
             rang: comp.rang || null,
             totalPts,
             myPts: myMem.punkte || null,
@@ -1533,6 +1563,8 @@ async function generateInvoicePdf(
 
         if (ggItems.length > 0 && totalGgShare > 0) {
           totalGgShare = Math.round(totalGgShare * 20) / 20;
+          const hasAnyEinzel = ggItems.some((it: any) => it.einzelAmt > 0 || it.isPureEinzelForMe);
+          const titleNoun = hasAnyEinzel ? "Schützengewinne" : "Gruppengewinne";
           const expiryDate = new Date(Date.now() + signedExpiresSec * 1000);
           const validUntilStr = expiryDate.toLocaleDateString("de-CH", { day: "2-digit", month: "2-digit", year: "numeric" });
 
@@ -1564,7 +1596,7 @@ async function generateInvoicePdf(
           let ggY = renderFollowUpHeader(ggPage);
 
           // Titel des Beiblatts
-          ggPage.drawText(sanitizeText(`Beiblatt: Zusammensetzung Gruppengewinne ${yrNum} (Konto 1301)`), {
+          ggPage.drawText(sanitizeText(`Beiblatt: Zusammensetzung ${titleNoun} ${yrNum} (Konto 1301)`), {
             x: 20 * MM,
             y: ggY,
             size: 12.5,
@@ -1596,11 +1628,11 @@ async function generateInvoicePdf(
               height: 6.8 * MM,
               color: rgb(0.06, 0.23, 0.36),
             });
-            p.drawText("Anlass / Gruppe & Teamkollegen", { x: 22 * MM, y: yPos - 3.2 * MM, size: 8, font: fontBold, color: rgb(1, 1, 1) });
-            p.drawText("Deine Pkt.", { x: 102 * MM, y: yPos - 3.2 * MM, size: 8, font: fontBold, color: rgb(1, 1, 1) });
-            p.drawText("Gruppenabrechnung", { x: 120 * MM, y: yPos - 3.2 * MM, size: 8, font: fontBold, color: rgb(1, 1, 1) });
-            p.drawText("Dein Anteil", { x: 149 * MM, y: yPos - 3.2 * MM, size: 8, font: fontBold, color: rgb(1, 1, 1) });
-            p.drawText("Rangliste", { x: 168 * MM, y: yPos - 3.2 * MM, size: 8, font: fontBold, color: rgb(1, 1, 1) });
+            p.drawText("Anlass / Wertung & Team", { x: 22 * MM, y: yPos - 3.2 * MM, size: 8, font: fontBold, color: rgb(1, 1, 1) });
+            p.drawText("Deine Pkt.", { x: 97 * MM, y: yPos - 3.2 * MM, size: 8, font: fontBold, color: rgb(1, 1, 1) });
+            p.drawText("Abrechnung", { x: 114 * MM, y: yPos - 3.2 * MM, size: 8, font: fontBold, color: rgb(1, 1, 1) });
+            p.drawText("Gutschrift", { x: 145 * MM, y: yPos - 3.2 * MM, size: 8, font: fontBold, color: rgb(1, 1, 1) });
+            p.drawText("Rangliste", { x: 169 * MM, y: yPos - 3.2 * MM, size: 8, font: fontBold, color: rgb(1, 1, 1) });
             return yPos - 8.5 * MM;
           };
 
@@ -1608,12 +1640,63 @@ async function generateInvoicePdf(
 
           for (let i = 0; i < ggItems.length; i++) {
             const it = ggItems[i];
-            const rangTxt = it.rang ? ` · ${it.rang}. Rang` : "";
-            const totTxt = it.totalPts ? ` · Total: ${it.totalPts} Pkt.` : "";
-            const subLine = `Gruppe «${it.gruppeName}»${rangTxt}${totTxt}`;
-            const teamLines = wrapText(sanitizeText(`Team: ${it.teamStr}`), fontRegular, 7.3, 78 * MM);
-            const rowLinesCount = Math.max(3, 2 + teamLines.length, 1 + (it.links?.length || 0));
-            const rowH = (rowLinesCount * 3.6 + 3.2) * MM;
+            const anlassLines = wrapText(sanitizeText(it.anlassName), fontBold, 8.3, 73 * MM);
+
+            let subLine = "";
+            let teamLines: string[] = [];
+            if (it.isPureEinzelForMe) {
+              subLine = `Einzelwertung${it.stichName ? ` (${it.stichName})` : ""}`;
+            } else {
+              const rangTxt = it.rang ? ` · ${it.rang}. Rang` : "";
+              const totTxt = it.totalPts ? ` · Total: ${it.totalPts} Pkt.` : "";
+              subLine = `Gruppe «${it.gruppeName}»${rangTxt}${totTxt}`;
+              teamLines = wrapText(sanitizeText(`Team: ${it.teamStr}`), fontRegular, 7.2, 73 * MM);
+            }
+
+            // Spalte 3: Abrechnung vorbereiten
+            const calcEntries: Array<{ text: string; bold: boolean; color: any }> = [];
+            if (it.isPureEinzelForMe) {
+              const einzelText = `${it.stichName || "Einzelgewinn"}: CHF ${formatSwissChf(it.einzelAmt || it.myShare)}`;
+              wrapText(sanitizeText(einzelText), fontBold, 7.5, 29 * MM).forEach((ln) => {
+                calcEntries.push({ text: ln, bold: true, color: rgb(0.1, 0.15, 0.25) });
+              });
+            } else {
+              calcEntries.push({ text: `Brutto: ${formatSwissChf(it.gewinn)}`, bold: false, color: rgb(0.2, 0.25, 0.3) });
+              calcEntries.push({ text: `./. Doppel: ${formatSwissChf(it.doppel)}`, bold: false, color: rgb(0.45, 0.5, 0.55) });
+              calcEntries.push({ text: `Netto: ${formatSwissChf(it.ueberschuss)}`, bold: true, color: rgb(0.1, 0.15, 0.25) });
+              if (it.einzelAmt > 0) {
+                const plusTxt = `+ ${it.stichName || "Einzel"}: ${formatSwissChf(it.einzelAmt)}`;
+                wrapText(sanitizeText(plusTxt), fontBold, 7.2, 29 * MM).forEach((ln) => {
+                  calcEntries.push({ text: ln, bold: true, color: rgb(0.08, 0.5, 0.24) });
+                });
+              }
+            }
+
+            // Spalte 4: Gutschrift-Unterzeilen vorbereiten
+            const shareSubLines: string[] = [];
+            if (it.isPureEinzelForMe) {
+              shareSubLines.push("Einzelgewinn");
+              if (it.stichName) {
+                wrapText(sanitizeText(`(${it.stichName})`), fontRegular, 6.8, 22 * MM).forEach((ln) => shareSubLines.push(ln));
+              }
+            } else if (it.grpAmt > 0 && it.einzelAmt > 0) {
+              shareSubLines.push(`Grp (1/${it.count}): ${formatSwissChf(it.grpAmt)}`);
+              wrapText(sanitizeText(`+ ${it.stichName || "Einzel"}: ${formatSwissChf(it.einzelAmt)}`), fontRegular, 6.8, 22 * MM).forEach((ln) => {
+                shareSubLines.push(ln);
+              });
+            } else {
+              shareSubLines.push(`(1/${it.count} Anteil)`);
+            }
+
+            const col1LineCount = anlassLines.length + 1 + teamLines.length;
+            const rowLinesCount = Math.max(
+              3,
+              col1LineCount,
+              calcEntries.length,
+              1 + shareSubLines.length,
+              it.links?.length || 0
+            );
+            const rowH = (rowLinesCount * 3.6 + 3.4) * MM;
 
             if (ggY - rowH < 32 * MM) {
               drawClubLegalFooter(ggPage, 12 * MM);
@@ -1632,79 +1715,75 @@ async function generateInvoicePdf(
               });
             }
 
-            let lineY = ggY - 1.5 * MM;
-            // Spalte 1: Anlass, Gruppe, Team
-            ggPage.drawText(sanitizeText(it.anlassName), {
-              x: 22 * MM,
-              y: lineY,
-              size: 8.5,
-              font: fontBold,
-              color: rgb(0.08, 0.1, 0.15),
+            const lineY = ggY - 1.5 * MM;
+            // Spalte 1: Anlass, Wertung/Gruppe, Team
+            let col1Y = lineY;
+            anlassLines.forEach((al: string) => {
+              ggPage.drawText(sanitizeText(al), {
+                x: 22 * MM,
+                y: col1Y,
+                size: 8.3,
+                font: fontBold,
+                color: rgb(0.08, 0.1, 0.15),
+              });
+              col1Y -= 3.6 * MM;
             });
             ggPage.drawText(sanitizeText(subLine), {
               x: 22 * MM,
-              y: lineY - 3.6 * MM,
+              y: col1Y,
               size: 7.5,
               font: fontRegular,
               color: rgb(0.3, 0.35, 0.42),
             });
-            teamLines.forEach((tl: string, tIdx: number) => {
+            col1Y -= 3.5 * MM;
+            teamLines.forEach((tl: string) => {
               ggPage.drawText(sanitizeText(tl), {
                 x: 22 * MM,
-                y: lineY - (7.2 + tIdx * 3.4) * MM,
+                y: col1Y,
                 size: 7.2,
                 font: fontRegular,
                 color: rgb(0.4, 0.45, 0.52),
               });
+              col1Y -= 3.4 * MM;
             });
 
             // Spalte 2: Deine Punkte
             const myPtsTxt = it.myPts ? `${it.myPts} Pkt.` : "-";
             ggPage.drawText(sanitizeText(myPtsTxt), {
-              x: 103 * MM,
+              x: 98 * MM,
               y: lineY,
               size: 8.2,
               font: fontBold,
               color: rgb(0.1, 0.15, 0.25),
             });
 
-            // Spalte 3: Brutto / Doppel / Netto
-            ggPage.drawText(sanitizeText(`Brutto: ${formatSwissChf(it.gewinn)}`), {
-              x: 120 * MM,
-              y: lineY,
-              size: 7.5,
-              font: fontRegular,
-              color: rgb(0.2, 0.25, 0.3),
-            });
-            ggPage.drawText(sanitizeText(`./. Doppel: ${formatSwissChf(it.doppel)}`), {
-              x: 120 * MM,
-              y: lineY - 3.5 * MM,
-              size: 7.2,
-              font: fontRegular,
-              color: rgb(0.45, 0.5, 0.55),
-            });
-            ggPage.drawText(sanitizeText(`Netto: ${formatSwissChf(it.ueberschuss)}`), {
-              x: 120 * MM,
-              y: lineY - 7.0 * MM,
-              size: 7.6,
-              font: fontBold,
-              color: rgb(0.1, 0.15, 0.25),
+            // Spalte 3: Abrechnung
+            calcEntries.forEach((ce, cIdx) => {
+              ggPage.drawText(sanitizeText(ce.text), {
+                x: 114 * MM,
+                y: lineY - cIdx * 3.5 * MM,
+                size: ce.bold ? 7.5 : 7.3,
+                font: ce.bold ? fontBold : fontRegular,
+                color: ce.color,
+              });
             });
 
-            // Spalte 4: Dein Anteil
+            // Spalte 4: Deine Gutschrift
             ggPage.drawText(sanitizeText(`- ${formatSwissChf(it.myShare)}`), {
-              x: 149 * MM,
+              x: 145 * MM,
               y: lineY,
-              size: 8.5,
+              size: 8.4,
               font: fontBold,
               color: rgb(0.08, 0.5, 0.24),
             });
-            ggPage.drawText(sanitizeText(`(1/${it.count} Anteil)`), {
-              x: 149 * MM,
-              y: lineY - 3.5 * MM,
-              size: 7,
-              font: fontRegular,
-              color: rgb(0.4, 0.45, 0.52),
+            shareSubLines.forEach((sl: string, sIdx: number) => {
+              ggPage.drawText(sanitizeText(sl), {
+                x: 145 * MM,
+                y: lineY - (3.5 + sIdx * 3.2) * MM,
+                size: 6.8,
+                font: fontRegular,
+                color: rgb(0.35, 0.4, 0.48),
+              });
             });
 
             // Spalte 5: Klickbare 180-Tage-Links auf die Ranglisten
@@ -1713,17 +1792,17 @@ async function generateInvoicePdf(
                 const lkY = lineY - lIdx * 4.2 * MM;
                 const shortLabel = lk.label.includes("Gruppen") ? "> Gruppen-RL" : "> Rangliste";
                 ggPage.drawText(sanitizeText(shortLabel), {
-                  x: 168 * MM,
+                  x: 169 * MM,
                   y: lkY,
                   size: 7.4,
                   font: fontBold,
                   color: rgb(0.11, 0.3, 0.85),
                 });
-                addUriAnnot(ggPage, 167 * MM, lkY - 1 * MM, 22 * MM, 4 * MM, lk.url);
+                addUriAnnot(ggPage, 168 * MM, lkY - 1 * MM, 21 * MM, 4 * MM, lk.url);
               });
             } else {
               ggPage.drawText("-", {
-                x: 172 * MM,
+                x: 173 * MM,
                 y: lineY,
                 size: 7.5,
                 font: fontRegular,
@@ -1741,7 +1820,7 @@ async function generateInvoicePdf(
             ggY -= rowH;
           }
 
-          // Total-Zeile Gruppengewinne
+          // Total-Zeile Schützen-/Gruppengewinne
           ggPage.drawRectangle({
             x: 20 * MM,
             y: ggY - 6 * MM,
@@ -1749,7 +1828,7 @@ async function generateInvoicePdf(
             height: 7.5 * MM,
             color: rgb(0.94, 0.99, 0.96),
           });
-          ggPage.drawText(sanitizeText(`Total Gutschrift Gruppengewinne ${yrNum} (auf Rechnung abgezogen):`), {
+          ggPage.drawText(sanitizeText(`Total Gutschrift ${titleNoun} ${yrNum} (auf Rechnung abgezogen):`), {
             x: 22 * MM,
             y: ggY - 3.5 * MM,
             size: 8.8,
@@ -1757,7 +1836,7 @@ async function generateInvoicePdf(
             color: rgb(0.08, 0.33, 0.18),
           });
           ggPage.drawText(sanitizeText(`- CHF ${formatSwissChf(totalGgShare)}`), {
-            x: 146 * MM,
+            x: 143 * MM,
             y: ggY - 3.5 * MM,
             size: 9.2,
             font: fontBold,

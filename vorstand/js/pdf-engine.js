@@ -55,6 +55,10 @@
 
     function openPdfUrlSafe(rawUrl) {
         if (!rawUrl || !String(rawUrl).startsWith('http')) return;
+        if (typeof window.openPrivatePdfViaBlob === 'function' && (String(rawUrl).startsWith(SUPABASE_URL) || PRIVATE_BUCKET_REGEX.test(rawUrl))) {
+            window.openPrivatePdfViaBlob(rawUrl, { title: 'Dokument.pdf' });
+            return;
+        }
         const sep = rawUrl.includes('?') ? '&' : '?';
         window.open(`${rawUrl}${sep}t=${Date.now()}`, '_blank', 'noopener,noreferrer');
     }
@@ -898,18 +902,104 @@
         return rawUrl;
     };
 
-    // Globaler Click-Interceptor für <a href*="/storage/v1/object/public/...">
+    /**
+     * Lädt geschützte Dokumente/PDFs via fetch() als Blob und öffnet sie über eine kurzlebige
+     * blob:-URL im neuen Tab, damit weder Supabase-Host noch signierte Tokens in der Adresszeile erscheinen.
+     */
+    window.openPrivatePdfViaBlob = async function (urlOrResolver, options = {}) {
+        const rawTitle = String(options.title || 'Dokument.pdf').replace(/[<>&"']/g, '');
+        const tab = window.open('about:blank', '_blank');
+        if (tab && tab.document) {
+            try {
+                tab.document.open();
+                tab.document.write(
+                    `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>${rawTitle}</title></head>` +
+                    `<body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#334155;">` +
+                    `<div style="text-align:center;"><div style="font-size:16px;font-weight:600;margin-bottom:6px;">Dokument wird geladen…</div>` +
+                    `<div style="font-size:13px;color:#64748b;">${rawTitle}</div></div></body></html>`
+                );
+                tab.document.close();
+            } catch (_) {}
+        }
+
+        let bustedUrl = '';
+        try {
+            let resolvedUrl = (typeof urlOrResolver === 'function')
+                ? await urlOrResolver()
+                : String(urlOrResolver || '');
+
+            if (!resolvedUrl) {
+                if (tab && !tab.closed) tab.close();
+                return { ok: false, status: 400 };
+            }
+
+            if (PRIVATE_BUCKET_REGEX.test(resolvedUrl) && typeof window.resolvePrivateStorageUrl === 'function') {
+                resolvedUrl = await window.resolvePrivateStorageUrl(resolvedUrl, 3600);
+            }
+
+            const sep = resolvedUrl.includes('?') ? '&' : '?';
+            bustedUrl = `${resolvedUrl}${sep}t=${Date.now()}`;
+
+            const resp = await fetch(bustedUrl);
+            if (!resp.ok) {
+                if (options.onNotFound) {
+                    if (tab && !tab.closed) tab.close();
+                    return { ok: false, status: resp.status };
+                }
+                throw new Error(`HTTP ${resp.status}`);
+            }
+
+            const rawBlob = await resp.blob();
+            const isPdfHint = /\.pdf(\?|$)/i.test(resolvedUrl) || /\.pdf$/i.test(rawTitle);
+            const finalBlob = (!rawBlob.type || rawBlob.type === 'application/octet-stream') && isPdfHint
+                ? new Blob([rawBlob], { type: 'application/pdf' })
+                : rawBlob;
+
+            const blobUrl = URL.createObjectURL(finalBlob);
+            if (tab && !tab.closed) {
+                tab.location.replace(blobUrl);
+                try { tab.opener = null; } catch (_) {}
+            } else {
+                window.open(blobUrl, '_blank', 'noopener,noreferrer');
+            }
+            setTimeout(() => {
+                try { URL.revokeObjectURL(blobUrl); } catch (_) {}
+            }, 5 * 60 * 1000);
+
+            return { ok: true, blobUrl };
+        } catch (err) {
+            console.warn('[PDF-Blob] Blob-Anzeige fehlgeschlagen, weiche auf Direkt-URL aus:', err);
+            if (bustedUrl) {
+                if (tab && !tab.closed) {
+                    tab.location.replace(bustedUrl);
+                    try { tab.opener = null; } catch (_) {}
+                } else {
+                    window.open(bustedUrl, '_blank', 'noopener,noreferrer');
+                }
+                return { ok: true, fallbackUrl: bustedUrl };
+            }
+            if (tab && !tab.closed) tab.close();
+            return { ok: false, error: err?.message || 'Fetch fehlgeschlagen' };
+        }
+    };
+
+    // Globaler Click-Interceptor für <a href*="/storage/v1/object/(public|sign)/...">
     document.addEventListener('click', async function (ev) {
         const anchor = ev.target && typeof ev.target.closest === 'function' ? ev.target.closest('a[href]') : null;
         if (!anchor) return;
         const href = anchor.getAttribute('href') || '';
-        if (!PRIVATE_BUCKET_REGEX.test(href) || !href.includes('/storage/v1/object/public/')) return;
+        if (!PRIVATE_BUCKET_REGEX.test(href)) return;
 
         ev.preventDefault();
         ev.stopPropagation();
-        const signed = await window.resolvePrivateStorageUrl(href, 3600);
-        const sep = signed.includes('?') ? '&' : '?';
-        window.open(`${signed}${sep}t=${Date.now()}`, anchor.target || '_blank', 'noopener,noreferrer');
+        const titleHint = (anchor.textContent || '').trim() || 'Dokument.pdf';
+        if (typeof window.openPrivatePdfViaBlob === 'function') {
+            await window.openPrivatePdfViaBlob(href, { title: titleHint });
+        } else {
+            const signed = await window.resolvePrivateStorageUrl(href, 3600);
+            const sep = signed.includes('?') ? '&' : '?';
+            window.open(`${signed}${sep}t=${Date.now()}`, anchor.target || '_blank', 'noopener,noreferrer');
+        }
     }, true);
 
     // Automatische Nachsignierung für <img src> und <iframe src> mit privaten Storage-Pfaden

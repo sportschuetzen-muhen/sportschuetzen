@@ -656,7 +656,7 @@ window.rnRenderTable = function() {
         <td data-col-id="actions" class="text-end tk-col-actions" style="white-space: nowrap; width: 160px;">
           <div class="d-inline-flex align-items-center gap-1.5 justify-content-end">
             ${item.pdf_url ? `
-              <a href="${escapeHtml(item.pdf_url)}" onclick="rnOpenInvoicePdf('${safeIdJs}', '${escapeJs(item.pdf_url)}', '${escapeJs(item.name)}', event)" target="_blank" class="btn btn-sm btn-outline-danger shadow-xs fw-semibold px-2 py-1" title="PDF QR-Rechnung herunterladen / im Browser ansehen">
+              <a href="#" onclick="rnOpenInvoicePdf('${safeIdJs}', '${escapeJs(item.pdf_url)}', '${escapeJs(item.name)}', event)" class="btn btn-sm btn-outline-danger shadow-xs fw-semibold px-2 py-1" title="PDF QR-Rechnung herunterladen / im Browser ansehen">
                 <i class="fas fa-file-pdf me-1"></i>PDF
               </a>
             ` : (!isCancelled ? `
@@ -991,7 +991,7 @@ window.rnOpenDetailsModal = async function(invoiceId) {
         footerEl.innerHTML = `
           <div class="d-flex flex-wrap gap-2 align-items-center">
             ${inv.pdf_url ? `
-              <a href="${escapeHtml(inv.pdf_url)}" onclick="rnOpenInvoicePdf('${safeInvIdJs}', '${escapeJs(inv.pdf_url)}', '${safeInvNameJs}', event)" target="_blank" class="btn btn-sm btn-outline-danger fw-semibold">
+              <a href="#" onclick="rnOpenInvoicePdf('${safeInvIdJs}', '${escapeJs(inv.pdf_url)}', '${safeInvNameJs}', event)" class="btn btn-sm btn-outline-danger fw-semibold">
                 <i class="fas fa-file-pdf me-1.5"></i>PDF öffnen
               </a>
             ` : (!invIsCancelled ? `
