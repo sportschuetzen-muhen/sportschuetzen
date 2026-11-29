@@ -669,13 +669,13 @@
 
         <form onsubmit="event.preventDefault(); doLogin();" autocomplete="on">
             <div class="form-floating mb-3 text-start">
-                <input type="email" class="form-control" id="login-user" placeholder="name@email.ch" required autocomplete="username" inputmode="email" oninput="document.getElementById('login-error')?.classList.add('d-none')" onkeydown="if(event.key==='Enter') document.getElementById('login-pw').focus()">
+                <input type="email" class="form-control" id="login-user" name="username" placeholder="name@email.ch" required autocomplete="username" inputmode="email" spellcheck="false" oninput="document.getElementById('login-error')?.classList.add('d-none')" onkeydown="if(event.key==='Enter') document.getElementById('login-pw').focus()">
                 <label for="login-user"><i class="fas fa-envelope text-muted me-1"></i> E-Mail-Adresse</label>
             </div>
 
             <div class="position-relative mb-3 text-start">
                 <div class="form-floating">
-                    <input type="password" class="form-control pe-5" id="login-pw" placeholder="Passwort" required autocomplete="current-password" oninput="document.getElementById('login-error')?.classList.add('d-none')">
+                    <input type="password" class="form-control pe-5" id="login-pw" name="password" placeholder="Passwort" required autocomplete="current-password" oninput="document.getElementById('login-error')?.classList.add('d-none')">
                     <label for="login-pw"><i class="fas fa-lock text-muted me-1"></i> Passwort</label>
                 </div>
                 <button type="button" class="btn btn-link position-absolute end-0 top-50 translate-middle-y text-muted text-decoration-none pe-3 z-3" tabindex="-1" onclick="toggleLoginPasswordVisibility()" title="Passwort anzeigen/ausblenden">
@@ -722,7 +722,7 @@
                 </p>
                 <form id="forgot-password-form" onsubmit="submitForgotPassword(event)">
                     <div class="form-floating mb-3">
-                        <input type="email" class="form-control" id="forgot-pw-input" placeholder="name@email.ch" required autocomplete="email" inputmode="email">
+                        <input type="email" class="form-control" id="forgot-pw-input" name="email" placeholder="name@email.ch" required autocomplete="email" inputmode="email" spellcheck="false">
                         <label for="forgot-pw-input"><i class="fas fa-envelope text-muted me-1"></i> E-Mail-Adresse</label>
                     </div>
 
@@ -755,10 +755,15 @@
                 <p class="text-muted small mb-3" id="recovery-modal-desc">
                     Dein Identitätsnachweis war erfolgreich. Bitte vergib jetzt ein neues Passwort für dein Vorstands-Konto (mind. 12 Zeichen).
                 </p>
-                <form id="recovery-password-form" onsubmit="submitRecoveryPassword(event)">
+                <form id="recovery-password-form" autocomplete="on" onsubmit="submitRecoveryPassword(event)">
+                    <div class="form-floating mb-3">
+                        <input type="email" class="form-control bg-light" id="recovery-email" name="username" placeholder="name@email.ch" autocomplete="username" spellcheck="false" readonly>
+                        <label for="recovery-email"><i class="fas fa-envelope text-muted me-1"></i> E-Mail-Adresse</label>
+                    </div>
+
                     <div class="position-relative mb-3">
                         <div class="form-floating">
-                            <input type="password" class="form-control pe-5" id="recovery-new-pw" placeholder="Neues Passwort (mind. 12 Zeichen)" required minlength="12" autocomplete="new-password">
+                            <input type="password" class="form-control pe-5" id="recovery-new-pw" name="new-password" placeholder="Neues Passwort (mind. 12 Zeichen)" required minlength="12" passwordrules="minlength: 12;" autocomplete="new-password">
                             <label for="recovery-new-pw"><i class="fas fa-lock text-muted me-1"></i> Neues Passwort (mind. 12 Zeichen)</label>
                         </div>
                         <button type="button" class="btn btn-link position-absolute end-0 top-50 translate-middle-y text-muted text-decoration-none pe-3 z-3" tabindex="-1" onclick="togglePasswordVisibility('recovery-new-pw', 'rec-pw1-icon')">
@@ -768,7 +773,7 @@
 
                     <div class="position-relative mb-3">
                         <div class="form-floating">
-                            <input type="password" class="form-control pe-5" id="recovery-confirm-pw" placeholder="Passwort bestätigen" required minlength="12" autocomplete="new-password">
+                            <input type="password" class="form-control pe-5" id="recovery-confirm-pw" name="confirm-password" placeholder="Passwort bestätigen" required minlength="12" autocomplete="new-password">
                             <label for="recovery-confirm-pw"><i class="fas fa-lock text-muted me-1"></i> Passwort bestätigen</label>
                         </div>
                         <button type="button" class="btn btn-link position-absolute end-0 top-50 translate-middle-y text-muted text-decoration-none pe-3 z-3" tabindex="-1" onclick="togglePasswordVisibility('recovery-confirm-pw', 'rec-pw2-icon')">
@@ -2498,9 +2503,13 @@
             <div class="modal-body p-4">
                 <form id="change-password-form" onsubmit="submitChangePassword(event)">
                     <div class="mb-3">
+                        <label for="cp-email" class="form-label fw-bold small text-muted">E-Mail-Adresse</label>
+                        <input type="email" class="form-control bg-light" id="cp-email" name="username" autocomplete="username" spellcheck="false" readonly>
+                    </div>
+                    <div class="mb-3">
                         <label for="cp-old-password" class="form-label fw-bold small text-muted">Aktuelles Passwort</label>
                         <div class="input-group">
-                            <input type="password" class="form-control" id="cp-old-password" required placeholder="Dein bisheriges Passwort">
+                            <input type="password" class="form-control" id="cp-old-password" name="current-password" autocomplete="current-password" required placeholder="Dein bisheriges Passwort">
                             <button class="btn btn-outline-secondary" type="button" onclick="loginsTogglePw('cp-old-password')">
                                 <i class="fas fa-eye"></i>
                             </button>
@@ -2509,7 +2518,7 @@
                     <div class="mb-3">
                         <label for="cp-new-password" class="form-label fw-bold small text-muted">Neues Passwort (mind. 12 Zeichen)</label>
                         <div class="input-group">
-                            <input type="password" class="form-control" id="cp-new-password" required minlength="12" autocomplete="new-password" placeholder="Mindestens 12 Zeichen">
+                            <input type="password" class="form-control" id="cp-new-password" name="new-password" required minlength="12" passwordrules="minlength: 12;" autocomplete="new-password" placeholder="Mindestens 12 Zeichen">
                             <button class="btn btn-outline-secondary" type="button" onclick="loginsTogglePw('cp-new-password')">
                                 <i class="fas fa-eye"></i>
                             </button>
@@ -2518,7 +2527,7 @@
                     <div class="mb-4">
                         <label for="cp-confirm-password" class="form-label fw-bold small text-muted">Neues Passwort bestätigen</label>
                         <div class="input-group">
-                            <input type="password" class="form-control" id="cp-confirm-password" required minlength="12" autocomplete="new-password" placeholder="Wiederhole das neue Passwort">
+                            <input type="password" class="form-control" id="cp-confirm-password" name="confirm-password" required minlength="12" autocomplete="new-password" placeholder="Wiederhole das neue Passwort">
                             <button class="btn btn-outline-secondary" type="button" onclick="loginsTogglePw('cp-confirm-password')">
                                 <i class="fas fa-eye"></i>
                             </button>

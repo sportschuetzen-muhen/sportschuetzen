@@ -604,12 +604,24 @@ function openForgotPasswordModal() {
 }
 window.openForgotPasswordModal = openForgotPasswordModal;
 
-function openRecoveryPasswordModal(customDesc) {
+function openRecoveryPasswordModal(customDesc, emailHint) {
     const alertDiv = document.getElementById('recovery-alert');
     if (alertDiv) alertDiv.classList.add('d-none');
     const descEl = document.getElementById('recovery-modal-desc');
     if (descEl) {
         descEl.textContent = customDesc || `Dein Identitätsnachweis war erfolgreich. Bitte vergib jetzt ein neues Passwort für dein Vorstands-Konto (mind. ${PORTAL_MIN_PASSWORD_LEN} Zeichen).`;
+    }
+    const emailInp = document.getElementById('recovery-email');
+    if (emailInp) {
+        emailInp.value = emailHint || localStorage.getItem('portal_mailadresse') || '';
+        if (!emailInp.value) {
+            const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
+            if (supa && supa.auth && typeof supa.auth.getUser === 'function') {
+                supa.auth.getUser().then(({ data }) => {
+                    if (data?.user?.email && emailInp) emailInp.value = data.user.email;
+                }).catch(() => {});
+            }
+        }
     }
     const pw1 = document.getElementById('recovery-new-pw');
     const pw2 = document.getElementById('recovery-confirm-pw');
@@ -832,7 +844,8 @@ async function doLogin() {
             if (p.length < PORTAL_MIN_PASSWORD_LEN) {
                 _requirePasswordUpgrade = true;
                 openRecoveryPasswordModal(
-                    `Aus Sicherheitsgründen benötigen Vorstands- und Admin-Konten neu ein Passwort mit mindestens ${PORTAL_MIN_PASSWORD_LEN} Zeichen. Bitte lege jetzt ein neues Passwort fest.`
+                    `Aus Sicherheitsgründen benötigen Vorstands- und Admin-Konten neu ein Passwort mit mindestens ${PORTAL_MIN_PASSWORD_LEN} Zeichen. Bitte lege jetzt ein neues Passwort fest.`,
+                    authData.user.email || u
                 );
                 return;
             }

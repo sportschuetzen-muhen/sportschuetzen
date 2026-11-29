@@ -1438,6 +1438,7 @@ window.showSetPasswordStep = function(minLen, customHint) {
     const setPwStep = document.getElementById('sso-step-set-password');
     const hintDiv = document.getElementById('sso-pw-policy-hint');
     const errDiv = document.getElementById('sso-set-pw-error');
+    const emailInp = document.getElementById('sso-set-pw-email');
     const pw1 = document.getElementById('sso-new-password');
     const pw2 = document.getElementById('sso-confirm-password');
 
@@ -1447,6 +1448,9 @@ window.showSetPasswordStep = function(minLen, customHint) {
     if (setPwStep) setPwStep.style.display = 'block';
     if (errDiv) errDiv.style.display = 'none';
 
+    if (emailInp) {
+        emailInp.value = (window._pendingAuthUser && window._pendingAuthUser.email) || window._ssoPendingEmail || '';
+    }
     if (hintDiv) {
         hintDiv.textContent = customHint || (reqLen >= 12
             ? 'Da du Vorstandsrechte besitzt, muss dein neues Passwort mindestens 12 Zeichen lang sein.'
@@ -1455,6 +1459,7 @@ window.showSetPasswordStep = function(minLen, customHint) {
     if (pw1) {
         pw1.value = '';
         pw1.minLength = reqLen;
+        pw1.setAttribute('passwordrules', `minlength: ${reqLen};`);
         pw1.placeholder = `Mindestens ${reqLen} Zeichen`;
         pw1.focus();
     }

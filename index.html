@@ -284,12 +284,20 @@ OneSignalDeferred.push(async function (OneSignal) {
                 <div id="sso-pw-policy-hint">Bitte wähle ein sicheres Passwort mit mindestens 8 Zeichen.</div>
             </div>
 
-            <form id="sso-set-pw-form" novalidate>
+            <form id="sso-set-pw-form" autocomplete="on" novalidate>
+                <div class="login-form-group">
+                    <label for="sso-set-pw-email">E-Mail-Adresse</label>
+                    <div class="login-input-wrapper">
+                        <span class="login-input-icon" aria-hidden="true">✉️</span>
+                        <input type="email" id="sso-set-pw-email" name="username" autocomplete="username" spellcheck="false" readonly style="background:#f3f4f6; color:#374151;">
+                    </div>
+                </div>
+
                 <div class="login-form-group">
                     <label for="sso-new-password">Neues Passwort</label>
                     <div class="login-input-wrapper">
                         <span class="login-input-icon" aria-hidden="true">🔒</span>
-                        <input type="password" id="sso-new-password" name="newPassword" placeholder="Mindestens 8 Zeichen" minlength="8" autocomplete="new-password" enterkeyhint="next" aria-invalid="false" data-error="sso-new-pw-error" required>
+                        <input type="password" id="sso-new-password" name="new-password" placeholder="Mindestens 8 Zeichen" minlength="8" passwordrules="minlength: 8;" autocomplete="new-password" enterkeyhint="next" aria-invalid="false" data-error="sso-new-pw-error" required>
                         <button type="button" id="sso-new-pw-toggle-btn" class="login-pw-toggle" aria-pressed="false" aria-label="Passwort anzeigen" title="Passwort anzeigen/ausblenden">
                             <span id="sso-new-pw-icon" aria-hidden="true">👁️</span>
                         </button>
@@ -301,7 +309,7 @@ OneSignalDeferred.push(async function (OneSignal) {
                     <label for="sso-confirm-password">Passwort bestätigen</label>
                     <div class="login-input-wrapper">
                         <span class="login-input-icon" aria-hidden="true">🔒</span>
-                        <input type="password" id="sso-confirm-password" name="confirmPassword" placeholder="Passwort wiederholen" minlength="8" autocomplete="new-password" enterkeyhint="done" aria-invalid="false" data-error="sso-confirm-pw-error" required>
+                        <input type="password" id="sso-confirm-password" name="confirm-password" placeholder="Passwort wiederholen" minlength="8" autocomplete="new-password" enterkeyhint="done" aria-invalid="false" data-error="sso-confirm-pw-error" required>
                         <button type="button" id="sso-confirm-pw-toggle-btn" class="login-pw-toggle" aria-pressed="false" aria-label="Passwort anzeigen" title="Passwort anzeigen/ausblenden">
                             <span id="sso-confirm-pw-icon" aria-hidden="true">👁️</span>
                         </button>

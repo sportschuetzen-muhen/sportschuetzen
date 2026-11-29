@@ -1455,6 +1455,10 @@ function handleSecurityLock() {
 
 function openChangePasswordModal() {
     document.getElementById('change-password-form')?.reset();
+    const emailInp = document.getElementById('cp-email');
+    if (emailInp) {
+        emailInp.value = localStorage.getItem('portal_mailadresse') || '';
+    }
     const modalEl = document.getElementById('change-password-modal');
     if (modalEl) {
         const modal = new bootstrap.Modal(modalEl);
