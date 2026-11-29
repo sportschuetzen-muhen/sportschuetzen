@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dein Bestätigungscode – Sportschützen Muhen</title>
+</head>
+<body style="margin: 0; padding: 24px 12px; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width: 560px; margin: 0 auto; background-color: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.06);">
+    <!-- Header -->
+    <tr>
+      <td style="background-color: #0d6efd; padding: 28px 24px; text-align: center;">
+        <h1 style="margin: 0; color: #ffffff; font-size: 22px; font-weight: 700; letter-spacing: 0.5px;">Sportschützen Muhen</h1>
+        <p style="margin: 6px 0 0 0; color: #dbeafe; font-size: 13px;">Vereins- &amp; Vorstandsportal</p>
+      </td>
+    </tr>
+    <!-- Content -->
+    <tr>
+      <td style="padding: 32px 28px;">
+        <h2 style="margin: 0 0 16px 0; font-size: 18px; font-weight: 600; color: #0f172a;">Passwort festlegen oder zurücksetzen</h2>
+        <p style="margin: 0 0 20px 0; font-size: 15px; line-height: 1.5; color: #334155;">
+          Hallo,<br><br>
+          gib den folgenden 6-stelligen Bestätigungscode in der Schützen-App ein, um dein persönliches Passwort festzulegen oder zurückzusetzen:
+        </p>
+
+        <!-- OTP Code Box -->
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin: 24px 0;">
+          <tr>
+            <td align="center" style="background-color: #f8fafc; border: 2px dashed #cbd5e1; border-radius: 10px; padding: 20px 16px;">
+              <span style="font-family: 'SF Pro Mono', Consolas, 'Courier New', monospace; font-size: 34px; font-weight: 700; letter-spacing: 8px; color: #0d6efd; display: inline-block;">{{ .Token }}</span>
+            </td>
+          </tr>
+        </table>
+
+        <p style="margin: 24px 0 16px 0; font-size: 14px; line-height: 1.5; color: #64748b; text-align: center;">
+          Alternativ kannst du die Passwort-Vergabe direkt über diesen Link öffnen:
+        </p>
+
+        <!-- Direct Link Button -->
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom: 28px;">
+          <tr>
+            <td align="center">
+              <a href="{{ .ConfirmationURL }}" target="_blank" style="display: inline-block; background-color: #0d6efd; color: #ffffff; text-decoration: none; font-size: 15px; font-weight: 600; padding: 12px 32px; border-radius: 6px; box-shadow: 0 2px 4px rgba(13,110,253,0.25);">Passwort festlegen</a>
+            </td>
+          </tr>
+        </table>
+
+        <hr style="border: none; border-top: 1px solid #f1f5f9; margin: 28px 0 20px 0;">
+
+        <p style="margin: 0; font-size: 12px; line-height: 1.5; color: #94a3b8;">
+          Dieser Bestätigungscode ist 60 Minuten gültig. Falls du kein Passwort angefordert hast, kannst du diese E-Mail einfach ignorieren.<br><br>
+          <strong>Sportschützen Muhen</strong> · 5037 Muhen · <a href="https://sportschuetzen-muhen.ch" style="color: #64748b; text-decoration: underline;">sportschuetzen-muhen.ch</a>
+        </p>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

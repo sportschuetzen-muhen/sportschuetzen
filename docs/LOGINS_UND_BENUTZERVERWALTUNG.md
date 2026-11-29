@@ -427,6 +427,8 @@ Wird ein neues Fachmodul zum Vereinsportal hinzugefügt, wird dieses **automatis
 * **GoTrue-Härtung & Konto-Rate-Limit auf CT 117:** Aktiviert sind `GOTRUE_PASSWORD_MIN_LENGTH=8`, `GOTRUE_PASSWORD_HIBP_ENABLED=true` (Prüfung gegen geleakte Passwörter) sowie der Postgres-Hook `public.password_verification_attempt(jsonb)` (`GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_ENABLED=true`), der nach 10 fehlgeschlagenen Passwort-Versuchen pro Konto für 15 Minuten sperrt (`public.auth_rate_limits`).
 * **E-Mail-Code nur zum Setzen/Zurücksetzen & Soft-Migration:** Einmalcodes per E-Mail (`signInWithOtp` / `verifyOtp`) dienen in der PWA ausschliesslich dem Festlegen oder Zurücksetzen des Passworts (anschliessend Pflichtschritt `#sso-step-set-password`); im Vorstandsportal wurde der passwortlose Magic-Link-Login entfernt. Bestehende Konten mit zu kurzem Passwort werden beim nächsten Login automatisch per Soft-Migration zum Passwort-Upgrade aufgefordert.
 * **Verwaltung & Datenhygiene:** Tab 2 im Logins-Modul (`Vereinsmitglieder (App-Zugang)`) zeigt statt PINs den Aktivierungsstatus und ermöglicht den Versand von Zugangs-Mails (`loginsSendMemberAccessMail`). Pro Person gilt eine eigene E-Mail-Adresse (bei Bedarf Gmail-Alias wie `name+partner@gmail.com`); ein dedizierter E-Mail-Wechsel-Prozess folgt in Phase 2.
+* **GoTrue-Vorlagen-Bucket (Migration 151):** Der Storage-Bucket `email-templates` muss zwingend `public = true` bleiben (reine statische HTML-Vorlagen ohne PII; Schreibrechte bleiben auf `service_role`/Admin beschränkt), da GoTrue die deutschen Vorlagen (inkl. 6-stelligem `{{ .Token }}` in `magic-link.html`) ohne Auth-Header über `/object/public/email-templates/` abruft.
+
 
 
 
