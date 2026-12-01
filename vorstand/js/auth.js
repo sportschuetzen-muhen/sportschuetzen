@@ -127,7 +127,7 @@ async function apiFetch(module, paramsOrObj, options) {
         url = WORKER_URL + "?module=" + module + (qs ? "&" + qs : "");
     }
 
-    console.log('📡 apiFetch:', method, module, action || '');
+    console.log('📡 apiFetch:', method, module, qs || '');
     return fetch(url, fetchOptions);
 }
 
