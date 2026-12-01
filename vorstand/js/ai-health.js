@@ -302,6 +302,41 @@
             </span>
         `).join('');
 
+        const workersModels = Array.isArray(report.workers_ai_models) ? report.workers_ai_models : [];
+        let workersRowsHtml = '';
+        if (workersModels.length > 0) {
+            workersModels.forEach(w => {
+                const wBadge = w.status === 'healthy'
+                    ? `<span class="badge bg-success"><i class="fas fa-check-circle me-1"></i>Funktionsfähig</span>`
+                    : `<span class="badge bg-danger"><i class="fas fa-times me-1"></i>Fehler</span>`;
+                const wLatency = w.latencyMs > 0 ? `${Number(w.latencyMs) || 0} ms` : '-';
+                const wDetail = w.error ? `<div class="small text-danger mt-1">${escapeAiHtml(w.error)}</div>` : '';
+                workersRowsHtml += `
+                    <tr>
+                        <td class="fw-semibold">
+                            <code>${escapeAiHtml(w.name)}</code>
+                            ${wDetail}
+                        </td>
+                        <td><span class="badge bg-light text-dark border">${escapeAiHtml(w.category || 'Workers AI')}</span></td>
+                        <td>${wBadge}</td>
+                        <td class="text-end text-muted font-monospace">${wLatency}</td>
+                    </tr>
+                `;
+            });
+        } else {
+            workersRowsHtml = `
+                <tr>
+                    <td colspan="4" class="text-muted small py-3 text-center">
+                        Noch keine Cloudflare-Prüfdaten gespeichert – klicke unten auf <strong>«Modelle jetzt prüfen & testen»</strong>.
+                    </td>
+                </tr>
+            `;
+        }
+        const workersOnlineCount = workersModels.filter(w => w.status === 'healthy').length;
+        const workersCounterBadge = workersModels.length > 0
+            ? `<span class="badge ${workersOnlineCount === workersModels.length ? 'bg-success-subtle text-success' : 'bg-warning-subtle text-warning'} border ms-2">${workersOnlineCount} / ${workersModels.length} online</span>`
+            : '';
+
         container.innerHTML = `
             <div class="row g-3 mb-4">
                 <div class="col-md-6">
@@ -337,7 +372,7 @@
                 <small class="text-muted">Falls ein Modell durch Google temporär überlastet (503) oder eingestellt wird, schaltet das System verzögerungsfrei auf das nächste Modell um.</small>
             </div>
 
-            <div>
+            <div class="mb-4">
                 <label class="form-label fw-bold small text-muted text-uppercase mb-2">Detail-Testergebnisse aller Google Gemini Modelle</label>
                 <div class="table-responsive border rounded">
                     <table class="table table-hover align-middle mb-0">
@@ -350,6 +385,27 @@
                         </thead>
                         <tbody>
                             ${rowsHtml}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div>
+                <label class="form-label fw-bold small text-muted text-uppercase mb-2">
+                    Detail-Testergebnisse aller Cloudflare Workers AI Modelle ${workersCounterBadge}
+                </label>
+                <div class="table-responsive border rounded">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light small">
+                            <tr>
+                                <th>Modell</th>
+                                <th>Einsatzbereich</th>
+                                <th>Status</th>
+                                <th class="text-end">Antwortzeit</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${workersRowsHtml}
                         </tbody>
                     </table>
                 </div>

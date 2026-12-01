@@ -69,6 +69,7 @@ Der Worker fragt Googles Model-Endpoint ab, entdeckt neue Modelle, filtert veral
 - **`degraded` (503):** Modell ist temporär überlastet (z.B. *high demand*).
 - **`deprecated` (404/410):** Modell wurde von Google eingestellt.
 - **`quota_exceeded` (429):** API-Limit erreicht.
+- **Cloudflare Workers AI Live-Healthcheck (`pingAllWorkersAiModels`):** Parallel zu den Gemini-Pings testet der Worker ebenfalls alle in `ai_workers_models` konfigurierten Cloudflare-Modelle (Text/Chat, Embeddings `@cf/baai/bge-m3`, Vision und Whisper via 1×1-PNG bzw. kurzem stillem WAV) und speichert die Resultate unter `workers_ai_models` im Report.
 
 ### 3.3 Persistierung & Konfiguration in Supabase (`system_app_configs`)
 Die Prüfergebnisse und Modell-Konfigurationen werden atomar in `public.system_app_configs` abgelegt (per Migration `147` auch für `anon`-Read-Through im Worker freigegeben):
@@ -89,7 +90,7 @@ Die Prüfergebnisse und Modell-Konfigurationen werden atomar in `public.system_a
 Im Vorstand-Cockpit ist der Healthcheck optimal im Blickfeld platziert:
 - **Sidebar-Footer (Systemweit):** Klickbarer Status-Indikator (`[ ⚡ KI-Status: Online (7) ]`) direkt über dem Benutzerprofil für sofortigen Zugriff aus jedem Modul.
 - **Modul-Header:** Eleganter Status-Chip (`[ 🟢 KI betriebsbereit ]`) im Header von News KI und Resultate OCR.
-- **Diagnose-Modal:** Detaillierte Übersicht aller Google Gemini Modelle mit Latenzen, Error-Gründen (503 High Demand, 429 Quota, 404 Deprecated) und 1-Klick On-Demand Test (UI-Toolkit-konform über `UIButtonKit.withLoading` und `UIFormatKit.formatDateTime`).
+- **Diagnose-Modal:** Detaillierte Übersicht aller Google Gemini Modelle sowie aller Cloudflare Workers AI Modelle (`workers_ai_models` inkl. Einsatzbereich, Status und Latenz) mit 1-Klick On-Demand Test (UI-Toolkit-konform über `UIButtonKit.withLoading` und `UIFormatKit.formatDateTime`) sowie Umschalter für `ai_text_provider`.
 
 ### 3.6 Autonome Modellwahl & «Zero Cognitive Load» (UX/UI)
 - **Keine technischen Modellnamen für Endnutzer:** Vereinsfunktionäre und Redaktoren müssen keine komplexen API-Namen (`gemini-3.5-flash`, `gemini-3.1-flash-lite`) kennen oder vergleichen. Die Modellauswahl erfolgt standardmässig vollautonom (`value="auto"`), basierend auf dem aktuellen Healthcheck.
