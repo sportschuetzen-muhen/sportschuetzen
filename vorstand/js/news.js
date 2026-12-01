@@ -799,8 +799,8 @@ document.addEventListener('DOMContentLoaded', () => {
                                 <p class="text-muted small mb-0">${escapeHtml(excerpt)}</p>
                             </div>
                             <div class="flex-shrink-0 d-flex gap-2 align-self-end align-self-sm-center">
-                                <button type="button" class="btn btn-outline-primary btn-sm" onclick="openEditReportDateModal('${escapeHtml(escapeJs(rep.id))}')" title="Berichtsdatum anpassen">
-                                    <i class="fas fa-calendar-alt me-1"></i>Datum
+                                <button type="button" class="btn btn-outline-primary btn-sm" onclick="openEditReportDateModal('${escapeHtml(escapeJs(rep.id))}')" title="Titel oder Berichtsdatum anpassen">
+                                    <i class="fas fa-pen me-1"></i>Bearbeiten
                                 </button>
                                 <button type="button" class="btn btn-outline-danger btn-sm" onclick="openDeleteReportModal('${escapeHtml(escapeJs(rep.id))}')">
                                     <i class="fas fa-trash-alt me-1"></i>Löschen
@@ -828,9 +828,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const report = loadedPublishedReports.find(r => r.id === reportId);
         if (!report) return;
 
-        const titleEl = document.getElementById('edit-report-date-title');
+        const titleInput = document.getElementById('edit-report-title-input');
         const dateInput = document.getElementById('edit-report-date-input');
-        if (titleEl) titleEl.innerText = report.title || 'Unbenannter Bericht';
+        if (titleInput) titleInput.value = report.title || '';
         if (dateInput) {
             let isoDay = '';
             if (report.date) {
@@ -854,8 +854,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
     window.executeUpdateReportDate = async function() {
         if (!currentEditDateReportId) return;
+        const titleInput = document.getElementById('edit-report-title-input');
         const dateInput = document.getElementById('edit-report-date-input');
+        const newTitle = titleInput ? titleInput.value.trim() : '';
         const newDate = dateInput ? dateInput.value.trim() : '';
+        if (!newTitle) {
+            showToast('Bitte gib einen Titel für den Bericht ein.', 'warning');
+            return;
+        }
         if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate)) {
             showToast('Bitte wähle ein gültiges Datum aus.', 'warning');
             return;
@@ -867,6 +873,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     method: 'POST',
                     body: JSON.stringify({
                         reportId: currentEditDateReportId,
+                        title: newTitle,
                         date: newDate
                     })
                 });
@@ -876,7 +883,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     throw new Error(errData.error || `HTTP ${response.status}`);
                 }
 
-                showToast('Berichtsdatum erfolgreich aktualisiert!', 'success');
+                showToast('Bericht erfolgreich aktualisiert!', 'success');
 
                 const modalEl = document.getElementById('editReportDateModal');
                 if (modalEl && typeof bootstrap !== 'undefined') {
@@ -887,7 +894,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 currentEditDateReportId = null;
                 await window.loadPublishedNews(true);
             } catch (err) {
-                console.error('Fehler beim Ändern des Berichtsdatums:', err);
+                console.error('Fehler beim Aktualisieren des Berichts:', err);
                 showToast(`Fehler beim Speichern: ${err.message}`, 'danger');
             }
         };

@@ -2029,20 +2029,21 @@
     </div>
 </div>
 
-<!-- Modal: Berichtsdatum ändern -->
+<!-- Modal: Bericht bearbeiten (Titel & Datum) -->
 <div class="modal fade" id="editReportDateModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 shadow">
             <div class="modal-header bg-primary text-white">
-                <h5 class="modal-title"><i class="fas fa-calendar-alt me-2"></i>Berichtsdatum ändern</h5>
+                <h5 class="modal-title"><i class="fas fa-pen me-2"></i>Bericht bearbeiten</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body p-4">
-                <div class="p-3 bg-light rounded border mb-3">
-                    <strong id="edit-report-date-title" class="text-primary d-block fs-6"></strong>
+                <div class="mb-3">
+                    <label class="form-label fw-bold" for="edit-report-title-input">Titel des Berichts</label>
+                    <input type="text" id="edit-report-title-input" class="form-control" placeholder="Titel eingeben" required>
                 </div>
                 <div class="mb-3">
-                    <label class="form-label fw-bold" for="edit-report-date-input">Neues Datum</label>
+                    <label class="form-label fw-bold" for="edit-report-date-input">Berichtsdatum</label>
                     <input type="date" id="edit-report-date-input" class="form-control" required>
                 </div>
                 <div class="alert alert-info py-2 px-3 small border-0 mb-0">
@@ -2052,7 +2053,7 @@
             <div class="modal-footer bg-light border-0">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Abbrechen</button>
                 <button type="button" class="btn btn-primary" id="confirm-edit-report-date-btn">
-                    <i class="fas fa-save me-1"></i>Datum speichern
+                    <i class="fas fa-save me-1"></i>Änderungen speichern
                 </button>
             </div>
         </div>
