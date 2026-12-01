@@ -1358,6 +1358,9 @@ function formatAppAuthError(err, minLen) {
     if (lower.includes('same_password') || lower.includes('different from the old password')) {
         return 'Bitte wähle ein neues Passwort, das sich vom bisherigen unterscheidet.';
     }
+    if (lower.includes('aal2') || (lower.includes('mfa') && lower.includes('required'))) {
+        return 'Für die Passwortänderung ist zuerst eine 2FA-Bestätigung (6-stelliger Authenticator-Code) erforderlich.';
+    }
     if (lower.includes('invalid login credentials')) {
         return 'E-Mail-Adresse oder Passwort ungültig. Falls du noch kein Passwort festgelegt hast, nutze «Passwort festlegen / vergessen».';
     }
@@ -1417,16 +1420,167 @@ window.showMainLogin = function() {
     const mainStep = document.getElementById('login-step-main');
     const ssoStep = document.getElementById('sso-step-input');
     const verifyStep = document.getElementById('sso-step-verify');
+    const mfaStep = document.getElementById('sso-step-mfa');
     const setPwStep = document.getElementById('sso-step-set-password');
     const errDiv = document.getElementById('login-error');
     const infoDiv = document.getElementById('login-info');
     if (mainStep) mainStep.style.display = 'block';
     if (ssoStep) ssoStep.style.display = 'none';
     if (verifyStep) verifyStep.style.display = 'none';
+    if (mfaStep) mfaStep.style.display = 'none';
     if (setPwStep) setPwStep.style.display = 'none';
     if (errDiv) errDiv.style.display = 'none';
     if (infoDiv) infoDiv.style.display = 'none';
 };
+
+window._pendingMfaAfterAction = null;
+window._pendingMfaFactorId = null;
+
+async function needsAppMfaElevation(supa) {
+    if (!supa || !supa.auth || !supa.auth.mfa || typeof supa.auth.mfa.getAuthenticatorAssuranceLevel !== 'function') {
+        return false;
+    }
+    try {
+        const { data, error } = await supa.auth.mfa.getAuthenticatorAssuranceLevel();
+        return Boolean(!error && data && data.nextLevel === 'aal2' && data.currentLevel !== 'aal2');
+    } catch (_) {
+        return false;
+    }
+}
+
+window.showMfaStep = async function(afterAction) {
+    window._pendingMfaAfterAction = afterAction || null;
+    window._pendingMfaFactorId = null;
+
+    const mainStep = document.getElementById('login-step-main');
+    const ssoStep = document.getElementById('sso-step-input');
+    const verifyStep = document.getElementById('sso-step-verify');
+    const mfaStep = document.getElementById('sso-step-mfa');
+    const setPwStep = document.getElementById('sso-step-set-password');
+    const errDiv = document.getElementById('sso-mfa-error');
+    const codeInput = document.getElementById('sso-mfa-code');
+
+    if (mainStep) mainStep.style.display = 'none';
+    if (ssoStep) ssoStep.style.display = 'none';
+    if (verifyStep) verifyStep.style.display = 'none';
+    if (setPwStep) setPwStep.style.display = 'none';
+    if (mfaStep) mfaStep.style.display = 'block';
+    if (errDiv) errDiv.style.display = 'none';
+
+    const supa = getAppSupabase();
+    if (supa && supa.auth && supa.auth.mfa) {
+        try {
+            const { data: factorsData } = await supa.auth.mfa.listFactors();
+            const verifiedTotp = (factorsData?.totp || []).find(f => f.status === 'verified');
+            window._pendingMfaFactorId = verifiedTotp?.id || null;
+        } catch (_) {
+            window._pendingMfaFactorId = null;
+        }
+    }
+
+    if (codeInput) {
+        codeInput.value = '';
+        codeInput.focus();
+    }
+};
+
+window.verifyAppMfaCode = async function() {
+    const codeInput = document.getElementById('sso-mfa-code');
+    const errorDiv = document.getElementById('sso-mfa-error');
+    const btn = document.getElementById('sso-mfa-btn');
+    const code = (codeInput?.value || '').replace(/\s+/g, '');
+
+    if (!/^[0-9]{6}$/.test(code)) {
+        if (errorDiv) {
+            errorDiv.textContent = 'Bitte gib den 6-stelligen Zifferncode aus deiner Authenticator-App ein.';
+            errorDiv.style.display = 'block';
+        }
+        return;
+    }
+
+    if (errorDiv) errorDiv.style.display = 'none';
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Prüfe Code...';
+    }
+
+    try {
+        const supa = getAppSupabase();
+        if (!supa || !supa.auth || !supa.auth.mfa) {
+            throw new Error('2FA-Dienst momentan nicht verfügbar.');
+        }
+
+        let factorId = window._pendingMfaFactorId;
+        if (!factorId) {
+            const { data: factorsData, error: listErr } = await supa.auth.mfa.listFactors();
+            if (listErr) throw listErr;
+            const verifiedTotp = (factorsData?.totp || []).find(f => f.status === 'verified');
+            factorId = verifiedTotp?.id || null;
+        }
+        if (!factorId) {
+            throw new Error('Kein aktiver Authenticator-Faktor gefunden. Bitte melde dich erneut an.');
+        }
+
+        const { error: verifyErr } = await supa.auth.mfa.challengeAndVerify({ factorId, code });
+        if (verifyErr) throw verifyErr;
+
+        try {
+            const { data: sessionData } = await supa.auth.getSession();
+            if (sessionData?.session?.access_token) {
+                window._supabaseAccessToken = sessionData.session.access_token;
+            }
+        } catch (_) {}
+
+        const after = window._pendingMfaAfterAction;
+        window._pendingMfaAfterAction = null;
+        window._pendingMfaFactorId = null;
+
+        if (after && after.type === 'set_password') {
+            showSetPasswordStep(after.minLen, after.customHint);
+        } else if (window._pendingAuthUser) {
+            const authed = window._pendingAuthUser;
+            window._pendingAuthUser = null;
+            finishSuccessfulLogin(authed, 'mfa');
+        } else {
+            showMainLogin();
+        }
+    } catch (err) {
+        console.error('2FA Verifikationsfehler:', err);
+        if (errorDiv) {
+            errorDiv.textContent = 'Ungültiger Code oder abgelaufene Prüfung. Bitte prüfe deine Authenticator-App und versuche es erneut.';
+            errorDiv.style.display = 'block';
+        }
+        if (codeInput) {
+            codeInput.value = '';
+            codeInput.focus();
+        }
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = '🔐 Code bestätigen & weiter';
+        }
+    }
+};
+
+window.cancelAppMfaStep = async function() {
+    window._pendingMfaAfterAction = null;
+    window._pendingMfaFactorId = null;
+    window._pendingAuthUser = null;
+    try {
+        const supa = getAppSupabase();
+        if (supa && supa.auth) await supa.auth.signOut();
+    } catch (_) {}
+    window._supabaseAccessToken = null;
+    showMainLogin();
+};
+
+async function proceedToSetPasswordOrMfa(supa, minLen, customHint) {
+    if (await needsAppMfaElevation(supa)) {
+        await window.showMfaStep({ type: 'set_password', minLen, customHint });
+        return;
+    }
+    showSetPasswordStep(minLen, customHint);
+}
 
 window.showSetPasswordStep = function(minLen, customHint) {
     const reqLen = minLen || 8;
@@ -1435,6 +1589,7 @@ window.showSetPasswordStep = function(minLen, customHint) {
     const mainStep = document.getElementById('login-step-main');
     const ssoStep = document.getElementById('sso-step-input');
     const verifyStep = document.getElementById('sso-step-verify');
+    const mfaStep = document.getElementById('sso-step-mfa');
     const setPwStep = document.getElementById('sso-step-set-password');
     const hintDiv = document.getElementById('sso-pw-policy-hint');
     const errDiv = document.getElementById('sso-set-pw-error');
@@ -1445,6 +1600,7 @@ window.showSetPasswordStep = function(minLen, customHint) {
     if (mainStep) mainStep.style.display = 'none';
     if (ssoStep) ssoStep.style.display = 'none';
     if (verifyStep) verifyStep.style.display = 'none';
+    if (mfaStep) mfaStep.style.display = 'none';
     if (setPwStep) setPwStep.style.display = 'block';
     if (errDiv) errDiv.style.display = 'none';
 
@@ -1473,6 +1629,7 @@ window.openForgotPinOrOtp = function() {
     const mainStep = document.getElementById('login-step-main');
     const ssoStep = document.getElementById('sso-step-input');
     const verifyStep = document.getElementById('sso-step-verify');
+    const mfaStep = document.getElementById('sso-step-mfa');
     const setPwStep = document.getElementById('sso-step-set-password');
     const directInput = document.getElementById('login-direct-identifier');
     const mailInput = document.getElementById('sso-mail-identifier');
@@ -1480,6 +1637,7 @@ window.openForgotPinOrOtp = function() {
 
     if (mainStep) mainStep.style.display = 'none';
     if (verifyStep) verifyStep.style.display = 'none';
+    if (mfaStep) mfaStep.style.display = 'none';
     if (setPwStep) setPwStep.style.display = 'none';
     if (ssoStep) ssoStep.style.display = 'block';
     if (errDiv) errDiv.style.display = 'none';
@@ -1568,7 +1726,7 @@ async function initLogin() {
         if (wrapper) wrapper.style.display = 'none';
         if (loginOverlay) loginOverlay.style.display = 'flex';
         const minLen = synced && synced.is_board ? 12 : 8;
-        showSetPasswordStep(minLen);
+        await proceedToSetPasswordOrMfa(supa, minLen);
         return;
     }
 
@@ -1700,7 +1858,7 @@ window.doMemberLogin = async function() {
             const hint = authenticatedUser.is_board
                 ? 'Aus Sicherheitsgründen benötigen Vorstands- und Admin-Konten neu ein Passwort mit mindestens 12 Zeichen. Bitte lege jetzt ein neues Passwort fest.'
                 : 'Aus Sicherheitsgründen benötigen Mitglieder-Konten neu ein Passwort mit mindestens 8 Zeichen. Bitte lege jetzt ein neues Passwort fest.';
-            showSetPasswordStep(requiredLen, hint);
+            await proceedToSetPasswordOrMfa(supa, requiredLen, hint);
             return;
         }
 
@@ -1834,7 +1992,7 @@ window.verifySsoOtpCode = async function() {
 
         window._pendingAuthUser = syncedUser;
         const minLen = syncedUser.is_board ? 12 : 8;
-        showSetPasswordStep(minLen);
+        await proceedToSetPasswordOrMfa(supa, minLen);
 
     } catch (err) {
         console.error("OTP Verifikationsfehler:", err);
@@ -2704,6 +2862,19 @@ function wireStaticEventHandlers() {
             window.verifySsoOtpCode();
         });
     }
+
+    const ssoMfaForm = document.getElementById('sso-mfa-form');
+    if (ssoMfaForm && !ssoMfaForm.dataset.wired) {
+        ssoMfaForm.dataset.wired = '1';
+        ssoMfaForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            markFormTouched(ssoMfaForm);
+            window.verifyAppMfaCode();
+        });
+    }
+
+    const ssoMfaBack = document.getElementById('sso-mfa-back-btn');
+    if (ssoMfaBack) ssoMfaBack.addEventListener('click', () => window.cancelAppMfaStep());
 
     const ssoSetPwForm = document.getElementById('sso-set-pw-form');
     if (ssoSetPwForm && !ssoSetPwForm.dataset.wired) {

@@ -433,6 +433,11 @@ async function submitMfaVerify(e) {
             _pendingMfaContext = null;
             _pendingMfaFactorId = null;
 
+            if (ctx && ctx.afterVerify === 'recovery') {
+                await openRecoveryPasswordModal(ctx.recoveryDesc, ctx.recoveryEmail, { skipMfaCheck: true });
+                return;
+            }
+
             const { data: userRes } = await supa.auth.getUser();
             const freshUser = userRes?.user || ctx?.authUser;
             if (freshUser) {
@@ -463,6 +468,7 @@ async function cancelMfaVerify() {
     _pendingMfaContext = null;
     _pendingMfaFactorId = null;
     _lastUnlockedAuthUid = null;
+    _requirePasswordUpgrade = false;
     const modalEl = document.getElementById('mfa-verify-modal');
     if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
         bootstrap.Modal.getInstance(modalEl)?.hide();
@@ -574,6 +580,9 @@ function formatPortalPasswordError(err) {
     if (lower.includes('same_password') || lower.includes('different from the old password')) {
         return 'Bitte wähle ein neues Passwort, das sich vom bisherigen unterscheidet.';
     }
+    if (lower.includes('aal2') || (lower.includes('mfa') && lower.includes('required'))) {
+        return 'Für die Passwortänderung ist zuerst eine 2FA-Bestätigung (6-stelliger Authenticator-Code) erforderlich.';
+    }
     return raw || 'Vorgang fehlgeschlagen.';
 }
 
@@ -604,7 +613,27 @@ function openForgotPasswordModal() {
 }
 window.openForgotPasswordModal = openForgotPasswordModal;
 
-function openRecoveryPasswordModal(customDesc, emailHint) {
+async function openRecoveryPasswordModal(customDesc, emailHint, opts = {}) {
+    if (!opts || !opts.skipMfaCheck) {
+        const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
+        if (supa && supa.auth && supa.auth.mfa && typeof supa.auth.mfa.getAuthenticatorAssuranceLevel === 'function') {
+            try {
+                const { data: aalData, error: aalErr } = await supa.auth.mfa.getAuthenticatorAssuranceLevel();
+                if (!aalErr && aalData && aalData.nextLevel === 'aal2' && aalData.currentLevel !== 'aal2') {
+                    _requirePasswordUpgrade = true;
+                    openMfaVerifyModal({
+                        afterVerify: 'recovery',
+                        recoveryDesc: customDesc,
+                        recoveryEmail: emailHint
+                    });
+                    return;
+                }
+            } catch (aalEx) {
+                console.warn("AAL-Prüfung vor Passwortänderung fehlgeschlagen:", aalEx);
+            }
+        }
+    }
+
     const alertDiv = document.getElementById('recovery-alert');
     if (alertDiv) alertDiv.classList.add('d-none');
     const descEl = document.getElementById('recovery-modal-desc');

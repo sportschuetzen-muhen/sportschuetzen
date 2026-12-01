@@ -277,6 +277,31 @@ OneSignalDeferred.push(async function (OneSignal) {
             </form>
         </div>
 
+        <!-- SCHRITT 3b: 2FA-Bestätigung (TOTP AAL2 vor Passwortänderung bei aktiviertem MFA) -->
+        <div id="sso-step-mfa" style="display:none;">
+            <div class="login-verify-banner">
+                <div class="login-verify-title">🛡️ Zwei-Faktor-Authentifizierung</div>
+                <div id="sso-mfa-desc">Dein Konto ist mit 2FA geschützt. Bitte gib den 6-stelligen Code aus deiner Authenticator-App ein, um fortzufahren.</div>
+            </div>
+
+            <form id="sso-mfa-form" novalidate>
+                <div class="login-form-group">
+                    <label for="sso-mfa-code">6-stelliger Authenticator-Code</label>
+                    <input type="text" id="sso-mfa-code" name="mfaCode" placeholder="123456" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" enterkeyhint="done" class="login-otp-input" aria-invalid="false" data-error="sso-mfa-code-error" required>
+                    <span id="sso-mfa-code-error" class="field-error-msg">Bitte gib den 6-stelligen Zifferncode aus deiner Authenticator-App ein.</span>
+                </div>
+
+                <div id="sso-mfa-error" class="login-alert-danger" role="alert" style="display:none;"></div>
+
+                <button id="sso-mfa-btn" type="submit" class="btn-main login-btn-submit">
+                    🔐 Code bestätigen &amp; weiter
+                </button>
+                <button id="sso-mfa-back-btn" class="btn-back-link" type="button">
+                    ← Abbrechen &amp; zurück zur Anmeldung
+                </button>
+            </form>
+        </div>
+
         <!-- SCHRITT 4: Neues Passwort festlegen -->
         <div id="sso-step-set-password" style="display:none;">
             <div style="background:#ecfdf5; border:1px solid #a7f3d0; border-radius:12px; padding:12px; margin-bottom:14px; font-size:0.84rem; color:#065f46; text-align:left; line-height:1.4;">
@@ -472,7 +497,7 @@ OneSignalDeferred.push(async function (OneSignal) {
 
 </div>
 
-<script src="app.js?v=29" defer></script>
+<script src="app.js?v=30" defer></script>
 
 <!-- Participant Modal -->
 <dialog id="participant-modal" class="app-dialog" aria-labelledby="modal-event-title" closedby="any">
