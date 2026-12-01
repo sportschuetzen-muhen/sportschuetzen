@@ -1653,10 +1653,17 @@
         
         <div class="card-body p-4">
             <form id="newsForm">
-                <!-- Gemeinsamer Titel des Berichts -->
-                <div class="mb-3">
-                    <label class="form-label fw-bold">Titel des Berichts</label>
-                    <input type="text" id="news-title" class="form-control" placeholder="z.B. Erfolgreiches Feldschiessen 2026" required>
+                <!-- Gemeinsamer Titel & Berichtsdatum -->
+                <div class="row g-3 mb-3">
+                    <div class="col-md-8">
+                        <label class="form-label fw-bold" for="news-title">Titel des Berichts</label>
+                        <input type="text" id="news-title" class="form-control" placeholder="z.B. Erfolgreiches Feldschiessen 2026" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold" for="news-date">Berichtsdatum <span class="text-muted fw-normal small">(optional)</span></label>
+                        <input type="date" id="news-date" class="form-control">
+                        <div class="form-text small">Leer lassen für heutiges Datum (auch Rückdatierung möglich).</div>
+                    </div>
                 </div>
 
                 <div class="tab-content" id="newsTabContent">
@@ -2016,6 +2023,36 @@
                 <button type="button" class="btn btn-danger" id="confirm-delete-report-btn">
                     <span id="confirm-delete-report-btn-text">Unwiderruflich löschen</span>
                     <span id="confirm-delete-report-spinner" class="spinner-border spinner-border-sm d-none"></span>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Berichtsdatum ändern -->
+<div class="modal fade" id="editReportDateModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title"><i class="fas fa-calendar-alt me-2"></i>Berichtsdatum ändern</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="p-3 bg-light rounded border mb-3">
+                    <strong id="edit-report-date-title" class="text-primary d-block fs-6"></strong>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-bold" for="edit-report-date-input">Neues Datum</label>
+                    <input type="date" id="edit-report-date-input" class="form-control" required>
+                </div>
+                <div class="alert alert-info py-2 px-3 small border-0 mb-0">
+                    <i class="fas fa-info-circle me-1"></i>Die Berichte auf der Vereins-Website werden automatisch chronologisch nach diesem Datum sortiert (neueste zuerst).
+                </div>
+            </div>
+            <div class="modal-footer bg-light border-0">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Abbrechen</button>
+                <button type="button" class="btn btn-primary" id="confirm-edit-report-date-btn">
+                    <i class="fas fa-save me-1"></i>Datum speichern
                 </button>
             </div>
         </div>

@@ -194,8 +194,9 @@ CREATE TABLE public.documents (
 * **Robuste Frontend-Darstellung mit Live-Fallback (`main.js`):**
   * `loadReports()` lädt primär die GitHub-Live-Quelle (`sportschuetzen-muhen/website/main/data/berichte.json`) mit automatischem Fallback auf die lokale `data/berichte.json`, falls GitHub nicht erreichbar ist.
   * Bild-URLs verwenden bei Bedarf die GitHub-Raw-URL als Fallback (`onerror`), um Darstellungsunterbrüche auszuschliessen.
-* **Sicheres Löschen fehlpublizierter Berichte:**
-  * Im Vorstandsportal (`news.js`) steht unter dem Reiter **«📋 Publizierte Berichte»** eine Echtzeit-Verwaltung zur Verfügung.
+* **Sicheres Löschen, Datums-Steuerung & Live-Abruf (`news.js` / `v1-vorstand.js`):**
+  * Im Vorstandsportal (`news.js`) steht unter dem Reiter **«📋 Publizierte Berichte»** eine Echtzeit-Verwaltung zur Verfügung, die Berichte primär über den authentifizierten Worker (`action=list_reports` direkt via GitHub Contents API ohne CDN-Cache) lädt; in `_headers` ist `https://raw.githubusercontent.com` in `connect-src` freigegeben, damit auch die öffentliche Website (`main.js`) die Live-Quelle abrufen kann.
+  * Berichte können sowohl beim Erstellen (`#news-date` in `action=publish`) als auch nachträglich im Reiter «Publizierte Berichte» (`action=update_report_date`) frei datiert bzw. rückdatiert werden; Worker, Portal und Website sortieren die Berichte automatisch chronologisch absteigend nach Datum.
   * Das Löschen erfolgt granular über die eindeutige Berichts-ID (`id: "report_..."`), inklusive Sicherheitsdialog und Hinweis auf allfällige manuelle Social-Media-Entfernungen; schlägt beim Publizieren ein Kanal fehl, bleiben Entwurf und hochgeladene Fotos im Formular erhalten.
 * **Modulübergreifende Apple HEIC/HEIF Bildverarbeitung (`ImageKit`):**
   * Fotos zum Bericht im Modul KI-News (`news.js`) unterstützen durch Integration mit dem zentralen `ImageKit` und `heic2any` die vollautomatische Client-seitige Konvertierung von Apple HEIC/HEIF-Dateien direkt beim Upload oder Fotografieren mit dem iPhone.

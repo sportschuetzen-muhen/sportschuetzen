@@ -526,6 +526,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const igCaption = document.getElementById('news-ig-caption') ? document.getElementById('news-ig-caption').value : '';
             const fbPost = document.getElementById('news-fb-post') ? document.getElementById('news-fb-post').value : '';
+            const customDate = document.getElementById('news-date') ? document.getElementById('news-date').value.trim() : '';
 
             try {
                 const response = await apiFetch('news', 'action=publish', {
@@ -533,6 +534,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     body: JSON.stringify({
                         title: title,
                         author: author,
+                        date: customDate || undefined,
                         html: cleanedHtml, // Den bereinigten HTML-Text senden!
                         instagramCaption: igCaption,
                         facebookPost: fbPost,
@@ -708,7 +710,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     };
 
-    // --- PUBLIZIERTE BERICHTE VERWALTEN & LÖSCHEN ---
+    // --- PUBLIZIERTE BERICHTE VERWALTEN, DATUM ÄNDERN & LÖSCHEN ---
+    let currentEditDateReportId = null;
+
     window.loadPublishedNews = async function(forceRefresh = false) {
         const loadingEl = document.getElementById('published-news-loading');
         const emptyEl = document.getElementById('published-news-empty');
@@ -720,12 +724,34 @@ document.addEventListener('DOMContentLoaded', () => {
         listEl.innerHTML = '';
 
         try {
-            // Live-Abruf der Berichte von GitHub Raw mit Cache-Buster
-            const url = `https://raw.githubusercontent.com/sportschuetzen-muhen/website/main/data/berichte.json?t=${Date.now()}`;
-            const res = await fetch(url);
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const reports = await res.json();
-            loadedPublishedReports = Array.isArray(reports) ? reports : [];
+            let reports = null;
+
+            // 1. Primär: Über den authentifizierten Worker abrufen (immer live & ohne CSP-Probleme)
+            try {
+                const workerRes = await apiFetch('news', `action=list_reports&_t=${Date.now()}`);
+                if (workerRes.ok) {
+                    const workerData = await workerRes.json();
+                    if (workerData && workerData.success && Array.isArray(workerData.reports)) {
+                        reports = workerData.reports;
+                    }
+                }
+            } catch (workerErr) {
+                console.warn('Worker list_reports fehlgeschlagen, versuche direkten GitHub-Abruf...', workerErr);
+            }
+
+            // 2. Fallback: Direkter Abruf von GitHub Raw mit Cache-Buster
+            if (!Array.isArray(reports)) {
+                const url = `https://raw.githubusercontent.com/sportschuetzen-muhen/website/main/data/berichte.json?t=${Date.now()}`;
+                const res = await fetch(url);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                reports = await res.json();
+            }
+
+            loadedPublishedReports = (Array.isArray(reports) ? reports : []).slice().sort((a, b) => {
+                const ta = a && a.date ? Date.parse(a.date) : 0;
+                const tb = b && b.date ? Date.parse(b.date) : 0;
+                return (isNaN(tb) ? 0 : tb) - (isNaN(ta) ? 0 : ta);
+            });
 
             if (loadingEl) loadingEl.classList.add('d-none');
 
@@ -738,9 +764,13 @@ document.addEventListener('DOMContentLoaded', () => {
             loadedPublishedReports.forEach((rep) => {
                 let dateStr = 'Unbekanntes Datum';
                 if (rep.date) {
-                    const d = new Date(rep.date);
-                    if (!isNaN(d.getTime())) {
-                        dateStr = d.toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit', year: 'numeric' });
+                    if (window.UIFormatKit && typeof window.UIFormatKit.formatDate === 'function') {
+                        dateStr = window.UIFormatKit.formatDate(rep.date) || dateStr;
+                    } else {
+                        const d = new Date(rep.date);
+                        if (!isNaN(d.getTime())) {
+                            dateStr = d.toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit', year: 'numeric' });
+                        }
                     }
                 }
 
@@ -768,7 +798,10 @@ document.addEventListener('DOMContentLoaded', () => {
                                 <h6 class="fw-bold mb-1 text-truncate">${escapeHtml(rep.title || 'Ohne Titel')}</h6>
                                 <p class="text-muted small mb-0">${escapeHtml(excerpt)}</p>
                             </div>
-                            <div class="flex-shrink-0 align-self-end align-self-sm-center">
+                            <div class="flex-shrink-0 d-flex gap-2 align-self-end align-self-sm-center">
+                                <button type="button" class="btn btn-outline-primary btn-sm" onclick="openEditReportDateModal('${escapeHtml(escapeJs(rep.id))}')" title="Berichtsdatum anpassen">
+                                    <i class="fas fa-calendar-alt me-1"></i>Datum
+                                </button>
                                 <button type="button" class="btn btn-outline-danger btn-sm" onclick="openDeleteReportModal('${escapeHtml(escapeJs(rep.id))}')">
                                     <i class="fas fa-trash-alt me-1"></i>Löschen
                                 </button>
@@ -787,6 +820,82 @@ document.addEventListener('DOMContentLoaded', () => {
                     <i class="fas fa-exclamation-triangle me-1"></i>Berichte konnten nicht geladen werden: ${escapeHtml(err.message)}
                 </div>
             `;
+        }
+    };
+
+    window.openEditReportDateModal = function(reportId) {
+        currentEditDateReportId = reportId;
+        const report = loadedPublishedReports.find(r => r.id === reportId);
+        if (!report) return;
+
+        const titleEl = document.getElementById('edit-report-date-title');
+        const dateInput = document.getElementById('edit-report-date-input');
+        if (titleEl) titleEl.innerText = report.title || 'Unbenannter Bericht';
+        if (dateInput) {
+            let isoDay = '';
+            if (report.date) {
+                const m = String(report.date).match(/^(\d{4}-\d{2}-\d{2})/);
+                if (m) {
+                    isoDay = m[1];
+                } else {
+                    const d = new Date(report.date);
+                    if (!isNaN(d.getTime())) isoDay = d.toISOString().slice(0, 10);
+                }
+            }
+            dateInput.value = isoDay;
+        }
+
+        const modalEl = document.getElementById('editReportDateModal');
+        if (modalEl && typeof bootstrap !== 'undefined') {
+            const modal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
+            modal.show();
+        }
+    };
+
+    window.executeUpdateReportDate = async function() {
+        if (!currentEditDateReportId) return;
+        const dateInput = document.getElementById('edit-report-date-input');
+        const newDate = dateInput ? dateInput.value.trim() : '';
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate)) {
+            showToast('Bitte wähle ein gültiges Datum aus.', 'warning');
+            return;
+        }
+
+        const runSave = async () => {
+            try {
+                const response = await apiFetch('news', 'action=update_report_date', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        reportId: currentEditDateReportId,
+                        date: newDate
+                    })
+                });
+
+                if (!response.ok) {
+                    const errData = await response.json().catch(() => ({}));
+                    throw new Error(errData.error || `HTTP ${response.status}`);
+                }
+
+                showToast('Berichtsdatum erfolgreich aktualisiert!', 'success');
+
+                const modalEl = document.getElementById('editReportDateModal');
+                if (modalEl && typeof bootstrap !== 'undefined') {
+                    const modal = bootstrap.Modal.getInstance(modalEl);
+                    if (modal) modal.hide();
+                }
+
+                currentEditDateReportId = null;
+                await window.loadPublishedNews(true);
+            } catch (err) {
+                console.error('Fehler beim Ändern des Berichtsdatums:', err);
+                showToast(`Fehler beim Speichern: ${err.message}`, 'danger');
+            }
+        };
+
+        if (window.UIButtonKit && typeof window.UIButtonKit.withLoading === 'function') {
+            await window.UIButtonKit.withLoading('#confirm-edit-report-date-btn', runSave);
+        } else {
+            await runSave();
         }
     };
 
@@ -876,6 +985,14 @@ document.addEventListener('DOMContentLoaded', () => {
         confirmDeleteBtn.addEventListener('click', (e) => {
             e.preventDefault();
             window.executeDeleteReport();
+        });
+    }
+
+    const confirmEditDateBtn = document.getElementById('confirm-edit-report-date-btn');
+    if (confirmEditDateBtn) {
+        confirmEditDateBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            window.executeUpdateReportDate();
         });
     }
 

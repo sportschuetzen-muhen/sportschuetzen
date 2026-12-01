@@ -556,10 +556,15 @@ function displayReports(reports, container) {
     };
 
     container.innerHTML = '';
-    window.loadedReports = reports;
+    const sortedReports = (Array.isArray(reports) ? reports : []).slice().sort((a, b) => {
+        const ta = a && a.date ? Date.parse(a.date) : 0;
+        const tb = b && b.date ? Date.parse(b.date) : 0;
+        return (isNaN(tb) ? 0 : tb) - (isNaN(ta) ? 0 : ta);
+    });
+    window.loadedReports = sortedReports;
 
     // Display up to 6 reports
-    const recentReports = reports.slice(0, 6);
+    const recentReports = sortedReports.slice(0, 6);
 
     recentReports.forEach((r, index) => {
         let dateStr = 'Unbekanntes Datum';
