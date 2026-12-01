@@ -69,3 +69,91 @@ Nicht veröffentlicht werden dadurch: `supabase/`, `docs/`, `scripts/`, `tools/`
 * **Zurück auf den alten GAS-Stand:** `main` per `git reset --hard backup-main-gas` und `git push --force origin main` zurücksetzen und in GitHub Settings → Pages wieder auf *„Deploy from a branch“* umstellen.
 * **Workflow deaktivieren:** `.github/workflows/pages.yml` löschen oder deaktivieren.
 
+---
+
+## 5. KI-Umsetzungsanweisung: Domain-Go-Live auf `sportschuetzen-muhen.ch` (Variante A — noch NICHT ausgeführt)
+
+> **Status:** Zur späteren Ausführung vorgemerkt (**noch NICHT umsetzen**).
+> Eine KI darf diesen Abschnitt erst ausführen, wenn der Benutzer ausdrücklich die Domain-Umstellung auf `sportschuetzen-muhen.ch` beauftragt und den konkreten Änderungsplan gemäss `AGENTS.md` Regel 3 freigegeben hat.
+
+### 5.1 Ziel-Architektur (Variante A: Getrennte Domains auf Cloudflare Pages)
+
+* **`https://sportschuetzen-muhen.ch` & `https://www.sportschuetzen-muhen.ch` → Öffentliche Vereins-Website**
+  * Eigenes Cloudflare-Pages-Projekt aus demselben GitHub-Repository `sportschuetzen-muhen/sportschuetzen` (Production-Branch `main`).
+  * Build-Skript `scripts/build-website.sh` kopiert `sportschuetzen-website/frontend/*` sowie `_headers` in das Ausgabe-Verzeichnis `_site_website` und entfernt interne Doku-Reste (`docs/`). Dadurch liegen `index.html`, `sitemap.xml`, `robots.txt`, `resultate.html`, `schuetzenhaus_vermietung.html`, `storno_feedback.html`, `verein.html`, `intern.html`, `merkblatt_mieter.html`, `datenschutz.html` und `assets/hero-schiessstand.jpg` direkt im Root `/` mit aktiven Security-Headern (`_headers`).
+* **`https://app.sportschuetzen-muhen.ch` → Web-App, Vorstandsportal & Festkasse**
+  * Bestehendes Cloudflare-Pages-Projekt (`sps-b55.pages.dev`, Build via `scripts/build-site.sh` → `_site`) bleibt für Schützen-Web-App (`/`), Vorstandsportal (`/vorstand/`) und Festkasse (`/kasse/`).
+
+*(Hinweis: Cloudflare Pages ist zwingend gegenüber GitHub Pages zu bevorzugen, da GitHub Pages keine `_headers`-Datei ausliefert und somit CSP, HSTS und `no-store` auf `/vorstand/*` fehlen würden.)*
+
+---
+
+### 5.2 Präzise Aufgabenliste für die KI bei Umsetzung
+
+1. **Neues Website-Build-Skript anlegen (`scripts/build-website.sh`):**
+   * Kopiert `sportschuetzen-website/frontend/.` und `_headers` nach `_site_website/`, entfernt `_site_website/docs` sowie eventuelle `*.bak*`-Dateien.
+   * Prüfen, ob in `_headers` Pfade wie `/sportschuetzen-website/frontend/intern.html` zusätzlich als `/intern.html` (`Cache-Control: no-store, max-age=0`) aufgenommen werden sollen.
+
+2. **Routing & `getAppUrls()` auf die getrennten Domains umstellen:**
+   In den folgenden 3 Dateien `getAppUrls()` für `sportschuetzen-muhen.ch`, `www.sportschuetzen-muhen.ch` und `app.sportschuetzen-muhen.ch` anpassen, sodass:
+   * `root` & `webApp` → `https://app.sportschuetzen-muhen.ch/` bzw. `https://app.sportschuetzen-muhen.ch/index.html`
+   * `portal` → `https://app.sportschuetzen-muhen.ch/vorstand/index.html`
+   * `website` → `https://sportschuetzen-muhen.ch/index.html` (bzw. `/`)
+   * `intern` → `https://sportschuetzen-muhen.ch/intern.html`
+   Betroffene Dateien:
+   * `sportschuetzen-website/frontend/js/auth-session.js`
+   * `vorstand/js/main.js`
+   * `app.js`
+
+3. **Origin-, CORS- und Redirect-Allowlists um `https://app.sportschuetzen-muhen.ch` erweitern:**
+   * `app.js` (`TRUSTED_REDIRECT_ORIGINS`)
+   * `app/app_gruppe.html`, `app/app_jm.html`, `app/app_mannschaft.html` (PostMessage / Origin-Listen)
+   * `WORKER/v1-vorstand.js` (`ALLOWED_ARCHIVE_FILE_ORIGINS`)
+   * `supabase/functions/send-push-notification/index.ts` (`ALLOWED_PUSH_MAIN_HOSTS` um `"app.sportschuetzen-muhen.ch"` erweitern und `isAllowedPushPath()` auch für die Website-Root-Seiten `/resultate.html`, `/verein.html`, `/intern.html`, `/schuetzenhaus_vermietung.html` freigeben; danach `send-push-notification` auf CT 117 deployen und `supabase-edge-functions` neustarten).
+
+4. **Cross-Origin-SSO zwischen `sportschuetzen-muhen.ch` und `app.sportschuetzen-muhen.ch` prüfen:**
+   * `localStorage` wird nicht zwischen `sportschuetzen-muhen.ch` und `app.sportschuetzen-muhen.ch` geteilt.
+   * Sicherstellen, dass der Login/Logout auf `https://sportschuetzen-muhen.ch/intern.html` nativ gegen Supabase Auth (`supabase-muhen.danfamily.uk`) bzw. den Ticket-/Rücksprung-Flow über `auth-session.js` sauber funktioniert und keine `localStorage`-Annahme über Origins hinweg bricht.
+
+5. **Alt-URLs im Code, in den Edge Functions & auf CT 117 bereinigen:**
+   * `sportschuetzen-website/frontend/intern.html` (Link zur Schützen-App): `https://sps-b55.pages.dev/` → `https://app.sportschuetzen-muhen.ch/`
+   * `app/upload.js`: alte ClubDesk-URL `https://www.sportschuetzen-muhen.ch/resultate/aktuelles_Jahr/jahresmeisterschaft` → `https://sportschuetzen-muhen.ch/resultate.html`
+   * `supabase/functions/_shared/rental-mail.ts` & `sportschuetzen-website/frontend/js/rental-mail-layout.js`: `cockpit_url` → `https://app.sportschuetzen-muhen.ch/vorstand/#vermietung`, `logo_url`-Fallback → `https://app.sportschuetzen-muhen.ch/icons/icon-512.png` (danach betroffene Edge Functions auf CT 117 synchronisieren & `supabase-edge-functions` neustarten).
+   * Mail-Icons in `vorstand/js/mail-engine.js`, `vorstand/js/rechnungen/rechnungen-actions.js` und `vorstand/js/umfragen/umfragen-controlling.js` von `https://sportschuetzen-muhen.github.io/sportschuetzen/icons/...` auf `https://app.sportschuetzen-muhen.ch/icons/...` umstellen.
+   * **CT 117 Datenbank (`public.rental_settings`):** `feedback_base_url` → `https://sportschuetzen-muhen.ch/storno_feedback.html` (per `psql` prüfen, ob `.html` oder Extensionless via Pages-Routing nötig ist) und `logo_url` → `https://app.sportschuetzen-muhen.ch/icons/icon-512.png` per Migration aktualisieren.
+   * **CT 117 Auth (`/opt/supabase/docker/.env`):** `ADDITIONAL_REDIRECT_URLS` um `https://app.sportschuetzen-muhen.ch/*` ergänzen (`SITE_URL=https://sportschuetzen-muhen.ch`, `https://www.sportschuetzen-muhen.ch/*` und `https://sportschuetzen-muhen.ch/*` sind bereits vorhanden) und `supabase-auth` neustarten.
+
+6. **Synchronisation (`AGENTS.md` Regel 5):**
+   * Code-Änderungen & Migration prüfen, Doku nachführen, auf `migration-supabase` committen/pushen und `main` per Fast-Forward nachziehen.
+
+---
+
+### 5.3 Pflicht-Hinweis an die KI: Schrittweise Benutzer-Anleitung für Cloudflare, Infomaniak & OneSignal mitliefern
+
+Sobald der Benutzer die Umsetzung dieser Domain-Umstellung beauftragt, **muss** die KI ihm am Ende eine verständliche, klickbare Schritt-für-Schritt-Anleitung für alle manuellen Schritte in den externen Dashboards ausgeben:
+
+1. **Cloudflare Pages (zuerst einrichten, vor der DNS-Umstellung!):**
+   * Neues Pages-Projekt für die öffentliche Website anlegen (Repo `sportschuetzen-muhen/sportschuetzen`, Production Branch `main`, Build Command `bash scripts/build-website.sh`, Build Output Directory `_site_website`).
+   * Custom Domains beim neuen Website-Projekt hinterlegen: `sportschuetzen-muhen.ch` und `www.sportschuetzen-muhen.ch` (mit Weiterleitung `www` ↔ Apex konfigurieren).
+   * Beim bestehenden Pages-Projekt (`sps-b55.pages.dev`) Custom Domain `app.sportschuetzen-muhen.ch` hinzufügen.
+2. **Infomaniak DNS-Verwaltung (mit E-Mail-Schutz-Warnung!):**
+   * **KRITISCHE WARNUNG:** Die bestehenden `MX`-Einträge (`mta-gw.infomaniak.ch`, Prio 5) sowie alle `TXT`-Einträge (**SPF, DKIM, DMARC**) **dürfen keinesfalls verändert oder gelöscht werden**, da sonst der gesamte Vereins-E-Mail-Verkehr (`info@sportschuetzen-muhen.ch`), `send-email` und der Bank-Mail-Ingest ausfallen!
+   * Exakte Anleitung für die DNS-Records angeben:
+     * `www` (`CNAME`): bisher `sportschutzenmuhen.clubdesk.com` ersetzen durch das von Cloudflare Pages angezeigte `*.pages.dev`-Ziel des Website-Projekts.
+     * `app` (`CNAME`): neu anlegen auf `sps-b55.pages.dev`.
+     * Apex `sportschuetzen-muhen.ch` (bisher `A 84.16.66.164`): je nach gewünschtem DNS-Setup bei Infomaniak (Web-Weiterleitung auf `https://www.sportschuetzen-muhen.ch` oder `ALIAS`/Cloudflare-DNS-Targets gemäss Cloudflare-Pages-Assistent) sauber Schritt für Schritt erklären.
+3. **OneSignal Dashboard:**
+   * Site-URL / Origin auf `https://app.sportschuetzen-muhen.ch` anpassen (inkl. Hinweis, dass bestehende Push-Abonnements von `sps-b55.pages.dev` ggf. neu bestätigt werden müssen).
+4. **Cloudflare Worker (`v1-vorstand-api`):**
+   * Die aktualisierte `WORKER/v1-vorstand.js` über das Cloudflare Dashboard deployen.
+
+---
+
+### 5.4 Verifikations-Checkliste nach der DNS-Umschaltung
+
+- [ ] **HTTPS / TLS:** `https://sportschuetzen-muhen.ch`, `https://www.sportschuetzen-muhen.ch` und `https://app.sportschuetzen-muhen.ch` laden mit gültigem Zertifikat ohne Browser-Warnung.
+- [ ] **Security-Header:** HTTP-Response-Header auf `sportschuetzen-muhen.ch` und `app.sportschuetzen-muhen.ch/vorstand/` enthalten `Content-Security-Policy`, `Strict-Transport-Security` und `Cache-Control: no-store` auf `/vorstand/*`.
+- [ ] **Website-Inhalte:** Startseite inkl. Hero-Bild (`assets/hero-schiessstand.jpg`), Berichte (5 Berichte aus Supabase), Termine, Galerie, Resultate (`resultate.html`), Vermietung (`schuetzenhaus_vermietung.html`) und `sitemap.xml` laden ohne 404 und ohne Konsolen-/CSP-Fehler.
+- [ ] **App, Portal, Kasse & Auth/SSO:** `https://app.sportschuetzen-muhen.ch/`, `/vorstand/`, `/kasse/` sowie Login/Logout & Absprung über `https://sportschuetzen-muhen.ch/intern.html` funktionieren inklusive Passwort-Reset-/Magic-Link-Redirect.
+- [ ] **E-Mail-Infrastruktur:** Eingehende Mails an `info@sportschuetzen-muhen.ch` und ausgehende System-Mails (`send-email`, Vermietungs-Links inkl. `storno_feedback.html` & `logo_url`) funktionieren unverändert fehlerfrei.
+
