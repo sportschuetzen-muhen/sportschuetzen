@@ -140,10 +140,11 @@ Sobald Gesichter durch das ausgelagerte Machine Learning (`buffalo_l`) erkannt u
 * **Automatische Beschreibung & Tags:** Die Namen fliessen automatisch in das Feld `description` («Aufnahme: [Namen] aus dem Album «[Albumname]».»), in das Array `detected_persons` sowie in die Such-Schlagworte (`tags`).
 * **Non-Destructive Prinzip:** Die physische Originaldatei auf dem Speicher bleibt unangetastet (Schutz vor Dateisystem-Konflikten), während das Bild in der Datenbank, im Web-Portal und in der Volltextsuche sauber mit den Echtnamen geführt und gefiltert werden kann.
 
-### 6.4 Nachträgliche Sichtbarkeits-Umschaltung (1-Klick Toggle)
+### 6.4 Nachträgliche Sichtbarkeits-Umschaltung (1-Klick Toggle) & Re-Sync
 Publizierte Alben können in der Liste «Aktuell publizierte Alben» jederzeit mit einem einzigen Klick auf das Sichtbarkeits-Badge zwischen **`🔒 Nur Mitglieder`** und **`🌐 Öffentlich & Mitglieder`** umgeschaltet werden:
 * **Atomare Supabase-Mutation:** Die Edge Function `immich-sync` (`action: 'set_visibility'`) aktualisiert zeitgleich die Tabelle `public.gallery_albums` sowie alle zugehörigen Datensätze in `public.gallery_photos`.
 * **Sofortige Website-Wirkung:** Bei Umstellung auf `public` erscheint das Album unmittelbar auf der öffentlichen Homepage (`verein.html#galerie`); bei Umstellung auf `members` verschwindet es sofort für externe Gäste und bleibt geschützt nur für angemeldete Mitglieder (`intern.html`) abrufbar. Ein zeitraubendes Neusynchronisieren der Fotos entfällt komplett.
+* **1-Klick Re-Sync (`[🔄]`) & Bestands-Alben:** Über das Aktualisieren-Icon neben jedem publizierten Album (`resyncPublishedAlbum`) lassen sich Fotos, Titelbild und fehlende Immich-Freigabelinks (z. B. nach `401`/`400`-Fehlern) direkt unter Beibehaltung von Titel, Sichtbarkeit und Rubrik neu synchronisieren. Im Immich-Dropdown kennzeichnen Status-Icons (`✅` bereits publiziert vs. `⚪` noch nicht publiziert) den aktuellen Stand der Bestands-Alben, und alle Aufrufe in `vorstand/js/galerie.js` gegen `immich-sync`, `immich-upload` und `gallery_albums` nutzen das verifizierte Supabase-Session-JWT (`getPortalAccessToken()`).
 
 ### 6.5 Depublizieren & Löschen
 Publizierte Alben können direkt in der Liste «Aktuell publizierte Alben» über das Mülleimer-Icon `[🗑️]` wieder von der Website entfernt werden. Die Original-Fotos auf Immich bleiben dabei unberührt.

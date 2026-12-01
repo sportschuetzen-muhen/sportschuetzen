@@ -16,6 +16,19 @@ const SUPABASE_REST_URL = "https://supabase-muhen.danfamily.uk/rest/v1";
 const SUPABASE_FUNCTIONS_URL = "https://supabase-muhen.danfamily.uk/functions/v1";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg5ODI0MTM4LCJleHAiOjE5NDc1MDQxMzh9.N6UO60NvNYVRcYc4gcDzwNGp676PNM5SkqGcbayzY3M";
 
+async function getGalerieAuthHeaders(includeJson = false) {
+    const headers = { 'apikey': SUPABASE_ANON_KEY };
+    if (includeJson) headers['Content-Type'] = 'application/json';
+    let token = '';
+    if (typeof window.getPortalAccessToken === 'function') {
+        token = await window.getPortalAccessToken();
+    }
+    if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+    }
+    return headers;
+}
+
 // =========================================================
 //  INITIALISIERUNG & RENDERING
 // =========================================================
@@ -252,12 +265,17 @@ async function loadImmichAlbumsForDropdown(options = {}) {
     const previousValue = preferredAlbumId || selectEl.value;
 
     try {
-        const res = await fetch(`${SUPABASE_FUNCTIONS_URL}/immich-sync`);
+        const headers = await getGalerieAuthHeaders(false);
+        const res = await fetch(`${SUPABASE_FUNCTIONS_URL}/immich-sync`, { headers });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
 
         if (data.success && Array.isArray(data.immichAlbums)) {
             availableImmichAlbums = data.immichAlbums;
+            if (Array.isArray(data.publishedAlbums) && data.publishedAlbums.length > 0) {
+                currentWebsiteAlbums = data.publishedAlbums;
+            }
+            const publishedMap = new Map((currentWebsiteAlbums || []).map(a => [a.id, a]));
 
             if (availableImmichAlbums.length === 0) {
                 selectEl.innerHTML = '<option value="">Keine Alben auf Immich gefunden</option>';
@@ -267,11 +285,16 @@ async function loadImmichAlbumsForDropdown(options = {}) {
 
             selectEl.innerHTML = `
                 <option value="">-- Album aus Immich wählen (${availableImmichAlbums.length}) --</option>
-                ${availableImmichAlbums.map(alb => `
+                ${availableImmichAlbums.map(alb => {
+                    const pub = publishedMap.get(alb.id);
+                    const statusIcon = pub ? '✅' : '⚪';
+                    const statusHint = pub ? (pub.visibility === 'public' ? ' · öffentlich' : ' · intern') : ' · noch nicht publiziert';
+                    return `
                     <option value="${escapeHtml(alb.id)}" data-name="${escapeHtml(alb.name)}" data-count="${alb.assetCount}">
-                        📁 ${escapeHtml(alb.name)} (${alb.assetCount} Medien)
+                        ${statusIcon} ${escapeHtml(alb.name)} (${alb.assetCount} Medien${statusHint})
                     </option>
-                `).join('')}
+                    `;
+                }).join('')}
             `;
 
             // Vorherige Auswahl wiederherstellen oder neues Album selektieren
@@ -405,12 +428,10 @@ async function submitCreateImmichAlbum() {
     }
 
     try {
+        const headers = await getGalerieAuthHeaders(true);
         const res = await fetch(`${SUPABASE_FUNCTIONS_URL}/immich-sync`, {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'apikey': SUPABASE_ANON_KEY
-            },
+            headers,
             body: JSON.stringify({
                 action: 'create_album',
                 albumName,
@@ -493,7 +514,8 @@ async function openCurateInboxModal() {
         await loadImmichAlbumsForDropdown({ silent: true });
         populateCurateAlbumDropdowns();
 
-        const res = await fetch(`${SUPABASE_FUNCTIONS_URL}/immich-sync?action=get_inbox_assets`);
+        const headers = await getGalerieAuthHeaders(false);
+        const res = await fetch(`${SUPABASE_FUNCTIONS_URL}/immich-sync?action=get_inbox_assets`, { headers });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
 
@@ -594,12 +616,10 @@ async function triggerImmichMlJobs() {
     if (icon) icon.classList.add('fa-spin');
 
     try {
+        const headers = await getGalerieAuthHeaders(true);
         const res = await fetch(`${SUPABASE_FUNCTIONS_URL}/immich-sync`, {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'apikey': SUPABASE_ANON_KEY
-            },
+            headers,
             body: JSON.stringify({ action: 'trigger_ml_jobs' })
         });
 
@@ -765,12 +785,10 @@ async function submitCurateInbox() {
     }
 
     try {
+        const headers = await getGalerieAuthHeaders(true);
         const res = await fetch(`${SUPABASE_FUNCTIONS_URL}/immich-sync`, {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'apikey': SUPABASE_ANON_KEY
-            },
+            headers,
             body: JSON.stringify({
                 action: 'curate_inbox',
                 selectedIds,
@@ -1034,13 +1052,30 @@ function ensureGalerieModals() {
                         </div>
 
                         <!-- SCHRITT 3: PUBLIKATION -->
-                        <div class="card border-0 bg-light p-3 small">
+                        <div class="card border-0 bg-light p-3 small mb-3">
                             <div class="fw-bold text-dark mb-1">
                                 <i class="fas fa-cloud-arrow-down text-primary me-1"></i> Schritt 3: Album auf der Website publizieren
                             </div>
                             <p class="text-muted mb-0">
                                 Sobald die Fotos im Zielalbum liegen, wählst du das Album rechts im Dropdown aus, wählst die Sichtbarkeit (<strong>🔒 Nur Mitglieder</strong> für intern oder <strong>🌐 Öffentlich &amp; Mitglieder</strong> für die Homepage) und klickst auf <strong>«Album jetzt synchronisieren &amp; publizieren»</strong>. Das Album ist sofort live!
                             </p>
+                        </div>
+
+                        <!-- BESTEHENDE IMMICH-ALBEN EINBLENDEN & REPARIEREN -->
+                        <div class="card border border-success-subtle shadow-none">
+                            <div class="card-header bg-success-subtle py-2 d-flex justify-content-between align-items-center">
+                                <span class="fw-bold text-success small">
+                                    <i class="fas fa-images me-1"></i> Bestehende Immich-Alben einblenden &amp; bei Bildfehlern aktualisieren
+                                </span>
+                                <span class="badge bg-success">3 Schritte</span>
+                            </div>
+                            <div class="card-body p-3 small">
+                                <ol class="mb-0 ps-3">
+                                    <li class="mb-1.5"><strong>Bestands-Album einblenden:</strong> Wähle rechts unter <em>«Immich-Album auswählen»</em> ein noch nicht publiziertes Album (<strong>⚪</strong>), lege die Sichtbarkeit fest und klicke auf <strong>«Album jetzt synchronisieren &amp; publizieren»</strong>. Der benötigte Immich-Freigabelink wird vollautomatisch erzeugt.</li>
+                                    <li class="mb-1.5"><strong>Sichtbarkeit jederzeit umschalten:</strong> Klicke in der Liste <em>«Aktuell publizierte Alben»</em> direkt auf das Badge (<strong>🔒 Nur Mitglieder</strong> / <strong>🌐 Öffentlich &amp; Mitglieder</strong>), um ein Album sofort auf der Homepage ein- oder auszublenden.</li>
+                                    <li class="mb-0"><strong>Fotos geändert oder Bildfehler (401/400)?</strong> Klicke in der Liste beim jeweiligen Album einfach auf <strong><i class="fas fa-sync-alt text-primary"></i></strong> – Fotos, Titelbild und Immich-Freigabelink werden mit 1 Klick frisch synchronisiert.</li>
+                                </ol>
+                            </div>
                         </div>
                     </div>
                     <div class="modal-footer bg-light py-2 px-3">
@@ -1108,18 +1143,26 @@ window.addEventListener('focus', () => {
 function onImmichAlbumSelected() {
     const selectEl = document.getElementById('gal-sync-album-select');
     const folderInput = document.getElementById('gal-sync-folder-name');
+    const visSelect = document.getElementById('gal-sync-visibility');
     const catSelect = document.getElementById('gal-sync-category');
     if (!selectEl || !folderInput) return;
 
     const opt = selectEl.options[selectEl.selectedIndex];
     if (opt && opt.value) {
         const albumName = opt.getAttribute('data-name') || '';
-        folderInput.value = albumName;
+        const existingPub = (currentWebsiteAlbums || []).find(a => a.id === opt.value);
+        folderInput.value = existingPub?.website_title || albumName;
 
-        // Automatische Kategorie-Vorauswahl
+        if (visSelect && existingPub?.visibility) {
+            visSelect.value = existingPub.visibility === 'public' ? 'public' : 'members';
+        }
+
+        // Automatische Kategorie-Vorauswahl (oder bestehende übernehmen)
         const lower = albumName.toLowerCase();
         if (catSelect) {
-            if (lower.includes('bau') || lower.includes('erstellung') || lower.includes('geschichte') || lower.includes('199') || lower.includes('198')) {
+            if (existingPub?.category && ['events', 'nachwuchs', 'geschichte'].includes(existingPub.category)) {
+                catSelect.value = existingPub.category;
+            } else if (lower.includes('bau') || lower.includes('erstellung') || lower.includes('geschichte') || lower.includes('199') || lower.includes('198')) {
                 catSelect.value = 'geschichte';
             } else if (lower.includes('nachwuchs') || lower.includes('junioren') || lower.includes('jugend') || lower.includes('kurs')) {
                 catSelect.value = 'nachwuchs';
@@ -1170,12 +1213,10 @@ async function triggerAlbumSync() {
     }
 
     try {
+        const headers = await getGalerieAuthHeaders(true);
         const res = await fetch(`${SUPABASE_FUNCTIONS_URL}/immich-sync`, {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'apikey': SUPABASE_ANON_KEY
-            },
+            headers,
             body: JSON.stringify({
                 albumId,
                 websiteTitle,
@@ -1202,8 +1243,9 @@ async function triggerAlbumSync() {
             alert(`Album «${data.album}» (${data.count} Medien) erfolgreich synchronisiert!`);
         }
 
-        // Aktualisiere die publizierten Alben
+        // Aktualisiere die publizierten Alben & Dropdown-Status
         await loadPublishedWebsiteAlbums();
+        await loadImmichAlbumsForDropdown({ silent: true, preferredAlbumId: albumId });
 
     } catch (err) {
         console.error('Sync Fehler:', err);
@@ -1221,20 +1263,71 @@ async function triggerAlbumSync() {
 }
 
 // =========================================================
+//  ALBUM NEU SYNCHRONISIEREN (1-KLICK RE-SYNC / REPARATUR)
+// =========================================================
+async function resyncPublishedAlbum(albumId, websiteTitle, visibility, category, btnEl) {
+    const icon = btnEl ? btnEl.querySelector('i') : null;
+    if (btnEl) btnEl.disabled = true;
+    if (icon) icon.classList.add('fa-spin');
+
+    try {
+        const headers = await getGalerieAuthHeaders(true);
+        const res = await fetch(`${SUPABASE_FUNCTIONS_URL}/immich-sync`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+                albumId,
+                websiteTitle,
+                visibility: visibility || 'members',
+                category: category || 'events'
+            })
+        });
+
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            throw new Error(data.error || 'Serverfehler beim Neu-Synchronisieren');
+        }
+
+        if (typeof showToast === 'function') {
+            showToast(`Album «${data.album}» neu synchronisiert (${data.count} Medien, Freigabelink aktiv).`, 'success');
+        }
+
+        await loadPublishedWebsiteAlbums();
+        await loadImmichAlbumsForDropdown({ silent: true });
+    } catch (err) {
+        console.error('Fehler beim Re-Sync:', err);
+        if (typeof showToast === 'function') {
+            showToast(`Neu-Synchronisieren fehlgeschlagen: ${err.message}`, 'error');
+        } else if (window.UIConfirmKit) {
+            await window.UIConfirmKit.alert({ title: 'Synchronisation fehlgeschlagen', message: err.message, type: 'danger' });
+        }
+    } finally {
+        if (btnEl) btnEl.disabled = false;
+        if (icon) icon.classList.remove('fa-spin');
+    }
+}
+window.resyncPublishedAlbum = resyncPublishedAlbum;
+
+// =========================================================
 //  ALBUM DEPUBLIZIEREN (VON WEBSITE ENTFERNEN)
 // =========================================================
 async function unpublishAlbum(albumId, albumTitle) {
-    if (!confirm(`Möchtest du das Album «${albumTitle}» wirklich von der Website entfernen?\n\nDie Original-Fotos auf Immich bleiben unverändert erhalten.`)) {
-        return;
-    }
+    const confirmed = window.UIConfirmKit
+        ? await window.UIConfirmKit.confirm({
+            title: 'Album von der Website entfernen?',
+            message: `Möchtest du das Album «${albumTitle}» wirklich von der Website entfernen?\n\nDie Original-Fotos auf Immich bleiben unverändert erhalten.`,
+            type: 'danger',
+            confirmText: 'Entfernen',
+            cancelText: 'Abbrechen'
+        })
+        : false;
+    if (!confirmed) return;
 
     try {
+        const headers = await getGalerieAuthHeaders(true);
         const res = await fetch(`${SUPABASE_FUNCTIONS_URL}/immich-sync`, {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'apikey': SUPABASE_ANON_KEY
-            },
+            headers,
             body: JSON.stringify({
                 action: 'unpublish',
                 albumId
@@ -1251,13 +1344,14 @@ async function unpublishAlbum(albumId, albumTitle) {
         }
 
         await loadPublishedWebsiteAlbums();
+        await loadImmichAlbumsForDropdown({ silent: true });
 
     } catch (err) {
         console.error('Fehler beim Depublizieren:', err);
         if (typeof showToast === 'function') {
             showToast(`Konnte Album nicht entfernen: ${err.message}`, 'error');
-        } else {
-            alert(`Konnte Album nicht entfernen: ${err.message}`);
+        } else if (window.UIConfirmKit) {
+            await window.UIConfirmKit.alert({ title: 'Fehler', message: `Konnte Album nicht entfernen: ${err.message}`, type: 'danger' });
         }
     }
 }
@@ -1273,12 +1367,10 @@ async function toggleAlbumVisibility(albumId, newVisibility, albumTitle, btnEl) 
     }
 
     try {
+        const headers = await getGalerieAuthHeaders(true);
         const res = await fetch(`${SUPABASE_FUNCTIONS_URL}/immich-sync`, {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'apikey': SUPABASE_ANON_KEY
-            },
+            headers,
             body: JSON.stringify({
                 action: 'set_visibility',
                 albumId,
@@ -1297,12 +1389,13 @@ async function toggleAlbumVisibility(albumId, newVisibility, albumTitle, btnEl) 
         }
 
         await loadPublishedWebsiteAlbums();
+        await loadImmichAlbumsForDropdown({ silent: true });
     } catch (err) {
         console.error('Fehler beim Ändern der Sichtbarkeit:', err);
         if (typeof showToast === 'function') {
             showToast(`Konnte Sichtbarkeit nicht ändern: ${err.message}`, 'error');
-        } else {
-            alert(`Konnte Sichtbarkeit nicht ändern: ${err.message}`);
+        } else if (window.UIConfirmKit) {
+            await window.UIConfirmKit.alert({ title: 'Fehler', message: `Konnte Sichtbarkeit nicht ändern: ${err.message}`, type: 'danger' });
         }
         await loadPublishedWebsiteAlbums();
     }
@@ -1318,12 +1411,10 @@ async function loadPublishedWebsiteAlbums() {
     if (!listEl) return;
 
     try {
-        // Primär: Direkt aus Supabase REST laden
+        // Primär: Direkt aus Supabase REST mit Session-JWT laden (zeigt public + members)
+        const authHeaders = await getGalerieAuthHeaders(false);
         const res = await fetch(`${SUPABASE_REST_URL}/gallery_albums?select=*&order=created_at.desc`, {
-            headers: {
-                'apikey': SUPABASE_ANON_KEY,
-                'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
-            }
+            headers: authHeaders
         });
         
         let albums = [];
@@ -1332,7 +1423,7 @@ async function loadPublishedWebsiteAlbums() {
         } else {
             // Fallback auf Edge Function (nutzt Service Role)
             try {
-                const fnRes = await fetch(`${SUPABASE_FUNCTIONS_URL}/immich-sync`);
+                const fnRes = await fetch(`${SUPABASE_FUNCTIONS_URL}/immich-sync`, { headers: authHeaders });
                 if (fnRes.ok) {
                     const fnData = await fnRes.json();
                     if (Array.isArray(fnData.publishedAlbums)) {
@@ -1393,15 +1484,21 @@ async function loadPublishedWebsiteAlbums() {
                         <i class="fas fa-exchange-alt small opacity-50 ms-0.5"></i>
                    </button>`;
 
+            const safeVisJs = escapeHtml(escapeJs(alb.visibility || 'members'));
+            const safeCatJs = escapeHtml(escapeJs(alb.category || 'events'));
+
             return `
                 <div class="list-group-item d-flex justify-content-between align-items-center py-2 px-3">
                     <div>
                         <div class="fw-semibold text-dark">${safeTitle}</div>
                         <div class="text-muted small">${alb.media_count || 0} Fotos/Medien</div>
                     </div>
-                    <div class="d-flex align-items-center gap-2">
+                    <div class="d-flex align-items-center gap-1.5">
                         ${visBadge}
-                        <button class="btn btn-outline-danger btn-sm py-0 px-1.5" title="Von Website entfernen" onclick="unpublishAlbum('${safeIdJs}', '${safeTitleJs}')">
+                        <button type="button" class="btn btn-outline-primary btn-sm py-0 px-1.5" title="Mit Immich neu synchronisieren (aktualisiert Fotos, Cover &amp; Freigabelink)" onclick="resyncPublishedAlbum('${safeIdJs}', '${safeTitleJs}', '${safeVisJs}', '${safeCatJs}', this)">
+                            <i class="fas fa-sync-alt small"></i>
+                        </button>
+                        <button type="button" class="btn btn-outline-danger btn-sm py-0 px-1.5" title="Von Website entfernen" onclick="unpublishAlbum('${safeIdJs}', '${safeTitleJs}')">
                             <i class="fas fa-trash-alt small"></i>
                         </button>
                     </div>
@@ -1427,7 +1524,8 @@ async function loadImmichDashboardData() {
     const liveBadge = document.getElementById('immich-live-badge');
 
     try {
-        const res = await fetch('https://supabase-muhen.danfamily.uk/functions/v1/immich-upload');
+        const headers = await getGalerieAuthHeaders(false);
+        const res = await fetch('https://supabase-muhen.danfamily.uk/functions/v1/immich-upload', { headers });
         if (res.ok) {
             const data = await res.json();
             immichServerStatus = data;
@@ -1514,7 +1612,8 @@ window.updateGalerieBadge = updateGalerieBadge;
 
 async function checkGalerieInboxBadge() {
     try {
-        const res = await fetch('https://supabase-muhen.danfamily.uk/functions/v1/immich-upload');
+        const headers = await getGalerieAuthHeaders(false);
+        const res = await fetch('https://supabase-muhen.danfamily.uk/functions/v1/immich-upload', { headers });
         if (res.ok) {
             const data = await res.json();
             const count = data.album?.count || 0;
