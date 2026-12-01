@@ -60,10 +60,11 @@ const GEMINI_EMERGENCY_SEED = [
 ];
 ```
 - **Cold-Start-sicherer Read-Through-Cache:** Ist der Worker-Isolate-Cache (`_cachedModelReport`) nach einem Cold-Start leer oder älter als 5 Minuten, lädt `getCachedRecommendedChain()` die aktuellste `recommended_chain` direkt aus Supabase (`system_app_configs` → `ai_model_health`) nach.
+- **Umschaltbarer Text-Anbieter (`ai_text_provider`):** Für reine Text-Aufgaben (News, Social Media, GV-Texte, Protokolle) kann über den Key `ai_text_provider` (`workers_ai` oder `gemini`, 60s Worker-Cache) im Cockpit-Modal zwischen Cloudflare Workers AI (`runWorkersAiTextFallback`) und Google Gemini als Primäranbieter umgeschaltet werden; der jeweils andere Anbieter dient automatisch als Fallback. Multimodale Requests (Bilder, Standblatt-OCR, PDFs) bleiben immer auf Google Gemini (mit bestehendem Vision-Fallback).
 - **Sauberes Failover:** Bei `404`, `429`, `503` oder Timeouts wechselt der Worker automatisch zum nächsten Modell in der Kette; bei `400`/`403` (ungültiger Payload bzw. fehlende Berechtigung) bricht er sofort ab.
 
 ### 3.2 Automatischer Selbsttest & Parallele Modellentdeckung (`checkAndTestAiModels`)
-Der Worker fragt Googles Model-Endpoint ab, entdeckt neue Modelle, filtert veraltete sowie kosten-/quota-gesperrte Spezialvarianten (inkl. `omni`-Modellen) heraus und führt **parallel** (`Promise.allSettled`) einen Mini-Ping gegen alle Kandidaten durch (`AbortSignal.timeout(8000)`, `generationConfig: { maxOutputTokens: 32, thinkingConfig: { thinkingBudget: 0 } }` mit automatischem Retry ohne `thinkingConfig`, damit Thinking-Modelle beim Ping nicht in Timeouts laufen):
+Der Worker fragt Googles Model-Endpoint ab, entdeckt neue Modelle, filtert veraltete sowie kosten-/quota-gesperrte Spezialvarianten (inkl. `omni`-Modellen) heraus und führt **parallel** (`Promise.allSettled`) einen Mini-Ping gegen alle Kandidaten durch (`AbortSignal.timeout(8000)`, `generationConfig: { maxOutputTokens: 32, thinkingConfig: { thinkingBudget: 0 } }` mit generischem 1x Retry ohne `thinkingConfig` bei jedem HTTP `400`, damit weder Thinking-Modelle in Timeouts laufen noch Lite-Modelle an `thinkingConfig` scheitern):
 - **`healthy` (200 OK):** Modell ist online und einsatzbereit; Latenz wird gemessen.
 - **`degraded` (503):** Modell ist temporär überlastet (z.B. *high demand*).
 - **`deprecated` (404/410):** Modell wurde von Google eingestellt.
@@ -74,6 +75,7 @@ Die Prüfergebnisse und Modell-Konfigurationen werden atomar in `public.system_a
 - `key = 'ai_model_health'`: Vollständiger JSON-Prüfbericht inklusive Latenzen, `recommended_chain` und Timestamp.
 - `key = 'ai_primary_model'`: Das aktuell empfohlene Standardmodell (z.B. `gemini-flash-latest`).
 - `key = 'ai_workers_models'`: Zentrale JSON-Konfiguration für Cloudflare Workers AI (`archiv_fallback`, `vision`, `whisper`) mit 5-Min.-Worker-Cache – Modellwechsel sind dadurch ohne Worker-Redeploy möglich.
+- `key = 'ai_text_provider'`: Umschalter für den primären Text-Anbieter (`workers_ai` oder `gemini`, per Migration `148` für `anon`-Read-Through freigegeben; im Cockpit-Modal `#modal-ai-health` durch `admin` / `logins.manage` umschaltbar).
 
 ### 3.4 Automatischer Cron-Job & Admin-Alarmierung
 1. **Cloudflare Worker Cron Trigger (`scheduled()`):**

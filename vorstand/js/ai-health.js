@@ -14,6 +14,7 @@
     const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg5ODI0MTM4LCJleHAiOjE5NDc1MDQxMzh9.N6UO60NvNYVRcYc4gcDzwNGp676PNM5SkqGcbayzY3M";
 
     let _lastHealthReport = null;
+    let _currentTextProvider = 'workers_ai';
 
     function escapeAiHtml(str) {
         if (str === null || str === undefined) return '';
@@ -44,11 +45,11 @@
         };
     }
 
-    // 1. Health-Status aus Supabase laden (schnell, gecached)
+    // 1. Health-Status & Text-Anbieter aus Supabase laden (schnell, gecached)
     window.loadAiHealthStatus = async function () {
         try {
             const token = (typeof window.getPortalAccessToken === 'function') ? await window.getPortalAccessToken() : '';
-            const res = await fetch(`${SUPABASE_REST_URL}/system_app_configs?key=eq.ai_model_health&select=value,updated_at`, {
+            const res = await fetch(`${SUPABASE_REST_URL}/system_app_configs?key=in.(ai_model_health,ai_text_provider)&select=key,value,updated_at`, {
                 headers: {
                     'apikey': SUPABASE_ANON_KEY,
                     'Authorization': `Bearer ${token || SUPABASE_ANON_KEY}`
@@ -56,10 +57,18 @@
             });
             if (res.ok) {
                 const data = await res.json();
-                if (Array.isArray(data) && data.length > 0 && data[0].value) {
-                    _lastHealthReport = JSON.parse(data[0].value);
-                    _lastHealthReport.updated_at = data[0].updated_at;
-                    return _lastHealthReport;
+                if (Array.isArray(data)) {
+                    const providerRow = data.find(r => r.key === 'ai_text_provider');
+                    if (providerRow && providerRow.value !== undefined && providerRow.value !== null) {
+                        const normalized = String(providerRow.value).trim().toLowerCase();
+                        _currentTextProvider = normalized === 'workers_ai' ? 'workers_ai' : 'gemini';
+                    }
+                    const healthRow = data.find(r => r.key === 'ai_model_health');
+                    if (healthRow && healthRow.value) {
+                        _lastHealthReport = JSON.parse(healthRow.value);
+                        _lastHealthReport.updated_at = healthRow.updated_at;
+                        return _lastHealthReport;
+                    }
                 }
             }
         } catch (e) {
@@ -67,6 +76,94 @@
         }
         return null;
     };
+
+    // 1b. Primären KI-Anbieter für reine Text-Aufgaben umschalten (workers_ai vs. gemini)
+    window.setAiTextProvider = async function (provider) {
+        if (!canRunAiModelCheck()) {
+            const msg = 'Du hast keine Berechtigung, den KI-Text-Anbieter zu ändern (logins.manage erforderlich).';
+            if (window.UIConfirmKit) {
+                await window.UIConfirmKit.alert({ title: 'Keine Berechtigung', message: msg, type: 'warning' });
+            } else if (typeof showError === 'function') {
+                showError(msg);
+            }
+            window.renderAiHealthReport(_lastHealthReport);
+            return;
+        }
+        if (provider !== 'workers_ai' && provider !== 'gemini') return;
+
+        const radios = document.querySelectorAll('input[name="ai-text-provider-radio"]');
+        radios.forEach(r => { r.disabled = true; });
+
+        try {
+            const token = (typeof window.getPortalAccessToken === 'function') ? await window.getPortalAccessToken() : '';
+            if (!token) {
+                throw new Error('Deine Sitzung ist abgelaufen. Bitte melde dich neu an.');
+            }
+            const res = await fetch(`${SUPABASE_REST_URL}/system_app_configs?key=eq.ai_text_provider`, {
+                method: 'PATCH',
+                headers: {
+                    'apikey': SUPABASE_ANON_KEY,
+                    'Authorization': `Bearer ${token}`,
+                    'Content-Type': 'application/json',
+                    'Prefer': 'return=representation'
+                },
+                body: JSON.stringify({
+                    value: provider,
+                    updated_at: new Date().toISOString()
+                })
+            });
+            if (!res.ok) {
+                const errText = await res.text();
+                throw new Error(`Speichern fehlgeschlagen (${res.status}): ${errText}`);
+            }
+            const updatedRows = await res.json();
+            if (!Array.isArray(updatedRows) || updatedRows.length === 0) {
+                throw new Error('Eintrag ai_text_provider konnte nicht aktualisiert werden (fehlende Schreibrechte oder Eintrag fehlt).');
+            }
+
+            _currentTextProvider = provider;
+            if (typeof showToast === 'function') {
+                const label = provider === 'workers_ai' ? 'Cloudflare Workers AI' : 'Google Gemini';
+                showToast(`Text-Anbieter auf ${label} umgestellt (wirkt innerhalb von ca. 1 Min.).`, 'success');
+            }
+        } catch (err) {
+            console.error("Fehler bei setAiTextProvider:", err);
+            const msg = `Der Text-Anbieter konnte nicht umgestellt werden: ${err.message}`;
+            if (window.UIConfirmKit) {
+                await window.UIConfirmKit.alert({ title: 'Fehler beim Speichern', message: msg, type: 'danger' });
+            } else if (typeof showError === 'function') {
+                showError(msg);
+            }
+        } finally {
+            window.renderAiHealthReport(_lastHealthReport);
+        }
+    };
+
+    function renderTextProviderCard() {
+        const canToggle = canRunAiModelCheck();
+        const isWorkersPrimary = _currentTextProvider === 'workers_ai';
+        const disabledAttr = canToggle ? '' : 'disabled';
+        return `
+            <div class="mb-4 p-3 border rounded bg-light">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                    <label class="form-label fw-bold small text-muted text-uppercase mb-0">
+                        <i class="fas fa-exchange-alt me-1 text-primary"></i>Primärer KI-Anbieter für Text-Aufgaben
+                    </label>
+                    <div class="btn-group btn-group-sm" role="group" aria-label="Primärer Text-Anbieter">
+                        <input type="radio" class="btn-check" name="ai-text-provider-radio" id="ai-provider-workers" value="workers_ai" ${isWorkersPrimary ? 'checked' : ''} ${disabledAttr} onchange="window.setAiTextProvider(this.value)">
+                        <label class="btn btn-outline-primary fw-semibold" for="ai-provider-workers">
+                            <i class="fas fa-cloud me-1"></i>Cloudflare Workers AI (Primär)
+                        </label>
+                        <input type="radio" class="btn-check" name="ai-text-provider-radio" id="ai-provider-gemini" value="gemini" ${!isWorkersPrimary ? 'checked' : ''} ${disabledAttr} onchange="window.setAiTextProvider(this.value)">
+                        <label class="btn btn-outline-primary fw-semibold" for="ai-provider-gemini">
+                            <i class="fas fa-sparkles me-1"></i>Google Gemini (Primär)
+                        </label>
+                    </div>
+                </div>
+                <small class="text-muted d-block">Gilt für News, Social Media, GV-Texte und Protokolle. Bilder, Standblatt-OCR und PDFs nutzen weiterhin automatisch Google Gemini. Bei Ausfall greift jeweils der andere Anbieter als Fallback.</small>
+            </div>
+        `;
+    }
 
     // 2. Live-Prüfung aller KI-Modelle via Worker ausführen
     window.runAiModelCheck = async function () {
@@ -148,7 +245,8 @@
 
         if (!report) {
             container.innerHTML = `
-                <div class="alert alert-info">
+                ${renderTextProviderCard()}
+                <div class="alert alert-info mb-0">
                     <i class="fas fa-info-circle me-2"></i>Es liegt noch kein aktueller Prüfbericht vor. Klicke unten auf <strong>«Modelle jetzt prüfen & testen»</strong>.
                 </div>
             `;
@@ -228,6 +326,8 @@
                     </div>
                 </div>
             </div>
+
+            ${renderTextProviderCard()}
 
             <div class="mb-4">
                 <label class="form-label fw-bold small text-muted text-uppercase mb-1">Automatische Fallback-Kette (Ausfallsicherung)</label>
