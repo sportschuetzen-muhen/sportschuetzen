@@ -58,7 +58,7 @@ Nicht veröffentlicht werden dadurch: `supabase/`, `docs/`, `scripts/`, `tools/`
 ## 4. Ablauf für den Go-Live & Rollback
 
 ### Go-Live-Schritte (sobald du bereit bist)
-1. **Backup von altem `main` anlegen:** Auf dem aktuellen Stand von `main` (Commit `a66ee88`) einen Backup-Tag/Branch anlegen (z. B. `backup-main-gas`).
+1. **Backup von altem `main` anlegen:** Auf dem aktuellen Stand von `main` (Commit `85f7cca`) einen Backup-Tag/Branch anlegen (z. B. `backup-main-gas`).
 2. **Sensible Migrationen bereinigen & Passwort rotieren:** Siehe Abschnitt 2.
 3. **`.github/workflows/pages.yml` hinzufügen.**
 4. **`main` auf den bereinigten Stand aktualisieren und nach `origin/main` pushen.**

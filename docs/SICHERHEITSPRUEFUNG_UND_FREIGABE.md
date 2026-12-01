@@ -264,3 +264,25 @@ Dieses Dokument ist die dauerhafte Single Source of Truth für alle Sicherheitsp
    * Unverändert aus `SP-2026-001`/`002`: `SEC-009` (`anon`-Policies / privater Bucket `email-templates`), `SEC-010` (Helfer-Kontaktdaten unter eingeloggten Mitgliedern), `SEC-022` (`jm_seasons.raw_grid`/`poll_responses`), `SEC-024` (`CORS: *` auf öffentlichen Read-Only-Endpunkten), `SEC-021` (6-stellige `address_number` als PIN mit IP-Rate-Limit).
    * **Neu aufgenommen (`SEC-039`):** **`https://immich-muhen.danfamily.uk/` bleibt bewusst ohne vorgeschaltetes Cloudflare Access** (private Nutzung über die native Immich-App; das Risiko des direkt exponierten Immich-Logins ist durch den Betreiber ausdrücklich akzeptiert).
 5. **Nicht prüfbare Bereiche:** Proxmox VE Host «Medion» (`192.168.68.61`), CT 112/CT 116 OS/SSH, Cloudflare-Account-Dashboard (WAF/Rate-Limits/Access-Listen/Pages-Cache), Router/NAT/UPnP, PBS/Offsite-Backups sowie externe Google-/Meta-/OneSignal-Dashboards.
+
+### Addendum SP-2026-003 – Secrets‑Review & Bereinigung
+
+**Ziel:** Dokumentation der nach Abschluss von SP‑2026‑003 identifizierten Umgebungs‑Secrets, deren Notwendigkeit und Empfehlung zur Entfernung überflüssiger Variablen.
+
+| Worker / Skript | Benötigtes Secret | Benötigte URL | Hinweis |
+|-----------------|-------------------|--------------|--------|
+| `WORKER/sportschuetzen-website-worker.js` | `NOTFALL_GAS_SECRET` | `GOOGLE_NOTFALL_VERMIETUNG_URL` | Wird in allen Notfall‑Endpoints (`notfallVermietung`, `getUnsyncedRentals`, `markSyncedRentals`) geprüft. |
+| `WORKER/v1-vorstand.js` | `NOTFALL_GAS_SECRET` | `GOOGLE_NOTFALL_VERMIETUNG_URL` | `NOTFALL_API_SECRET` ist veraltet und wird nicht mehr verwendet. |
+| `GAS/notfall_vermietung_GAS/Code.js` | `NOTFALL_GAS_SECRET` (Server‑seitig) | – | Secret wird zur Validierung sämtlicher geschützter Aktionen genutzt. |
+
+**Entfernbare / nicht mehr genutzte Variablen** (können sicher aus den Cloud‑Flare‑Worker‑Umgebungen bzw. `.env`‑Dateien gelöscht werden):
+- `NOTFALL_API_SECRET`
+- `GOOGLE_NOTFALL_VERMIETUNG` (ohne `_URL`)
+- `FACEBOOK_PAGE_ID`
+- `INSTAGRAM_BUSINESS_ID`
+- `IMMICH_CF_ACCESS_CLIENT_ID`
+- `IMMICH_CF_ACCESS_CLIENT_SECRET`
+
+> *Alle noch genutzten Secrets sind vorhanden und werden serverseitig validiert. Die aufgeführten Variablen werden im aktuellen Code nicht mehr referenziert und stellen kein funktionales Risiko dar.*
+
+---
