@@ -138,6 +138,7 @@ Sobald Gesichter durch das ausgelagerte Machine Learning (`buffalo_l`) erkannt u
   * **2 Personen:** `Vorname1 Nachname1 & Vorname2 Nachname2` (z. B. `Daniel Berchtold & Fritz Suter`)
   * **3+ Personen:** `Person 1, Person 2 & Person 3` (z. B. `Daniel Berchtold, Fritz Suter & Hans Bäni`)
 * **Automatische Beschreibung & Tags:** Die Namen fliessen automatisch in das Feld `description` («Aufnahme: [Namen] aus dem Album «[Albumname]».»), in das Array `detected_persons` sowie in die Such-Schlagworte (`tags`).
+* **Datenschutz-Trennung Extern vs. Intern (Migration 152):** Beim Sync werden parallel stets neutrale öffentliche Felder (`public_title`, `public_description`, `public_tags`) ohne Personennamen erzeugt. Nicht angemeldete Website-Besucher (`anon`) lesen ausschliesslich die bereinigte View `public.v_gallery_photos_public` (`detected_persons = '{}'`, direkter `anon`-Zugriff auf `public.gallery_photos` ist entzogen). Angemeldete Mitglieder (`authenticated`) erhalten alle erkannten Personen inkl. Personen-Filter und **«✨ Fotos von mir»** direkt im geschützten Mitgliederbereich (`intern.html`, Tab «Vereinsfotos»).
 * **Non-Destructive Prinzip:** Die physische Originaldatei auf dem Speicher bleibt unangetastet (Schutz vor Dateisystem-Konflikten), während das Bild in der Datenbank, im Web-Portal und in der Volltextsuche sauber mit den Echtnamen geführt und gefiltert werden kann.
 
 ### 6.4 Nachträgliche Sichtbarkeits-Umschaltung (1-Klick Toggle) & Re-Sync

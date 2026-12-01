@@ -144,7 +144,10 @@ async function initGallery() {
             }
             lastGalleryAuthState = authHeader !== `Bearer ${SUPABASE_ANON_KEY}`;
 
-            const response = await fetchGalleryWithTimeout(`${SUPABASE_REST_URL}/gallery_photos?select=*&order=created_at.desc`, {
+            // Gäste erhalten ausschliesslich die bereinigte öffentliche View ohne Personennamen (Zero-Leakage);
+            // angemeldete Mitglieder lesen die vollständige Tabelle inkl. Gesichtserkennung (detected_persons).
+            const restEndpoint = lastGalleryAuthState ? "gallery_photos" : "v_gallery_photos_public";
+            const response = await fetchGalleryWithTimeout(`${SUPABASE_REST_URL}/${restEndpoint}?select=*&order=created_at.desc`, {
                 headers: {
                     'apikey': SUPABASE_ANON_KEY,
                     'Authorization': authHeader
@@ -260,6 +263,16 @@ async function initGallery() {
                 }
             });
         }
+    }
+
+    const urlPersonName = urlParams.get("person");
+    if (urlPersonName && lastGalleryAuthState) {
+        const searchInput = document.getElementById("gallery-search");
+        if (searchInput) {
+            searchInput.value = urlPersonName.trim();
+        }
+        activeAlbum = "all";
+        activeCategory = "all";
     }
 
     renderGallery(activeCategory);
@@ -406,11 +419,12 @@ function setupGalleryListeners() {
     }
 }
 
-// Generate the tag cloud from top detected persons & tags
+// Generate the tag cloud from top detected persons (only for logged-in members) & tags
 function generateTagCloud() {
     const container = document.getElementById("gallery-tag-cloud");
     if (!container) return;
 
+    const isUserLoggedIn = Boolean(lastGalleryAuthState && window.AuthSession && window.AuthSession.isLoggedIn());
     const tagCounts = {};
     const personCounts = {};
 
@@ -420,7 +434,7 @@ function generateTagCloud() {
                 tagCounts[tag] = (tagCounts[tag] || 0) + 1;
             });
         }
-        if (item.detectedPersons) {
+        if (isUserLoggedIn && item.detectedPersons) {
             item.detectedPersons.forEach(person => {
                 personCounts[person] = (personCounts[person] || 0) + 1;
             });
@@ -431,9 +445,11 @@ function generateTagCloud() {
         .sort((a, b) => tagCounts[b] - tagCounts[a])
         .slice(0, 8);
 
-    const topPersons = Object.keys(personCounts)
-        .sort((a, b) => personCounts[b] - personCounts[a])
-        .slice(0, 8);
+    const topPersons = isUserLoggedIn
+        ? Object.keys(personCounts)
+            .sort((a, b) => personCounts[b] - personCounts[a])
+            .slice(0, 8)
+        : [];
 
     let html = "";
     
@@ -443,12 +459,12 @@ function generateTagCloud() {
 
     topPersons.forEach(person => {
         const jsVal = escapeGalleryJsStr(person);
-        html += `<span class="gallery-tag-pill person-pill" onclick="window.filterByTag('person:${jsVal}')">👤 ${escapeGalleryHtml(person)}</span>`;
+        html += `<button type="button" class="gallery-tag-pill person-pill" onclick="window.filterByTag('person:${jsVal}')">👤 ${escapeGalleryHtml(person)}</button>`;
     });
 
     topTags.forEach(tag => {
         const jsVal = escapeGalleryJsStr(tag);
-        html += `<span class="gallery-tag-pill tag-pill" onclick="window.filterByTag('tag:${jsVal}')">#${escapeGalleryHtml(tag)}</span>`;
+        html += `<button type="button" class="gallery-tag-pill tag-pill" onclick="window.filterByTag('tag:${jsVal}')">#${escapeGalleryHtml(tag)}</button>`;
     });
 
     container.innerHTML = html;
@@ -741,15 +757,16 @@ function openLightbox(index) {
 
     if (date) date.textContent = item.date;
 
-    // Render detected persons
+    // Render detected persons (strictly only for authenticated members)
     const personsContainer = document.getElementById("lightbox-persons");
+    const isUserLoggedIn = Boolean(lastGalleryAuthState && window.AuthSession && window.AuthSession.isLoggedIn());
     if (personsContainer) {
-        if (item.detectedPersons && item.detectedPersons.length > 0) {
+        if (isUserLoggedIn && item.detectedPersons && item.detectedPersons.length > 0) {
             personsContainer.innerHTML = `
                 <div style="margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid rgba(0,0,0,0.08); font-size: 0.85rem;">
                     <strong style="color: var(--primary-color); display: block; margin-bottom: 0.35rem;">Personen (Internes Archiv):</strong>
                     <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
-                        ${item.detectedPersons.map(person => `<span class="person-tag" style="background: rgba(15, 60, 92, 0.08); color: var(--primary-color); border: 1px solid rgba(15, 60, 92, 0.15); padding: 3px 10px; border-radius: 20px; font-size: 0.75rem; display: inline-flex; align-items: center; gap: 4px; font-weight: 600; cursor: pointer;" onclick="window.filterByTag('person:${escapeGalleryJsStr(person)}')">👤 ${escapeGalleryHtml(person)}</span>`).join('')}
+                        ${item.detectedPersons.map(person => `<button type="button" class="person-tag" style="background: rgba(15, 60, 92, 0.08); color: var(--primary-color); border: 1px solid rgba(15, 60, 92, 0.15); padding: 4px 10px; min-height: 28px; border-radius: 20px; font-size: 0.75rem; display: inline-flex; align-items: center; gap: 4px; font-weight: 600; cursor: pointer;" onclick="window.filterByTag('person:${escapeGalleryJsStr(person)}')">👤 ${escapeGalleryHtml(person)}</button>`).join('')}
                     </div>
                 </div>
             `;
@@ -764,7 +781,7 @@ function openLightbox(index) {
     const tagsContainer = document.getElementById("lightbox-tags");
     if (tagsContainer) {
         if (item.tags && item.tags.length > 0) {
-            tagsContainer.innerHTML = item.tags.map(tag => `<span style="background: rgba(239, 68, 68, 0.06); color: var(--accent-color); border: 1px solid rgba(239, 68, 68, 0.12); font-size: 0.7rem; padding: 2px 7px; border-radius: 4px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; cursor: pointer;" onclick="window.filterByTag('tag:${escapeGalleryJsStr(tag)}')">#${escapeGalleryHtml(tag)}</span>`).join(' ');
+            tagsContainer.innerHTML = item.tags.map(tag => `<button type="button" style="background: rgba(239, 68, 68, 0.06); color: var(--accent-color); border: 1px solid rgba(239, 68, 68, 0.12); font-size: 0.7rem; padding: 3px 8px; min-height: 26px; border-radius: 4px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; cursor: pointer;" onclick="window.filterByTag('tag:${escapeGalleryJsStr(tag)}')">#${escapeGalleryHtml(tag)}</button>`).join(' ');
             tagsContainer.style.display = "flex";
         } else {
             tagsContainer.innerHTML = "";

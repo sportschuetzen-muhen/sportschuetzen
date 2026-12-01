@@ -86,7 +86,8 @@ Das Web-Ökosystem der Sportschützen Muhen gliedert sich in drei spezialisierte
   * `getVisibleGalleryData()`: Prüft `window.AuthSession.isLoggedIn()`. Nicht angemeldete Besucher erhalten ausschliesslich `visibility === 'public'`.
   * Album-Filter (`generateAlbumFilters`): Für Gäste wird die Gesamtzahl auf öffentliche Alben beschränkt und ein dezenter Hinweis eingeblendet:  
     *«🔒 22 weitere Vereinsfotos & Alben im geschützten Mitgliederbereich verfügbar.»*
-  * Tag-Cloud (`generateTagCloud`): Zeigt Personennamen und interne Schlagworte erst nach Anmeldung.
+  * Tag-Cloud (`generateTagCloud`) & Lightbox (`openLightbox`): Zeigen Personennamen (`👤`) und den Abschnitt «Personen (Internes Archiv)» strikt erst nach verifizierter Anmeldung. Für Gäste (`anon`) lädt `galerie.js` ausschliesslich die datensparsame View `public.v_gallery_photos_public` (Migration 152: neutrale Titel/Beschreibungen/Tags ohne Personennamen, `detected_persons = '{}'`).
+  * **Interne Personen-Filterung (`intern.html`, Tab «📷 Vereinsfotos»):** Angemeldete Mitglieder erhalten über `public.gallery_photos.detected_persons` eine durchsuchbare Personen-Übersicht inkl. Fotozähler, direkter Filterverlinkung (`verein.html?person=...#galerie`) und dem Schnell-Button **«✨ Fotos von mir»**.
   * Echtzeit-Freischaltung: Ein Login über `window.AuthSession.onChange()` schaltet die geschützten Alben sofort frei, ohne dass die Seite neu geladen werden muss.
 * **Mitglieder-Upload ins Vereinsarchiv (Migration 55):**
   * Angemeldete Vereinsmitglieder können im geschützten Bereich (`intern.html` unter «📷 Vereinsfotos») Schnappschüsse und Fotos von Anlässen direkt per Drag & Drop oder Smartphone-Kamera einreichen.

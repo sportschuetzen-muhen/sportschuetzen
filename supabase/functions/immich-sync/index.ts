@@ -87,6 +87,8 @@ function cleanTitleAndExtractPersons(rawFileName: string, albumName: string = 'V
   }
 
   let finalTitle = '';
+  let neutralTitle = `${albumName} (${index})`;
+
   if (foundPersons.length > 0) {
     if (foundPersons.length === 1) {
       finalTitle = foundPersons[0];
@@ -100,16 +102,19 @@ function cleanTitleAndExtractPersons(rawFileName: string, albumName: string = 'V
     if (remainingText.length > 2 && !/^img[_\s-]?\d*$/i.test(remainingText)) {
       const cleanRemaining = cleanWords(remainingText);
       if (cleanRemaining) {
+        neutralTitle = cleanRemaining;
         finalTitle = `${cleanRemaining}: ${finalTitle}`;
       }
     }
   } else if (!isGenericCameraName && normalized.length > 0 && !/^\d+$/.test(normalized)) {
     finalTitle = cleanWords(normalized);
+    neutralTitle = finalTitle;
   } else {
     finalTitle = `${albumName} (${index})`;
+    neutralTitle = finalTitle;
   }
 
-  return { title: finalTitle, detectedPersons: foundPersons };
+  return { title: finalTitle, neutralTitle, detectedPersons: foundPersons };
 }
 
 function determineCategory(albumName: string): string {
@@ -698,7 +703,8 @@ Deno.serve(async (req: Request) => {
         .filter((a: any) => a.type === 'IMAGE' || a.type === 'VIDEO')
         .map((asset: any) => {
           const isVideo = asset.type === 'VIDEO';
-          let { title, detectedPersons } = cleanTitleAndExtractPersons(asset.originalFileName || '', effectiveAlbumName, mediaIndex++);
+          const currentIdx = mediaIndex++;
+          let { title, neutralTitle, detectedPersons } = cleanTitleAndExtractPersons(asset.originalFileName || '', effectiveAlbumName, currentIdx);
 
           // 1. Personen aus Immich ML-Erkennung übernehmen falls auf Server getaggt
           if (Array.isArray(asset.people) && asset.people.length > 0) {
@@ -710,9 +716,21 @@ Deno.serve(async (req: Request) => {
             }
           }
 
-          // 2. Falls Personen erkannt wurden und der Titel nur generisch war, Namen als Titel setzen
+          // 2. Falls Personen erkannt wurden: neutralen Titel (ohne Namen) und internen Titel (mit Namen, ohne Doppelung) trennen
           let finalPhotoTitle = title;
+          let publicPhotoTitle = neutralTitle;
+
           if (detectedPersons.length > 0) {
+            // Prüfen, ob neutralTitle noch einen der erkannten Namen (z. B. aus Dateiname) enthält -> neutralisieren
+            const lowerNeutral = publicPhotoTitle.toLowerCase();
+            const containsAnyPerson = detectedPersons.some((p: string) => {
+              const parts = p.toLowerCase().split(/\s+/).filter(w => w.length > 2);
+              return lowerNeutral.includes(p.toLowerCase()) || (parts.length >= 2 && parts.every(w => lowerNeutral.includes(w)));
+            });
+            if (containsAnyPerson) {
+              publicPhotoTitle = `${effectiveAlbumName} (${currentIdx})`;
+            }
+
             let namesTitle = '';
             if (detectedPersons.length === 1) {
               namesTitle = detectedPersons[0];
@@ -722,13 +740,14 @@ Deno.serve(async (req: Request) => {
               namesTitle = `${detectedPersons.slice(0, -1).join(', ')} & ${detectedPersons[detectedPersons.length - 1]}`;
             }
 
-            if (finalPhotoTitle.startsWith(effectiveAlbumName) || /^img[_\s-]?\d+/i.test(finalPhotoTitle)) {
+            if (publicPhotoTitle.startsWith(effectiveAlbumName) || /^img[_\s-]?\d+/i.test(publicPhotoTitle)) {
               finalPhotoTitle = namesTitle;
             } else {
-              finalPhotoTitle = `${finalPhotoTitle} (${namesTitle})`;
+              finalPhotoTitle = `${publicPhotoTitle} (${namesTitle})`;
             }
           } else if (detectedPersons.length === 0 && asset.exifInfo?.description) {
             finalPhotoTitle = asset.exifInfo.description.trim();
+            publicPhotoTitle = finalPhotoTitle;
           }
 
           const createdDate = asset.fileCreatedAt || asset.createdAt;
@@ -736,6 +755,7 @@ Deno.serve(async (req: Request) => {
             ? new Date(createdDate).toLocaleDateString('de-CH', { year: 'numeric', month: '2-digit', day: '2-digit' }) 
             : new Date().getFullYear().toString();
 
+          const publicTags = [...baseAlbumTags];
           const tags = [...baseAlbumTags];
           detectedPersons.forEach((p: string) => {
             const lastName = p.split(' ').pop();
@@ -749,8 +769,15 @@ Deno.serve(async (req: Request) => {
               if (tVal && !tags.includes(tVal)) {
                 tags.push(tVal);
               }
+              if (tVal && !publicTags.includes(tVal)) {
+                publicTags.push(tVal);
+              }
             });
           }
+
+          const publicDesc = (detectedPersons.length === 0 && asset.exifInfo?.description)
+            ? asset.exifInfo.description
+            : `Impressionen zum Anlass «${effectiveAlbumName}» (${dateFormatted}).`;
 
           let desc = '';
           if (detectedPersons.length > 0) {
@@ -758,7 +785,7 @@ Deno.serve(async (req: Request) => {
           } else if (asset.exifInfo?.description) {
             desc = asset.exifInfo.description;
           } else {
-            desc = `Impressionen zum Anlass «${effectiveAlbumName}» (${dateFormatted}).`;
+            desc = publicDesc;
           }
 
           const workerThumb = `${WORKER_BASE}?module=immich&action=image&host=${encodeURIComponent(IMMICH_PUBLIC_HOST)}&key=${encodeURIComponent(shareKey)}&id=${encodeURIComponent(asset.id)}&size=thumbnail`;
@@ -770,14 +797,17 @@ Deno.serve(async (req: Request) => {
             album: effectiveAlbumName,
             album_key: shareKey,
             title: finalPhotoTitle,
+            public_title: publicPhotoTitle,
             category: effectiveCategory,
             visibility: effectiveVisibility,
             date: dateFormatted,
             description: desc,
+            public_description: publicDesc,
             media_type: isVideo ? 'video' : 'image',
             thumbnail_url: workerThumb,
             image_url: workerPreview,
             tags: tags,
+            public_tags: publicTags,
             detected_persons: detectedPersons,
             sort_order: mediaIndex
           };

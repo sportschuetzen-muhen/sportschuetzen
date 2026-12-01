@@ -351,6 +351,40 @@
                         </div>
                     </div>
 
+                    <!-- PERSONEN IM FOTOARCHIV (GESICHTSERKENNUNG – NUR INTERN) -->
+                    <div class="glass-card" id="member-persons-section" style="padding: 1.5rem; margin-bottom: 2rem; border-radius: 14px; border: 1px solid rgba(15, 60, 92, 0.12);">
+                        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem;">
+                            <div>
+                                <h4 style="margin: 0; font-size: 1.15rem; color: var(--primary-color); display: flex; align-items: center; gap: 0.5rem;">
+                                    <span>👤</span> <span>Personen im Fotoarchiv (Gesichtserkennung)</span>
+                                </h4>
+                                <p style="margin: 0.25rem 0 0 0; font-size: 0.85rem; color: var(--text-muted);">
+                                    Nur im geschützten Mitgliederbereich sichtbar. Wähle ein Mitglied aus, um alle zugeordneten Fotos zu öffnen.
+                                </p>
+                            </div>
+                            <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                                <a id="member-my-photos-btn" href="verein.html#galerie" class="btn btn-primary" style="display: none; font-size: 0.82rem; padding: 0.45rem 0.95rem; border-radius: 20px; text-decoration: none;">
+                                    ✨ Fotos von mir
+                                </a>
+                                <span id="member-persons-count" role="status" aria-live="polite" class="badge" style="background: rgba(15, 60, 92, 0.08); color: var(--primary-color); font-size: 0.8rem; font-weight: 700; padding: 4px 10px; border-radius: 12px;">Lade Personen...</span>
+                            </div>
+                        </div>
+
+                        <div style="margin-bottom: 0.9rem; max-width: 360px;">
+                            <label for="member-person-search" style="display: block; font-size: 0.8rem; font-weight: 600; color: var(--primary-color); margin-bottom: 0.3rem;">Mitglied suchen:</label>
+                            <input type="search" id="member-person-search" placeholder="Name eingeben (z. B. Hunziker)..." autocomplete="off" style="width: 100%; padding: 0.5rem 0.85rem; border-radius: 10px; border: 1px solid var(--glass-border); font-size: 0.88rem; background: white;">
+                        </div>
+
+                        <div id="member-persons-chips" style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;">
+                            <span style="font-size: 0.85rem; color: var(--text-muted);">Lade erkannte Personen...</span>
+                        </div>
+                        <div id="member-persons-more-wrap" style="margin-top: 0.75rem; display: none;">
+                            <button type="button" id="member-persons-more-btn" class="btn btn-outline" style="font-size: 0.8rem; padding: 0.35rem 0.85rem; border-radius: 16px;">
+                                Alle Personen anzeigen
+                            </button>
+                        </div>
+                    </div>
+
                     <!-- DYNAMISCH PUBLIZIERTE ALBEN AUS SUPABASE -->
                     <div style="margin-top: 1.5rem;">
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem;">
@@ -1387,6 +1421,90 @@
                 });
             }
 
+            // Personen-Filter im Fotoarchiv (Gesichtserkennung – Stufe 1, nur intern)
+            let memberPersonsList = [];
+            let showAllMemberPersons = false;
+
+            function renderMemberPersons() {
+                const chipsEl = document.getElementById('member-persons-chips');
+                const countEl = document.getElementById('member-persons-count');
+                const myBtn = document.getElementById('member-my-photos-btn');
+                const moreWrap = document.getElementById('member-persons-more-wrap');
+                const moreBtn = document.getElementById('member-persons-more-btn');
+                const searchInput = document.getElementById('member-person-search');
+                if (!chipsEl) return;
+
+                const query = (searchInput ? searchInput.value : '').toLowerCase().trim();
+                const filtered = query
+                    ? memberPersonsList.filter(p => p.name.toLowerCase().includes(query))
+                    : memberPersonsList;
+
+                if (countEl) {
+                    countEl.textContent = query
+                        ? `${filtered.length} von ${memberPersonsList.length} Personen`
+                        : `${memberPersonsList.length} Personen erkannt`;
+                }
+
+                // Highlight-Button «Fotos von mir» prüfen
+                if (myBtn) {
+                    const user = window.AuthSession && typeof window.AuthSession.getUser === 'function'
+                        ? window.AuthSession.getUser()
+                        : null;
+                    const fullName = user ? `${user.vorname || ''} ${user.nachname || ''}`.trim() || (user.name || '').trim() : '';
+                    const myEntry = fullName
+                        ? memberPersonsList.find(p => p.name.toLowerCase() === fullName.toLowerCase())
+                        : null;
+                    if (myEntry) {
+                        myBtn.href = `verein.html?person=${encodeURIComponent(myEntry.name)}#galerie`;
+                        myBtn.textContent = `✨ Fotos von mir (${myEntry.count})`;
+                        myBtn.style.display = 'inline-flex';
+                    } else {
+                        myBtn.style.display = 'none';
+                    }
+                }
+
+                if (filtered.length === 0) {
+                    chipsEl.innerHTML = `<span style="font-size: 0.85rem; color: var(--text-muted);">${query ? 'Keine Person für diese Suche gefunden.' : 'Noch keine Personen zugeordnet.'}</span>`;
+                    if (moreWrap) moreWrap.style.display = 'none';
+                    return;
+                }
+
+                const limit = (query || showAllMemberPersons) ? filtered.length : 20;
+                const visible = filtered.slice(0, limit);
+
+                chipsEl.innerHTML = visible.map(p => `
+                    <a href="verein.html?person=${encodeURIComponent(p.name)}#galerie"
+                       style="display: inline-flex; align-items: center; gap: 0.4rem; min-height: 34px; padding: 0.35rem 0.85rem; border-radius: 20px; background: rgba(15, 60, 92, 0.07); color: var(--primary-color); border: 1px solid rgba(15, 60, 92, 0.16); font-size: 0.84rem; font-weight: 600; text-decoration: none; transition: background 0.15s ease;">
+                        <span aria-hidden="true">👤</span>
+                        <span>${escapeHtmlSafe(p.name)}</span>
+                        <span style="background: rgba(15, 60, 92, 0.12); color: var(--primary-color); font-size: 0.72rem; font-weight: 700; padding: 1px 7px; border-radius: 10px;">${p.count}</span>
+                    </a>
+                `).join('');
+
+                if (moreWrap && moreBtn) {
+                    if (!query && filtered.length > 20) {
+                        moreWrap.style.display = 'block';
+                        moreBtn.textContent = showAllMemberPersons
+                            ? 'Weniger Personen anzeigen'
+                            : `Alle ${filtered.length} Personen anzeigen`;
+                    } else {
+                        moreWrap.style.display = 'none';
+                    }
+                }
+            }
+
+            const memberPersonSearch = document.getElementById('member-person-search');
+            if (memberPersonSearch) {
+                memberPersonSearch.addEventListener('input', renderMemberPersons);
+            }
+            const memberPersonsMoreBtn = document.getElementById('member-persons-more-btn');
+            if (memberPersonsMoreBtn) {
+                memberPersonsMoreBtn.addEventListener('click', () => {
+                    showAllMemberPersons = !showAllMemberPersons;
+                    renderMemberPersons();
+                });
+            }
+
             // Publizierte Alben aus Supabase laden & darstellen
             window.loadMemberAlbums = async function loadMemberAlbums() {
                 const grid = document.getElementById('immich-published-albums-grid');
@@ -1410,7 +1528,7 @@
                             signal: controller ? controller.signal : undefined,
                             headers: { 'apikey': SUPABASE_ANON_KEY, 'Authorization': authHeader }
                         }),
-                        fetch(`${SUPABASE_REST_URL}/gallery_photos?select=album,thumbnail_url,image_url&order=created_at.desc&limit=500`, {
+                        fetch(`${SUPABASE_REST_URL}/gallery_photos?select=album,thumbnail_url,image_url,detected_persons&order=created_at.desc&limit=2000`, {
                             signal: controller ? controller.signal : undefined,
                             headers: { 'apikey': SUPABASE_ANON_KEY, 'Authorization': authHeader }
                         })
@@ -1421,11 +1539,25 @@
                     const photos = photosRes.ok ? await photosRes.json() : [];
 
                     const coverMap = {};
+                    const personCountMap = {};
                     photos.forEach(p => {
                         if (p.album && !coverMap[p.album]) {
                             coverMap[p.album] = p.thumbnail_url || p.image_url;
                         }
+                        if (Array.isArray(p.detected_persons)) {
+                            p.detected_persons.forEach(name => {
+                                const clean = String(name || '').trim();
+                                if (clean) {
+                                    personCountMap[clean] = (personCountMap[clean] || 0) + 1;
+                                }
+                            });
+                        }
                     });
+
+                    memberPersonsList = Object.entries(personCountMap)
+                        .map(([name, count]) => ({ name, count }))
+                        .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'de-CH'));
+                    renderMemberPersons();
 
                     if (countBadge) {
                         countBadge.textContent = `${albums.length} Alben verfügbar`;
