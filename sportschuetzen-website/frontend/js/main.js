@@ -555,7 +555,6 @@ function displayReports(reports, container) {
         document.body.classList.add('no-scroll');
     };
 
-    container.innerHTML = '';
     const sortedReports = (Array.isArray(reports) ? reports : []).slice().sort((a, b) => {
         const ta = a && a.date ? Date.parse(a.date) : 0;
         const tb = b && b.date ? Date.parse(b.date) : 0;
@@ -563,51 +562,80 @@ function displayReports(reports, container) {
     });
     window.loadedReports = sortedReports;
 
-    // Display up to 6 reports
-    const recentReports = sortedReports.slice(0, 6);
+    const INITIAL_LIMIT = 6;
+    let expanded = false;
 
-    recentReports.forEach((r, index) => {
-        let dateStr = 'Unbekanntes Datum';
-        if (r.date) {
-            const dateObj = new Date(r.date);
-            if (!isNaN(dateObj.getTime())) {
-                dateStr = dateObj.toLocaleDateString('de-CH', { day: '2-digit', month: 'long', year: 'numeric' });
+    const renderList = (showAll) => {
+        container.innerHTML = '';
+        const list = showAll ? sortedReports : sortedReports.slice(0, INITIAL_LIMIT);
+
+        list.forEach((r, index) => {
+            let dateStr = 'Unbekanntes Datum';
+            if (r.date) {
+                const dateObj = new Date(r.date);
+                if (!isNaN(dateObj.getTime())) {
+                    dateStr = dateObj.toLocaleDateString('de-CH', { day: '2-digit', month: 'long', year: 'numeric' });
+                }
             }
-        }
-        
-        // Create a short excerpt from the HTML content without executing scripts or loading media
-        const spacedHtml = String(r.content || '')
-            .replace(/<\/(p|div|li|h[1-6]|blockquote|tr)>/gi, ' </$1>')
-            .replace(/<br\s*\/?>/gi, ' ');
-        const parsedDoc = (typeof DOMParser !== 'undefined')
-            ? new DOMParser().parseFromString(spacedHtml, 'text/html')
-            : null;
-        let excerpt = (parsedDoc && parsedDoc.body ? (parsedDoc.body.textContent || '') : spacedHtml.replace(/<[^>]*>/g, ' '))
-            .replace(/\s+/g, ' ')
-            .trim();
-        if (excerpt.length > 120) {
-            excerpt = excerpt.substring(0, 120).trimEnd() + '...';
-        }
 
-        const rawImg = (r.imageUrls && r.imageUrls.length > 0) ? r.imageUrls[0] : (r.image || r.imageUrl);
-        const coverImgUrl = getReportImageUrl(rawImg);
-        
-        const imgHtml = coverImgUrl 
-            ? `<div class="report-image" style="background-image: url('${encodeURI(coverImgUrl).replace(/'/g, "%27")}'); background-size: cover; background-position: center; cursor: pointer;" onclick="window.openNewsModal(${index})"></div>`
-            : `<div class="report-image" style="background: linear-gradient(45deg, #1e293b, #334155); display: flex; align-items: center; justify-content: center; font-size: 2rem; cursor: pointer;" onclick="window.openNewsModal(${index})">📰</div>`;
+            // Create a short excerpt from the HTML content without executing scripts or loading media
+            const spacedHtml = String(r.content || '')
+                .replace(/<\/(p|div|li|h[1-6]|blockquote|tr)>/gi, ' </$1>')
+                .replace(/<br\s*\/?>/gi, ' ');
+            const parsedDoc = (typeof DOMParser !== 'undefined')
+                ? new DOMParser().parseFromString(spacedHtml, 'text/html')
+                : null;
+            let excerpt = (parsedDoc && parsedDoc.body ? (parsedDoc.body.textContent || '') : spacedHtml.replace(/<[^>]*>/g, ' '))
+                .replace(/\s+/g, ' ')
+                .trim();
+            if (excerpt.length > 120) {
+                excerpt = excerpt.substring(0, 120).trimEnd() + '...';
+            }
 
-        container.innerHTML += `
-            <div class="glass-card report-card">
-                ${imgHtml}
-                <div class="report-content" style="padding: 20px;">
-                    <span class="report-date" style="color: var(--primary-color); font-weight: 600; font-size: 0.85rem;">${escapeHtml(dateStr)} | ${escapeHtml(r.author)}</span>
-                    <h3 style="margin: 10px 0; cursor: pointer;" onclick="window.openNewsModal(${index})">${escapeHtml(r.title)}</h3>
-                    <p style="color: var(--text-muted); font-size: 0.95rem;">${escapeHtml(excerpt)}</p>
-                    <button type="button" class="read-more btn btn-outline" style="margin-top: 15px; width: 100%;" onclick="window.openNewsModal(${index})">Ganzen Bericht lesen</button>
+            const rawImg = (r.imageUrls && r.imageUrls.length > 0) ? r.imageUrls[0] : (r.image || r.imageUrl);
+            const coverImgUrl = getReportImageUrl(rawImg);
+
+            const imgHtml = coverImgUrl
+                ? `<div class="report-image" style="background-image: url('${encodeURI(coverImgUrl).replace(/'/g, "%27")}'); background-size: cover; background-position: center; cursor: pointer;" onclick="window.openNewsModal(${index})"></div>`
+                : `<div class="report-image" style="background: linear-gradient(45deg, #1e293b, #334155); display: flex; align-items: center; justify-content: center; font-size: 2rem; cursor: pointer;" onclick="window.openNewsModal(${index})">📰</div>`;
+
+            container.innerHTML += `
+                <div class="glass-card report-card">
+                    ${imgHtml}
+                    <div class="report-content" style="padding: 20px;">
+                        <span class="report-date" style="color: var(--primary-color); font-weight: 600; font-size: 0.85rem;">${escapeHtml(dateStr)} | ${escapeHtml(r.author)}</span>
+                        <h3 style="margin: 10px 0; cursor: pointer;" onclick="window.openNewsModal(${index})">${escapeHtml(r.title)}</h3>
+                        <p style="color: var(--text-muted); font-size: 0.95rem;">${escapeHtml(excerpt)}</p>
+                        <button type="button" class="read-more btn btn-outline" style="margin-top: 15px; width: 100%;" onclick="window.openNewsModal(${index})">Ganzen Bericht lesen</button>
+                    </div>
                 </div>
-            </div>
-        `;
-    });
+            `;
+        });
+    };
+
+    renderList(false);
+
+    let toggleWrap = document.getElementById('reports-toggle-wrap');
+    if (sortedReports.length > INITIAL_LIMIT) {
+        if (!toggleWrap) {
+            toggleWrap = document.createElement('div');
+            toggleWrap.id = 'reports-toggle-wrap';
+            toggleWrap.style.textAlign = 'center';
+            toggleWrap.style.marginTop = '2rem';
+            container.insertAdjacentElement('afterend', toggleWrap);
+        }
+        toggleWrap.innerHTML = `<button type="button" class="btn btn-outline">Alle ${sortedReports.length} Berichte anzeigen</button>`;
+        const toggleBtn = toggleWrap.querySelector('button');
+        toggleBtn.addEventListener('click', () => {
+            expanded = !expanded;
+            renderList(expanded);
+            toggleBtn.textContent = expanded
+                ? 'Weniger anzeigen'
+                : `Alle ${sortedReports.length} Berichte anzeigen`;
+        });
+    } else if (toggleWrap) {
+        toggleWrap.remove();
+    }
 }
 
 // Fetch Reports
