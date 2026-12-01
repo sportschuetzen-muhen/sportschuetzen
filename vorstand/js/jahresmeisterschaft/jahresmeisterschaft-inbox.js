@@ -451,7 +451,7 @@ async function jmRunOnDemandOcr(logId) {
                     jahrgang: raw.jahrgang || ''
                 },
                 known_competitions: compList,
-                model: "gemini-3-flash-preview"
+                model: (typeof window.getAiPrimaryModel === 'function') ? await window.getAiPrimaryModel() : ''
             })
         });
 
@@ -481,7 +481,7 @@ async function jmRunOnDemandOcr(logId) {
 
         const ocrAnalysis = {
             source: "gemini_vision",
-            modelUsed: data.modelUsed || "gemini-3-flash-preview",
+            modelUsed: data.modelUsed || "auto",
             schuetze: {
                 formName: `${raw.vorname || ''} ${raw.nachname || ''}`.trim(),
                 formLizenz: uLiz,

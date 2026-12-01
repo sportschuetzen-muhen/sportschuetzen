@@ -237,28 +237,22 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (models && models.length > 0) {
                     const modelInfos = {
                         'auto': 'Das System wählt vollautomatisch das aktuell schnellste und stabilste Modell.',
-                        'gemini-3.5-flash': 'Gemini 3.5 Flash: Hohe Stabilität, schnell und exzellente Textgenerierung.',
-                        'gemini-flash-lite-latest': 'Gemini Flash Lite: Sehr hohe Verfügbarkeit und geringe Latenz.',
-                        'gemini-3.5-flash-lite': 'Gemini 3.5 Flash Lite: Hohe Kapazitätsgrenzen.',
-                        'gemini-3.1-flash-lite': 'Schnell und hohe Kapazitätsgrenzen bei Quotenüberschreitungen.',
-                        'gemini-3-flash-preview': 'Gemini 3 Flash Preview (sofern online).'
+                        'gemini-flash-latest': 'Gemini Flash (Aktuell): Hohe Stabilität, schnell und exzellente Textgenerierung.',
+                        'gemini-flash-lite-latest': 'Gemini Flash Lite: Sehr hohe Verfügbarkeit und geringe Latenz.'
                     };
 
                     const recommendedNames = {
                         'auto': '✨ Automatische Selbstwahl (Empfohlen)',
-                        'gemini-3.5-flash': 'Gemini 3.5 Flash (Standard)',
-                        'gemini-flash-lite-latest': 'Gemini Flash Lite (Hohe Verfügbarkeit)',
-                        'gemini-3.5-flash-lite': 'Gemini 3.5 Flash Lite (Schnell)',
-                        'gemini-3.1-flash-lite': 'Gemini 3.1 Flash Lite',
-                        'gemini-3-flash-preview': 'Gemini 3 Flash Preview'
+                        'gemini-flash-latest': 'Gemini Flash (Standard)',
+                        'gemini-flash-lite-latest': 'Gemini Flash Lite (Hohe Verfügbarkeit)'
                     };
 
-                    // Veraltete 1.0/1.5-Modelle sowie reine Sprach/Audio/Robotik-Modelle ausfiltern
+                    // Veraltete 1.0/1.5-Modelle sowie reine Sprach/Audio/Robotik/Omni-Modelle ausfiltern
                     const activeModels = models.filter(m => {
                         const n = (m.name || '').toLowerCase();
                         if (n.includes('gemini-1.5') || n.includes('gemini-1.0')) return false;
                         if (n.includes('-tts') || n.includes('-transcribe') || n.includes('-audio')) return false;
-                        if (n.includes('-robotics') || n.includes('customtools') || n.includes('computer-use')) return false;
+                        if (n.includes('-robotics') || n.includes('customtools') || n.includes('computer-use') || n.includes('omni')) return false;
                         return true;
                     });
 
@@ -338,7 +332,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (!targetChain.includes(m)) targetChain.push(m);
                 });
             } else {
-                ['gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'].forEach(m => {
+                ['gemini-flash-latest', 'gemini-flash-lite-latest'].forEach(m => {
                     if (!targetChain.includes(m)) targetChain.push(m);
                 });
             }
@@ -1143,7 +1137,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const manualModel = modelSelect ? modelSelect.value : 'auto';
         const selectedModel = (manualModel && manualModel !== 'auto') 
             ? manualModel 
-            : ((typeof window.getAiPrimaryModel === 'function') ? await window.getAiPrimaryModel() : 'gemini-3.5-flash');
+            : ((typeof window.getAiPrimaryModel === 'function') ? await window.getAiPrimaryModel() : 'gemini-flash-latest');
 
         if (socialBtn) socialBtn.disabled = true;
         if (btnText) btnText.classList.add('d-none');

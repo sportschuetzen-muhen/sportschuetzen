@@ -311,7 +311,7 @@ async function startOcrAnalysis() {
   const manualModel = document.getElementById("ocr-model")?.value || "auto";
   const model = (manualModel && manualModel !== 'auto')
     ? manualModel
-    : ((typeof window.getAiPrimaryModel === 'function') ? await window.getAiPrimaryModel() : 'gemini-3.5-flash');
+    : ((typeof window.getAiPrimaryModel === 'function') ? await window.getAiPrimaryModel() : 'gemini-flash-latest');
   const targetRound = document.getElementById("ocr-target-round")?.value || "r1";
   const contestType = window._resultateContestType || "grenzland";
 

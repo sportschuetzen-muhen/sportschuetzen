@@ -1,7 +1,7 @@
 # Fachdokumentation: KI-Modell-Harmonisierung & Automatischer Healthcheck
 
 > **Status:** PRODUKTIV IMPLEMENTIERT  
-> **Stand:** 13. Oktober 2026  
+> **Stand:** 1. Dezember 2026  
 > **Komponenten:** Cloudflare Worker (`v1-vorstand.js`), Supabase PostgreSQL (`system_app_configs`, `mail_logs`, `pg_cron`, `pg_net`), Vorstand-Cockpit (`ai-health.js`, `#modal-ai-health`)  
 
 ---
@@ -51,37 +51,35 @@ flowchart TD
 
 ## 3. Die Komponenten im Detail
 
-### 3.1 Einheitliche Ausführungskette (`executeGeminiWithFallback`)
-Alle KI-Anfragen laufen zentral über `executeGeminiWithFallback` im Cloudflare Worker:
+### 3.1 Einheitliche Ausführungskette (`executeGeminiWithFallback`) & Read-Through-Cache
+Alle KI-Anfragen laufen zentral über `executeGeminiWithFallback` im Cloudflare Worker. Feste Versionsnummern sind weder im Worker noch in den Frontend-Modulen hinterlegt – im Code existiert nur noch ein minimales 2-Einträge-Notfall-Seed:
 ```javascript
-const GEMINI_MODELS_FALLBACK_CHAIN = [
-  'gemini-3-flash-preview',
-  'gemini-3.5-flash',
-  'gemini-flash-latest',
-  'gemini-3.8-flash',
-  'gemini-3.1-flash-lite'
+const GEMINI_EMERGENCY_SEED = [
+  "gemini-flash-latest",
+  "gemini-flash-lite-latest"
 ];
 ```
-- Fällt ein Modell mit `404`, `503` oder `429` aus, probiert der Worker automatisch das nächste Modell in der Kette.
-- Für den Benutzer entsteht kein Verbindungsabbruch.
+- **Cold-Start-sicherer Read-Through-Cache:** Ist der Worker-Isolate-Cache (`_cachedModelReport`) nach einem Cold-Start leer oder älter als 5 Minuten, lädt `getCachedRecommendedChain()` die aktuellste `recommended_chain` direkt aus Supabase (`system_app_configs` → `ai_model_health`) nach.
+- **Sauberes Failover:** Bei `404`, `429`, `503` oder Timeouts wechselt der Worker automatisch zum nächsten Modell in der Kette; bei `400`/`403` (ungültiger Payload bzw. fehlende Berechtigung) bricht er sofort ab.
 
-### 3.2 Automatischer Selbsttest & Modellentdeckung (`checkAndTestAiModels`)
-Der Worker fragt Googles Model-Endpoint ab, entdeckt neue Modelle, filtert veraltete heraus und führt einen echten Ping-Test gegen jeden Kandidaten durch:
+### 3.2 Automatischer Selbsttest & Parallele Modellentdeckung (`checkAndTestAiModels`)
+Der Worker fragt Googles Model-Endpoint ab, entdeckt neue Modelle, filtert veraltete sowie kosten-/quota-gesperrte Spezialvarianten (inkl. `omni`-Modellen) heraus und führt **parallel** (`Promise.allSettled`) einen Mini-Ping gegen alle Kandidaten durch (`AbortSignal.timeout(8000)`, `generationConfig: { maxOutputTokens: 32, thinkingConfig: { thinkingBudget: 0 } }` mit automatischem Retry ohne `thinkingConfig`, damit Thinking-Modelle beim Ping nicht in Timeouts laufen):
 - **`healthy` (200 OK):** Modell ist online und einsatzbereit; Latenz wird gemessen.
 - **`degraded` (503):** Modell ist temporär überlastet (z.B. *high demand*).
 - **`deprecated` (404/410):** Modell wurde von Google eingestellt.
 - **`quota_exceeded` (429):** API-Limit erreicht.
 
-### 3.3 Persistierung in Supabase (`system_app_configs`)
-Die Prüfergebnisse werden atomar in der Tabelle `public.system_app_configs` abgelegt:
-- `key = 'ai_model_health'`: Vollständiger JSON-Prüfbericht inklusive Latenzen und Timestamp.
-- `key = 'ai_primary_model'`: Das aktuell empfohlene Standardmodell (z.B. `gemini-3-flash-preview`).
+### 3.3 Persistierung & Konfiguration in Supabase (`system_app_configs`)
+Die Prüfergebnisse und Modell-Konfigurationen werden atomar in `public.system_app_configs` abgelegt (per Migration `147` auch für `anon`-Read-Through im Worker freigegeben):
+- `key = 'ai_model_health'`: Vollständiger JSON-Prüfbericht inklusive Latenzen, `recommended_chain` und Timestamp.
+- `key = 'ai_primary_model'`: Das aktuell empfohlene Standardmodell (z.B. `gemini-flash-latest`).
+- `key = 'ai_workers_models'`: Zentrale JSON-Konfiguration für Cloudflare Workers AI (`archiv_fallback`, `vision`, `whisper`) mit 5-Min.-Worker-Cache – Modellwechsel sind dadurch ohne Worker-Redeploy möglich.
 
 ### 3.4 Automatischer Cron-Job & Admin-Alarmierung
 1. **Cloudflare Worker Cron Trigger (`scheduled()`):**
    Der zentrale Portal-Worker `v1-vorstand-api` exportiert einen nativen `scheduled()`-Handler für den täglichen automatischen Healthcheck. *(Hinweis: Der frühere doppelte und unauthentifizierte Supabase-`pg_cron`-Job #1 `ai-model-healthcheck` wurde nach Einführung der verpflichtenden JWT-Auth per Migration `144` entfernt.)*
-2. **Workers-AI-Fallback im Archiv-RAG (`handleArchivRoutes`):**
-   Fällt der externe Groq-Proxy aus, nutzt der Worker automatisch die aktuellen Cloudflare Workers AI Modelle `@cf/google/gemma-4-26b-a4b-it` mit Fallback auf `@cf/qwen/qwen3.8-27b` (Ersatz für das am `2026-11-20` dekommissionierte `@cf/meta/llama-3.2-3b-instruct`).
+2. **Workers-AI-Fallback im Archiv-RAG & Whisper (`getWorkersAiModels`):**
+   Fällt der externe Groq-Proxy aus oder wird Vision/Whisper genutzt, bezieht der Worker die Modelle dynamisch aus `ai_workers_models` (Standard: `@cf/google/gemma-4-26b-a4b-it` → `@cf/qwen/qwen3.8-27b` für Archiv-RAG, `@cf/meta/llama-3.2-11b-vision-instruct` für Vision, `@cf/openai/whisper-large-v3-turbo` → `@cf/openai/whisper` für Transkription).
 3. **Alarmierung bei Ausfall:**
    Sollte das Standardmodell ausfallen oder kein gesundes Modell mehr verfügbar sein, wird automatisch ein Eintrag in `public.mail_logs` mit Status `system_alert` angelegt und der Administrator benachrichtigt.
 
@@ -89,7 +87,7 @@ Die Prüfergebnisse werden atomar in der Tabelle `public.system_app_configs` abg
 Im Vorstand-Cockpit ist der Healthcheck optimal im Blickfeld platziert:
 - **Sidebar-Footer (Systemweit):** Klickbarer Status-Indikator (`[ ⚡ KI-Status: Online (7) ]`) direkt über dem Benutzerprofil für sofortigen Zugriff aus jedem Modul.
 - **Modul-Header:** Eleganter Status-Chip (`[ 🟢 KI betriebsbereit ]`) im Header von News KI und Resultate OCR.
-- **Diagnose-Modal:** Detaillierte Übersicht aller Google Gemini Modelle mit Latenzen, Error-Gründen (503 High Demand, 429 Quota, 404 Deprecated) und 1-Klick On-Demand Test.
+- **Diagnose-Modal:** Detaillierte Übersicht aller Google Gemini Modelle mit Latenzen, Error-Gründen (503 High Demand, 429 Quota, 404 Deprecated) und 1-Klick On-Demand Test (UI-Toolkit-konform über `UIButtonKit.withLoading` und `UIFormatKit.formatDateTime`).
 
 ### 3.6 Autonome Modellwahl & «Zero Cognitive Load» (UX/UI)
 - **Keine technischen Modellnamen für Endnutzer:** Vereinsfunktionäre und Redaktoren müssen keine komplexen API-Namen (`gemini-3.5-flash`, `gemini-3.1-flash-lite`) kennen oder vergleichen. Die Modellauswahl erfolgt standardmässig vollautonom (`value="auto"`), basierend auf dem aktuellen Healthcheck.

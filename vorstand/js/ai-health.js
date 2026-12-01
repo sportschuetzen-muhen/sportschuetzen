@@ -76,12 +76,7 @@
             }
             return;
         }
-        const btn = document.getElementById("btn-run-ai-check");
         const statusContainer = document.getElementById("ai-health-status-body");
-        if (btn) {
-            btn.disabled = true;
-            btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Teste Modelle...`;
-        }
         if (statusContainer) {
             statusContainer.innerHTML = `
                 <div class="text-center py-5">
@@ -92,41 +87,56 @@
             `;
         }
 
-        try {
-            const res = await fetch(`${WORKER_API_URL}/?action=check_ai_models`, {
-                method: "GET",
-                headers: await getAiAuthHeaders({ "Accept": "application/json" })
-            });
+        const executeCheck = async () => {
+            try {
+                const res = await fetch(`${WORKER_API_URL}/?action=check_ai_models`, {
+                    method: "GET",
+                    headers: await getAiAuthHeaders({ "Accept": "application/json" })
+                });
 
-            if (!res.ok) {
-                const errText = await res.text();
-                throw new Error(`Worker Fehler (${res.status}): ${errText}`);
-            }
-
-            const data = await res.json();
-            if (data.success && data.report) {
-                _lastHealthReport = data.report;
-                window.renderAiHealthReport(data.report);
-                if (typeof showToast === 'function') {
-                    showToast('KI-Healthcheck abgeschlossen! Alle Modelle wurden aktualisiert.', 'success');
+                if (!res.ok) {
+                    const errText = await res.text();
+                    throw new Error(`Worker Fehler (${res.status}): ${errText}`);
                 }
-            } else {
-                throw new Error(data.error || "Unbekannter Fehler bei der Modellprüfung");
+
+                const data = await res.json();
+                if (data.success && data.report) {
+                    _lastHealthReport = data.report;
+                    window.renderAiHealthReport(data.report);
+                    if (typeof showToast === 'function') {
+                        showToast('KI-Healthcheck abgeschlossen! Alle Modelle wurden aktualisiert.', 'success');
+                    }
+                } else {
+                    throw new Error(data.error || "Unbekannter Fehler bei der Modellprüfung");
+                }
+            } catch (err) {
+                console.error("Fehler bei runAiModelCheck:", err);
+                if (statusContainer) {
+                    statusContainer.innerHTML = `
+                        <div class="alert alert-danger my-3">
+                            <i class="fas fa-exclamation-triangle me-2"></i>
+                            <strong>Prüfung fehlgeschlagen:</strong> ${escapeAiHtml(err.message)}
+                        </div>
+                    `;
+                }
             }
-        } catch (err) {
-            console.error("Fehler bei runAiModelCheck:", err);
-            if (statusContainer) {
-                statusContainer.innerHTML = `
-                    <div class="alert alert-danger my-3">
-                        <i class="fas fa-exclamation-triangle me-2"></i>
-                        <strong>Prüfung fehlgeschlagen:</strong> ${escapeAiHtml(err.message)}
-                    </div>
-                `;
-            }
-        } finally {
+        };
+
+        if (window.UIButtonKit && typeof window.UIButtonKit.withLoading === 'function') {
+            await window.UIButtonKit.withLoading('#btn-run-ai-check', executeCheck, { loadingText: 'Teste Modelle...' });
+        } else {
+            const btn = document.getElementById("btn-run-ai-check");
             if (btn) {
-                btn.disabled = false;
-                btn.innerHTML = `<i class="fas fa-sync-alt me-1"></i>Modelle jetzt prüfen & testen`;
+                btn.disabled = true;
+                btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Teste Modelle...`;
+            }
+            try {
+                await executeCheck();
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = `<i class="fas fa-sync-alt me-1"></i>Modelle jetzt prüfen & testen`;
+                }
             }
         }
     };
@@ -145,8 +155,12 @@
             return;
         }
 
-        const testedTime = report.tested_at ? new Date(report.tested_at).toLocaleString('de-CH') : 'Unbekannt';
-        const primary = report.primary_model || 'gemini-3-flash-preview';
+        const testedTime = report.tested_at
+            ? (window.UIFormatKit && typeof window.UIFormatKit.formatDateTime === 'function'
+                ? window.UIFormatKit.formatDateTime(report.tested_at)
+                : new Date(report.tested_at).toLocaleString('de-CH'))
+            : 'Unbekannt';
+        const primary = report.primary_model || 'gemini-flash-latest';
         const chain = Array.isArray(report.recommended_chain) ? report.recommended_chain : [];
 
         let rowsHtml = '';
@@ -294,7 +308,7 @@
         if (_lastHealthReport && _lastHealthReport.primary_model && isVisionSafeModel(_lastHealthReport.primary_model)) {
             return _lastHealthReport.primary_model;
         }
-        return 'gemini-3.5-flash';
+        return 'gemini-flash-latest';
     };
 
     window.getAiFallbackChain = async function () {
@@ -305,7 +319,7 @@
             const filtered = _lastHealthReport.recommended_chain.filter(isVisionSafeModel);
             if (filtered.length > 0) return filtered;
         }
-        return ['gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'];
+        return ['gemini-flash-latest', 'gemini-flash-lite-latest'];
     };
 
     // 6. Status-Badges im Portal synchronisieren (Sidebar & Header)

@@ -1529,7 +1529,7 @@ async function enhanceGVMailTextWithAI() {
         keywords: promptKeywords,
         images: [],
         useImageContent: false,
-        model: 'gemini-3-flash-preview'
+        model: (typeof window.getAiPrimaryModel === 'function') ? await window.getAiPrimaryModel() : ''
       })
     });
 

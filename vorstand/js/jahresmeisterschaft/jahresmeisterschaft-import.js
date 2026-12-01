@@ -1800,7 +1800,7 @@ async function jmProcessAuswaertigFromImage(base64Data, fileName) {
             method: "POST",
             body: JSON.stringify({
                 image: base64Data,
-                model: "gemini-3-flash-preview"
+                model: (typeof window.getAiPrimaryModel === 'function') ? await window.getAiPrimaryModel() : ''
             })
         });
 
