@@ -47,6 +47,7 @@ if (mobileToggle && navLinks && !mobileToggle.hasAttribute('data-bound')) {
 const SUPABASE_REST_URL = "https://supabase-muhen.danfamily.uk/rest/v1";
 const SUPABASE_FUNCTIONS_URL = "https://supabase-muhen.danfamily.uk/functions/v1";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg5ODI0MTM4LCJleHAiOjE5NDc1MDQxMzh9.N6UO60NvNYVRcYc4gcDzwNGp676PNM5SkqGcbayzY3M";
+const SUPABASE_NEWS_STORAGE_URL = "https://supabase-muhen.danfamily.uk/storage/v1/object/public/news-reports";
 const GOOGLE_HAUS_KALENDER_URL = "https://sportschuetzen-website-worker.dan-hunziker73.workers.dev/?action=getHausKalender";
 
 function escapeHtml(str) {
@@ -467,15 +468,14 @@ async function loadVereinTermine() {
 }
 window.loadVereinTermine = loadVereinTermine;
 
-// Hilfsfunktion: Bild-URLs zuverlässig und host-übergreifend auflösen
+// Hilfsfunktion: Bild-URLs direkt über Supabase Storage Bucket 'news-reports' auflösen
 function getReportImageUrl(img) {
     if (!img) return '';
-    if (img.startsWith('http://') || img.startsWith('https://')) return img;
-    // Auf Cloudflare Pages (*.pages.dev) oder localhost: Immer von GitHub Raw laden, damit neue Bilder SOFORT live sind!
-    if (!window.location.hostname.includes('sportschuetzen-muhen.github.io')) {
-        return `https://raw.githubusercontent.com/sportschuetzen-muhen/website/main/${img}`;
-    }
-    return img;
+    const trimmed = String(img).trim();
+    if (!trimmed) return '';
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
+    const clean = trimmed.replace(/^\/+/, '').replace(/^img\/reports\//i, '');
+    return `${SUPABASE_NEWS_STORAGE_URL}/${encodeURIComponent(clean)}`;
 }
 
 // Display and render reports in the DOM
@@ -638,37 +638,38 @@ function displayReports(reports, container) {
     }
 }
 
-// Fetch Reports
+// Fetch Reports (Supabase Single Source of Truth)
 async function loadReports() {
     const container = document.getElementById('reports-container');
     if (!container) return;
 
     try {
-        let reports = null;
-        
-        // 1. Primär: Immer direkt die aktuelle Live-Quelle von GitHub abfragen (Single Source of Truth)
-        try {
-            const liveResponse = await fetchWithTimeout('https://raw.githubusercontent.com/sportschuetzen-muhen/website/main/data/berichte.json?v=' + Date.now(), {}, 8000);
-            if (liveResponse.ok) {
-                reports = await liveResponse.json();
-            }
-        } catch (liveErr) {
-            console.warn('Live GitHub berichte.json konnte nicht abgerufen werden, prüfe lokalen Fallback...', liveErr);
+        const res = await fetchWithTimeout(
+            `${SUPABASE_REST_URL}/news_reports?select=id,title,author,published_at,content_html,image_paths&is_published=eq.true&order=published_at.desc&limit=50`,
+            {
+                headers: {
+                    'apikey': SUPABASE_ANON_KEY,
+                    'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+                }
+            },
+            8000
+        );
+
+        if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
         }
 
-        // 2. Fallback: Lokale Datei (nur falls GitHub nicht erreichbar ist)
-        if (!reports || reports.length === 0) {
-            try {
-                const response = await fetchWithTimeout('data/berichte.json?v=' + Date.now(), {}, 8000);
-                if (response.ok) {
-                    reports = await response.json();
-                }
-            } catch (fetchErr) {
-                console.warn('Lokale berichte.json nicht verfügbar:', fetchErr);
-            }
-        }
-        
-        if (!reports || reports.length === 0) {
+        const rows = await res.json();
+        const reports = (Array.isArray(rows) ? rows : []).map((r) => ({
+            id: r.id,
+            title: r.title,
+            author: r.author || 'Vorstand',
+            date: r.published_at,
+            content: r.content_html || '',
+            imageUrls: Array.isArray(r.image_paths) ? r.image_paths : []
+        }));
+
+        if (reports.length === 0) {
             container.innerHTML = '<div class="text-center text-muted" style="grid-column: 1 / -1; padding: 1.5rem;"><p style="margin-bottom:0.75rem;">Zurzeit sind keine Berichte vorhanden.</p><button type="button" class="btn btn-outline" onclick="window.loadReports()">Aktualisieren</button></div>';
             return;
         }

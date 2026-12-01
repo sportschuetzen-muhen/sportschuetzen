@@ -186,18 +186,15 @@ CREATE TABLE public.documents (
 
 ---
 
-### 2.8 Publishing, Social Media & Lösch-Management für News & Vereinsberichte
-* **Single-Target Publishing & geprüfter Bild-Upload (`v1-vorstand.js`):**
-  * Veröffentlichte Berichte (`data/berichte.json`) und Fotos (`img/reports/*`) aus dem Modul News & KI werden auf das zentrale Ziel-Repository `sportschuetzen-muhen/website` (Branch `main`) übertragen, von wo aus auch die Website (`main.js`) und die Berichte-Verwaltung (`news.js`) live lesen.
-  * Bildpfade werden erst nach bestätigtem GitHub-Upload (`HTTP 2xx`) in den Bericht bzw. an Instagram/Facebook übergeben, um `404`-Folgefehler (z. B. Instagram-Containerfehler bei fehlgeschlagenem Upload) auszuschliessen.
-  * Für Facebook-Beiträge nutzt der Worker Meta Graph API `v25.0` und löst aus einem hinterlegten System-User- oder User-Access-Token dynamisch das erforderliche Page Access Token auf (`resolveFacebookPageToken`); zudem prüft `action=test_social` neben Meta-Token-Typ, fehlenden Scopes (`pages_manage_posts`, `instagram_content_publish`) und Page-Token-Auflösung auch die Erreichbarkeit und Schreibberechtigung (`push`) des GitHub-Targets.
-* **Robuste Frontend-Darstellung mit Live-Fallback (`main.js`):**
-  * `loadReports()` lädt primär die GitHub-Live-Quelle (`sportschuetzen-muhen/website/main/data/berichte.json`) mit automatischem Fallback auf die lokale `data/berichte.json`, falls GitHub nicht erreichbar ist.
-  * Bild-URLs verwenden bei Bedarf die GitHub-Raw-URL als Fallback (`onerror`), um Darstellungsunterbrüche auszuschliessen.
-* **Sicheres Löschen, Datums-Steuerung & Live-Abruf (`news.js` / `v1-vorstand.js`):**
-  * Im Vorstandsportal (`news.js`) steht unter dem Reiter **«📋 Publizierte Berichte»** eine Echtzeit-Verwaltung zur Verfügung, die Berichte primär über den authentifizierten Worker (`action=list_reports` direkt via GitHub Contents API ohne CDN-Cache) lädt; in `_headers` ist `https://raw.githubusercontent.com` in `connect-src` freigegeben, damit auch die öffentliche Website (`main.js`) die Live-Quelle abrufen kann.
-  * Berichte können sowohl beim Erstellen (`#news-date` in `action=publish`) als auch nachträglich im Reiter «Publizierte Berichte» (`action=update_report_date`) frei datiert bzw. rückdatiert werden; Worker, Portal und Website sortieren die Berichte automatisch chronologisch absteigend nach Datum.
-  * Das Löschen erfolgt granular über die eindeutige Berichts-ID (`id: "report_..."`), inklusive Sicherheitsdialog und Hinweis auf allfällige manuelle Social-Media-Entfernungen; schlägt beim Publizieren ein Kanal fehl, bleiben Entwurf und hochgeladene Fotos im Formular erhalten.
+### 2.8 Publishing, Social Media & Lösch-Management für News & Vereinsberichte (Migration 154)
+* **Single Source of Truth in Supabase (`public.news_reports` & Storage Bucket `news-reports`):**
+  * Sämtliche Vereinsberichte werden in `public.news_reports` (`id`, `title`, `author`, `published_at`, `content_html`, `image_paths`, `is_published`) und alle Berichtsfotos im öffentlichen Storage-Bucket `news-reports` (max. 5 MB, JPEG/PNG/WebP) gespeichert. Die frühere Ablage über das separate GitHub-Repository `sportschuetzen-muhen/website` (`data/berichte.json` & `img/reports/*`) sowie `raw.githubusercontent.com` in der CSP (`_headers`) ist vollständig abgelöst.
+  * **Zero-Service-Role im Worker (`v1-vorstand.js` `v18`):** Bei `publish`, `list_reports`, `update_report_date` und `delete_report` reicht der Worker den geprüften Benutzer-JWT (`callerToken`) direkt an Supabase REST/Storage durch; die RLS-Policies erzwingen serverseitig `news.manage` für alle Mutationen und Bucket-Schreibzugriffe.
+  * **Bild-Upload & Meta Social Media:** Fotos werden beim Publizieren direkt nach `news-reports` hochgeladen und ihre öffentlichen Supabase-Storage-URLs an Facebook und Instagram (Meta Graph API `v25.0`, inkl. dynamischer Page-Token-Auflösung via `resolveFacebookPageToken`) übergeben. `action=test_social` prüft die Erreichbarkeit von `news_reports` und `news-reports` Storage sowie Meta-Token und Scopes (`pages_manage_posts`, `instagram_content_publish`).
+* **Direktes Website-Rendering (`main.js`):**
+  * `loadReports()` fragt publizierte Berichte (`is_published = eq.true`, absteigend nach `published_at`) direkt via Supabase REST (`SUPABASE_ANON_KEY`) ab; `getReportImageUrl()` löst `image_paths` direkt auf die öffentlichen Supabase-Storage-URLs auf (ohne GitHub- oder lokalen JSON-Fallback).
+* **Sicheres Löschen & Datums-Steuerung im Vorstandsportal (`news.js`):**
+  * Im Reiter **«📋 Publizierte Berichte»** lädt, editiert (Titel & `published_at`) und löscht das Portal direkt über den authentifizierten Supabase-Client (`news.view` / `news.manage`). Beim Löschen eines Berichts werden die zugehörigen Bildobjekte automatisch aus dem Bucket `news-reports` bereinigt. Schlägt beim Publizieren ein Kanal fehl, bleiben Entwurf und hochgeladene Fotos im Formular erhalten.
 * **Modulübergreifende Apple HEIC/HEIF Bildverarbeitung (`ImageKit`):**
   * Fotos zum Bericht im Modul KI-News (`news.js`) unterstützen durch Integration mit dem zentralen `ImageKit` und `heic2any` die vollautomatische Client-seitige Konvertierung von Apple HEIC/HEIF-Dateien direkt beim Upload oder Fotografieren mit dem iPhone.
   * Neben KI-News greifen auch Resultate OCR (`resultate-events.js`), der Standblatt-Upload (`upload.js`), die Vereins-Galerie (`galerie.js`) und die Mitgliederverwaltung auf denselben Normalisierungs-Standard zurück.

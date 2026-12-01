@@ -532,7 +532,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         html: cleanedHtml, // Den bereinigten HTML-Text senden!
                         instagramCaption: igCaption,
                         facebookPost: fbPost,
-                        images: base64Images, // Jetzt werden die Bilder für den GitHub Upload gesendet
+                        images: base64Images, // Bilder werden in Supabase Storage hochgeladen
                         postToWebsite: postToWebsite,
                         postToInstagram: postToInstagram,
                         postToFacebook: postToFacebook
@@ -705,7 +705,43 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     // --- PUBLIZIERTE BERICHTE VERWALTEN, DATUM ÄNDERN & LÖSCHEN ---
+    const SUPABASE_NEWS_STORAGE_PUBLIC = 'https://supabase-muhen.danfamily.uk/storage/v1/object/public/news-reports';
     let currentEditDateReportId = null;
+
+    function getNewsSupabaseClient() {
+        return (typeof window.getSupabaseClient === 'function')
+            ? window.getSupabaseClient()
+            : (window.supabaseClient || null);
+    }
+
+    function normalizeNewsImagePath(rawPath) {
+        let clean = String(rawPath || '').trim();
+        if (!clean) return '';
+        if (/^https?:\/\//i.test(clean)) return clean;
+        return clean.replace(/^\/+/, '').replace(/^img\/reports\//i, '');
+    }
+
+    function resolveNewsImageUrl(rawPath) {
+        const clean = normalizeNewsImagePath(rawPath);
+        if (!clean) return '';
+        if (/^https?:\/\//i.test(clean)) return clean;
+        return `${SUPABASE_NEWS_STORAGE_PUBLIC}/${encodeURIComponent(clean)}`;
+    }
+
+    function mapSupabaseNewsRow(row) {
+        const paths = Array.isArray(row && row.image_paths)
+            ? row.image_paths.map(normalizeNewsImagePath).filter(Boolean)
+            : [];
+        return {
+            id: row.id,
+            title: row.title || '',
+            author: row.author || 'Vorstand',
+            date: row.published_at || row.created_at || '',
+            content: row.content_html || '',
+            imagePaths: paths,
+            imageUrls: paths.map(resolveNewsImageUrl)
+        };
+    }
 
     window.loadPublishedNews = async function(forceRefresh = false) {
         const loadingEl = document.getElementById('published-news-loading');
@@ -719,26 +755,31 @@ document.addEventListener('DOMContentLoaded', () => {
 
         try {
             let reports = null;
+            const supa = getNewsSupabaseClient();
 
-            // 1. Primär: Über den authentifizierten Worker abrufen (immer live & ohne CSP-Probleme)
-            try {
-                const workerRes = await apiFetch('news', `action=list_reports&_t=${Date.now()}`);
-                if (workerRes.ok) {
-                    const workerData = await workerRes.json();
-                    if (workerData && workerData.success && Array.isArray(workerData.reports)) {
-                        reports = workerData.reports;
-                    }
+            // 1. Primär: Direkt aus Supabase PostgreSQL lesen (Single Source of Truth)
+            if (supa) {
+                const { data, error } = await supa
+                    .from('news_reports')
+                    .select('id, title, author, published_at, content_html, image_paths')
+                    .order('published_at', { ascending: false })
+                    .limit(100);
+                if (error) {
+                    throw new Error(error.message || 'Supabase-Abfrage fehlgeschlagen');
                 }
-            } catch (workerErr) {
-                console.warn('Worker list_reports fehlgeschlagen, versuche direkten GitHub-Abruf...', workerErr);
-            }
-
-            // 2. Fallback: Direkter Abruf von GitHub Raw mit Cache-Buster
-            if (!Array.isArray(reports)) {
-                const url = `https://raw.githubusercontent.com/sportschuetzen-muhen/website/main/data/berichte.json?t=${Date.now()}`;
-                const res = await fetch(url);
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                reports = await res.json();
+                reports = (Array.isArray(data) ? data : []).map(mapSupabaseNewsRow);
+            } else {
+                // 2. Fallback falls Supabase-Client nicht initialisiert: über authentifizierten Worker abrufen
+                const workerRes = await apiFetch('news', `action=list_reports&_t=${Date.now()}`);
+                if (!workerRes.ok) {
+                    const errBody = await workerRes.json().catch(() => ({}));
+                    throw new Error(errBody.error || `HTTP ${workerRes.status}`);
+                }
+                const workerData = await workerRes.json();
+                if (!workerData || !workerData.success || !Array.isArray(workerData.reports)) {
+                    throw new Error((workerData && workerData.error) || 'Ungültige Antwort beim Laden der Berichte');
+                }
+                reports = workerData.reports;
             }
 
             loadedPublishedReports = (Array.isArray(reports) ? reports : []).slice().sort((a, b) => {
@@ -769,9 +810,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
 
                 const firstImg = (rep.imageUrls && rep.imageUrls.length > 0) ? rep.imageUrls[0] : (rep.imageUrl || null);
-                const imgSrc = firstImg 
-                    ? (firstImg.startsWith('http') ? firstImg : `https://raw.githubusercontent.com/sportschuetzen-muhen/website/main/${firstImg}`)
-                    : '';
+                const imgSrc = firstImg ? resolveNewsImageUrl(firstImg) : '';
                 const safeImgSrc = /^https?:\/\//i.test(imgSrc) ? escapeHtml(imgSrc) : '';
 
                 const parsedDoc = (typeof DOMParser !== 'undefined')
@@ -863,18 +902,32 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const runSave = async () => {
             try {
-                const response = await apiFetch('news', 'action=update_report_date', {
-                    method: 'POST',
-                    body: JSON.stringify({
-                        reportId: currentEditDateReportId,
-                        title: newTitle,
-                        date: newDate
-                    })
-                });
+                const supa = getNewsSupabaseClient();
+                const publishedAtIso = `${newDate}T12:00:00.000Z`;
+                if (supa) {
+                    const { data: updatedRows, error } = await supa
+                        .from('news_reports')
+                        .update({ title: newTitle, published_at: publishedAtIso })
+                        .eq('id', currentEditDateReportId)
+                        .select('id');
+                    if (error) throw new Error(error.message || 'Fehler beim Aktualisieren in Supabase');
+                    if (!Array.isArray(updatedRows) || updatedRows.length === 0) {
+                        throw new Error('Bericht konnte nicht aktualisiert werden (ID nicht gefunden oder fehlende Berechtigung).');
+                    }
+                } else {
+                    const response = await apiFetch('news', 'action=update_report_date', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            reportId: currentEditDateReportId,
+                            title: newTitle,
+                            date: newDate
+                        })
+                    });
 
-                if (!response.ok) {
-                    const errData = await response.json().catch(() => ({}));
-                    throw new Error(errData.error || `HTTP ${response.status}`);
+                    if (!response.ok) {
+                        const errData = await response.json().catch(() => ({}));
+                        throw new Error(errData.error || `HTTP ${response.status}`);
+                    }
                 }
 
                 showToast('Bericht erfolgreich aktualisiert!', 'success');
@@ -932,14 +985,42 @@ document.addEventListener('DOMContentLoaded', () => {
         if (spinner) spinner.classList.remove('d-none');
 
         try {
-            const response = await apiFetch('news', 'action=delete_report', {
-                method: 'POST',
-                body: JSON.stringify({ reportId: currentDeleteReportId })
-            });
+            const supa = getNewsSupabaseClient();
+            const targetReport = loadedPublishedReports.find(r => r.id === currentDeleteReportId);
 
-            if (!response.ok) {
-                const errData = await response.json().catch(() => ({}));
-                throw new Error(errData.error || `HTTP ${response.status}`);
+            if (supa) {
+                const { data: deletedRows, error } = await supa
+                    .from('news_reports')
+                    .delete()
+                    .eq('id', currentDeleteReportId)
+                    .select('id, image_paths');
+                if (error) throw new Error(error.message || 'Fehler beim Löschen in Supabase');
+                if (!Array.isArray(deletedRows) || deletedRows.length === 0) {
+                    throw new Error('Bericht konnte nicht gelöscht werden (ID nicht gefunden oder fehlende Berechtigung).');
+                }
+
+                const rawPaths = Array.isArray(deletedRows[0].image_paths) && deletedRows[0].image_paths.length > 0
+                    ? deletedRows[0].image_paths
+                    : (targetReport && Array.isArray(targetReport.imagePaths) ? targetReport.imagePaths : []);
+                const cleanPaths = rawPaths
+                    .map(normalizeNewsImagePath)
+                    .filter(p => p && !p.includes('/') && !p.includes('..') && !/^https?:\/\//i.test(p));
+                if (cleanPaths.length > 0) {
+                    const { error: storageErr } = await supa.storage.from('news-reports').remove(cleanPaths);
+                    if (storageErr) {
+                        console.warn('Zugehörige Bilder konnten nicht vollständig aus Storage entfernt werden:', storageErr);
+                    }
+                }
+            } else {
+                const response = await apiFetch('news', 'action=delete_report', {
+                    method: 'POST',
+                    body: JSON.stringify({ reportId: currentDeleteReportId })
+                });
+
+                if (!response.ok) {
+                    const errData = await response.json().catch(() => ({}));
+                    throw new Error(errData.error || `HTTP ${response.status}`);
+                }
             }
 
             showToast("Bericht erfolgreich von der Vereins-Website gelöscht!", "success");
@@ -1454,7 +1535,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return clean;
     }
 
-    // --- SOCIAL MEDIA & GITHUB VERBINDUNGSTEST ---
+    // --- SOCIAL MEDIA & SUPABASE WEBSEITEN-VERBINDUNGSTEST ---
     window.checkSocialMediaStatus = async function() {
         const btn = document.getElementById('news-check-social-btn');
         const infoDiv = document.getElementById('news-social-status-info');
@@ -1462,7 +1543,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (btn) btn.disabled = true;
         infoDiv.classList.remove('d-none');
-        infoDiv.innerHTML = '<div class="alert alert-info py-2 px-3 mb-0"><span class="spinner-border spinner-border-sm text-primary me-2"></span>Prüfe Verbindungen (Webseite/GitHub, Instagram &amp; Facebook)...</div>';
+        infoDiv.innerHTML = '<div class="alert alert-info py-2 px-3 mb-0"><span class="spinner-border spinner-border-sm text-primary me-2"></span>Prüfe Verbindungen (Webseite/Supabase, Instagram &amp; Facebook)...</div>';
 
         try {
             const res = await apiFetch('news', `action=test_social&_t=${Date.now()}`);
@@ -1482,34 +1563,32 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!data.success) throw new Error(data.error || "Unbekannter Fehler");
 
             const r = data.results || {};
+            const ws = r.website || null;
             const gh = r.github || null;
             const fbMissing = Array.isArray(r.missingFacebookScopes) ? r.missingFacebookScopes : [];
             const igMissing = Array.isArray(r.missingInstagramScopes) ? r.missingInstagramScopes : [];
 
             let html = '<div class="alert alert-secondary py-2 px-3 mb-0">';
 
-            // 1. Webseite / GitHub
-            if (gh) {
-                const ghReady = gh.connected && gh.berichteAccessible && gh.canPush !== false && !gh.error;
-                html += `<div><strong>Webseite (GitHub):</strong> `;
-                if (ghReady) {
+            // 1. Webseite / Supabase (oder Hinweis falls Worker noch nicht aktualisiert wurde)
+            if (ws) {
+                const wsReady = ws.connected && ws.tableAccessible && ws.storageAccessible && !ws.error;
+                html += `<div><strong>Webseite (Supabase):</strong> `;
+                if (wsReady) {
                     html += `<span class="text-success fw-bold">🟢 Verbunden</span>`;
                 } else {
                     html += `<span class="text-danger fw-bold">🔴 Problem erkannt</span>`;
                 }
-                html += ` <span class="text-muted">(${escapeHtml(gh.repo || '')} / ${escapeHtml(gh.branch || 'main')})</span>`;
-                if (gh.connected) {
-                    html += ` &middot; <span class="${gh.berichteAccessible ? 'text-success' : 'text-danger'}">berichte.json: ${gh.berichteAccessible ? 'OK' : 'nicht erreichbar'}</span>`;
-                    if (gh.canPush === false) {
-                        html += ` &middot; <span class="text-danger fw-bold">Keine Push-Rechte (Read-only!)</span>`;
-                    }
+                html += ` <span class="text-muted">(Tabelle <code>news_reports</code> &amp; Bucket <code>${escapeHtml(ws.bucket || 'news-reports')}</code>)</span>`;
+                html += ` &middot; <span class="${ws.tableAccessible ? 'text-success' : 'text-danger'}">Tabelle: ${ws.tableAccessible ? 'OK' : 'nicht erreichbar'}</span>`;
+                html += ` &middot; <span class="${ws.storageAccessible ? 'text-success' : 'text-danger'}">Storage: ${ws.storageAccessible ? 'OK' : 'nicht erreichbar'}</span>`;
+                if (ws.error) {
+                    html += `<div class="text-danger small mt-1"><i class="fas fa-exclamation-circle me-1"></i>${escapeHtml(ws.error)}</div>`;
                 }
-                if (gh.error) {
-                    html += `<div class="text-danger small mt-1"><i class="fas fa-exclamation-circle me-1"></i>${escapeHtml(gh.error)}</div>`;
-                }
-                if (gh.isFineGrained) {
-                    html += `<div class="text-muted small mt-1"><i class="fas fa-key me-1"></i>Fine-Grained Token erkannt — stelle sicher, dass für <code>${escapeHtml(gh.repo || '')}</code> unter <em>Repository permissions → Contents</em> «Read and write» aktiv ist.</div>`;
-                }
+                html += '</div><hr class="my-2">';
+            } else if (gh) {
+                html += `<div><strong>Webseite (Worker-Update ausstehend):</strong> <span class="text-warning fw-bold">🟡 Worker läuft noch im alten GitHub-Modus</span>`;
+                html += `<div class="text-muted small mt-1">Bitte deploye <code>WORKER/v1-vorstand.js</code> (Version <code>v18</code>), damit auch das Publizieren auf Supabase umgestellt ist.</div>`;
                 html += '</div><hr class="my-2">';
             }
 
