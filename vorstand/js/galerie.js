@@ -116,9 +116,14 @@ async function initGalerieManager() {
                                             Ordne erkannte Gesichter den Vereinsmitgliedern zu. Die Namens-Tags werden für die interne Suche synchronisiert.
                                         </div>
                                     </div>
-                                    <a href="https://immich-muhen.danfamily.uk/people" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm w-100 fw-bold">
-                                        👤 Personen verwalten ↗
-                                    </a>
+                                    <div class="d-flex flex-column gap-2">
+                                        <button type="button" class="btn btn-primary btn-sm w-100 fw-bold" id="btn-sync-person-avatars" onclick="syncImmichPersonAvatars()">
+                                            <i class="fas fa-user-circle me-1" id="icon-sync-person-avatars"></i> Gesichts-Avatare aktualisieren
+                                        </button>
+                                        <a href="https://immich-muhen.danfamily.uk/people" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-xs w-100" style="font-size: 0.75rem;">
+                                            👤 Personen in Immich verwalten ↗
+                                        </a>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -647,6 +652,43 @@ async function triggerImmichMlJobs() {
     }
 }
 window.triggerImmichMlJobs = triggerImmichMlJobs;
+
+async function syncImmichPersonAvatars() {
+    const btn = document.getElementById('btn-sync-person-avatars');
+    const icon = document.getElementById('icon-sync-person-avatars');
+    if (btn) btn.disabled = true;
+    if (icon) icon.classList.add('fa-spin');
+
+    try {
+        const headers = await getGalerieAuthHeaders(true);
+        const res = await fetch(`${SUPABASE_FUNCTIONS_URL}/immich-sync`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ action: 'sync_person_avatars' })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            throw new Error(data.error || 'Serverfehler beim Synchronisieren der Avatare');
+        }
+        const msg = `👤 ${data.uploadedCount} von ${data.totalNamed} Gesichts-Avataren für den Mitgliederbereich aktualisiert!`;
+        if (typeof showToast === 'function') {
+            showToast(msg, 'success');
+        } else if (window.UIConfirmKit) {
+            await window.UIConfirmKit.alert({ title: 'Avatare synchronisiert', message: msg, type: 'info' });
+        }
+    } catch (err) {
+        console.error('Fehler beim Synchronisieren der Gesichts-Avatare:', err);
+        if (typeof showToast === 'function') {
+            showToast(`Konnte Gesichts-Avatare nicht aktualisieren: ${err.message}`, 'error');
+        } else if (window.UIConfirmKit) {
+            await window.UIConfirmKit.alert({ title: 'Fehler', message: err.message, type: 'danger' });
+        }
+    } finally {
+        if (btn) btn.disabled = false;
+        if (icon) icon.classList.remove('fa-spin');
+    }
+}
+window.syncImmichPersonAvatars = syncImmichPersonAvatars;
 
 function renderCurateGrid() {
     const gridContainer = document.getElementById('curate-grid-container');

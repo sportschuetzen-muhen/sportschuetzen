@@ -143,6 +143,78 @@ function generateBaseTags(albumName: string): string[] {
   return tags;
 }
 
+async function syncPersonAvatars(supabase: any, filterNames?: Set<string>) {
+  const peopleRes = await fetch(`${IMMICH_API_URL}/api/people?withHidden=false`, {
+    headers: { "x-api-key": IMMICH_API_KEY }
+  });
+  if (!peopleRes.ok) {
+    throw new Error(`Immich People API Fehler: HTTP ${peopleRes.status}`);
+  }
+  const rawData = await peopleRes.json();
+  const rawPeople = Array.isArray(rawData) ? rawData : (Array.isArray(rawData?.people) ? rawData.people : []);
+
+  const namedPeople = rawPeople.filter((p: any) => {
+    const cleanName = String(p?.name || "").trim();
+    if (!cleanName || !isUuid(p?.id)) return false;
+    if (filterNames && filterNames.size > 0) {
+      return filterNames.has(cleanName.toLowerCase());
+    }
+    return true;
+  });
+
+  const syncedRows: any[] = [];
+  let uploadedCount = 0;
+  const batchSize = 8;
+
+  for (let i = 0; i < namedPeople.length; i += batchSize) {
+    const batch = namedPeople.slice(i, i + batchSize);
+    await Promise.all(batch.map(async (p: any) => {
+      const cleanName = String(p.name).trim();
+      let avatarPath: string | null = null;
+      try {
+        const thumbRes = await fetch(`${IMMICH_API_URL}/api/people/${p.id}/thumbnail`, {
+          headers: { "x-api-key": IMMICH_API_KEY }
+        });
+        if (thumbRes.ok) {
+          const contentType = thumbRes.headers.get("content-type") || "image/jpeg";
+          const ext = contentType.includes("webp") ? "webp" : (contentType.includes("png") ? "png" : "jpg");
+          const path = `${p.id}.${ext}`;
+          const buf = new Uint8Array(await thumbRes.arrayBuffer());
+          if (buf.byteLength > 0 && buf.byteLength <= 524288) {
+            const { error: upErr } = await supabase.storage
+              .from("gallery-person-avatars")
+              .upload(path, buf, { contentType, upsert: true });
+            if (!upErr) {
+              avatarPath = path;
+              uploadedCount++;
+            } else {
+              console.warn(`[immich-sync] Avatar-Upload fehlgeschlagen für ${cleanName}:`, upErr.message);
+            }
+          }
+        }
+      } catch (e) {
+        console.warn(`[immich-sync] Konnte Gesichts-Thumbnail für ${cleanName} nicht laden:`, e);
+      }
+
+      syncedRows.push({
+        immich_person_id: p.id,
+        name: cleanName,
+        avatar_path: avatarPath,
+        updated_at: new Date().toISOString()
+      });
+    }));
+  }
+
+  if (syncedRows.length > 0) {
+    const { error: upsertErr } = await supabase
+      .from("gallery_persons")
+      .upsert(syncedRows, { onConflict: "immich_person_id" });
+    if (upsertErr) throw upsertErr;
+  }
+
+  return { totalNamed: namedPeople.length, uploadedCount };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -495,6 +567,29 @@ Deno.serve(async (req: Request) => {
             headers: { ...corsHeaders, "Content-Type": "application/json" }
           });
         } catch (err: any) {
+          return new Response(JSON.stringify({ success: false, error: err.message }), {
+            status: 500,
+            headers: { ...corsHeaders, "Content-Type": "application/json" }
+          });
+        }
+      }
+
+      // -------------------------------------------------------
+      // A0.2 GESICHTS-AVATARE AUS IMMICH IN PRIVATEN STORAGE SYNCHRONISIEREN (STUFE 2)
+      // -------------------------------------------------------
+      if (postAction === "sync_person_avatars") {
+        try {
+          const result = await syncPersonAvatars(supabase);
+          return new Response(JSON.stringify({
+            success: true,
+            totalNamed: result.totalNamed,
+            uploadedCount: result.uploadedCount,
+            message: `${result.uploadedCount} von ${result.totalNamed} Gesichts-Avataren synchronisiert`
+          }), {
+            headers: { ...corsHeaders, "Content-Type": "application/json" }
+          });
+        } catch (err: any) {
+          console.error("Fehler beim Synchronisieren der Gesichts-Avatare:", err);
           return new Response(JSON.stringify({ success: false, error: err.message }), {
             status: 500,
             headers: { ...corsHeaders, "Content-Type": "application/json" }
@@ -884,6 +979,24 @@ Deno.serve(async (req: Request) => {
             .insert(chunk);
           if (insertErr) throw insertErr;
         }
+      }
+
+      // d) Best-effort Sync der Gesichts-Avatare für die in diesem Album erkannten Personen
+      try {
+        const albumPersonNames = new Set<string>();
+        formattedPhotos.forEach((p: any) => {
+          if (Array.isArray(p.detected_persons)) {
+            p.detected_persons.forEach((n: string) => {
+              const clean = String(n || "").trim().toLowerCase();
+              if (clean) albumPersonNames.add(clean);
+            });
+          }
+        });
+        if (albumPersonNames.size > 0) {
+          await syncPersonAvatars(supabase, albumPersonNames);
+        }
+      } catch (avatarErr) {
+        console.warn("[immich-sync] Avatar-Abgleich übersprungen:", avatarErr);
       }
 
       return new Response(JSON.stringify({

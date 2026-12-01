@@ -95,6 +95,135 @@
                 border-bottom: 1px solid #e2e8f0;
             }
         }
+        .person-avatar-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+            gap: 0.65rem;
+        }
+        .person-avatar-btn {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 0.4rem;
+            padding: 0.65rem 0.45rem;
+            border-radius: 14px;
+            border: 1.5px solid rgba(15, 60, 92, 0.12);
+            background: #fff;
+            color: var(--primary-color);
+            cursor: pointer;
+            text-align: center;
+            transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+        }
+        .person-avatar-btn:hover {
+            transform: translateY(-2px);
+            border-color: var(--primary-color);
+            box-shadow: 0 6px 16px rgba(15, 60, 92, 0.1);
+        }
+        .person-avatar-btn[aria-pressed="true"] {
+            background: rgba(15, 60, 92, 0.08);
+            border-color: var(--primary-color);
+            box-shadow: 0 0 0 2px rgba(15, 60, 92, 0.22);
+        }
+        .person-avatar-btn:focus-visible {
+            outline: 3px solid var(--accent-color);
+            outline-offset: 2px;
+        }
+        .person-avatar-circle {
+            position: relative;
+            width: 56px;
+            height: 56px;
+            border-radius: 50%;
+            overflow: hidden;
+            background: linear-gradient(135deg, #0f3c5c 0%, #1d4ed8 100%);
+            color: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 1rem;
+            letter-spacing: 0.5px;
+            flex-shrink: 0;
+            box-shadow: 0 2px 8px rgba(15, 60, 92, 0.18);
+        }
+        .person-avatar-circle img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+        .person-avatar-name {
+            font-size: 0.78rem;
+            font-weight: 700;
+            line-height: 1.2;
+            word-break: break-word;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+        .person-avatar-count {
+            font-size: 0.7rem;
+            font-weight: 700;
+            padding: 1px 7px;
+            border-radius: 10px;
+            background: rgba(15, 60, 92, 0.08);
+            color: var(--primary-color);
+        }
+        .intern-inline-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+            gap: 1rem;
+        }
+        .intern-photo-card {
+            display: flex;
+            flex-direction: column;
+            background: #fff;
+            border: 1px solid rgba(15, 60, 92, 0.12);
+            border-radius: 12px;
+            overflow: hidden;
+            cursor: pointer;
+            padding: 0;
+            text-align: left;
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+        .intern-photo-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(15, 60, 92, 0.12);
+        }
+        .intern-photo-card:focus-visible {
+            outline: 3px solid var(--accent-color);
+            outline-offset: 2px;
+        }
+        .intern-photo-thumb {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 4 / 3;
+            background: #0f3c5c;
+            overflow: hidden;
+        }
+        .intern-photo-thumb img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+        #intern-photo-lightbox {
+            border: none;
+            border-radius: 16px;
+            padding: 0;
+            max-width: min(960px, 95vw);
+            width: 95vw;
+            max-height: 92vh;
+            background: #0f172a;
+            color: #f8fafc;
+            overflow: hidden;
+            margin: auto;
+            box-shadow: 0 25px 60px rgba(0, 0, 0, 0.55);
+        }
+        #intern-photo-lightbox::backdrop {
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(4px);
+        }
     </style>
 </head>
 <body>
@@ -363,9 +492,9 @@
                                 </p>
                             </div>
                             <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-                                <a id="member-my-photos-btn" href="verein.html#galerie" class="btn btn-primary" style="display: none; font-size: 0.82rem; padding: 0.45rem 0.95rem; border-radius: 20px; text-decoration: none;">
+                                <button type="button" id="member-my-photos-btn" class="btn btn-primary" style="display: none; font-size: 0.82rem; padding: 0.45rem 0.95rem; border-radius: 20px;">
                                     ✨ Fotos von mir
-                                </a>
+                                </button>
                                 <span id="member-persons-count" role="status" aria-live="polite" class="badge" style="background: rgba(15, 60, 92, 0.08); color: var(--primary-color); font-size: 0.8rem; font-weight: 700; padding: 4px 10px; border-radius: 12px;">Lade Personen...</span>
                             </div>
                         </div>
@@ -375,15 +504,55 @@
                             <input type="search" id="member-person-search" placeholder="Name eingeben (z. B. Hunziker)..." autocomplete="off" style="width: 100%; padding: 0.5rem 0.85rem; border-radius: 10px; border: 1px solid var(--glass-border); font-size: 0.88rem; background: white;">
                         </div>
 
-                        <div id="member-persons-chips" style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;">
-                            <span style="font-size: 0.85rem; color: var(--text-muted);">Lade erkannte Personen...</span>
+                        <div id="member-persons-chips" class="person-avatar-grid">
+                            <span style="font-size: 0.85rem; color: var(--text-muted); grid-column: 1 / -1;">Lade erkannte Personen...</span>
                         </div>
-                        <div id="member-persons-more-wrap" style="margin-top: 0.75rem; display: none;">
-                            <button type="button" id="member-persons-more-btn" class="btn btn-outline" style="font-size: 0.8rem; padding: 0.35rem 0.85rem; border-radius: 16px;">
+                        <div id="member-persons-more-wrap" style="margin-top: 0.85rem; display: none;">
+                            <button type="button" id="member-persons-more-btn" class="btn btn-outline" style="font-size: 0.8rem; padding: 0.4rem 0.95rem; border-radius: 16px;">
                                 Alle Personen anzeigen
                             </button>
                         </div>
                     </div>
+
+                    <!-- INLINE FOTO-ANSICHT FÜR AUSGEWÄHLTE PERSON ODER ALBUM (BLEIBT IN INTERN.HTML) -->
+                    <div class="glass-card" id="member-inline-gallery" style="display: none; padding: 1.5rem; margin-bottom: 2rem; border-radius: 14px; border: 2px solid rgba(15, 60, 92, 0.18); background: rgba(255, 255, 255, 0.96);">
+                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; padding-bottom: 0.85rem; border-bottom: 1px solid rgba(15, 60, 92, 0.1);">
+                            <div style="display: flex; align-items: center; gap: 0.75rem;">
+                                <div id="inline-gallery-avatar" class="person-avatar-circle" style="width: 44px; height: 44px; font-size: 0.9rem;">👤</div>
+                                <div>
+                                    <h4 id="inline-gallery-title" style="margin: 0; font-size: 1.15rem; color: var(--primary-color);">Ausgewählte Fotos</h4>
+                                    <div id="inline-gallery-subtitle" style="font-size: 0.82rem; color: var(--text-muted);"></div>
+                                </div>
+                            </div>
+                            <button type="button" id="inline-gallery-close-btn" class="btn btn-outline" style="font-size: 0.82rem; padding: 0.4rem 0.9rem; border-radius: 18px;">
+                                ✕ Auswahl schliessen
+                            </button>
+                        </div>
+                        <div id="inline-gallery-album-pills" style="display: none; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1rem;"></div>
+                        <div id="inline-gallery-grid" class="intern-inline-grid"></div>
+                    </div>
+
+                    <!-- NATIVE LIGHTBOX FÜR INTERNE FOTOS -->
+                    <dialog id="intern-photo-lightbox" closedby="any" aria-labelledby="intern-lb-title">
+                        <div style="display: flex; flex-direction: column; max-height: 92vh;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1rem; background: rgba(15, 23, 42, 0.95); border-bottom: 1px solid rgba(255,255,255,0.1); gap: 0.75rem;">
+                                <div style="min-width: 0;">
+                                    <h4 id="intern-lb-title" style="margin: 0; font-size: 1rem; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Foto</h4>
+                                    <div id="intern-lb-meta" style="font-size: 0.78rem; color: #cbd5e1;"></div>
+                                </div>
+                                <div style="display: flex; align-items: center; gap: 0.4rem; flex-shrink: 0;">
+                                    <button type="button" id="intern-lb-prev" aria-label="Vorheriges Foto" style="min-width: 36px; min-height: 36px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.08); color: #fff; cursor: pointer; font-size: 1rem;">‹</button>
+                                    <button type="button" id="intern-lb-next" aria-label="Nächstes Foto" style="min-width: 36px; min-height: 36px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.08); color: #fff; cursor: pointer; font-size: 1rem;">›</button>
+                                    <button type="button" id="intern-lb-close" aria-label="Vorschau schliessen" style="min-width: 36px; min-height: 36px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); background: rgba(239,68,68,0.85); color: #fff; cursor: pointer; font-size: 1.05rem; font-weight: 700;">✕</button>
+                                </div>
+                            </div>
+                            <div style="position: relative; background: #020617; display: flex; align-items: center; justify-content: center; flex: 1; min-height: 260px; max-height: 68vh; overflow: hidden;">
+                                <img id="intern-lb-img" src="" alt="" style="max-width: 100%; max-height: 68vh; object-fit: contain; display: block;">
+                                <video id="intern-lb-video" controls playsinline style="max-width: 100%; max-height: 68vh; display: none;"></video>
+                            </div>
+                            <div id="intern-lb-persons" style="padding: 0.75rem 1rem; background: #0f172a; border-top: 1px solid rgba(255,255,255,0.08); display: none;"></div>
+                        </div>
+                    </dialog>
 
                     <!-- DYNAMISCH PUBLIZIERTE ALBEN AUS SUPABASE -->
                     <div style="margin-top: 1.5rem;">
@@ -1421,9 +1590,275 @@
                 });
             }
 
-            // Personen-Filter im Fotoarchiv (Gesichtserkennung – Stufe 1, nur intern)
+            // Personen-Filter, Gesichts-Avatare (Stufe 2) & Inline-Galerie direkt in intern.html
+            let memberAllPhotos = [];
             let memberPersonsList = [];
+            let memberAvatarUrlMap = {};
             let showAllMemberPersons = false;
+            let activeInternFilter = null; // { type: 'person'|'album', value: string, subAlbum: 'all'|string }
+            let internInlinePhotos = [];
+            let internLightboxIndex = -1;
+
+            function getInitials(name) {
+                const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+                if (parts.length === 0) return '👤';
+                if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+                return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+            }
+
+            function renderAvatarHtml(name, sizePx) {
+                const key = String(name || '').trim().toLowerCase();
+                const url = memberAvatarUrlMap[key] || '';
+                const initials = escapeHtmlSafe(getInitials(name));
+                if (url) {
+                    return `<img src="${escapeHtmlSafe(url)}" alt="" loading="lazy" decoding="async" onerror="this.remove();">`;
+                }
+                return `<span aria-hidden="true">${initials}</span>`;
+            }
+
+            window.selectInternPerson = function(personName) {
+                if (activeInternFilter && activeInternFilter.type === 'person' && activeInternFilter.value === personName) {
+                    closeInternInlineGallery();
+                    return;
+                }
+                activeInternFilter = { type: 'person', value: personName, subAlbum: 'all' };
+                renderMemberPersons();
+                renderInternInlineGallery(true);
+            };
+
+            window.selectInternAlbum = function(albumTitle) {
+                activeInternFilter = { type: 'album', value: albumTitle, subAlbum: 'all' };
+                renderMemberPersons();
+                renderInternInlineGallery(true);
+            };
+
+            window.setInternInlineSubAlbum = function(subAlbum) {
+                if (!activeInternFilter) return;
+                activeInternFilter.subAlbum = subAlbum;
+                renderInternInlineGallery(false);
+            };
+
+            function closeInternInlineGallery() {
+                activeInternFilter = null;
+                const panel = document.getElementById('member-inline-gallery');
+                if (panel) panel.style.display = 'none';
+                renderMemberPersons();
+            }
+
+            function renderInternInlineGallery(scrollIntoView) {
+                const panel = document.getElementById('member-inline-gallery');
+                const grid = document.getElementById('inline-gallery-grid');
+                const titleEl = document.getElementById('inline-gallery-title');
+                const subEl = document.getElementById('inline-gallery-subtitle');
+                const avatarEl = document.getElementById('inline-gallery-avatar');
+                const pillsEl = document.getElementById('inline-gallery-album-pills');
+                if (!panel || !grid || !activeInternFilter) return;
+
+                let basePhotos = [];
+                if (activeInternFilter.type === 'person') {
+                    const target = activeInternFilter.value.toLowerCase();
+                    basePhotos = memberAllPhotos.filter(p =>
+                        Array.isArray(p.detected_persons) &&
+                        p.detected_persons.some(n => String(n || '').trim().toLowerCase() === target)
+                    );
+                } else {
+                    basePhotos = memberAllPhotos.filter(p => p.album === activeInternFilter.value);
+                }
+
+                // Optionale Album-Subfilter nur bei Personen-Ansicht mit >= 2 Alben
+                const albumCounts = {};
+                basePhotos.forEach(p => {
+                    const a = p.album || 'Vereinsarchiv';
+                    albumCounts[a] = (albumCounts[a] || 0) + 1;
+                });
+                const albumNames = Object.keys(albumCounts);
+
+                if (pillsEl) {
+                    if (activeInternFilter.type === 'person' && albumNames.length >= 2) {
+                        const cur = activeInternFilter.subAlbum || 'all';
+                        pillsEl.style.display = 'flex';
+                        pillsEl.innerHTML = [
+                            `<button type="button" class="doc-decade-btn ${cur === 'all' ? 'active' : ''}" onclick="window.setInternInlineSubAlbum('all')">Alle Alben (${basePhotos.length})</button>`,
+                            ...albumNames.map(a => {
+                                const safeAttr = escapeHtmlSafe(a).replace(/'/g, '&#39;');
+                                return `<button type="button" class="doc-decade-btn ${cur === a ? 'active' : ''}" onclick="window.setInternInlineSubAlbum('${safeAttr}')">📁 ${escapeHtmlSafe(a)} (${albumCounts[a]})</button>`;
+                            })
+                        ].join('');
+                    } else {
+                        pillsEl.style.display = 'none';
+                        pillsEl.innerHTML = '';
+                    }
+                }
+
+                internInlinePhotos = (activeInternFilter.subAlbum && activeInternFilter.subAlbum !== 'all')
+                    ? basePhotos.filter(p => (p.album || 'Vereinsarchiv') === activeInternFilter.subAlbum)
+                    : basePhotos;
+
+                if (avatarEl) {
+                    avatarEl.innerHTML = activeInternFilter.type === 'person'
+                        ? renderAvatarHtml(activeInternFilter.value, 44)
+                        : '<span aria-hidden="true">📁</span>';
+                }
+                if (titleEl) {
+                    titleEl.textContent = activeInternFilter.value;
+                }
+                if (subEl) {
+                    const lbl = internInlinePhotos.length === 1 ? '1 Foto/Medium' : `${internInlinePhotos.length} Fotos/Medien`;
+                    subEl.textContent = activeInternFilter.type === 'person'
+                        ? `${lbl} erkannt im internen Vereinsarchiv · Tippe auf ein Bild für Vollbild`
+                        : `${lbl} in diesem Album · Tippe auf ein Bild für Vollbild`;
+                }
+
+                if (internInlinePhotos.length === 0) {
+                    grid.innerHTML = '<p style="grid-column: 1 / -1; text-align: center; color: var(--text-muted); padding: 1.5rem;">Keine Fotos für diese Auswahl gefunden.</p>';
+                } else {
+                    grid.innerHTML = internInlinePhotos.map((p, idx) => {
+                        const thumb = escapeHtmlSafe(p.thumbnail_url || p.image_url || '');
+                        const safeTitle = escapeHtmlSafe(p.title || p.album || 'Foto');
+                        const safeAlbum = escapeHtmlSafe(p.album || '');
+                        const safeDate = escapeHtmlSafe(p.date || '');
+                        const isVideo = p.media_type === 'video' || Boolean(p.video_url);
+                        return `
+                            <button type="button" class="intern-photo-card" onclick="window.openInternLightbox(${idx})">
+                                <div class="intern-photo-thumb">
+                                    ${isVideo ? '<span style="position:absolute; top:8px; right:8px; background:rgba(0,0,0,0.75); color:#fff; padding:2px 8px; border-radius:6px; font-size:0.72rem; font-weight:700; z-index:2;">▶ Video</span>' : ''}
+                                    <img src="${thumb}" alt="${safeTitle}" loading="lazy" decoding="async">
+                                </div>
+                                <div style="padding: 0.65rem 0.75rem;">
+                                    <div style="display:flex; justify-content:space-between; align-items:center; gap:0.4rem; margin-bottom:0.25rem; font-size:0.72rem; color:var(--text-muted);">
+                                        <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">📁 ${safeAlbum}</span>
+                                        <span style="flex-shrink:0; font-weight:600;">${safeDate}</span>
+                                    </div>
+                                    <div style="font-size:0.84rem; font-weight:700; color:var(--primary-color); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${safeTitle}">${safeTitle}</div>
+                                </div>
+                            </button>
+                        `;
+                    }).join('');
+                }
+
+                panel.style.display = 'block';
+                if (scrollIntoView) {
+                    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+            }
+
+            // Native <dialog> Lightbox in intern.html
+            function resetInternLightboxVideo() {
+                const v = document.getElementById('intern-lb-video');
+                if (v) {
+                    v.pause();
+                    v.src = '';
+                }
+            }
+
+            window.openInternLightbox = function(idx) {
+                const dialog = document.getElementById('intern-photo-lightbox');
+                const img = document.getElementById('intern-lb-img');
+                const video = document.getElementById('intern-lb-video');
+                const titleEl = document.getElementById('intern-lb-title');
+                const metaEl = document.getElementById('intern-lb-meta');
+                const personsEl = document.getElementById('intern-lb-persons');
+                const item = internInlinePhotos[idx];
+                if (!dialog || !item) return;
+
+                internLightboxIndex = idx;
+                const isVideo = item.media_type === 'video' || Boolean(item.video_url);
+
+                if (isVideo) {
+                    if (img) img.style.display = 'none';
+                    if (video) {
+                        video.style.display = 'block';
+                        video.src = item.video_url;
+                        video.poster = item.image_url || item.thumbnail_url || '';
+                        video.load();
+                    }
+                } else {
+                    resetInternLightboxVideo();
+                    if (video) video.style.display = 'none';
+                    if (img) {
+                        img.style.display = 'block';
+                        img.src = item.image_url || item.thumbnail_url || '';
+                        img.alt = item.title || item.album || 'Vereinsfoto';
+                    }
+                }
+
+                if (titleEl) titleEl.textContent = item.title || item.album || 'Vereinsfoto';
+                if (metaEl) {
+                    metaEl.textContent = `📁 ${item.album || 'Vereinsarchiv'}${item.date ? ' · ' + item.date : ''} · ${idx + 1} / ${internInlinePhotos.length}`;
+                }
+
+                if (personsEl) {
+                    const ppl = Array.isArray(item.detected_persons) ? item.detected_persons : [];
+                    if (ppl.length > 0) {
+                        personsEl.style.display = 'block';
+                        personsEl.innerHTML = `
+                            <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">
+                                <span style="font-size:0.78rem; color:#94a3b8; font-weight:600;">Erkannte Personen:</span>
+                                ${ppl.map(name => {
+                                    const safeAttr = escapeHtmlSafe(name).replace(/'/g, '&#39;');
+                                    return `<button type="button" onclick="document.getElementById('intern-photo-lightbox')?.close(); window.selectInternPerson('${safeAttr}');" style="min-height:28px; padding:3px 10px; border-radius:16px; border:1px solid rgba(255,255,255,0.22); background:rgba(255,255,255,0.1); color:#fff; font-size:0.78rem; font-weight:600; cursor:pointer;">👤 ${escapeHtmlSafe(name)}</button>`;
+                                }).join('')}
+                            </div>
+                        `;
+                    } else {
+                        personsEl.style.display = 'none';
+                        personsEl.innerHTML = '';
+                    }
+                }
+
+                if (!dialog.open) {
+                    dialog.showModal();
+                }
+            };
+
+            (function initInternLightboxControls() {
+                const dialog = document.getElementById('intern-photo-lightbox');
+                const prevBtn = document.getElementById('intern-lb-prev');
+                const nextBtn = document.getElementById('intern-lb-next');
+                const closeBtn = document.getElementById('intern-lb-close');
+                const inlineCloseBtn = document.getElementById('inline-gallery-close-btn');
+                if (inlineCloseBtn) inlineCloseBtn.addEventListener('click', closeInternInlineGallery);
+                if (!dialog) return;
+
+                const step = (delta) => {
+                    if (internInlinePhotos.length <= 1) return;
+                    const nextIdx = (internLightboxIndex + delta + internInlinePhotos.length) % internInlinePhotos.length;
+                    window.openInternLightbox(nextIdx);
+                };
+
+                if (prevBtn) prevBtn.addEventListener('click', () => step(-1));
+                if (nextBtn) nextBtn.addEventListener('click', () => step(1));
+                if (closeBtn) closeBtn.addEventListener('click', () => dialog.close());
+                dialog.addEventListener('close', resetInternLightboxVideo);
+
+                // Safari Fallback für closedby="any" (light-dismiss-a-dialog)
+                if (!('closedBy' in HTMLDialogElement.prototype)) {
+                    dialog.addEventListener('click', (event) => {
+                        if (event.target !== dialog) return;
+                        const rect = dialog.getBoundingClientRect();
+                        const inside = rect.top <= event.clientY && event.clientY <= rect.top + rect.height &&
+                                       rect.left <= event.clientX && event.clientX <= rect.left + rect.width;
+                        if (!inside) dialog.close();
+                    });
+                }
+
+                document.addEventListener('keydown', (e) => {
+                    if (!dialog.open) return;
+                    if (e.key === 'ArrowRight') step(1);
+                    else if (e.key === 'ArrowLeft') step(-1);
+                });
+
+                let touchX = 0;
+                dialog.addEventListener('touchstart', (e) => {
+                    if (e.touches && e.touches.length === 1) touchX = e.touches[0].clientX;
+                }, { passive: true });
+                dialog.addEventListener('touchend', (e) => {
+                    if (e.changedTouches && e.changedTouches.length === 1) {
+                        const dx = e.changedTouches[0].clientX - touchX;
+                        if (Math.abs(dx) > 50) step(dx < 0 ? 1 : -1);
+                    }
+                }, { passive: true });
+            })();
 
             function renderMemberPersons() {
                 const chipsEl = document.getElementById('member-persons-chips');
@@ -1455,8 +1890,8 @@
                         ? memberPersonsList.find(p => p.name.toLowerCase() === fullName.toLowerCase())
                         : null;
                     if (myEntry) {
-                        myBtn.href = `verein.html?person=${encodeURIComponent(myEntry.name)}#galerie`;
                         myBtn.textContent = `✨ Fotos von mir (${myEntry.count})`;
+                        myBtn.onclick = () => window.selectInternPerson(myEntry.name);
                         myBtn.style.display = 'inline-flex';
                     } else {
                         myBtn.style.display = 'none';
@@ -1464,25 +1899,29 @@
                 }
 
                 if (filtered.length === 0) {
-                    chipsEl.innerHTML = `<span style="font-size: 0.85rem; color: var(--text-muted);">${query ? 'Keine Person für diese Suche gefunden.' : 'Noch keine Personen zugeordnet.'}</span>`;
+                    chipsEl.innerHTML = `<span style="font-size: 0.85rem; color: var(--text-muted); grid-column: 1 / -1;">${query ? 'Keine Person für diese Suche gefunden.' : 'Noch keine Personen zugeordnet.'}</span>`;
                     if (moreWrap) moreWrap.style.display = 'none';
                     return;
                 }
 
-                const limit = (query || showAllMemberPersons) ? filtered.length : 20;
+                const limit = (query || showAllMemberPersons) ? filtered.length : 18;
                 const visible = filtered.slice(0, limit);
+                const activeName = (activeInternFilter && activeInternFilter.type === 'person') ? activeInternFilter.value : null;
 
-                chipsEl.innerHTML = visible.map(p => `
-                    <a href="verein.html?person=${encodeURIComponent(p.name)}#galerie"
-                       style="display: inline-flex; align-items: center; gap: 0.4rem; min-height: 34px; padding: 0.35rem 0.85rem; border-radius: 20px; background: rgba(15, 60, 92, 0.07); color: var(--primary-color); border: 1px solid rgba(15, 60, 92, 0.16); font-size: 0.84rem; font-weight: 600; text-decoration: none; transition: background 0.15s ease;">
-                        <span aria-hidden="true">👤</span>
-                        <span>${escapeHtmlSafe(p.name)}</span>
-                        <span style="background: rgba(15, 60, 92, 0.12); color: var(--primary-color); font-size: 0.72rem; font-weight: 700; padding: 1px 7px; border-radius: 10px;">${p.count}</span>
-                    </a>
-                `).join('');
+                chipsEl.innerHTML = visible.map(p => {
+                    const isPressed = activeName === p.name ? 'true' : 'false';
+                    const safeAttr = escapeHtmlSafe(p.name).replace(/'/g, '&#39;');
+                    return `
+                        <button type="button" class="person-avatar-btn" aria-pressed="${isPressed}" onclick="window.selectInternPerson('${safeAttr}')">
+                            <span class="person-avatar-circle">${renderAvatarHtml(p.name, 56)}</span>
+                            <span class="person-avatar-name">${escapeHtmlSafe(p.name)}</span>
+                            <span class="person-avatar-count">${p.count} Fotos</span>
+                        </button>
+                    `;
+                }).join('');
 
                 if (moreWrap && moreBtn) {
-                    if (!query && filtered.length > 20) {
+                    if (!query && filtered.length > 18) {
                         moreWrap.style.display = 'block';
                         moreBtn.textContent = showAllMemberPersons
                             ? 'Weniger Personen anzeigen'
@@ -1505,7 +1944,7 @@
                 });
             }
 
-            // Publizierte Alben aus Supabase laden & darstellen
+            // Publizierte Alben, Fotos & Gesichts-Avatare aus Supabase laden & darstellen
             window.loadMemberAlbums = async function loadMemberAlbums() {
                 const grid = document.getElementById('immich-published-albums-grid');
                 const countBadge = document.getElementById('member-albums-count');
@@ -1520,15 +1959,20 @@
                 const timeoutId = controller ? setTimeout(() => controller.abort(), 10000) : null;
 
                 try {
-                    const SUPABASE_REST_URL = 'https://supabase-muhen.danfamily.uk/rest/v1';
+                    const SUPABASE_BASE_URL = 'https://supabase-muhen.danfamily.uk';
+                    const SUPABASE_REST_URL = `${SUPABASE_BASE_URL}/rest/v1`;
                     const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg5ODI0MTM4LCJleHAiOjE5NDc1MDQxMzh9.N6UO60NvNYVRcYc4gcDzwNGp676PNM5SkqGcbayzY3M';
 
-                    const [albumsRes, photosRes] = await Promise.all([
+                    const [albumsRes, photosRes, personsRes] = await Promise.all([
                         fetch(`${SUPABASE_REST_URL}/gallery_albums?select=*&order=created_at.desc`, {
                             signal: controller ? controller.signal : undefined,
                             headers: { 'apikey': SUPABASE_ANON_KEY, 'Authorization': authHeader }
                         }),
-                        fetch(`${SUPABASE_REST_URL}/gallery_photos?select=album,thumbnail_url,image_url,detected_persons&order=created_at.desc&limit=2000`, {
+                        fetch(`${SUPABASE_REST_URL}/gallery_photos?select=id,album,title,date,description,media_type,thumbnail_url,image_url,video_url,detected_persons&order=created_at.desc&limit=2000`, {
+                            signal: controller ? controller.signal : undefined,
+                            headers: { 'apikey': SUPABASE_ANON_KEY, 'Authorization': authHeader }
+                        }),
+                        fetch(`${SUPABASE_REST_URL}/gallery_persons?select=immich_person_id,name,avatar_path`, {
                             signal: controller ? controller.signal : undefined,
                             headers: { 'apikey': SUPABASE_ANON_KEY, 'Authorization': authHeader }
                         })
@@ -1537,10 +1981,56 @@
                     if (!albumsRes.ok) throw new Error('Alben konnten nicht geladen werden');
                     const albums = await albumsRes.json();
                     const photos = photosRes.ok ? await photosRes.json() : [];
+                    const personRows = personsRes.ok ? await personsRes.json() : [];
+
+                    memberAllPhotos = Array.isArray(photos) ? photos : [];
+
+                    // Batch Signed-URLs für Gesichts-Avatare (privater Bucket gallery-person-avatars)
+                    memberAvatarUrlMap = {};
+                    const pathsToSign = [];
+                    const pathToName = {};
+                    (Array.isArray(personRows) ? personRows : []).forEach(row => {
+                        if (row.avatar_path && row.name) {
+                            pathsToSign.push(row.avatar_path);
+                            pathToName[row.avatar_path] = String(row.name).trim().toLowerCase();
+                        }
+                    });
+
+                    if (pathsToSign.length > 0) {
+                        try {
+                            const signRes = await fetch(`${SUPABASE_BASE_URL}/storage/v1/object/sign/gallery-person-avatars`, {
+                                method: 'POST',
+                                headers: {
+                                    'apikey': SUPABASE_ANON_KEY,
+                                    'Authorization': authHeader,
+                                    'Content-Type': 'application/json'
+                                },
+                                body: JSON.stringify({ paths: pathsToSign, expiresIn: 900 })
+                            });
+                            if (signRes.ok) {
+                                const signedList = await signRes.json();
+                                if (Array.isArray(signedList)) {
+                                    signedList.forEach(entry => {
+                                        if (entry && entry.path && entry.signedURL) {
+                                            const nameKey = pathToName[entry.path];
+                                            if (nameKey) {
+                                                const fullSigned = entry.signedURL.startsWith('http')
+                                                    ? entry.signedURL
+                                                    : `${SUPABASE_BASE_URL}/storage/v1${entry.signedURL}`;
+                                                memberAvatarUrlMap[nameKey] = fullSigned;
+                                            }
+                                        }
+                                    });
+                                }
+                            }
+                        } catch (signErr) {
+                            console.warn('Gesichts-Avatare konnten nicht signiert werden (Initialen-Fallback aktiv):', signErr);
+                        }
+                    }
 
                     const coverMap = {};
                     const personCountMap = {};
-                    photos.forEach(p => {
+                    memberAllPhotos.forEach(p => {
                         if (p.album && !coverMap[p.album]) {
                             coverMap[p.album] = p.thumbnail_url || p.image_url;
                         }
@@ -1606,9 +2096,9 @@
                                     <h4 style="margin: 0 0 0.4rem 0; font-size: 1rem; color: var(--primary-color);">${title}</h4>
                                     <p style="font-size: 0.82rem; color: var(--text-muted); margin: 0 0 1rem 0;">Aus unserem privaten Fotoarchiv.</p>
                                 </div>
-                                <a href="verein.html?album_name=${encodeURIComponent(alb.album_name || '')}#galerie" class="btn btn-outline" style="font-size: 0.82rem; width: 100%; padding: 0.45rem; text-align: center; border-radius: 20px;">
-                                    In Galerie öffnen
-                                </a>
+                                <button type="button" onclick="window.selectInternAlbum('${escapeHtmlSafe(alb.website_title || alb.album_name || '').replace(/'/g, '&#39;')}')" class="btn btn-outline" style="font-size: 0.82rem; width: 100%; padding: 0.45rem; text-align: center; border-radius: 20px;">
+                                    Album hier öffnen
+                                </button>
                             </div>
                         `;
                     }).join('');
