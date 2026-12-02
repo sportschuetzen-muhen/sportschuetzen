@@ -724,6 +724,14 @@
             let clubDocuments = [];
             let activeFolder = 'all';
             let activeDecade = 'all';
+            let memberSearchMap = null;
+            let memberSearchQuery = '';
+            let memberSearchSeq = 0;
+            let memberSearchTimer = null;
+            let boardSearchMap = null;
+            let boardSearchQuery = '';
+            let boardSearchSeq = 0;
+            let boardSearchTimer = null;
 
             // Status-Aktualisierung über AuthSession (strikt nur mit verifiziertem GoTrue-JWT)
             if (window.AuthSession) {
@@ -1257,7 +1265,8 @@
                     const SUPABASE_REST_URL = 'https://supabase-muhen.danfamily.uk/rest/v1';
                     const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg5ODI0MTM4LCJleHAiOjE5NDc1MDQxMzh9.N6UO60NvNYVRcYc4gcDzwNGp676PNM5SkqGcbayzY3M';
 
-                    const res = await fetch(`${SUPABASE_REST_URL}/documents?select=*&order=year.desc.nullslast,sort_order.asc,title.asc&limit=2000`, {
+                    // Lazy-Loading: Metadaten + content_length ohne vollen content_text laden
+                    const res = await fetch(`${SUPABASE_REST_URL}/documents?select=id,title,description,category,subcategory,visibility,file_url,storage_path,original_filename,file_size_kb,file_type,year,document_date,sort_order,transcription_status,content_length&order=year.desc.nullslast,sort_order.asc,title.asc&limit=5000`, {
                         signal: controller ? controller.signal : undefined,
                         headers: {
                             'apikey': SUPABASE_ANON_KEY,
@@ -1269,6 +1278,10 @@
                     const data = await res.json();
                     if (Array.isArray(data)) {
                         clubDocuments = data;
+                        memberSearchMap = null;
+                        memberSearchQuery = '';
+                        boardSearchMap = null;
+                        boardSearchQuery = '';
                         renderDocumentsGrid();
                         renderBoardDocuments();
                         return;
@@ -1287,12 +1300,114 @@
                 }
             }
 
+            function hasMemberFulltext(doc) {
+                return Boolean(
+                    doc?.transcription_status === 'completed' ||
+                    (doc?.content_length || 0) > 25 ||
+                    (doc?.content_text && doc.content_text.trim().length > 25)
+                );
+            }
+
+            async function runInternServerSearch(query, includeVorstand, opts = {}) {
+                const cleanQ = String(query || '').trim();
+                if (cleanQ.length < 2) return null;
+                const authHeader = (window.AuthSession && typeof window.AuthSession.getAuthHeader === 'function')
+                    ? await window.AuthSession.getAuthHeader()
+                    : null;
+                if (!authHeader) return null;
+                const SUPABASE_REST_URL = 'https://supabase-muhen.danfamily.uk/rest/v1';
+                const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg5ODI0MTM4LCJleHAiOjE5NDc1MDQxMzh9.N6UO60NvNYVRcYc4gcDzwNGp676PNM5SkqGcbayzY3M';
+                const res = await fetch(`${SUPABASE_REST_URL}/rpc/search_archive_documents`, {
+                    method: 'POST',
+                    headers: {
+                        'apikey': SUPABASE_ANON_KEY,
+                        'Authorization': authHeader,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        p_query: cleanQ,
+                        p_category: opts.category && opts.category !== 'all' ? opts.category : null,
+                        p_subcategory: null,
+                        p_decade: opts.decade && opts.decade !== 'all' ? parseInt(opts.decade, 10) : null,
+                        p_status: null,
+                        p_include_vorstand: Boolean(includeVorstand),
+                        p_limit: 250
+                    })
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const rows = await res.json();
+                const map = new Map();
+                if (Array.isArray(rows)) {
+                    rows.forEach(r => {
+                        if (r && r.id) map.set(String(r.id), { rank: Number(r.rank) || 0, snippet: r.snippet || '' });
+                    });
+                }
+                return map;
+            }
+
+            function triggerMemberServerSearch() {
+                if (memberSearchTimer) {
+                    clearTimeout(memberSearchTimer);
+                    memberSearchTimer = null;
+                }
+                const searchInput = document.getElementById('doc-search-input');
+                const cleanQ = searchInput ? searchInput.value.trim() : '';
+                if (cleanQ.length < 2) {
+                    memberSearchMap = null;
+                    memberSearchQuery = '';
+                    return;
+                }
+                memberSearchTimer = setTimeout(async () => {
+                    const seq = ++memberSearchSeq;
+                    try {
+                        const map = await runInternServerSearch(cleanQ, false, { category: activeFolder, decade: activeDecade });
+                        const latestQ = (document.getElementById('doc-search-input')?.value || '').trim();
+                        if (seq !== memberSearchSeq || latestQ !== cleanQ || !map) return;
+                        memberSearchMap = map;
+                        memberSearchQuery = cleanQ.toLowerCase();
+                        renderDocumentsGrid();
+                    } catch (err) {
+                        console.warn('Mitglieder-Volltextsuche fehlgeschlagen:', err);
+                    }
+                }, 250);
+            }
+
+            function triggerBoardServerSearch() {
+                if (boardSearchTimer) {
+                    clearTimeout(boardSearchTimer);
+                    boardSearchTimer = null;
+                }
+                const searchEl = document.getElementById('board-doc-search');
+                const catFilterEl = document.getElementById('board-cat-filter');
+                const cleanQ = searchEl ? searchEl.value.trim() : '';
+                if (cleanQ.length < 2) {
+                    boardSearchMap = null;
+                    boardSearchQuery = '';
+                    return;
+                }
+                const catVal = catFilterEl ? catFilterEl.value : 'all';
+                boardSearchTimer = setTimeout(async () => {
+                    const seq = ++boardSearchSeq;
+                    try {
+                        const map = await runInternServerSearch(cleanQ, true, { category: catVal });
+                        const latestQ = (document.getElementById('board-doc-search')?.value || '').trim();
+                        if (seq !== boardSearchSeq || latestQ !== cleanQ || !map) return;
+                        boardSearchMap = map;
+                        boardSearchQuery = cleanQ.toLowerCase();
+                        renderBoardDocuments();
+                    } catch (err) {
+                        console.warn('Vorstands-Volltextsuche fehlgeschlagen:', err);
+                    }
+                }, 250);
+            }
+
             function renderDocumentsGrid() {
                 const grid = document.getElementById('club-documents-grid');
                 if (!grid) return;
 
                 const searchInput = document.getElementById('doc-search-input');
                 const query = searchInput ? searchInput.value.toLowerCase().trim() : '';
+                const srvMap = (query && memberSearchQuery === query) ? memberSearchMap : null;
 
                 let filtered = clubDocuments.filter(doc => {
                     if (doc.visibility === 'vorstand') return false;
@@ -1314,17 +1429,22 @@
                         if (activeDecade === '1919-1949' && (y < 1919 || y > 1949)) return false;
                     }
 
-                    // Suche (Titel, Beschreibung, Jahr & Volltext)
+                    // Suche (Metadaten lokal + Volltext via Server-RPC)
                     if (query) {
+                        if (srvMap && srvMap.has(String(doc.id))) return true;
                         const matchTitle = (doc.title || '').toLowerCase().includes(query);
                         const matchDesc = (doc.description || '').toLowerCase().includes(query);
                         const matchYear = doc.year ? String(doc.year).includes(query) : false;
-                        const matchContent = (doc.content_text || '').toLowerCase().includes(query);
+                        const matchContent = doc._contentLoaded && (doc.content_text || '').toLowerCase().includes(query);
                         if (!matchTitle && !matchDesc && !matchYear && !matchContent) return false;
                     }
 
                     return true;
                 });
+
+                if (srvMap && srvMap.size > 0) {
+                    filtered.sort((a, b) => (srvMap.get(String(b.id))?.rank || 0) - (srvMap.get(String(a.id))?.rank || 0));
+                }
 
                 // Zähler aktualisieren
                 const countBadge = document.getElementById('doc-count-badge');
@@ -1346,7 +1466,7 @@
                         <div class="glass-card" style="grid-column: 1 / -1; text-align: center; padding: 3rem 2rem;">
                             <div style="font-size: 2.5rem; margin-bottom: 0.5rem;">🔍</div>
                             <p style="color: var(--text-muted); font-size: 1.05rem; margin: 0;">Keine Dokumente für diese Auswahl gefunden.</p>
-                            <button class="btn btn-outline" style="margin-top: 1rem; font-size: 0.85rem;" onclick="document.getElementById('doc-search-input').value=''; activeDecade='all'; document.querySelectorAll('.doc-decade-btn').forEach(b=>b.classList.toggle('active', b.getAttribute('data-decade')==='all')); renderDocumentsGrid();">Filter zurücksetzen</button>
+                            <button class="btn btn-outline" style="margin-top: 1rem; font-size: 0.85rem;" onclick="document.getElementById('doc-search-input').value=''; memberSearchMap=null; memberSearchQuery=''; activeDecade='all'; document.querySelectorAll('.doc-decade-btn').forEach(b=>b.classList.toggle('active', b.getAttribute('data-decade')==='all')); renderDocumentsGrid();">Filter zurücksetzen</button>
                         </div>
                     `;
                     return;
@@ -1377,11 +1497,21 @@
                     const sizeBadge = doc.file_size_kb ? `${doc.file_size_kb} KB` : '';
                     const yearBadge = doc.year ? `${doc.year}` : '';
                     const catLabel = catLabels[doc.category] || doc.category;
-                    const hasFulltext = Boolean(doc.content_text && doc.content_text.trim().length > 25);
+                    const hasFulltext = hasMemberFulltext(doc);
                     const fileUrlWithBust = doc.file_url ? `${doc.file_url}${doc.file_url.includes('?') ? '&' : '?'}t=${cacheBust}` : '#';
 
                     let snippetHtml = '';
-                    if (query && doc.content_text && doc.content_text.toLowerCase().includes(query)) {
+                    const srvHit = srvMap ? srvMap.get(String(doc.id)) : null;
+                    if (srvHit && srvHit.snippet) {
+                        const safeSnip = escapeHtmlSafe(srvHit.snippet)
+                            .replace(/\[\[H\]\]([\s\S]*?)\[\[\/H\]\]/g, '<mark style="background:#fef08a; padding:0 2px; border-radius:3px;">$1</mark>');
+                        snippetHtml = `
+                            <div style="font-size: 0.8rem; background: rgba(15, 60, 92, 0.04); padding: 6px 10px; border-radius: 8px; margin: 0.5rem 0 0.85rem; border-left: 3px solid var(--primary-color); color: var(--text-color); line-height: 1.4;">
+                                <strong style="color: var(--primary-color); font-size: 0.72rem; display: block; margin-bottom: 2px;">🔍 Gefundene Textstelle im Dokument:</strong>
+                                <em>«...${safeSnip}...»</em>
+                            </div>
+                        `;
+                    } else if (query && doc._contentLoaded && doc.content_text && doc.content_text.toLowerCase().includes(query)) {
                         const lowText = doc.content_text.toLowerCase();
                         const idx = lowText.indexOf(query);
                         const start = Math.max(0, idx - 40);
@@ -1460,15 +1590,48 @@
                 }
 
                 const textEl = document.getElementById('reader-modal-text');
-                const rawText = (doc.content_text || '').trim();
-                textEl.textContent = rawText || 'Für dieses Dokument ist noch keine Text-Transkription hinterlegt.';
-                document.getElementById('reader-modal-charcount').textContent = rawText ? `${rawText.length.toLocaleString('de-CH')} Zeichen` : '';
+                const charCountEl = document.getElementById('reader-modal-charcount');
+                if (!doc._contentLoaded && hasMemberFulltext(doc)) {
+                    textEl.textContent = 'Lade Dokumenttext aus Supabase...';
+                    charCountEl.textContent = '';
+                } else {
+                    const rawText = (doc.content_text || '').trim();
+                    textEl.textContent = rawText || 'Für dieses Dokument ist noch keine Text-Transkription hinterlegt.';
+                    charCountEl.textContent = rawText ? `${rawText.length.toLocaleString('de-CH')} Zeichen` : '';
+                }
 
                 const previewEl = document.getElementById('reader-modal-preview');
                 previewEl.innerHTML = `<div style="color:#cbd5e1; padding:2rem; text-align:center;">Lade sichere Dokumentvorschau...</div>`;
                 modal.style.display = 'flex';
 
-                const signedUrl = await resolveMemberDocUrl(doc);
+                const fetchContentPromise = (!doc._contentLoaded && hasMemberFulltext(doc))
+                    ? (async () => {
+                        try {
+                            const authHeader = (window.AuthSession && typeof window.AuthSession.getAuthHeader === 'function')
+                                ? await window.AuthSession.getAuthHeader()
+                                : null;
+                            if (!authHeader) return;
+                            const SUPABASE_REST_URL = 'https://supabase-muhen.danfamily.uk/rest/v1';
+                            const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg5ODI0MTM4LCJleHAiOjE5NDc1MDQxMzh9.N6UO60NvNYVRcYc4gcDzwNGp676PNM5SkqGcbayzY3M';
+                            const cRes = await fetch(`${SUPABASE_REST_URL}/documents?id=eq.${encodeURIComponent(doc.id)}&select=content_text`, {
+                                headers: { 'apikey': SUPABASE_ANON_KEY, 'Authorization': authHeader }
+                            });
+                            if (cRes.ok) {
+                                const cRows = await cRes.json();
+                                const row = Array.isArray(cRows) ? cRows[0] : cRows;
+                                doc.content_text = row?.content_text || '';
+                                doc._contentLoaded = true;
+                                const loadedRaw = (doc.content_text || '').trim();
+                                textEl.textContent = loadedRaw || 'Für dieses Dokument ist noch keine Text-Transkription hinterlegt.';
+                                charCountEl.textContent = loadedRaw ? `${loadedRaw.length.toLocaleString('de-CH')} Zeichen` : '';
+                            }
+                        } catch (cErr) {
+                            console.warn('Volltext konnte nicht nachgeladen werden:', cErr);
+                        }
+                    })()
+                    : Promise.resolve();
+
+                const [signedUrl] = await Promise.all([resolveMemberDocUrl(doc), fetchContentPromise]);
                 if (!signedUrl) {
                     previewEl.innerHTML = `<div style="color:#fca5a5; padding:2rem; text-align:center;">Vorschau konnte nicht geladen werden (keine gültige Signatur).</div>`;
                     return;
@@ -1517,18 +1680,24 @@
                 const searchEl = document.getElementById('board-doc-search');
                 const catVal = catFilterEl ? catFilterEl.value : 'all';
                 const q = searchEl ? searchEl.value.toLowerCase().trim() : '';
+                const srvMap = (q && boardSearchQuery === q) ? boardSearchMap : null;
 
                 const boardDocs = clubDocuments.filter(d => {
                     if (d.visibility !== 'vorstand' && d.category !== 'protokoll') return false;
                     if (catVal !== 'all' && d.category !== catVal) return false;
                     if (q) {
+                        if (srvMap && srvMap.has(String(d.id))) return true;
                         const mTitle = (d.title || '').toLowerCase().includes(q);
                         const mYear = d.year ? String(d.year).includes(q) : false;
-                        const mText = (d.content_text || '').toLowerCase().includes(q);
+                        const mText = d._contentLoaded && (d.content_text || '').toLowerCase().includes(q);
                         if (!mTitle && !mYear && !mText) return false;
                     }
                     return true;
                 });
+
+                if (srvMap && srvMap.size > 0) {
+                    boardDocs.sort((a, b) => (srvMap.get(String(b.id))?.rank || 0) - (srvMap.get(String(a.id))?.rank || 0));
+                }
 
                 if (countEl) countEl.textContent = String(boardDocs.length);
 
@@ -1538,7 +1707,7 @@
                 }
 
                 list.innerHTML = boardDocs.slice(0, 80).map(d => {
-                    const hasText = Boolean(d.content_text && d.content_text.trim().length > 25);
+                    const hasText = hasMemberFulltext(d);
                     const safeId = escapeHtmlSafe(d.id);
                     return `
                         <li style="display: flex; justify-content: space-between; align-items: center; padding: 0.55rem 0; border-bottom: 1px solid var(--glass-border); gap: 0.5rem;">
@@ -1562,6 +1731,7 @@
                     btn.classList.add('active');
                     activeFolder = btn.getAttribute('data-folder');
                     renderDocumentsGrid();
+                    triggerMemberServerSearch();
                 });
             });
 
@@ -1573,20 +1743,34 @@
                     btn.classList.add('active');
                     activeDecade = btn.getAttribute('data-decade');
                     renderDocumentsGrid();
+                    triggerMemberServerSearch();
                 });
             });
 
             // Vorstands-Filter Listeners
             const boardCatFilter = document.getElementById('board-cat-filter');
-            if (boardCatFilter) boardCatFilter.addEventListener('change', renderBoardDocuments);
+            if (boardCatFilter) boardCatFilter.addEventListener('change', () => {
+                renderBoardDocuments();
+                triggerBoardServerSearch();
+            });
             const boardDocSearch = document.getElementById('board-doc-search');
-            if (boardDocSearch) boardDocSearch.addEventListener('input', renderBoardDocuments);
+            if (boardDocSearch) boardDocSearch.addEventListener('input', () => {
+                if (boardDocSearch.value.trim().toLowerCase() !== boardSearchQuery) {
+                    boardSearchMap = null;
+                }
+                renderBoardDocuments();
+                triggerBoardServerSearch();
+            });
 
             // Dokumenten-Suche Listener
             const docSearch = document.getElementById('doc-search-input');
             if (docSearch) {
                 docSearch.addEventListener('input', () => {
+                    if (docSearch.value.trim().toLowerCase() !== memberSearchQuery) {
+                        memberSearchMap = null;
+                    }
                     renderDocumentsGrid();
+                    triggerMemberServerSearch();
                 });
             }
 

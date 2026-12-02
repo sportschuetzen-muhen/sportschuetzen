@@ -17,6 +17,7 @@ import sys
 import json
 import time
 import glob
+import hashlib
 import zipfile
 import unicodedata
 import urllib.parse
@@ -33,7 +34,7 @@ sys.stderr.reconfigure(encoding="utf-8")
 SUPABASE_BASE = "https://supabase-muhen.danfamily.uk"
 SUPABASE_REST = f"{SUPABASE_BASE}/rest/v1"
 SUPABASE_STORAGE = f"{SUPABASE_BASE}/storage/v1"
-SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg5ODI0MTM4LCJleHAiOjE5NDc1MDQxMzh9.N6UO60NvNYVRcYc4gcDzwNGp676PNM5SkqGcbayzY3M"
+SUPABASE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
 BUCKET = "club-documents"
 
 JSON_HEADERS = {
@@ -164,6 +165,18 @@ def sb_upload_file(storage_path, local_path):
             if attempt == 2:
                 raise
             time.sleep(1.5)
+
+
+def compute_sha256(local_path):
+    """Berechnet den SHA-256-Hash einer lokalen Datei für Duplikaterkennung."""
+    h = hashlib.sha256()
+    with open(local_path, "rb") as f:
+        while True:
+            chunk = f.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def sanitize_storage_filename(name):
@@ -469,25 +482,18 @@ def chunk_text(text, max_chars=900):
 
 def save_chunks_for_document(doc_id, title, category, doc_date, text):
     chunks = chunk_text(text)
-    try:
-        sb_request(f"document_chunks?document_id=eq.{doc_id}", method="DELETE")
-    except Exception:
-        pass
-    if not chunks:
-        return 0
-    rows = [{
-        "document_id": doc_id,
-        "document_name": title[:250],
-        "category": category,
-        "protocol_date": doc_date,
-        "chunk_index": i,
-        "page_number": 1,
-        "content": c
-    } for i, c in enumerate(chunks)]
-    # In Batches zu 40 Zeilen einfügen
-    for i in range(0, len(rows), 40):
-        sb_request("document_chunks", method="POST", data=rows[i:i + 40])
-    return len(rows)
+    res = sb_request(
+        "rpc/replace_document_chunks",
+        method="POST",
+        data={
+            "p_document_id": doc_id,
+            "p_title": (title or "Dokument")[:250],
+            "p_category": category or "gv",
+            "p_protocol_date": doc_date,
+            "p_chunks": chunks
+        }
+    )
+    return int(res) if isinstance(res, int) else len(chunks)
 
 
 def classify_google_drive_file(rel_path):
@@ -616,7 +622,7 @@ def step_a_complete_existing_281_docs(drive_base):
     print("SCHRITT A: VERVOLLSTÄNDIGUNG DER BESTEHENDEN 281 DOKUMENTE IN SUPABASE")
     print("======================================================================")
 
-    docs = sb_request("documents?select=id,title,category,subcategory,year,document_date,file_url,file_type,transcription_status,content_text&limit=1000")
+    docs = sb_request("documents?select=id,title,category,subcategory,year,document_date,file_url,file_type,transcription_status,ocr_method,content_text&limit=2000")
     print(f"Aktuell in public.documents geladen: {len(docs)} Einträge")
 
     gv_base = os.path.join(drive_base, "General- und Vereinsversammlungen 1919 bis heute")
@@ -658,7 +664,9 @@ def step_a_complete_existing_281_docs(drive_base):
                         local_file = os.path.join(target_dir, fname)
                         break
 
-        # Falls bereits completed (z.B. 1919 oder die 40 PDFs), sicherstellen dass alle Chunks vorhanden sind
+        # Manuelle Transkriptionen (Regel 4) oder bereits abgeschlossene Dokumente niemals überschreiben
+        if d.get("ocr_method") == "manual":
+            continue
         if d.get("transcription_status") == "completed" and d.get("content_text") and len(d["content_text"]) > 80:
             continue
 
@@ -668,6 +676,7 @@ def step_a_complete_existing_281_docs(drive_base):
         text, ocr_method, page_count = extract_text_from_file(local_file)
         orig_fname = os.path.basename(local_file)
         fsize_kb = max(1, int(round(os.path.getsize(local_file) / 1024.0)))
+        file_sha = compute_sha256(local_file)
 
         if len(text) >= 40:
             sb_request(f"documents?id=eq.{d['id']}", method="PATCH", data={
@@ -677,6 +686,7 @@ def step_a_complete_existing_281_docs(drive_base):
                 "page_count": page_count,
                 "original_filename": orig_fname,
                 "file_size_kb": fsize_kb,
+                "content_sha256": file_sha,
                 "updated_at": datetime.utcnow().isoformat() + "Z"
             })
             n_chunks = save_chunks_for_document(
@@ -695,7 +705,8 @@ def step_a_complete_existing_281_docs(drive_base):
             sb_request(f"documents?id=eq.{d['id']}", method="PATCH", data={
                 "original_filename": orig_fname,
                 "file_size_kb": fsize_kb,
-                "page_count": page_count
+                "page_count": page_count,
+                "content_sha256": file_sha
             })
             scan_only_count += 1
 
@@ -708,7 +719,7 @@ def step_b_ingest_all_drive_folders(drive_base, my_drive_root):
     print("======================================================================")
 
     # Bereits importierte source_paths abrufen, damit das Skript 100% idempotent ist
-    existing_docs = sb_request("documents?select=id,source_path,title,file_url&limit=3000")
+    existing_docs = sb_request("documents?select=id,source_path,title,file_url,ocr_method&limit=5000")
     existing_sources = {d["source_path"]: d for d in existing_docs if d.get("source_path")}
     print(f"Bereits via source_path registriert: {len(existing_sources)} Dokumente")
 
@@ -760,11 +771,12 @@ def step_b_ingest_all_drive_folders(drive_base, my_drive_root):
             year, doc_date = extract_date_and_year(fname, folder_context, fallback_mtime=mtime)
             fsize_kb = max(1, int(round(os.path.getsize(fpath) / 1024.0)))
 
-            # Eindeutiger Storage-Pfad unter archiv/<subcategory>/<year>_<safe_name>
+            # Eindeutiger Storage-Pfad unter archiv/<subcategory>/<hash>_<safe_name>
             safe_name = sanitize_storage_filename(fname)
-            # Kurzer Hash aus rel_source verhindert Namenskollisionen (z.B. "Protokoll 1.doc" in 2012 vs 2014)
-            short_hash = f"{abs(hash(rel_source)) % 100000:05d}"
+            # Deterministischer SHA-1-Hash verhindert Namenskollisionen über Python-Läufe hinweg
+            short_hash = hashlib.sha1(rel_source.encode("utf-8")).hexdigest()[:8]
             storage_path = f"archiv/{subcat}/{short_hash}_{safe_name}"
+            file_sha = compute_sha256(fpath)
 
             # 1. Datei in Supabase Storage 'club-documents' hochladen
             file_url = sb_upload_file(storage_path, fpath)
@@ -794,6 +806,7 @@ def step_b_ingest_all_drive_folders(drive_base, my_drive_root):
                 "year": year,
                 "document_date": doc_date,
                 "content_text": text if has_text else None,
+                "content_sha256": file_sha,
                 "transcription_status": status,
                 "ocr_method": ocr_method,
                 "page_count": page_count,
@@ -826,6 +839,14 @@ def step_b_ingest_all_drive_folders(drive_base, my_drive_root):
 
 
 def main():
+    if not SUPABASE_KEY:
+        print("FEHLER: Umgebungsvariable SUPABASE_SERVICE_ROLE_KEY ist nicht gesetzt!")
+        print("Bitte vor dem Start setzen, z. B.: $env:SUPABASE_SERVICE_ROLE_KEY = '<key>'")
+        sys.exit(1)
+
+    JSON_HEADERS["apikey"] = SUPABASE_KEY
+    JSON_HEADERS["Authorization"] = f"Bearer {SUPABASE_KEY}"
+
     my_drive_root = r"G:\Meine Ablage"
     drive_base = None
     for entry in os.listdir(my_drive_root):

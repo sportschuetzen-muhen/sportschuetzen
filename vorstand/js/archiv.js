@@ -108,6 +108,10 @@ let archivState = {
     activeStatusFilter: 'all', // 'all' | 'completed' | 'pending'
     activeVisFilter: 'all',    // 'all' | 'vorstand' | 'members'
     searchQuery: '',
+    serverSearchMap: null,
+    serverSearchQuery: '',
+    searchSeq: 0,
+    searchTimer: null,
     page: 1,
     pageSize: 40,
     aiScopeCategory: 'all',
@@ -560,15 +564,23 @@ function renderArchivShell(container) {
 }
 
 // ============================================================================
-// 2. DATEN LADEN AUS SUPABASE (public.documents)
+// 2. DATEN LADEN AUS SUPABASE (public.documents – Lazy-Loading ohne content_text)
 // ============================================================================
+function hasArchivFulltext(doc) {
+    return Boolean(
+        doc?.transcription_status === 'completed' ||
+        (doc?.content_length || 0) > 20 ||
+        (doc?.content_text && doc.content_text.length > 20)
+    );
+}
+
 async function loadAllArchivDocuments() {
     archivState.loading = true;
     try {
         const headers = await getArchivAuthHeaders();
-        // Lade alle Dokumente (inkl. content_text für blitzschnelle lokale Volltext-Snippet-Suche)
+        // Lazy-Loading: Lade Metadaten + content_length ohne den vollen content_text (spart 85-95% Payload)
         const res = await fetch(
-            `${ARCHIV_SUPABASE_REST}/documents?select=id,title,description,category,subcategory,visibility,file_url,storage_path,original_filename,file_size_kb,file_type,year,document_date,transcription_status,ocr_method,page_count,content_text&order=year.desc.nullslast,document_date.desc.nullslast,title.asc&limit=2000`,
+            `${ARCHIV_SUPABASE_REST}/documents?select=id,title,description,category,subcategory,visibility,file_url,storage_path,original_filename,file_size_kb,file_type,year,document_date,transcription_status,ocr_method,page_count,content_length,content_sha256&order=year.desc.nullslast,document_date.desc.nullslast,title.asc&limit=5000`,
             { headers }
         );
         if (!res.ok) {
@@ -577,6 +589,8 @@ async function loadAllArchivDocuments() {
         const data = await res.json();
         archivState.documents = Array.isArray(data) ? data : [];
         archivState.loaded = true;
+        archivState.serverSearchMap = null;
+        archivState.serverSearchQuery = '';
     } catch (err) {
         console.error('❌ Fehler beim Laden des Archivs aus Supabase:', err);
         const tbody = document.getElementById('archiv-documents-tbody');
@@ -614,7 +628,7 @@ function updateArchivKpisAndBadges() {
     const total = docs.length;
     const vorstandDocs = docs.filter(d => d.visibility === 'vorstand').length;
     const memberDocs = docs.filter(d => d.visibility !== 'vorstand').length;
-    const fulltextDocs = docs.filter(d => d.transcription_status === 'completed' || (d.content_text && d.content_text.length > 20)).length;
+    const fulltextDocs = docs.filter(hasArchivFulltext).length;
     const pendingDocs = total - fulltextDocs;
     const pct = total > 0 ? Math.round((fulltextDocs / total) * 100) : 0;
 
@@ -707,24 +721,83 @@ function selectArchivCategory(catKey) {
     renderCategoryPills();
     populateSubcategoryDropdown();
     renderArchivExplorer();
+    triggerArchivSearchIfNeeded();
 }
 
 function handleArchivSubcatChange(val) {
     archivState.activeSubcategory = val || 'all';
     archivState.page = 1;
     renderArchivExplorer();
+    triggerArchivSearchIfNeeded();
 }
 
 function handleArchivDecadeChange(val) {
     archivState.activeDecade = val || 'all';
     archivState.page = 1;
     renderArchivExplorer();
+    triggerArchivSearchIfNeeded();
 }
 
 function handleArchivStatusChange(val) {
     archivState.activeStatusFilter = val || 'all';
     archivState.page = 1;
     renderArchivExplorer();
+    triggerArchivSearchIfNeeded();
+}
+
+function triggerArchivSearchIfNeeded() {
+    if (archivState.searchTimer) {
+        clearTimeout(archivState.searchTimer);
+        archivState.searchTimer = null;
+    }
+    const q = archivState.searchQuery;
+    if (!q || q.length < 2) {
+        archivState.serverSearchMap = null;
+        archivState.serverSearchQuery = '';
+        return;
+    }
+    archivState.searchTimer = setTimeout(() => {
+        runArchivServerSearch(q);
+    }, 250);
+}
+
+async function runArchivServerSearch(query) {
+    const cleanQ = (query || '').trim();
+    if (cleanQ.length < 2) return;
+    const seq = ++archivState.searchSeq;
+    try {
+        const headers = await getArchivAuthHeaders();
+        const decadeNum = archivState.activeDecade !== 'all' ? parseInt(archivState.activeDecade, 10) : null;
+        const res = await fetch(`${ARCHIV_SUPABASE_REST}/rpc/search_archive_documents`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+                p_query: cleanQ,
+                p_category: archivState.activeCategory !== 'all' ? archivState.activeCategory : null,
+                p_subcategory: archivState.activeSubcategory !== 'all' ? archivState.activeSubcategory : null,
+                p_decade: !isNaN(decadeNum) ? decadeNum : null,
+                p_status: archivState.activeStatusFilter !== 'all' ? archivState.activeStatusFilter : null,
+                p_include_vorstand: true,
+                p_limit: 250
+            })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const rows = await res.json();
+        if (seq !== archivState.searchSeq || archivState.searchQuery !== cleanQ) return;
+        const map = new Map();
+        if (Array.isArray(rows)) {
+            rows.forEach(r => {
+                if (r && r.id) {
+                    map.set(r.id, { rank: Number(r.rank) || 0, snippet: r.snippet || '' });
+                }
+            });
+        }
+        archivState.serverSearchMap = map;
+        archivState.serverSearchQuery = cleanQ;
+        renderArchivExplorer();
+    } catch (err) {
+        console.warn('⚠️ Server-Volltextsuche fehlgeschlagen, nutze Metadaten-Suche:', err);
+    }
 }
 
 function handleArchivSearchInput(val) {
@@ -734,7 +807,11 @@ function handleArchivSearchInput(val) {
     if (clearBtn) {
         clearBtn.classList.toggle('d-none', !archivState.searchQuery);
     }
+    if (archivState.searchQuery !== archivState.serverSearchQuery) {
+        archivState.serverSearchMap = null;
+    }
     renderArchivExplorer();
+    triggerArchivSearchIfNeeded();
 }
 
 function clearArchivExplorerSearch() {
@@ -746,8 +823,11 @@ function clearArchivExplorerSearch() {
 function getFilteredArchivDocuments() {
     const q = archivState.searchQuery.toLowerCase();
     const terms = q ? q.split(/\s+/).filter(Boolean) : [];
+    const srvMap = (archivState.searchQuery && archivState.serverSearchQuery === archivState.searchQuery)
+        ? archivState.serverSearchMap
+        : null;
 
-    return archivState.documents.filter(doc => {
+    const list = archivState.documents.filter(doc => {
         if (archivState.activeCategory !== 'all' && doc.category !== archivState.activeCategory) {
             return false;
         }
@@ -755,11 +835,9 @@ function getFilteredArchivDocuments() {
             return false;
         }
         if (archivState.activeStatusFilter === 'completed') {
-            const hasText = doc.transcription_status === 'completed' || (doc.content_text && doc.content_text.length > 20);
-            if (!hasText) return false;
+            if (!hasArchivFulltext(doc)) return false;
         } else if (archivState.activeStatusFilter === 'pending') {
-            const hasText = doc.transcription_status === 'completed' || (doc.content_text && doc.content_text.length > 20);
-            if (hasText) return false;
+            if (hasArchivFulltext(doc)) return false;
         }
 
         if (archivState.activeDecade !== 'all') {
@@ -775,17 +853,44 @@ function getFilteredArchivDocuments() {
         }
 
         if (terms.length > 0) {
-            const haystack = `${doc.title || ''} ${doc.description || ''} ${doc.original_filename || ''} ${doc.year || ''} ${doc.document_date || ''} ${doc.content_text || ''}`.toLowerCase();
+            if (srvMap && srvMap.has(doc.id)) return true;
+            const metaHaystack = `${doc.title || ''} ${doc.description || ''} ${doc.original_filename || ''} ${doc.year || ''} ${doc.document_date || ''} ${doc._contentLoaded && doc.content_text ? doc.content_text : ''}`.toLowerCase();
             for (const t of terms) {
-                if (!haystack.includes(t)) return false;
+                if (!metaHaystack.includes(t)) return false;
             }
         }
         return true;
     });
+
+    if (srvMap && srvMap.size > 0) {
+        list.sort((a, b) => {
+            const ra = srvMap.get(a.id)?.rank || 0;
+            const rb = srvMap.get(b.id)?.rank || 0;
+            return rb - ra;
+        });
+    }
+    return list;
 }
 
-function buildSearchSnippet(contentText, query) {
-    if (!contentText || !query) return '';
+function buildSearchSnippet(docOrText, query) {
+    if (!query) return '';
+    const doc = (docOrText && typeof docOrText === 'object') ? docOrText : null;
+    const srvHit = doc && archivState.serverSearchQuery === archivState.searchQuery && archivState.serverSearchMap
+        ? archivState.serverSearchMap.get(doc.id)
+        : null;
+
+    if (srvHit && srvHit.snippet) {
+        let safeServer = escapeHtml(srvHit.snippet)
+            .replace(/\[\[H\]\]([\s\S]*?)\[\[\/H\]\]/g, '<mark class="px-1 rounded bg-warning-subtle text-dark fw-bold">$1</mark>');
+        return `
+            <div class="mt-1.5 p-1.5 rounded-2 bg-primary bg-opacity-10 border-start border-primary border-3 small text-dark" style="font-size: 0.76rem; line-height: 1.35;">
+                <i class="fas fa-highlighter text-primary me-1"></i><em>«...${safeServer}...»</em>
+            </div>
+        `;
+    }
+
+    const contentText = doc ? doc.content_text : docOrText;
+    if (!contentText) return '';
     const terms = query.toLowerCase().split(/\s+/).filter(t => t.length >= 2);
     if (terms.length === 0) return '';
 
@@ -901,13 +1006,13 @@ function renderArchivExplorer() {
         tbody.innerHTML = pageItems.map(doc => {
             const catCfg = ARCHIV_CATEGORIES[doc.category] || { label: doc.category, icon: 'fa-folder', color: 'secondary' };
             const subLabel = ARCHIV_SUBCATEGORIES[doc.subcategory] || doc.subcategory || '';
-            const hasFulltext = doc.transcription_status === 'completed' || (doc.content_text && doc.content_text.length > 20);
+            const hasFulltext = hasArchivFulltext(doc);
             const dateStr = doc.document_date ? String(doc.document_date) : '';
             const dateFormatted = dateStr && !dateStr.endsWith('-01-01')
                 ? (window.UIFormatKit?.formatDate ? window.UIFormatKit.formatDate(dateStr) : (window.UIFormatKit?.date ? window.UIFormatKit.date(dateStr) : dateStr))
                 : '';
             const sizeLabel = doc.file_size_kb ? `${Number(doc.file_size_kb).toLocaleString('de-CH')} KB` : '';
-            const snippetHtml = archivState.searchQuery ? buildSearchSnippet(doc.content_text, archivState.searchQuery) : '';
+            const snippetHtml = archivState.searchQuery ? buildSearchSnippet(doc, archivState.searchQuery) : '';
             const cacheBustedUrl = doc.file_url ? `${doc.file_url}${doc.file_url.includes('?') ? '&' : '?'}t=${Date.now()}` : '#';
 
             const visBadge = doc.visibility === 'vorstand'
@@ -986,6 +1091,8 @@ function resetArchivFilters() {
     archivState.activeDecade = 'all';
     archivState.activeStatusFilter = 'all';
     archivState.searchQuery = '';
+    archivState.serverSearchMap = null;
+    archivState.serverSearchQuery = '';
     archivState.page = 1;
 
     const searchEl = document.getElementById('archiv-explorer-search');
@@ -1005,6 +1112,29 @@ function resetArchivFilters() {
 // ============================================================================
 // 4. SPLIT-SCREEN LESE- & BEARBEITUNGS-MODAL (PDF/SCAN LINKS + VOLLTEXT RECHTS)
 // ============================================================================
+async function fetchArchivDocContent(docId) {
+    const doc = archivState.documents.find(d => d.id === docId);
+    if (!doc) return '';
+    if (doc._contentLoaded) return doc.content_text || '';
+    const headers = await getArchivAuthHeaders();
+    const res = await fetch(
+        `${ARCHIV_SUPABASE_REST}/documents?id=eq.${encodeURIComponent(docId)}&select=content_text,content_length,ocr_method`,
+        { headers }
+    );
+    if (!res.ok) {
+        throw new Error(`Volltext konnte nicht geladen werden (HTTP ${res.status})`);
+    }
+    const rows = await res.json();
+    const row = Array.isArray(rows) ? rows[0] : rows;
+    if (row) {
+        doc.content_text = row.content_text || '';
+        doc.content_length = row.content_length ?? (doc.content_text ? doc.content_text.length : 0);
+        if (row.ocr_method) doc.ocr_method = row.ocr_method;
+        doc._contentLoaded = true;
+    }
+    return doc.content_text || '';
+}
+
 async function openArchivDocModal(docId) {
     const doc = archivState.documents.find(d => d.id === docId);
     if (!doc) return;
@@ -1046,7 +1176,14 @@ async function openArchivDocModal(docId) {
 
     const canManage = canManageArchiv();
     const catCfg = ARCHIV_CATEGORIES[doc.category] || { label: doc.category, color: 'primary', icon: 'fa-folder' };
-    const cacheBustedUrl = await resolveArchivDocSignedUrl(doc);
+    const needsContentFetch = !doc._contentLoaded;
+    const [cacheBustedUrl] = await Promise.all([
+        resolveArchivDocSignedUrl(doc),
+        needsContentFetch ? fetchArchivDocContent(docId).catch(err => {
+            console.warn('⚠️ Volltext-Lazy-Load fehlgeschlagen:', err);
+            return '';
+        }) : Promise.resolve(doc.content_text || '')
+    ]);
 
     document.getElementById('archiv-modal-title').textContent = doc.title || 'Dokument';
     document.getElementById('archiv-modal-cat-badge').innerHTML = `
@@ -1270,7 +1407,12 @@ async function saveArchivDocChanges(docId, btnEl) {
         // Lokalen State aktualisieren
         const idx = archivState.documents.findIndex(d => d.id === docId);
         if (idx !== -1) {
-            archivState.documents[idx] = { ...archivState.documents[idx], ...payload };
+            archivState.documents[idx] = {
+                ...archivState.documents[idx],
+                ...payload,
+                content_length: contentText ? contentText.length : 0,
+                _contentLoaded: true
+            };
         }
 
         updateArchivKpisAndBadges();
@@ -1636,7 +1778,7 @@ function renderArchivWerkstatt() {
         const cfg = ARCHIV_CATEGORIES[catKey];
         const catDocs = archivState.documents.filter(d => d.category === catKey);
         if (catDocs.length === 0) return '';
-        const withText = catDocs.filter(d => d.transcription_status === 'completed' || (d.content_text && d.content_text.length > 20)).length;
+        const withText = catDocs.filter(hasArchivFulltext).length;
         const pct = Math.round((withText / catDocs.length) * 100);
         return `
             <div>
@@ -1651,7 +1793,7 @@ function renderArchivWerkstatt() {
         `;
     }).join('');
 
-    const pendingDocs = archivState.documents.filter(d => !(d.transcription_status === 'completed' || (d.content_text && d.content_text.length > 20)));
+    const pendingDocs = archivState.documents.filter(d => !hasArchivFulltext(d));
     if (pendingDocs.length === 0) {
         pendingListEl.innerHTML = `
             <div class="text-center py-5 text-success">
@@ -1710,7 +1852,7 @@ function exportArchivToExcel() {
         visibility: d.visibility === 'vorstand' ? 'Nur Vorstand' : (d.visibility === 'public' ? 'Öffentlich' : 'Mitglieder'),
         file_type: (d.file_type || 'pdf').toUpperCase(),
         file_size_kb: d.file_size_kb || 0,
-        has_fulltext: (d.transcription_status === 'completed' || (d.content_text && d.content_text.length > 20)) ? 'Ja' : 'Nein (Scan)',
+        has_fulltext: hasArchivFulltext(d) ? 'Ja' : 'Nein (Scan)',
         storage_path: extractArchivStoragePath(d)
     }));
 
