@@ -114,6 +114,9 @@ let archivState = {
     searchTimer: null,
     page: 1,
     pageSize: 40,
+    sortKey: 'year',
+    sortDir: 'desc',
+    userSorted: false,
     aiScopeCategory: 'all',
     currentModalDocId: null
 };
@@ -424,18 +427,21 @@ function renderArchivShell(container) {
                 <div class="card border-0 shadow-xs overflow-hidden" style="border-radius: 16px;">
                     <div class="px-3 py-2.5 bg-light border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
                         <div class="small fw-semibold text-muted" id="archiv-results-summary">Lade Dokumente aus Supabase...</div>
-                        <div class="d-flex align-items-center gap-2" id="archiv-pagination-controls"></div>
+                        <div class="d-flex align-items-center flex-wrap gap-2">
+                            <div id="archiv-column-toggle"></div>
+                            <div class="d-flex align-items-center gap-2" id="archiv-pagination-controls"></div>
+                        </div>
                     </div>
                     <div class="table-responsive">
                         <table class="table table-hover align-middle mb-0" id="archiv-documents-table">
-                            <thead class="table-light small text-uppercase text-muted">
+                            <thead class="table-light sticky-top small text-uppercase text-muted" style="font-size: 11px; z-index: 10;">
                                 <tr>
-                                    <th style="width: 110px;">Jahr / Datum</th>
-                                    <th>Dokument &amp; Volltext-Treffer</th>
-                                    <th style="width: 210px;">Bereich &amp; Unterordner</th>
-                                    <th style="width: 120px;">Sichtbarkeit</th>
-                                    <th style="width: 125px;">Format &amp; Index</th>
-                                    <th class="text-end" style="width: 135px;">Aktion</th>
+                                    <th data-col-id="year" data-col-name="Jahr / Datum" data-sort-key="year" class="tk-col-year py-2" style="width: 115px;">Jahr / Datum</th>
+                                    <th data-col-id="document" data-col-name="Dokument &amp; Volltext-Treffer" data-sort-key="title" class="tk-col-document py-2">Dokument &amp; Volltext-Treffer</th>
+                                    <th data-col-id="category" data-col-name="Bereich &amp; Unterordner" data-sort-key="category" class="tk-col-category py-2" style="width: 220px;">Bereich &amp; Unterordner</th>
+                                    <th data-col-id="visibility" data-col-name="Sichtbarkeit" data-sort-key="visibility" class="tk-col-visibility py-2" style="width: 120px;">Sichtbarkeit</th>
+                                    <th data-col-id="format" data-col-name="Format &amp; Index" data-sort-key="file_type" class="tk-col-format py-2" style="width: 130px;">Format &amp; Index</th>
+                                    <th data-col-id="actions" data-col-name="Aktion" class="tk-col-actions text-end py-2" style="width: 130px;">Aktion</th>
                                 </tr>
                             </thead>
                             <tbody id="archiv-documents-tbody">
@@ -561,6 +567,71 @@ function renderArchivShell(container) {
             </div>
         </div>
     `;
+
+    initArchivDocumentsTable();
+}
+
+function updateArchivSortHeaderIndicator(sortKey, sortDir) {
+    const table = document.getElementById('archiv-documents-table');
+    if (!table) return;
+    const headers = table.querySelectorAll('thead th[data-sort-key]');
+    headers.forEach(h => {
+        h.classList.remove('tk-sort-asc', 'tk-sort-desc');
+        const ic = h.querySelector('.tk-sort-icon');
+        if (ic) ic.innerHTML = '↕';
+    });
+    if (sortKey) {
+        const activeTh = table.querySelector(`thead th[data-sort-key="${sortKey}"]`);
+        if (activeTh) {
+            activeTh.classList.add(sortDir === 'asc' ? 'tk-sort-asc' : 'tk-sort-desc');
+            const activeIcon = activeTh.querySelector('.tk-sort-icon');
+            if (activeIcon) activeIcon.innerHTML = sortDir === 'asc' ? '▲' : '▼';
+        }
+    }
+}
+
+function initArchivDocumentsTable() {
+    if (!window.TableKit || typeof window.TableKit.initTable !== 'function') return;
+    window._archivTableController = window.TableKit.initTable('#archiv-documents-table', {
+        id: 'archiv_documents',
+        storageKeyWidths: 'tk_archiv_docs_widths',
+        storageKeyOrder: 'tk_archiv_docs_order',
+        storageKeyCols: 'tk_archiv_docs_cols',
+        resizable: {
+            minWidth: 55,
+            columns: {
+                year: { minWidth: 85, defaultWidth: 115 },
+                category: { minWidth: 130, defaultWidth: 220 },
+                visibility: { minWidth: 95, defaultWidth: 120 },
+                format: { minWidth: 100, defaultWidth: 130 },
+                actions: { resizable: false, minWidth: 120, defaultWidth: 130 }
+            }
+        },
+        reorderable: {
+            lockedColumns: ['actions']
+        },
+        columnToggle: '#archiv-column-toggle',
+        sortable: {
+            initialKey: archivState.sortKey,
+            initialDir: archivState.sortDir,
+            onSort: (key, dir) => {
+                archivState.sortKey = key;
+                archivState.sortDir = dir;
+                archivState.userSorted = true;
+                archivState.page = 1;
+                renderArchivExplorer();
+            }
+        },
+        onReset: () => {
+            archivState.sortKey = 'year';
+            archivState.sortDir = 'desc';
+            archivState.userSorted = false;
+            archivState.page = 1;
+            updateArchivSortHeaderIndicator('year', 'desc');
+            renderArchivExplorer();
+        }
+    });
+    updateArchivSortHeaderIndicator(archivState.sortKey, archivState.sortDir);
 }
 
 // ============================================================================
@@ -803,6 +874,7 @@ async function runArchivServerSearch(query) {
 function handleArchivSearchInput(val) {
     archivState.searchQuery = (val || '').trim();
     archivState.page = 1;
+    archivState.userSorted = false;
     const clearBtn = document.getElementById('archiv-search-clear-btn');
     if (clearBtn) {
         clearBtn.classList.toggle('d-none', !archivState.searchQuery);
@@ -862,13 +934,49 @@ function getFilteredArchivDocuments() {
         return true;
     });
 
-    if (srvMap && srvMap.size > 0) {
+    if (srvMap && srvMap.size > 0 && !archivState.userSorted) {
         list.sort((a, b) => {
             const ra = srvMap.get(a.id)?.rank || 0;
             const rb = srvMap.get(b.id)?.rank || 0;
             return rb - ra;
         });
+        return list;
     }
+
+    const mult = archivState.sortDir === 'asc' ? 1 : -1;
+    const sortKey = archivState.sortKey || 'year';
+
+    list.sort((a, b) => {
+        if (sortKey === 'year') {
+            const ya = Number(a.year) || 0;
+            const yb = Number(b.year) || 0;
+            if (ya !== yb) return (ya - yb) * mult;
+            const da = String(a.document_date || '');
+            const db = String(b.document_date || '');
+            if (da !== db) return da.localeCompare(db) * mult;
+            return String(a.title || '').localeCompare(String(b.title || ''), 'de-CH', { sensitivity: 'base' });
+        }
+        if (sortKey === 'title') {
+            return String(a.title || '').localeCompare(String(b.title || ''), 'de-CH', { sensitivity: 'base' }) * mult;
+        }
+        if (sortKey === 'category') {
+            const ca = `${ARCHIV_CATEGORIES[a.category]?.label || a.category || ''} ${ARCHIV_SUBCATEGORIES[a.subcategory] || a.subcategory || ''}`;
+            const cb = `${ARCHIV_CATEGORIES[b.category]?.label || b.category || ''} ${ARCHIV_SUBCATEGORIES[b.subcategory] || b.subcategory || ''}`;
+            return ca.localeCompare(cb, 'de-CH', { sensitivity: 'base' }) * mult;
+        }
+        if (sortKey === 'visibility') {
+            return String(a.visibility || '').localeCompare(String(b.visibility || ''), 'de-CH', { sensitivity: 'base' }) * mult;
+        }
+        if (sortKey === 'file_type') {
+            const fa = String(a.file_type || '').localeCompare(String(b.file_type || ''), 'de-CH', { sensitivity: 'base' });
+            if (fa !== 0) return fa * mult;
+            const ha = hasArchivFulltext(a) ? 1 : 0;
+            const hb = hasArchivFulltext(b) ? 1 : 0;
+            if (ha !== hb) return (ha - hb) * mult;
+            return ((Number(a.file_size_kb) || 0) - (Number(b.file_size_kb) || 0)) * mult;
+        }
+        return 0;
+    });
     return list;
 }
 
@@ -1027,30 +1135,30 @@ function renderArchivExplorer() {
 
             return `
                 <tr style="cursor: pointer;" onclick="openArchivDocModal('${doc.id}')">
-                    <td>
+                    <td data-col-id="year" class="tk-col-year">
                         <div class="fw-bold text-primary">${doc.year || '–'}</div>
                         ${dateFormatted ? `<div class="small text-muted" style="font-size: 0.72rem;">${escapeHtml(dateFormatted)}</div>` : ''}
                     </td>
-                    <td>
+                    <td data-col-id="document" class="tk-col-document">
                         <div class="fw-bold text-dark">${escapeHtml(doc.title || '')}</div>
-                        ${doc.description && doc.description !== doc.title ? `<div class="small text-muted text-truncate" style="max-width: 520px; font-size: 0.76rem;">${escapeHtml(doc.description)}</div>` : ''}
+                        ${doc.description && doc.description !== doc.title ? `<div class="small text-muted text-truncate" style="font-size: 0.76rem;">${escapeHtml(doc.description)}</div>` : ''}
                         ${snippetHtml}
                     </td>
-                    <td>
+                    <td data-col-id="category" class="tk-col-category">
                         <span class="badge bg-${catCfg.color}-subtle text-${catCfg.color} border border-${catCfg.color}-subtle mb-1" style="font-size: 0.7rem;">
                             <i class="fas ${catCfg.icon} me-1"></i>${escapeHtml(catCfg.label)}
                         </span>
-                        ${subLabel ? `<div class="small text-muted text-truncate" style="max-width: 200px; font-size: 0.72rem;">${escapeHtml(subLabel)}</div>` : ''}
+                        ${subLabel ? `<div class="small text-muted text-truncate" style="font-size: 0.72rem;">${escapeHtml(subLabel)}</div>` : ''}
                     </td>
-                    <td>${visBadge}</td>
-                    <td>
+                    <td data-col-id="visibility" class="tk-col-visibility">${visBadge}</td>
+                    <td data-col-id="format" class="tk-col-format">
                         <div class="d-flex flex-wrap gap-1 align-items-center">
                             ${getFileTypeBadge(doc.file_type)}
                             ${indexBadge}
                         </div>
                         ${sizeLabel ? `<div class="small text-muted mt-0.5" style="font-size: 0.68rem;">${sizeLabel}</div>` : ''}
                     </td>
-                    <td class="text-end" onclick="event.stopPropagation();">
+                    <td data-col-id="actions" class="tk-col-actions text-end" onclick="event.stopPropagation();">
                         <div class="btn-group btn-group-sm">
                             <button type="button" class="btn btn-outline-primary" onclick="openArchivDocModal('${doc.id}')" title="Im Split-View öffnen (Vorschau &amp; Volltext)">
                                 <i class="fas fa-book-open-reader"></i>
@@ -1068,6 +1176,7 @@ function renderArchivExplorer() {
                 </tr>
             `;
         }).join('');
+        window.TableKit?.syncTable?.('#archiv-documents-table');
     } catch (err) {
         console.error('❌ Fehler beim Rendern der Archiv-Dokumente:', err);
         tbody.innerHTML = `
@@ -1093,6 +1202,7 @@ function resetArchivFilters() {
     archivState.searchQuery = '';
     archivState.serverSearchMap = null;
     archivState.serverSearchQuery = '';
+    archivState.userSorted = false;
     archivState.page = 1;
 
     const searchEl = document.getElementById('archiv-explorer-search');
