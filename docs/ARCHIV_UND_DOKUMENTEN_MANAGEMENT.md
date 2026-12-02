@@ -1,11 +1,11 @@
 # Fachdokumentation: Vereins-Archiv, Dokumenten-Management & KI-Suche
 
-> **Status:** ARCHITEKTUR & IMPLEMENTIERUNGSPLAN V2 (Supabase Voll-Archiv & KI-RAG)  
-> **Stand:** Oktober 2026 (Migration 100 – 1'148 Dokumente & 6'724 Volltext-Chunks)  
-> **Führendes Gesamtsystem:** Supabase PostgreSQL (CT 117) & Storage (`club-documents`)  
+> **Status:** PRODUKTIV-ARCHITEKTUR V2.1 (Privater Storage-Bucket, RBAC & Atomare Chunks)  
+> **Stand:** Dezember 2026 (Migrationen 100, 140, 148 & 155 – ca. 1'146 Dokumente & 6'723 Volltext-Chunks)  
+> **Führendes Gesamtsystem:** Supabase PostgreSQL (CT 117) & privater Storage-Bucket (`club-documents`)  
 > **Hardware & Lokale KI:** i7-Worker-PC (`192.168.68.56` / GTX 1070 8 GB, Ollama `11434`, Immich-ML `3003`)  
-> **Live-LLM für Vorstand:** Groq via Homeassistant-Proxy (`qwen/qwen3.8-27b`)  
-> **Komponenten:** `sportschuetzen-website/frontend/intern.html`, `vorstand/js/archiv.js`, `tools/ingest_archive_to_supabase.py`, `supabase/migrations/100_archive_and_documents_v2_schema.sql`  
+> **Live-LLM für Vorstand:** Groq via Homeassistant-Proxy über Cloudflare Worker (`v1-vorstand.js`, `qwen/qwen3.8-27b`)  
+> **Komponenten:** `sportschuetzen-website/frontend/intern.html`, `vorstand/js/archiv.js`, `tools/ingest_archive_to_supabase.py`, `supabase/migrations/100_...`, `140_...`, `148_...`, `155_...`  
 > **Relevanz für KI:** Verbindliche Richtlinie für die vollständige Ablösung von Google Drive durch Supabase Storage (`club-documents`), Paperless-Entkopplung und KI-RAG.
 
 ---
@@ -50,8 +50,8 @@
 ## 2. Die Rollen der Teilsysteme
 
 ### 2.1 Vorstandsportal (`vorstand/js/archiv.js` – 3-Tab-Arbeitsplatz)
-- **Tab 1 – Dokumenten-Explorer:** Ersetzt das frühere Google-Drive-Iframe vollständig. Bietet Domänen-Filter (Vertrauliches Vorstandsarchiv vs. Vereinsarchiv für Mitglieder), Unterordner-Auswahl, Jahrzehnt-Filter (`1919–2020er`), Echtzeit-Volltextsuche mit hervorgehobenen Textstellen, Direkt-Upload nach Supabase Storage (`club-documents/archiv/<subcategory>/`) sowie ein **Split-Screen Lese- & Bearbeitungs-Modal** (links Original-PDF/Bild-Vorschau mit `?t=` Cache-Busting, rechts Metadaten & editierbarer Volltext mit automatischer Chunk-Neuindexierung).
-- **Tab 2 – KI-Archivar & RAG-Suche:** Durchsucht über `public.search_archive_fulltext` alle 6'724 Textabschnitte (wahlweise gesamtes Archiv, nur Vorstandsprotokolle, GV & Berichte oder Bau & Versicherungen) und übergibt die Top-Quellen samt Direktlink (`file_url` & `document_id`) an den Cloudflare Worker (`WORKER/v1-vorstand.js`) bzw. Groq (`qwen/qwen3.8-27b`). Stille Fallbacks auf Google Apps Script (`getPdfLink`) sind vollständig eliminiert.
+- **Tab 1 – Dokumenten-Explorer:** Ersetzt das frühere Google-Drive-Iframe vollständig. Bietet Domänen-Filter (Vertrauliches Vorstandsarchiv vs. Vereinsarchiv für Mitglieder), Unterordner-Auswahl, Jahrzehnt-Filter (`1919–2020er`), Echtzeit-Volltextsuche mit hervorgehobenen Textstellen, Direkt-Upload nach Supabase Storage (`club-documents/archiv/<subcategory>/`) mit explizitem MIME-Mapping (Migration 148) sowie clientseitiger PDF-Textextraktion über `pdfjsLib` (ohne Cross-Modul-Kopplung an `news`), einen Excel-Export inkl. `storage_path` und ein **Split-Screen Lese- & Bearbeitungs-Modal** (links Original-PDF/Bild-Vorschau über kurzlebige 300s-Signed-URLs mit `?t=` Cache-Busting, rechts Metadaten & editierbarer Volltext mit atomarer Chunk-Neuindexierung via `replace_document_chunks`). Beim Löschen wird auch das Storage-Objekt entfernt.
+- **Tab 2 – KI-Archivar & RAG-Suche:** Durchsucht über `public.search_archive_fulltext` alle Textabschnitte (wahlweise gesamtes Archiv, nur Vorstandsprotokolle, GV & Berichte oder Bau & Versicherungen) und übergibt die Top-Quellen samt Metadaten an den Cloudflare Worker (`WORKER/v1-vorstand.js`), der serverseitig mit fest gepinntem Groq-Proxy-Endpunkt (SSRF-Schutz, kein Token im Browser) antwortet. Stille Fallbacks auf Google Apps Script (`getPdfLink`) sind vollständig eliminiert.
 - **Tab 3 – Transkriptions-Werkstatt:** Zeigt den Indexierungs-Fortschritt pro Kategorie in Echtzeit und listet Bild-Scans ohne Textschicht direkt zum Öffnen im Split-Screen-Editor auf.
 
 ### 2.2 Mitgliederbereich (`sportschuetzen-website/frontend/intern.html`)
@@ -71,24 +71,24 @@
 - **Batch-Aufgabe (`tools/ingest_archive_to_supabase.py`):** Extrahiert Texte aus PDFs (PyMuPDF), Word (`.docx` & binäre `.doc`/`.dot`), Excel (`.xlsx`/`.xlsm`/`.xls`), PowerPoint (`.pptx`), OpenDocument (`.odt`/`.ods`), Outlook (`.msg`) sowie `.txt`/`.csv` und synchronisiert diese idempotent über `on_conflict=source_path` nach Supabase CT 117.
 
 ### 2.5 Groq LLM API (Live-RAG für Vorstand)
-- **Proxy-Endpunkt:** `https://homeassistant-api.dan-hunziker73.workers.dev/groq/chat/completions`
-- **Authentifizierung:** `Bearer <DEIN_TOKEN>`
-- **Aktives Modell:** `qwen/qwen3.8-27b` (Der Nachfolger des dekommissionierten `qwen3.6-27b`).
-- **Performance:** Liefert Antworten in unter 1,5 Sekunden inklusive anklickbarer Quellenkarten zum Öffnen im Split-Screen oder als Original-PDF.
+- **Proxy-Endpunkt (nur serverseitig in `WORKER/v1-vorstand.js` gepinnt):** `https://homeassistant-api.dan-hunziker73.workers.dev/groq/chat/completions`
+- **Authentifizierung:** Der Browser authentifiziert sich ausschliesslich per Supabase-Benutzer-JWT am Worker; das Proxy-Secret (`GROQ_PROXY_TOKEN`) liegt ausschliesslich als Cloudflare-Worker-Secret vor (nie im Browser/`localStorage`).
+- **Aktives Modell:** `qwen/qwen3.8-27b` (konfigurierbar in `system_app_configs`, geladen über authentifizierte Sitzung; Nachfolger des dekommissionierten `qwen3.6-27b`).
+- **Performance:** Liefert Antworten in unter 1,5 Sekunden inklusive anklickbarer Quellenkarten zum Öffnen im Split-Screen oder als signiertes Original-PDF.
 
 ---
 
 ## 3. Datenmodell in Supabase PostgreSQL (CT 117)
 
-### 3.1 Tabelle `public.documents` (Stammdaten & Volltext – 1'148 Dokumente)
-Erweiterung der bestehenden Tabelle (Migrationen 50, 51, 61, 82 & 100):
+### 3.1 Tabelle `public.documents` (Stammdaten & Volltext)
+Erweiterung der bestehenden Tabelle (Migrationen 50, 51, 61, 82, 100, 140, 148 & 155):
 * `id` (UUID, Primary Key)
 * `title` (VARCHAR(255))
 * `description` (TEXT)
 * `category` (VARCHAR(50): `'gv'`, `'berichte'`, `'einladungen'`, `'chronik'`, `'statuten'`, `'vorstand'`, `'gebaeude'`, `'versicherungen'`, `'anlaesse'`, `'schiessbetrieb'`)
 * `subcategory` (VARCHAR(100): `'01_protokolle'`, `'02_einladungen'`, `'05_berichte'`, `'30_chroniken'`, `'presse'`, `'statuten_reglemente'`, `'vorstand_protokolle'`, `'gv_vorlagen'`, `'schuetzenhaus'`, `'umbau_neubau'`, `'scheiben_2016'`, `'anlagen_50m_10m'`, `'vermietung_historisch'`, `'policen_schatzungen'`, `'festanlaesse'`, `'abteilung_kk'`, `'abteilung_lg'`, `'mitglieder_listen'`, `'kleider_ausbildung'`)
 * `visibility` (VARCHAR(20): `'public'`, `'members'`, `'vorstand'`)
-* `file_url` (TEXT – Direktlink zu Supabase Storage `club-documents`)
+* `file_url` (TEXT – historischer Storage-Pfad-Anker; der Bucket `club-documents` ist seit Migration 140 **privat** (`public = false`) und besitzt eine MIME-Allowlist gemäss Migration 148. Der Zugriff erfolgt im Frontend ausschliesslich über kurzlebige Signed URLs auf Basis von `storage_path`.)
 * `storage_path` (TEXT – relativer Objektpfad in `club-documents`)
 * `source_path` (TEXT UNIQUE – kanonischer Ursprungspfad aus dem Google-Drive-Import zur Idempotenz)
 * `original_filename` (VARCHAR(255))
@@ -96,48 +96,21 @@ Erweiterung der bestehenden Tabelle (Migrationen 50, 51, 61, 82 & 100):
 * `file_type` (VARCHAR(20): `'pdf'`, `'doc'`, `'docx'`, `'xls'`, `'xlsx'`, `'xlsm'`, `'pptx'`, `'msg'`, `'odt'`, `'csv'`, `'txt'`, `'jpg'`)
 * `year` (INTEGER) & `document_date` (DATE – exaktes Dokumentdatum)
 * `content_text` (TEXT – extrahierter Volltext aus PDF, Word `.doc`/`.docx`, Excel `.xls`/`.xlsx`, `.msg`, `.odt` und Vision-OCR)
+* `content_length` (INTEGER GENERATED ALWAYS AS `coalesce(char_length(content_text), 0)` STORED – Migration 155)
+* `content_sha256` (VARCHAR(64) – SHA-256-Prüfsumme zur Duplikaterkennung, Migration 155)
 * `transcription_status` (VARCHAR(30): `'pending'`, `'completed'`, `'manual_review'`)
 * `ocr_method` (VARCHAR(50): `'digital_pdf'`, `'office_extract'`, `'vision_ocr'`, `'manual'`, `'none'`)
 * `page_count` (INTEGER)
 * `tsv_content` (tsvector – gewichteter deutscher Volltextindex: Titel `A`, Metadaten `B`, Inhalt `C`)
 
-### 3.2 Tabelle `public.document_chunks` (Vektor- & Abschnitts-Index für RAG)
-Für die semantische KI-Suche und den RAG-Chat:
-```sql
-CREATE TABLE public.document_chunks (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    document_id UUID REFERENCES public.documents(id) ON DELETE CASCADE,
-    document_name VARCHAR(255) NOT NULL,
-    category VARCHAR(50) NOT NULL DEFAULT 'gv',
-    protocol_date DATE,
-    chunk_index INTEGER NOT NULL,
-    page_number INTEGER DEFAULT 1,
-    content TEXT NOT NULL,
-    embedding vector(1024), -- BGE-M3 oder Standard-Vektorgrösse
-    created_at TIMESTAMPTZ DEFAULT now()
-);
+### 3.2 Tabelle `public.document_chunks` & atomare Indexierung
+Für Volltext-RAG und semantische Vektor-Suche (Migrationen 61, 100, 140 & 155):
+- Spalten: `id`, `document_id` (FK `ON DELETE CASCADE`), `document_name`, `category`, `protocol_date`, `chunk_index`, `page_number`, `content`, `tsv_content` (GIN-Index), `embedding vector(1024)` (`pgvector 0.8.2` auf CT 117 installiert).
+- Atomare Chunk-Pflege über RPC `public.replace_document_chunks(...)` (`SECURITY INVOKER`), sodass `DELETE` + `INSERT` transaktional erfolgen.
 
-CREATE INDEX idx_doc_chunks_doc_id ON public.document_chunks(document_id);
-CREATE INDEX idx_doc_chunks_embedding ON public.document_chunks USING hnsw (embedding vector_cosine_ops);
-```
-
-### 3.3 RPC-Funktion `search_archive_hybrid`
-Kombiniert Volltext (`tsvector`) und Vektorähnlichkeit (`pgvector`), um sowohl exakte Namen/Jahreszahlen als auch sinngemässe Beschlüsse zuverlässig zu finden:
-```sql
-CREATE OR REPLACE FUNCTION public.search_archive_hybrid(
-    query_text TEXT,
-    query_embedding vector(1024),
-    match_count INT DEFAULT 5
-)
-RETURNS TABLE (
-    id UUID,
-    document_id UUID,
-    document_name VARCHAR,
-    protocol_date DATE,
-    content TEXT,
-    similarity FLOAT
-) ...
-```
+### 3.3 Such-RPCs (`search_archive_fulltext` & Ausbauziel `search_archive_hybrid`)
+- **Aktiver Produktivstand:** `public.search_archive_fulltext(p_query, p_category, p_limit, p_include_vorstand)` (`SECURITY INVOKER`, mit Migration 140 auf `authenticated` / `service_role` beschränkt) liefert gewichtete deutsche Volltext-Treffer inklusive Diversifizierung auf max. 2 Chunks pro Dokument.
+- **Geplanter Hybrid-Ausbau (Phase 3):** Befüllung der `embedding vector(1024)`-Spalte via `bge-m3`, HNSW-Index und RPC `public.search_archive_hybrid(...)` zur Kombination von `tsvector` und Kosinus-Ähnlichkeit.
 
 ---
 

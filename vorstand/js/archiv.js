@@ -18,6 +18,45 @@ const ARCHIV_SUPABASE_REST = `${ARCHIV_SUPABASE_URL}/rest/v1`;
 const ARCHIV_SUPABASE_STORAGE = `${ARCHIV_SUPABASE_URL}/storage/v1`;
 const ARCHIV_SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg5ODI0MTM4LCJleHAiOjE5NDc1MDQxMzh9.N6UO60NvNYVRcYc4gcDzwNGp676PNM5SkqGcbayzY3M';
 
+// Erlaubte MIME-Typen gemäss Migration 148 (Bucket 'club-documents')
+const ARCHIV_EXT_MIME_MAP = {
+    pdf: 'application/pdf',
+    doc: 'application/msword',
+    dot: 'application/msword',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    docm: 'application/vnd.ms-word.document.macroEnabled.12',
+    dotx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.template',
+    dotm: 'application/vnd.ms-word.template.macroEnabled.12',
+    rtf: 'application/rtf',
+    xls: 'application/vnd.ms-excel',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    xlsm: 'application/vnd.ms-excel.sheet.macroEnabled.12',
+    xltm: 'application/vnd.ms-excel.template.macroEnabled.12',
+    ppt: 'application/vnd.ms-powerpoint',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    odt: 'application/vnd.oasis.opendocument.text',
+    ods: 'application/vnd.oasis.opendocument.spreadsheet',
+    msg: 'application/vnd.ms-outlook',
+    txt: 'text/plain',
+    csv: 'text/csv',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    png: 'image/png',
+    webp: 'image/webp',
+    gif: 'image/gif'
+};
+const ARCHIV_ALLOWED_MIMES = new Set(Object.values(ARCHIV_EXT_MIME_MAP));
+
+function resolveArchivUploadMimeType(file) {
+    const ext = (file?.name?.split('.').pop() || '').toLowerCase();
+    const mapped = ARCHIV_EXT_MIME_MAP[ext] || null;
+    const browserType = (file?.type || '').split(';')[0].trim();
+    if (browserType && browserType !== 'application/octet-stream' && ARCHIV_ALLOWED_MIMES.has(browserType)) {
+        return browserType;
+    }
+    return mapped;
+}
+
 // Kanonische Taxonomie (Kategorien & Unterordner)
 const ARCHIV_CATEGORIES = {
     all: { label: 'Alle Dokumente', icon: 'fa-layer-group', color: 'primary', group: 'all' },
@@ -424,7 +463,7 @@ function renderArchivShell(container) {
                             </div>
                             <div>
                                 <h6 class="mb-0 fw-bold" id="archiv-ai-header-title">Vereins-Archivar (Groq &amp; Supabase Hybrid-RAG)</h6>
-                                <small class="opacity-75" id="archiv-ai-header-subtitle">Durchsucht 6'700+ Textabschnitte aus GV-, Vorstands-, Gebäude- &amp; Vereinsakten</small>
+                                <small class="opacity-75" id="archiv-ai-header-subtitle">Durchsucht <span id="archiv-ai-subtitle-count">alle indexierten</span> Dokumente aus GV-, Vorstands-, Gebäude- &amp; Vereinsakten</small>
                             </div>
                         </div>
                         <div class="d-flex align-items-center gap-2">
@@ -457,7 +496,7 @@ function renderArchivShell(container) {
                                 <i class="fas fa-robot fa-xs"></i>
                             </div>
                             <div class="msg-bubble p-3 rounded-4 shadow-xs" style="background: white; border: 1px solid var(--border); max-width: 85%; border-top-left-radius: 4px;">
-                                <p class="mb-1 small fw-medium">Grüezi! Ich bin dein KI-Archivar für die Sportschützen Muhen. Ich durchsuche in Echtzeit <strong>alle 1'148 Dokumente und 6'700+ Textabschnitte</strong> in Supabase (GV-Protokolle seit 1919, Vorstandsprotokolle seit 1973, Gebäudedossiers, Pachtverträge, Versicherungen und Reglemente).</p>
+                                <p class="mb-1 small fw-medium">Grüezi! Ich bin dein KI-Archivar für die Sportschützen Muhen. Ich durchsuche in Echtzeit <strong id="archiv-ai-welcome-count">alle Dokumente und Textabschnitte</strong> in Supabase (GV-Protokolle seit 1919, Vorstandsprotokolle seit 1973, Gebäudedossiers, Pachtverträge, Versicherungen und Reglemente).</p>
                                 <p class="mb-0 small text-muted">Klicke unten auf eine Beispielfrage oder stelle deine eigene Frage:</p>
                             </div>
                         </div>
@@ -597,6 +636,8 @@ function updateArchivKpisAndBadges() {
     setEl('tab-badge-explorer', total.toLocaleString('de-CH'));
     setEl('tab-badge-pending', pendingDocs.toLocaleString('de-CH'));
     setEl('werkstatt-pending-count', pendingDocs.toLocaleString('de-CH'));
+    setEl('archiv-ai-subtitle-count', `${total.toLocaleString('de-CH')} (${fulltextDocs.toLocaleString('de-CH')} mit Volltext)`);
+    setEl('archiv-ai-welcome-count', `alle ${total.toLocaleString('de-CH')} Dokumente (${fulltextDocs.toLocaleString('de-CH')} mit Volltext)`);
 }
 
 // ============================================================================
@@ -1156,34 +1197,29 @@ function splitTextIntoChunksClient(text, maxChars = 900) {
 
 async function rebuildDocumentChunksInSupabase(docId, title, category, docDate, contentText) {
     const headers = await getArchivAuthHeaders();
-    await fetch(`${ARCHIV_SUPABASE_REST}/document_chunks?document_id=eq.${encodeURIComponent(docId)}`, {
-        method: 'DELETE',
-        headers
-    });
-
     const chunks = splitTextIntoChunksClient(contentText, 900);
-    if (chunks.length === 0) return 0;
-
-    const rows = chunks.map((c, idx) => ({
-        document_id: docId,
-        document_name: (title || 'Dokument').substring(0, 250),
-        category: category || 'gv',
-        protocol_date: docDate || null,
-        chunk_index: idx,
-        page_number: 1,
-        content: c
-    }));
-
-    await fetch(`${ARCHIV_SUPABASE_REST}/document_chunks`, {
+    const res = await fetch(`${ARCHIV_SUPABASE_REST}/rpc/replace_document_chunks`, {
         method: 'POST',
         headers,
-        body: JSON.stringify(rows)
+        body: JSON.stringify({
+            p_document_id: docId,
+            p_title: (title || 'Dokument').substring(0, 250),
+            p_category: category || 'gv',
+            p_protocol_date: docDate || null,
+            p_chunks: chunks
+        })
     });
-    return rows.length;
+    if (!res.ok) {
+        const errTxt = await res.text().catch(() => '');
+        throw new Error(`Chunk-Aktualisierung fehlgeschlagen (HTTP ${res.status})${errTxt ? `: ${errTxt.slice(0, 140)}` : ''}`);
+    }
+    const insertedCount = await res.json().catch(() => chunks.length);
+    return Number(insertedCount) || 0;
 }
 
 async function saveArchivDocChanges(docId, btnEl) {
     await UIButtonKit.withLoading(btnEl, async () => {
+        const existingDoc = archivState.documents.find(d => d.id === docId) || {};
         const title = document.getElementById('archiv-edit-title')?.value.trim();
         const category = document.getElementById('archiv-edit-category')?.value;
         const subcategory = document.getElementById('archiv-edit-subcategory')?.value || null;
@@ -1199,6 +1235,12 @@ async function saveArchivDocChanges(docId, btnEl) {
         }
 
         const hasText = !!(contentText && contentText.length >= 15);
+        const prevText = (existingDoc.content_text || '').trim() || null;
+        const textChanged = contentText !== prevText;
+        const nextOcrMethod = textChanged
+            ? (hasText ? 'manual' : 'none')
+            : (existingDoc.ocr_method || (hasText ? 'digital_pdf' : 'none'));
+
         const payload = {
             title,
             category,
@@ -1208,7 +1250,7 @@ async function saveArchivDocChanges(docId, btnEl) {
             visibility,
             content_text: contentText,
             transcription_status: hasText ? 'completed' : 'pending',
-            ocr_method: hasText ? 'manual' : 'none',
+            ocr_method: nextOcrMethod,
             updated_at: new Date().toISOString()
         };
 
@@ -1222,7 +1264,7 @@ async function saveArchivDocChanges(docId, btnEl) {
             throw new Error(`Speichern fehlgeschlagen (HTTP ${res.status})`);
         }
 
-        // Chunks für Volltext-/RAG-Suche aktualisieren
+        // Chunks für Volltext-/RAG-Suche atomar aktualisieren
         await rebuildDocumentChunksInSupabase(docId, title, category, docDate, contentText || '');
 
         // Lokalen State aktualisieren
@@ -1242,13 +1284,25 @@ async function saveArchivDocChanges(docId, btnEl) {
     });
 }
 
+function extractArchivStoragePath(doc) {
+    if (!doc) return '';
+    if (doc.storage_path) return doc.storage_path;
+    const rawUrl = String(doc.file_url || '');
+    const marker = '/club-documents/';
+    const idx = rawUrl.indexOf(marker);
+    if (idx !== -1) {
+        return decodeURIComponent(rawUrl.slice(idx + marker.length).split('?')[0]);
+    }
+    return '';
+}
+
 async function deleteArchivDocument(docId) {
     const doc = archivState.documents.find(d => d.id === docId);
     if (!doc) return;
 
     const confirmed = await UIConfirmKit.confirm({
         title: 'Dokument aus Archiv löschen?',
-        message: `Möchtest du das Dokument «${doc.title}» (${doc.year || 'ohne Jahr'}) und alle zugehörigen Volltext-Abschnitte wirklich unwiderruflich aus Supabase löschen?`,
+        message: `Möchtest du das Dokument «${doc.title}» (${doc.year || 'ohne Jahr'}) inklusive Datei und aller zugehörigen Volltext-Abschnitte wirklich unwiderruflich aus Supabase löschen?`,
         type: 'danger',
         confirmText: 'Endgültig löschen',
         cancelText: 'Abbrechen'
@@ -1263,6 +1317,31 @@ async function deleteArchivDocument(docId) {
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
+        // Zugehöriges Objekt aus Bucket 'club-documents' entfernen (keine Storage-Leichen)
+        const storagePath = extractArchivStoragePath(doc);
+        if (storagePath) {
+            try {
+                const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : window.supabaseClient;
+                if (supa && supa.storage) {
+                    const { error: rmErr } = await supa.storage.from('club-documents').remove([storagePath]);
+                    if (rmErr && !String(rmErr.message || '').toLowerCase().includes('not found')) {
+                        console.warn('⚠️ Storage-Objekt konnte nicht gelöscht werden:', rmErr);
+                    }
+                } else {
+                    const encodedPath = storagePath.split('/').map(encodeURIComponent).join('/');
+                    const rmRes = await fetch(`${ARCHIV_SUPABASE_STORAGE}/object/club-documents/${encodedPath}`, {
+                        method: 'DELETE',
+                        headers
+                    });
+                    if (!rmRes.ok && rmRes.status !== 404) {
+                        console.warn(`⚠️ Storage-Löschung HTTP ${rmRes.status} für ${storagePath}`);
+                    }
+                }
+            } catch (storageErr) {
+                console.warn('⚠️ Storage-Cleanup fehlgeschlagen:', storageErr);
+            }
+        }
+
         archivState.documents = archivState.documents.filter(d => d.id !== docId);
         updateArchivKpisAndBadges();
         renderCategoryPills();
@@ -1271,7 +1350,7 @@ async function deleteArchivDocument(docId) {
         renderArchivWerkstatt();
 
         if (typeof showSuccess === 'function') {
-            showSuccess(`Dokument «${doc.title}» wurde gelöscht.`);
+            showSuccess(`Dokument «${doc.title}» wurde vollständig gelöscht.`);
         }
     } catch (err) {
         console.error('❌ Fehler beim Löschen:', err);
@@ -1307,9 +1386,9 @@ function openArchivUploadModal() {
                         <div class="modal-body p-4">
                             <div class="mb-3">
                                 <label class="form-label fw-bold small">1. Datei auswählen (PDF, Word .docx, Excel .xlsx, Bild-Scan, Text)</label>
-                                <input type="file" id="archiv-upload-file" class="form-control" accept=".pdf,.doc,.docx,.xls,.xlsx,.xlsm,.pptx,.msg,.odt,.txt,.csv,.jpg,.jpeg,.png" onchange="handleArchivUploadFileSelect(this)">
+                                <input type="file" id="archiv-upload-file" class="form-control" accept=".pdf,.doc,.dot,.docx,.docm,.dotx,.dotm,.rtf,.xls,.xlsx,.xlsm,.xltm,.ppt,.pptx,.msg,.odt,.ods,.txt,.csv,.jpg,.jpeg,.png,.webp,.gif" onchange="handleArchivUploadFileSelect(this)">
                                 <div class="form-text small" id="archiv-upload-extract-status">
-                                    Beim Auswählen einer Datei werden Titel, Datum und (bei DOCX/TXT/CSV) der Volltext direkt automatisch erkannt.
+                                    Beim Auswählen einer Datei werden Titel, Datum und (bei PDF/DOCX/TXT/CSV) der Volltext direkt im Browser erkannt.
                                 </div>
                             </div>
                             <div class="row g-3 mb-3">
@@ -1411,28 +1490,18 @@ async function handleArchivUploadFileSelect(inputEl) {
             textEl.value = txt;
             statusEl.innerHTML = `<i class="fas fa-check-circle text-success me-1"></i>Textdatei (${txt.length} Zeichen) erfolgreich geladen.`;
         } else if (lower.endsWith('.pdf')) {
-            statusEl.innerHTML = `<i class="fas fa-spinner fa-spin text-primary me-1"></i>Extrahiere Text aus PDF...`;
-            const base64Pdf = await new Promise((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onload = e => resolve(e.target.result.split(',')[1]);
-                reader.onerror = reject;
-                reader.readAsDataURL(file);
-            });
-            try {
-                const res = await apiFetch('news', 'action=extract_pdf', {
-                    method: 'POST',
-                    body: JSON.stringify({ pdfData: base64Pdf })
-                });
-                if (res.ok) {
-                    const d = await res.json();
-                    if (d.text) {
-                        textEl.value = d.text;
-                        statusEl.innerHTML = `<i class="fas fa-check-circle text-success me-1"></i>PDF-Volltext (${d.text.length} Zeichen) automatisch extrahiert!`;
-                        return;
-                    }
+            if (window.pdfjsLib && typeof window.pdfjsLib.getDocument === 'function') {
+                statusEl.innerHTML = `<i class="fas fa-spinner fa-spin text-primary me-1"></i>Lese PDF-Volltext direkt im Browser aus...`;
+                const txt = await extractTextFromPdfClient(file);
+                if (txt.length >= 25) {
+                    textEl.value = txt;
+                    statusEl.innerHTML = `<i class="fas fa-check-circle text-success me-1"></i>PDF-Volltext (${txt.length.toLocaleString('de-CH')} Zeichen) direkt ausgelesen.`;
+                    return;
                 }
-            } catch (e) {}
-            statusEl.innerHTML = `<i class="fas fa-info-circle text-muted me-1"></i>PDF bereit zum Upload. Du kannst optional rechts/unten noch Suchtext ergänzen.`;
+                statusEl.innerHTML = `<i class="fas fa-eye text-warning me-1"></i>Kein eingebetteter Text erkannt (vermutlich Bild-Scan). Nach dem Upload kannst du das Dokument im Split-Screen per KI transkribieren.`;
+                return;
+            }
+            statusEl.innerHTML = `<i class="fas fa-info-circle text-muted me-1"></i>PDF bereit zum Upload. Du kannst optional unten noch Suchtext ergänzen.`;
         }
     } catch (e) {
         statusEl.innerHTML = `<i class="fas fa-info-circle text-muted me-1"></i>Datei ausgewählt (${Math.round(file.size / 1024)} KB).`;
@@ -1469,6 +1538,16 @@ async function submitArchivUpload(btnEl) {
             return;
         }
 
+        const mimeType = resolveArchivUploadMimeType(file);
+        if (!mimeType) {
+            await UIConfirmKit.alert({
+                title: 'Dateiformat nicht erlaubt',
+                message: `Das Dateiformat «${file.name.split('.').pop() || 'unbekannt'}» ist im Archiv-Bucket aus Sicherheitsgründen nicht zugelassen.`,
+                type: 'warning'
+            });
+            return;
+        }
+
         const year = docDate ? parseInt(docDate.slice(0, 4), 10) : new Date().getFullYear();
         const safeName = sanitizeClientStorageFilename(file.name);
         const prefix = String(Date.now()).slice(-5);
@@ -1482,7 +1561,7 @@ async function submitArchivUpload(btnEl) {
             headers: {
                 'apikey': ARCHIV_SUPABASE_KEY,
                 'Authorization': authHeaders['Authorization'],
-                'Content-Type': file.type || 'application/octet-stream',
+                'Content-Type': mimeType,
                 'x-upsert': 'true'
             },
             body: file
@@ -1619,7 +1698,7 @@ function exportArchivToExcel() {
         { key: 'file_type', header: 'Format' },
         { key: 'file_size_kb', header: 'Grösse (KB)' },
         { key: 'has_fulltext', header: 'Volltext indexiert' },
-        { key: 'file_url', header: 'Supabase Direktlink' }
+        { key: 'storage_path', header: 'Speicherpfad (club-documents)' }
     ];
 
     const rows = filtered.map(d => ({
@@ -1632,7 +1711,7 @@ function exportArchivToExcel() {
         file_type: (d.file_type || 'pdf').toUpperCase(),
         file_size_kb: d.file_size_kb || 0,
         has_fulltext: (d.transcription_status === 'completed' || (d.content_text && d.content_text.length > 20)) ? 'Ja' : 'Nein (Scan)',
-        file_url: d.file_url || ''
+        storage_path: extractArchivStoragePath(d)
     }));
 
     if (window.UIExportKit && typeof window.UIExportKit.dataToExcel === 'function') {
@@ -1739,7 +1818,7 @@ async function sendUserMessage() {
             <div class="msg-bubble p-3 rounded-4 shadow-xs" style="background: white; border: 1px solid var(--border); max-width: 80%; border-top-left-radius: 4px;">
                 <div class="d-flex align-items-center gap-2 small text-muted">
                     <span class="spinner-border spinner-border-sm text-primary"></span>
-                    <span>Durchsuche Supabase-Archiv (6'700+ Textabschnitte) &amp; generiere Antwort...</span>
+                    <span>Durchsuche Supabase-Archiv &amp; generiere Antwort...</span>
                 </div>
             </div>
         </div>
@@ -1939,13 +2018,34 @@ function extractTextFromDocx(file) {
     });
 }
 
+async function extractTextFromPdfClient(file, maxPages = 40) {
+    if (!window.pdfjsLib || typeof window.pdfjsLib.getDocument !== 'function') {
+        return '';
+    }
+    const buffer = await file.arrayBuffer();
+    const pdf = await window.pdfjsLib.getDocument({ data: buffer }).promise;
+    const pageLimit = Math.min(pdf.numPages || 0, maxPages);
+    const parts = [];
+    for (let i = 1; i <= pageLimit; i++) {
+        const page = await pdf.getPage(i);
+        const textContent = await page.getTextContent();
+        const pageStr = (textContent.items || [])
+            .map(item => (item && item.str ? item.str : ''))
+            .join(' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+        if (pageStr) {
+            parts.push(pageStr);
+        }
+    }
+    return parts.join('\n\n').trim();
+}
+
 async function loadArchivAiConfig() {
     try {
+        const headers = await getArchivAuthHeaders();
         const res = await fetch(`${ARCHIV_SUPABASE_REST}/system_app_configs?category=eq.archiv&select=key,value`, {
-            headers: {
-                'apikey': ARCHIV_SUPABASE_KEY,
-                'Authorization': `Bearer ${ARCHIV_SUPABASE_KEY}`
-            }
+            headers
         });
         if (res.ok) {
             const configs = await res.json();
@@ -2015,8 +2115,11 @@ function openArchivAiSettingsModal() {
                                 <input type="text" class="form-control font-monospace fs-8" id="archiv-cfg-model" placeholder="z. B. qwen/qwen3.8-27b">
                             </div>
                             <div class="mb-3">
-                                <label for="archiv-cfg-endpoint" class="form-label small fw-bold">API-Endpunkt (nur HTTPS):</label>
-                                <input type="text" class="form-control font-monospace fs-8" id="archiv-cfg-endpoint">
+                                <label for="archiv-cfg-endpoint" class="form-label small fw-bold">API-Endpunkt (nur HTTPS, fest gepinnt):</label>
+                                <input type="text" class="form-control font-monospace fs-8 bg-light text-muted" id="archiv-cfg-endpoint" readonly>
+                                <div class="form-text small">
+                                    Der Proxy-Endpunkt ist aus Sicherheitsgründen (SSRF-Schutz) fest im Cloudflare-Worker hinterlegt.
+                                </div>
                             </div>
                         </div>
                         <div class="modal-footer bg-light border-top">
@@ -2056,36 +2159,26 @@ async function saveArchivAiSettingsFromModal() {
         return;
     }
     const newModel = document.getElementById('archiv-cfg-model').value.trim();
-    const newEndpoint = document.getElementById('archiv-cfg-endpoint').value.trim();
 
-    if (!newModel || !newEndpoint) {
-        if (typeof showError === 'function') showError('Modell-Name und Endpunkt dürfen nicht leer sein.');
-        return;
-    }
-    if (!newEndpoint.startsWith('https://')) {
-        if (typeof showError === 'function') showError('Aus Sicherheitsgründen sind nur verschlüsselte HTTPS-Endpunkte zulässig.');
+    if (!newModel) {
+        if (typeof showError === 'function') showError('Der Modell-Name darf nicht leer sein.');
         return;
     }
 
     archivAiConfig.model = newModel;
-    archivAiConfig.endpoint = newEndpoint;
-
     localStorage.setItem('archiv_ai_model', newModel);
-    localStorage.setItem('archiv_ai_endpoint', newEndpoint);
     try { localStorage.removeItem('archiv_ai_token'); } catch (_) {}
 
     try {
         const headers = await getArchivAuthHeaders();
-        await fetch(`${ARCHIV_SUPABASE_REST}/system_app_configs?key=eq.archiv_ai_model`, {
+        const res = await fetch(`${ARCHIV_SUPABASE_REST}/system_app_configs?key=eq.archiv_ai_model`, {
             method: 'PATCH',
             headers,
             body: JSON.stringify({ value: newModel, updated_at: new Date().toISOString() })
         });
-        await fetch(`${ARCHIV_SUPABASE_REST}/system_app_configs?key=eq.archiv_ai_endpoint`, {
-            method: 'PATCH',
-            headers,
-            body: JSON.stringify({ value: newEndpoint, updated_at: new Date().toISOString() })
-        });
+        if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+        }
     } catch (e) {
         console.warn('Sync zu Supabase fehlgeschlagen (lokal gespeichert):', e);
     }
