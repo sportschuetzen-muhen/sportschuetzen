@@ -580,13 +580,18 @@ window.bhInitKontoAutocompleteForContainer = function(container) {
       if (rect.width === 0 && rect.height === 0) return;
       const spaceBelow = window.innerHeight - rect.bottom;
       const dropdownHeight = 290;
-      dropdown.style.left = Math.max(5, rect.left) + 'px';
-      dropdown.style.minWidth = Math.max(rect.width, 340) + 'px';
+      const minW = Math.max(rect.width, 340);
+      const maxW = Math.min(460, window.innerWidth - 16);
+      const width = Math.min(minW, maxW);
+      const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+      dropdown.style.left = left + 'px';
+      dropdown.style.minWidth = width + 'px';
+      dropdown.style.maxWidth = maxW + 'px';
       dropdown.style.zIndex = '99999';
 
       if (spaceBelow < dropdownHeight && rect.top > dropdownHeight) {
         // Nach oben öffnen wenn unten zu wenig Platz
-        dropdown.style.top = Math.max(5, rect.top - dropdownHeight - 3) + 'px';
+        dropdown.style.top = Math.max(8, rect.top - dropdownHeight - 3) + 'px';
       } else {
         dropdown.style.top = (rect.bottom + 3) + 'px';
       }
@@ -614,14 +619,23 @@ window.bhInitKontoAutocompleteForContainer = function(container) {
         q = q.split('|')[0].trim();
       }
 
-      let allKonten = window._bhKontenrahmen || [];
+      const getCleanBez = (acc) => {
+        if (window.TableKit && typeof window.TableKit.cleanKontoDisplay === 'function') {
+          return window.TableKit.cleanKontoDisplay(acc.konto, acc.bezeichnung).bezeichnung;
+        }
+        return String(acc.bezeichnung || '').replace(/\s*\bCH\d{2}[\s0-9A-Z]{12,}\b/gi, '').trim();
+      };
+
+      let allKonten = [...(window._bhKontenrahmen || [])].sort((a, b) =>
+        String(a.konto || '').localeCompare(String(b.konto || ''), 'de', { numeric: true })
+      );
       if (isAufwandField) {
         allKonten = [...allKonten].sort((a, b) => {
           const aIs = (a.klasse || '').toLowerCase().includes('aufwand') || String(a.konto).startsWith('4') || String(a.konto).startsWith('6');
           const bIs = (b.klasse || '').toLowerCase().includes('aufwand') || String(b.konto).startsWith('4') || String(b.konto).startsWith('6');
           if (aIs && !bIs) return -1;
           if (!aIs && bIs) return 1;
-          return String(a.konto).localeCompare(String(b.konto));
+          return String(a.konto || '').localeCompare(String(b.konto || ''), 'de', { numeric: true });
         });
       } else if (isErtragField) {
         allKonten = [...allKonten].sort((a, b) => {
@@ -629,12 +643,12 @@ window.bhInitKontoAutocompleteForContainer = function(container) {
           const bIs = (b.klasse || '').toLowerCase().includes('ertrag') || String(b.konto).startsWith('3');
           if (aIs && !bIs) return -1;
           if (!aIs && bIs) return 1;
-          return String(a.konto).localeCompare(String(b.konto));
+          return String(a.konto || '').localeCompare(String(b.konto || ''), 'de', { numeric: true });
         });
       }
 
       if (!q) {
-        currentMatches = allKonten.slice(0, 60);
+        currentMatches = allKonten;
       } else {
         currentMatches = typeof bhFindMatchingKonten === 'function' ? bhFindMatchingKonten(q) : [];
       }
@@ -650,9 +664,10 @@ window.bhInitKontoAutocompleteForContainer = function(container) {
       dropdown.innerHTML = currentMatches.map((acc, idx) => {
         const catCls = getCatClass(acc);
         const catLabel = getCatLabel(acc);
+        const cleanBez = getCleanBez(acc);
         return `<div class="bh-konto-ac-item" data-idx="${idx}" data-code="${acc.konto}">
           <span class="konto-code">${acc.konto}</span>
-          <span class="konto-name">${typeof escapeHtml === 'function' ? escapeHtml(acc.bezeichnung || '') : (acc.bezeichnung || '')}</span>
+          <span class="konto-name">${typeof escapeHtml === 'function' ? escapeHtml(cleanBez) : cleanBez}</span>
           ${catLabel ? `<span class="bh-konto-ac-badge ${catCls}">${catLabel}</span>` : ''}
         </div>`;
       }).join('');
@@ -661,7 +676,10 @@ window.bhInitKontoAutocompleteForContainer = function(container) {
     };
 
     const selectItem = (acc) => {
-      input.value = `${acc.konto} | ${acc.bezeichnung}`;
+      const cleanBez = (window.TableKit && typeof window.TableKit.cleanKontoDisplay === 'function')
+        ? window.TableKit.cleanKontoDisplay(acc.konto, acc.bezeichnung).bezeichnung
+        : String(acc.bezeichnung || '').replace(/\s*\bCH\d{2}[\s0-9A-Z]{12,}\b/gi, '').trim();
+      input.value = cleanBez ? `${acc.konto} | ${cleanBez}` : String(acc.konto);
       input.classList.add('is-resolved');
       dropdown.classList.remove('show');
       input.dispatchEvent(new Event('change', { bubbles: true }));
@@ -694,6 +712,7 @@ window.bhInitKontoAutocompleteForContainer = function(container) {
     });
 
     input.addEventListener('keydown', (e) => {
+      if (e.isComposing) return;
       const items = dropdown.querySelectorAll('.bh-konto-ac-item');
       if (!dropdown.classList.contains('show') || items.length === 0) {
         if (e.key === 'ArrowDown') {

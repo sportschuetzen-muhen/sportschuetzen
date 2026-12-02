@@ -650,36 +650,249 @@ function bhFindMatchingKonten(query) {
   return [...codeStarts, ...nameStarts, ...wordStarts, ...nameContains, ...codeContains];
 }
 
-// Tastatur-Erfassung (Power-User UX): [Enter] & [Tab] übernehmen automatisch den Treffer
+// Tastatur-Erfassung & Konten-Autocomplete (Power-User UX) im Bankabgleich
 if (typeof window !== 'undefined' && !window._bhKontoInputListenersAttached) {
   window._bhKontoInputListenersAttached = true;
 
-  // 1. Tastatur-Erkennung: Markieren nur bei Tastatur-Navigation (Tab/Enter), NIE beim Mausklick/Scrollen
-  let _isKeyboardNav = false;
-  document.addEventListener('keydown', function(e) {
-    if (e.key === 'Tab' || e.key === 'Enter') {
-      _isKeyboardNav = true;
-    }
-  }, true);
-  document.addEventListener('mousedown', function() {
-    _isKeyboardNav = false;
-  }, true);
+  // Fallback-CSS sicherstellen, falls buchhaltung-modals.js noch nicht geladen wurde
+  if (typeof document !== 'undefined' && !document.getElementById('bh-konto-ac-styles')) {
+    const style = document.createElement('style');
+    style.id = 'bh-konto-ac-styles';
+    style.textContent = `
+      .bh-konto-ac-dropdown {
+        position: fixed; z-index: 99999; min-width: 340px; max-width: 460px; max-height: 290px;
+        overflow-y: auto; background: #fff; border: 1px solid rgba(0,0,0,.18);
+        border-radius: 0.6rem; box-shadow: 0 12px 32px rgba(0,0,0,.22);
+        display: none;
+      }
+      .bh-konto-ac-dropdown.show { display: block; }
+      .bh-konto-ac-item {
+        padding: 7px 12px; cursor: pointer; font-size: 0.85rem;
+        border-bottom: 1px solid rgba(0,0,0,.04); display: flex;
+        justify-content: space-between; align-items: center; gap: 8px;
+      }
+      .bh-konto-ac-item:last-child { border-bottom: none; }
+      .bh-konto-ac-item:hover, .bh-konto-ac-item.active {
+        background: rgba(13, 110, 253, 0.08);
+      }
+      .bh-konto-ac-item .konto-code {
+        font-family: monospace; font-weight: 700; min-width: 44px;
+      }
+      .bh-konto-ac-item .konto-name { flex: 1; }
+      .bh-konto-ac-badge {
+        font-size: 0.7rem; padding: 1px 6px; border-radius: 4px; font-weight: 600;
+        white-space: nowrap;
+      }
+      .bh-konto-ac-badge.cat-aktiven { background: #d1ecf1; color: #0c5460; }
+      .bh-konto-ac-badge.cat-passiven { background: #f8d7da; color: #721c24; }
+      .bh-konto-ac-badge.cat-ertrag { background: #d4edda; color: #155724; }
+      .bh-konto-ac-badge.cat-aufwand { background: #fff3cd; color: #856404; }
+      .bh-konto-ac-badge.cat-abschluss { background: #e2e3e5; color: #383d41; }
+      .bh-konto-ac-empty {
+        padding: 10px 14px; font-size: 0.82rem; color: #888; text-align: center;
+      }
+    `;
+    document.head.appendChild(style);
+  }
 
+  let activeInput = null;
+  let activeIdx = -1;
+  let currentMatches = [];
+  let skipNextMouseUp = false;
+
+  function getSharedBankDropdown() {
+    let dd = document.getElementById('bh-bank-konto-ac-dropdown');
+    if (!dd) {
+      dd = document.createElement('div');
+      dd.id = 'bh-bank-konto-ac-dropdown';
+      dd.className = 'bh-konto-ac-dropdown';
+      document.body.appendChild(dd);
+    }
+    return dd;
+  }
+
+  function cleanKontoObj(acc) {
+    if (!acc) return { konto: '', bezeichnung: '', display: '' };
+    if (window.TableKit && typeof window.TableKit.cleanKontoDisplay === 'function') {
+      return window.TableKit.cleanKontoDisplay(acc.konto, acc.bezeichnung);
+    }
+    const konto = String(acc.konto || '').trim();
+    const bezeichnung = String(acc.bezeichnung || '').replace(/\s*\bCH\d{2}[\s0-9A-Z]{12,}\b/gi, '').trim();
+    return { konto, bezeichnung, display: bezeichnung ? `${konto} | ${bezeichnung}` : konto };
+  }
+
+  function getAllKontenSorted() {
+    return [...(window._bhKontenrahmen || [])].sort((a, b) =>
+      String(a.konto || '').localeCompare(String(b.konto || ''), 'de', { numeric: true })
+    );
+  }
+
+  function getCatMeta(acc) {
+    const cat = window.bhGetAccountCategory ? window.bhGetAccountCategory(acc) : { main: acc.klasse || '' };
+    const label = cat.main || acc.klasse || '';
+    const m = label.toLowerCase();
+    let cls = '';
+    if (m.includes('aktiv')) cls = 'cat-aktiven';
+    else if (m.includes('passiv')) cls = 'cat-passiven';
+    else if (m.includes('ertrag')) cls = 'cat-ertrag';
+    else if (m.includes('aufwand')) cls = 'cat-aufwand';
+    else if (m.includes('abschluss')) cls = 'cat-abschluss';
+    return { cls, label };
+  }
+
+  function positionBankDropdown(dd, input) {
+    if (!dd || !input || !dd.classList.contains('show')) return;
+    const rect = input.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return;
+    const minW = Math.max(rect.width, 340);
+    const maxW = Math.min(460, window.innerWidth - 16);
+    const width = Math.min(minW, maxW);
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    const dropdownHeight = 290;
+    const spaceBelow = window.innerHeight - rect.bottom;
+
+    dd.style.left = left + 'px';
+    dd.style.minWidth = width + 'px';
+    dd.style.maxWidth = maxW + 'px';
+    dd.style.zIndex = '99999';
+
+    if (spaceBelow < dropdownHeight && rect.top > dropdownHeight) {
+      dd.style.top = Math.max(8, rect.top - dropdownHeight - 3) + 'px';
+    } else {
+      dd.style.top = (rect.bottom + 3) + 'px';
+    }
+  }
+
+  function closeBankDropdown() {
+    const dd = document.getElementById('bh-bank-konto-ac-dropdown');
+    if (dd) dd.classList.remove('show');
+    activeIdx = -1;
+  }
+
+  function openBankDropdown(input, query) {
+    if (!input) return;
+    activeInput = input;
+    const dd = getSharedBankDropdown();
+    const q = String(query || '').trim();
+    currentMatches = q ? bhFindMatchingKonten(q) : getAllKontenSorted();
+    activeIdx = -1;
+
+    if (currentMatches.length === 0) {
+      dd.innerHTML = '<div class="bh-konto-ac-empty"><i class="fas fa-search me-1"></i>Kein Konto gefunden für «' + escHtml(q) + '»</div>';
+    } else {
+      dd.innerHTML = currentMatches.map((acc, i) => {
+        const clean = cleanKontoObj(acc);
+        const cat = getCatMeta(acc);
+        return `<div class="bh-konto-ac-item" data-idx="${i}" data-code="${escHtml(clean.konto)}">
+          <span class="konto-code">${escHtml(clean.konto)}</span>
+          <span class="konto-name">${escHtml(clean.bezeichnung)}</span>
+          ${cat.label ? `<span class="bh-konto-ac-badge ${cat.cls}">${escHtml(cat.label)}</span>` : ''}
+        </div>`;
+      }).join('');
+    }
+    dd.classList.add('show');
+    positionBankDropdown(dd, input);
+  }
+
+  function highlightBankDropdownItem(idx) {
+    const dd = document.getElementById('bh-bank-konto-ac-dropdown');
+    if (!dd) return;
+    const items = dd.querySelectorAll('.bh-konto-ac-item');
+    items.forEach(it => it.classList.remove('active'));
+    if (idx >= 0 && idx < items.length) {
+      items[idx].classList.add('active');
+      items[idx].scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function getInputMeta(input) {
+    const idxAttr = input?.dataset?.txIdx;
+    const typeAttr = input?.dataset?.kontoType;
+    if (idxAttr !== undefined && typeAttr) {
+      return { idx: Number(idxAttr), type: typeAttr };
+    }
+    if (input?.id?.startsWith('bh-soll-')) {
+      return { idx: Number(input.id.replace('bh-soll-', '')), type: 'soll' };
+    }
+    if (input?.id?.startsWith('bh-haben-')) {
+      return { idx: Number(input.id.replace('bh-haben-', '')), type: 'haben' };
+    }
+    return { idx: NaN, type: '' };
+  }
+
+  function commitInputSelection(input, acc) {
+    if (!input) return;
+    if (acc) {
+      const clean = cleanKontoObj(acc);
+      input.value = clean.display;
+    }
+    input.style.borderColor = '';
+    input.style.boxShadow = '';
+    closeBankDropdown();
+    const { idx, type } = getInputMeta(input);
+    if (!Number.isNaN(idx) && type && typeof window._bhUpdateTxKonto === 'function') {
+      window._bhUpdateTxKonto(idx, type, input.value, true);
+    } else {
+      input.dispatchEvent(new Event('change'));
+    }
+  }
+
+  // Klick auf Dropdown-Eintrag direkt übernehmen (vor blur/focusout)
+  document.addEventListener('mousedown', function(e) {
+    const dd = document.getElementById('bh-bank-konto-ac-dropdown');
+    if (dd && dd.contains(e.target)) {
+      e.preventDefault();
+      const item = e.target.closest('.bh-konto-ac-item');
+      if (item && activeInput) {
+        const idx = Number(item.dataset.idx);
+        if (idx >= 0 && idx < currentMatches.length) {
+          commitInputSelection(activeInput, currentMatches[idx]);
+        }
+      }
+      return;
+    }
+    if (activeInput && !activeInput.contains(e.target)) {
+      closeBankDropdown();
+    }
+  });
+
+  // 1. Fokus-Handling: Beim Reinklicken oder Tabben gesamten Text markieren & Kontoliste öffnen
   document.addEventListener('focusin', function(e) {
     if (e.target && e.target.classList && e.target.classList.contains('bh-konto-input')) {
-      if (_isKeyboardNav) {
-        setTimeout(() => {
-          try { e.target.select(); } catch (_) {}
-        }, 30);
+      const input = e.target;
+      skipNextMouseUp = true;
+      setTimeout(() => {
+        try { input.select(); } catch (_) {}
+      }, 0);
+      openBankDropdown(input, '');
+    }
+  });
+
+  document.addEventListener('mouseup', function(e) {
+    if (skipNextMouseUp && e.target && e.target.classList && e.target.classList.contains('bh-konto-input')) {
+      skipNextMouseUp = false;
+      e.preventDefault();
+    } else {
+      skipNextMouseUp = false;
+    }
+  });
+
+  document.addEventListener('click', function(e) {
+    if (e.target && e.target.classList && e.target.classList.contains('bh-konto-input')) {
+      const dd = document.getElementById('bh-bank-konto-ac-dropdown');
+      if (!dd || !dd.classList.contains('show') || activeInput !== e.target) {
+        const val = e.target.value.trim();
+        openBankDropdown(e.target, val.includes('|') ? '' : val);
       }
     }
   });
 
-  // 2. Während des Tippens: Stabiles visuelles Feedback OHNE Layout-Verschiebung / ohne is-valid-Icon
+  // 2. Während des Tippens: Live filtern und visuelles Feedback geben, aber NIE Input-Wert überschreiben
   document.addEventListener('input', function(e) {
     if (e.target && e.target.classList && e.target.classList.contains('bh-konto-input')) {
       const input = e.target;
       const val = input.value.trim();
+      openBankDropdown(input, val.includes('|') ? '' : val);
       if (!val || val.includes('|')) {
         input.style.borderColor = '';
         input.style.boxShadow = '';
@@ -693,25 +906,58 @@ if (typeof window !== 'undefined' && !window._bhKontoInputListenersAttached) {
       } else {
         input.style.borderColor = '';
         input.style.boxShadow = '';
-        input.title = 'Tippe Suchbegriff und drücke [Enter] oder [Tab] zum automatischen Übernehmen';
+        input.title = 'Konto suchen und per Klick, [Enter] oder [Tab] übernehmen';
       }
     }
   });
 
-  // 3. Tastaturbedienung: Enter & Tab übernehmen automatisch den besten/letzten Treffer und springen weiter
+  // 3. Tastaturbedienung: Pfeiltasten navigieren, Enter & Tab übernehmen den gewählten/besten Treffer
   document.addEventListener('keydown', function(e) {
+    if (e.isComposing) return;
     if (!e.target || !e.target.classList || !e.target.classList.contains('bh-konto-input')) return;
     const input = e.target;
+    const dd = document.getElementById('bh-bank-konto-ac-dropdown');
+    const isOpen = Boolean(dd && dd.classList.contains('show'));
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!isOpen) {
+        const val = input.value.trim();
+        openBankDropdown(input, val.includes('|') ? '' : val);
+      } else if (currentMatches.length > 0) {
+        activeIdx = Math.min(activeIdx + 1, currentMatches.length - 1);
+        highlightBankDropdownItem(activeIdx);
+      }
+      return;
+    }
+
+    if (e.key === 'ArrowUp') {
+      if (isOpen && currentMatches.length > 0) {
+        e.preventDefault();
+        activeIdx = Math.max(activeIdx - 1, 0);
+        highlightBankDropdownItem(activeIdx);
+      }
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      if (isOpen) {
+        e.preventDefault();
+        closeBankDropdown();
+      }
+      return;
+    }
 
     if (e.key === 'Enter') {
       e.preventDefault();
       const val = input.value.trim();
-      const matches = bhFindMatchingKonten(val);
-      if (matches.length > 0) {
-        input.value = `${matches[0].konto} | ${matches[0].bezeichnung}`;
-        input.style.borderColor = '';
-        input.style.boxShadow = '';
-        input.dispatchEvent(new Event('change'));
+      if (isOpen && activeIdx >= 0 && activeIdx < currentMatches.length) {
+        commitInputSelection(input, currentMatches[activeIdx]);
+      } else if (val && !val.includes('|')) {
+        const matches = bhFindMatchingKonten(val);
+        commitInputSelection(input, matches.length > 0 ? matches[0] : null);
+      } else {
+        commitInputSelection(input, null);
       }
 
       // Smarter Fokus-Sprung für blitzschnelles Arbeiten ohne Maus:
@@ -721,9 +967,8 @@ if (typeof window !== 'undefined' && !window._bhKontoInputListenersAttached) {
         const habenInput = document.getElementById('bh-haben-' + realI);
         if (habenInput) {
           habenInput.focus({ preventScroll: true });
-          try { habenInput.select(); } catch (_) {}
         }
-      } 
+      }
       // Vom Haben-Konto direkt ins Soll-Konto der nächsten Zeile
       else if (input.id && input.id.startsWith('bh-haben-')) {
         const tr = input.closest('tr');
@@ -731,37 +976,50 @@ if (typeof window !== 'undefined' && !window._bhKontoInputListenersAttached) {
         const nextSoll = nextTr ? nextTr.querySelector('input[id^="bh-soll-"]') : null;
         if (nextSoll) {
           nextSoll.focus({ preventScroll: true });
-          try { nextSoll.select(); } catch (_) {}
         }
       }
     } else if (e.key === 'Tab' && !e.shiftKey) {
       const val = input.value.trim();
-      if (val && !val.includes('|')) {
+      if (isOpen && activeIdx >= 0 && activeIdx < currentMatches.length) {
+        commitInputSelection(input, currentMatches[activeIdx]);
+      } else if (val && !val.includes('|')) {
         const matches = bhFindMatchingKonten(val);
         if (matches.length > 0) {
-          input.value = `${matches[0].konto} | ${matches[0].bezeichnung}`;
-          input.style.borderColor = '';
-          input.style.boxShadow = '';
-          input.dispatchEvent(new Event('change'));
+          commitInputSelection(input, matches[0]);
+        } else {
+          closeBankDropdown();
         }
+      } else {
+        closeBankDropdown();
       }
     }
   });
 
-  // 4. Verlassen des Feldes (Blur): Unvollständige Eingabe (z.B. "gesc") automatisch auflösen
+  // 4. Verlassen des Feldes (Blur): Unvollständige Eingabe erst jetzt auflösen & ggf. 1099-Umleitung prüfen
   document.addEventListener('focusout', function(e) {
     if (e.target && e.target.classList && e.target.classList.contains('bh-konto-input')) {
       const input = e.target;
-      const val = input.value.trim();
-      if (val && !val.includes('|')) {
-        const matches = bhFindMatchingKonten(val);
-        if (matches.length > 0) {
-          input.value = `${matches[0].konto} | ${matches[0].bezeichnung}`;
-          input.style.borderColor = '';
-          input.style.boxShadow = '';
-          input.dispatchEvent(new Event('change'));
-        }
+      if (activeInput === input) {
+        closeBankDropdown();
       }
+      const { idx, type } = getInputMeta(input);
+      if (!Number.isNaN(idx) && type && typeof window._bhUpdateTxKonto === 'function') {
+        window._bhUpdateTxKonto(idx, type, input.value, true);
+      }
+    }
+  });
+
+  window.addEventListener('scroll', function(e) {
+    const dd = document.getElementById('bh-bank-konto-ac-dropdown');
+    if (!dd || !dd.classList.contains('show')) return;
+    if (e.target === dd) return;
+    if (activeInput) positionBankDropdown(dd, activeInput);
+  }, true);
+
+  window.addEventListener('resize', function() {
+    const dd = document.getElementById('bh-bank-konto-ac-dropdown');
+    if (dd && dd.classList.contains('show') && activeInput) {
+      positionBankDropdown(dd, activeInput);
     }
   });
 }
@@ -793,61 +1051,57 @@ window._bhUpdateTxRemittance = function(idx, val) {
   }
 };
 
-window._bhUpdateTxKonto = function(idx, type, val) {
+window._bhUpdateTxKonto = function(idx, type, val, isCommit = false) {
   const rows = window._bhBankMatchResults || [];
   const tx = rows[idx];
   if (!tx) return;
 
-  function resolveCode(v) {
-    if (!v) return '';
-    const s = String(v).trim();
-    if (s.includes('|')) return s.split('|')[0].trim();
-    if (/^\d{4}$/.test(s)) return s;
-    const matches = typeof bhFindMatchingKonten === 'function' ? bhFindMatchingKonten(s) : [];
-    return matches.length > 0 ? String(matches[0].konto).trim() : s;
+  const konten = window._bhKontenrahmen || [];
+  const raw = String(val || '').trim();
+  const inputEl = typeof document !== 'undefined'
+    ? document.getElementById(type === 'soll' ? `bh-soll-${idx}` : `bh-haben-${idx}`)
+    : null;
+
+  function findExactAccount(code) {
+    return konten.find(k => String(k.konto).trim() === String(code || '').trim()) || null;
   }
 
-  let code = resolveCode(val);
-  const isGegenkonto = (tx.isCredit && type === 'haben') || (!tx.isCredit && type === 'soll');
-  const isInternalLiquid = (code === '1000' || code === '1020' || code === '1021' || code === '1022');
-
-  if (code === '1000' || (isGegenkonto && isInternalLiquid)) {
-    const isBankTransfer = (code !== '1000');
-    code = '1099';
-    if (typeof showToast === 'function') {
-      const msg = isBankTransfer
-        ? '💡 Für Überträge zwischen eigenen Bankkonten (Zahlungs-, Wirtschafts-, Sparkonto) wird Konto 1099 Geldtransit verwendet, damit beide Bankauszüge (B_Zahl_ und B_Wirt_) ihre eigene, lückenlose Belegnummer erhalten.'
-        : '💡 Für Geldtransfers zwischen Bank und Kasse wird Konto 1099 Geldtransit verwendet, um Kassen- und Bankbelege getrennt zu halten.';
-      showToast(msg, 'info', 'bottom-end', 5000);
+  function formatDisplay(acc) {
+    if (!acc) return '';
+    if (window.TableKit && typeof window.TableKit.cleanKontoDisplay === 'function') {
+      return window.TableKit.cleanKontoDisplay(acc.konto, acc.bezeichnung).display;
     }
-    const inputEl = document.getElementById(type === 'soll' ? `bh-soll-${idx}` : `bh-haben-${idx}`);
-    if (inputEl) {
-      inputEl.value = '1099 | Geldtransit (Transferkonto liquide Mittel)';
-      inputEl.classList.remove('bh-konto-empty');
-    }
-  }
-  if (type === 'soll') {
-    tx.suggestedSoll = code;
-    tx._customSollEdited = true;
-  } else if (type === 'haben') {
-    tx.suggestedHaben = code;
-    tx._customHabenEdited = true;
+    const cleanBez = String(acc.bezeichnung || '').replace(/\s*\bCH\d{2}[\s0-9A-Z]{12,}\b/gi, '').trim();
+    return cleanBez ? `${acc.konto} | ${cleanBez}` : String(acc.konto);
   }
 
-  if (window._bhBankTransactions && window._bhBankTransactions[idx]) {
-    if (type === 'soll') {
-      window._bhBankTransactions[idx].suggestedSoll = code;
-      window._bhBankTransactions[idx]._customSollEdited = true;
-    } else if (type === 'haben') {
-      window._bhBankTransactions[idx].suggestedHaben = code;
-      window._bhBankTransactions[idx]._customHabenEdited = true;
+  function setEmptyStyle(isEmpty) {
+    if (!inputEl) return;
+    inputEl.classList.toggle('bh-konto-empty', isEmpty);
+    if (isEmpty) {
+      inputEl.style.backgroundColor = '#fff9db';
+      inputEl.style.border = '1.5px dashed #f59f00';
+      inputEl.style.color = '#495057';
+    } else {
+      inputEl.style.backgroundColor = '';
+      inputEl.style.border = '';
+      inputEl.style.color = '';
     }
   }
 
-  // Status-Badge der Zeile dynamisch und reaktiv aktualisieren
-  const badgeEl = document.getElementById(`bh-status-badge-${idx}`);
-  if (badgeEl && !tx.alreadyBooked && !tx.isWrongYear) {
-    if (tx.suggestedSoll && tx.suggestedHaben) {
+  function refreshRowStatusBadge() {
+    const badgeEl = typeof document !== 'undefined' ? document.getElementById(`bh-status-badge-${idx}`) : null;
+    if (!badgeEl || tx.alreadyBooked || tx.isWrongYear) return;
+    const isSplitConfigured = Boolean(tx.isSplit && Array.isArray(tx.splitRows) && tx.splitRows.length > 0);
+    const isTransitKlaerung = !isSplitConfigured && (String(tx.suggestedSoll).trim() === '1090' || String(tx.suggestedHaben).trim() === '1090');
+    if (isSplitConfigured) return;
+
+    if (isTransitKlaerung) {
+      badgeEl.className = 'badge px-2 py-1.5 fw-semibold';
+      badgeEl.style.cssText = 'background-color: rgba(13, 202, 240, 0.15); color: #055160; border: 1px solid rgba(13, 202, 240, 0.35);';
+      badgeEl.innerHTML = '<i class="fas fa-clock text-info me-1"></i>1090 Transit';
+      badgeEl.title = 'Noch unklar. Wird automatisch über das Klärungskonto 1090 (Transit) verbucht, damit die Belegnummern synchron und lückenlos bleiben.';
+    } else if (tx.suggestedSoll && tx.suggestedHaben) {
       badgeEl.className = 'badge px-2 py-1.5 fw-semibold';
       badgeEl.style.cssText = 'background-color: rgba(25, 135, 84, 0.12); color: #0f5132; border: 1px solid rgba(25, 135, 84, 0.25);';
       badgeEl.innerHTML = '<i class="fas fa-check me-1"></i>Bereit';
@@ -859,6 +1113,108 @@ window._bhUpdateTxKonto = function(idx, type, val) {
       badgeEl.title = 'Gegenkonto fehlt noch. Kann manuell ergänzt werden oder wird als unvollständig gebucht.';
     }
   }
+
+  function storeCode(nextCode) {
+    if (type === 'soll') {
+      tx.suggestedSoll = nextCode;
+      tx._customSollEdited = true;
+    } else if (type === 'haben') {
+      tx.suggestedHaben = nextCode;
+      tx._customHabenEdited = true;
+    }
+    if (window._bhBankTransactions && window._bhBankTransactions[idx]) {
+      if (type === 'soll') {
+        window._bhBankTransactions[idx].suggestedSoll = nextCode;
+        window._bhBankTransactions[idx]._customSollEdited = true;
+      } else if (type === 'haben') {
+        window._bhBankTransactions[idx].suggestedHaben = nextCode;
+        window._bhBankTransactions[idx]._customHabenEdited = true;
+      }
+    }
+  }
+
+  // Leere Eingabe sofort als leer vermerken
+  if (!raw) {
+    storeCode('');
+    setEmptyStyle(true);
+    refreshRowStatusBadge();
+    return;
+  }
+
+  const isGegenkonto = (tx.isCredit && type === 'haben') || (!tx.isCredit && type === 'soll');
+  const isInternalLiquidCode = (c) => (c === '1000' || c === '1020' || c === '1021' || c === '1022');
+  const shouldRedirectTo1099 = (c) => (c === '1000' || (isGegenkonto && isInternalLiquidCode(c)));
+
+  // Während des Tippens (!isCommit): NIEMALS Teil-Eingaben (z.B. "1") fuzzy auflösen oder auf 1099 umleiten!
+  if (!isCommit) {
+    if (raw.includes('|')) {
+      const pipeCode = raw.split('|')[0].trim();
+      if (!shouldRedirectTo1099(pipeCode)) {
+        storeCode(pipeCode);
+        setEmptyStyle(!pipeCode);
+        refreshRowStatusBadge();
+      }
+    } else {
+      const exactAcc = findExactAccount(raw);
+      if (exactAcc && !shouldRedirectTo1099(String(exactAcc.konto).trim())) {
+        const exactCode = String(exactAcc.konto).trim();
+        storeCode(exactCode);
+        setEmptyStyle(false);
+        refreshRowStatusBadge();
+      }
+    }
+    return;
+  }
+
+  // Ab hier Commit (Enter, Tab, Blur/Change, Dropdown-Auswahl): Kontocode auflösen
+  let code = '';
+  if (raw.includes('|')) {
+    code = raw.split('|')[0].trim();
+  } else {
+    const exactAcc = findExactAccount(raw);
+    if (exactAcc) {
+      code = String(exactAcc.konto).trim();
+    } else if (/^\d{4}$/.test(raw)) {
+      code = raw;
+    } else {
+      const matches = typeof bhFindMatchingKonten === 'function' ? bhFindMatchingKonten(raw) : [];
+      code = matches.length > 0 ? String(matches[0].konto).trim() : raw;
+    }
+  }
+
+  const prevCode = type === 'soll' ? String(tx.suggestedSoll || '').trim() : String(tx.suggestedHaben || '').trim();
+
+  if (shouldRedirectTo1099(code)) {
+    const isBankTransfer = (code !== '1000');
+    code = '1099';
+    if (prevCode !== '1099' && typeof showToast === 'function') {
+      const msg = isBankTransfer
+        ? '💡 Für Überträge zwischen eigenen Bankkonten (Zahlungs-, Wirtschafts-, Sparkonto) wird Konto 1099 Geldtransit verwendet, damit beide Bankauszüge (B_Zahl_ und B_Wirt_) ihre eigene, lückenlose Belegnummer erhalten.'
+        : '💡 Für Geldtransfers zwischen Bank und Kasse wird Konto 1099 Geldtransit verwendet, um Kassen- und Bankbelege getrennt zu halten.';
+      showToast(msg, 'info', 'bottom-end', 5000);
+    }
+    if (inputEl) {
+      const acc1099 = findExactAccount('1099');
+      const disp1099 = acc1099 ? formatDisplay(acc1099) : '1099 | Geldtransit (Transferkonto liquide Mittel)';
+      inputEl.value = disp1099;
+      inputEl.title = disp1099;
+    }
+  } else {
+    const matchedAcc = findExactAccount(code);
+    if (matchedAcc && inputEl) {
+      const formatted = formatDisplay(matchedAcc);
+      inputEl.value = formatted;
+      inputEl.title = formatted;
+    }
+  }
+
+  storeCode(code);
+  setEmptyStyle(!code);
+  if (inputEl) {
+    inputEl.style.borderColor = '';
+    inputEl.style.boxShadow = '';
+  }
+  refreshRowStatusBadge();
 };
 
 function bhBankRenderResults(filter) {
@@ -971,7 +1327,7 @@ function bhBankRenderResults(filter) {
       : '';
     const placeholderText = isEmpty ? '⚠️ Gegenkonto wählen...' : 'Ziffern/Name...';
 
-    return `<input type="text" id="${id}" list="bh-konten-datalist" class="form-control form-control-sm bh-konto-input ${isEmpty ? 'bh-konto-empty' : ''}" placeholder="${placeholderText}" value="${escHtml(displayVal)}" style="font-size:12px; width:100%; min-width:0; ${highlightStyle}" autocomplete="off" oninput="window._bhUpdateTxKonto(${realIdx}, '${type}', this.value)" onchange="window._bhUpdateTxKonto(${realIdx}, '${type}', this.value)" title="${escHtml(displayVal || 'Kein Gegenkonto zugeordnet (kann leer gebucht oder manuell gewählt werden)')}">`;
+    return `<input type="text" id="${id}" data-tx-idx="${realIdx}" data-konto-type="${type}" class="form-control form-control-sm bh-konto-input ${isEmpty ? 'bh-konto-empty' : ''}" placeholder="${placeholderText}" value="${escHtml(displayVal)}" style="font-size:12px; width:100%; min-width:0; ${highlightStyle}" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" oninput="window._bhUpdateTxKonto(${realIdx}, '${type}', this.value, false)" onchange="window._bhUpdateTxKonto(${realIdx}, '${type}', this.value, true)" title="${escHtml(displayVal || 'Kein Gegenkonto zugeordnet (Konto suchen oder manuell eingeben)')}">`;
   }
 
   const realIdxMap = filtered.map(r => rows.indexOf(r));
@@ -1047,10 +1403,10 @@ function bhBankRenderResults(filter) {
         <div class="d-flex align-items-center justify-content-between gap-1" style="min-width: 0;">
           <div class="text-truncate" style="min-width: 0; flex: 1 1 auto;">${matchContent}</div>
           <div class="dropdown flex-shrink-0">
-            <button class="btn btn-xs btn-outline-secondary py-0 px-1 dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-boundary="viewport" aria-expanded="false" title="Status & Zuordnung ändern">
+            <button class="btn btn-xs btn-outline-secondary py-0 px-1 dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" title="Status & Zuordnung ändern">
               <i class="fas fa-pen small"></i>
             </button>
-            <ul class="dropdown-menu dropdown-menu-end shadow-sm" style="font-size: 12px; z-index: 1055;">
+            <ul class="dropdown-menu dropdown-menu-end shadow-sm" style="font-size: 12px; z-index: 1080;">
               ${(r.isJahresbeitrag || r.isInvoice) ? `
                 <li><a class="dropdown-item text-danger fw-semibold" href="javascript:void(0)" onclick="bhBankRemoveJbAssignment(${realI})"><i class="fas fa-times-circle me-2"></i>Status Jahresbeitrag entfernen (Manuell)</a></li>
                 <li><hr class="dropdown-divider my-1"></li>
@@ -1205,13 +1561,6 @@ function bhBankRenderResults(filter) {
     return `<th data-col-id="${colKey}" class="${alignClass} tk-col-${colKey}" style="cursor:pointer; user-select:none; position:relative;" onclick="bhBankSortTable('${colKey}')" title="Klicken zum Sortieren / Rand ziehen zum Anpassen der Breite">${label}${icon}</th>`;
   }
 
-  let datalistOptions = kontenrahmen.map(k => {
-    const clean = window.TableKit && typeof window.TableKit.cleanKontoDisplay === 'function'
-      ? window.TableKit.cleanKontoDisplay(k.konto, k.bezeichnung)
-      : { konto: String(k.konto).trim(), bezeichnung: String(k.bezeichnung || '').replace(/\s*\bCH\d{2}[\s0-9A-Z]{12,}\b/gi, '').trim() };
-    return `<option value="${clean.konto} | ${escHtml(clean.bezeichnung)}"></option>`;
-  }).join('');
-
   // Aktiven Fokus, Position und Eingabewert merken
   const prevScrollY = window.scrollY;
   const oldTableContainer = container.querySelector('.table-responsive');
@@ -1232,9 +1581,6 @@ function bhBankRenderResults(filter) {
   }
 
   container.innerHTML = `
-    <datalist id="bh-konten-datalist">
-      ${datalistOptions}
-    </datalist>
     <div class="table-responsive" style="overflow-x: auto; width: 100%;">
       <table id="bhBankTable" class="table table-hover table-sm align-middle mb-0" style="font-size: 13px;">
         <thead class="table-dark sticky-top">

@@ -130,7 +130,8 @@ Die Finanzbuchhaltung verwaltet das Rechnungswesen, die doppelte Buchführung un
      - CAMT Zahlungskonto (Gutschrift): `1020 an 1099` mit Beleg `B_Zahl_YYYY-xxx` am Gutschriftstag.
 * **Ergebnis & Revisionssicherheit:** Alle Belegnummernkreise (`B_Wirt_`, `B_Zahl_`, `Kasse_`) bleiben 100% lückenlos, chronologisch getrennt und deckungsgleich mit den jeweiligen Bank-/Kontoauszügen. Am Stichtag saldiert das Konto `1099` exakt auf **CHF 0.00**.
 * **Intelligente Frontend- & Parser-Unterstützung:**
-  - Wählt der Benutzer im Bankabgleich ein anderes Eigenkonto (`1000`, `1020`, `1021`, `1022`) als Gegenkonto aus, leitet das System dieses automatisch auf `1099` um und informiert mit einem Toast-Hinweis.
+  - Wählt der Benutzer im Bankabgleich ein anderes Eigenkonto (`1000`, `1020`, `1021`, `1022`) als Gegenkonto aus, leitet das System dieses **erst beim expliziten Übernehmen** (`Enter`, `Tab`, Dropdown-Auswahl oder Verlassen des Feldes via `blur`/`change`) automatisch auf `1099` um und informiert mit einem Toast-Hinweis, sodass Teil-Eingaben (z. B. `1` für `1310`) nicht vorzeitig umgelenkt werden.
+  - Sowohl der Bankabgleich als auch das Split- und Buchungs-Modal verwenden schwebende (`position: fixed`), viewport-sichere Dropdowns und zeigen ohne 60-Einträge-Limit stets den gesamten Kontenrahmen (inkl. `4xxx`–`8xxx`).
   - Erkennt der CAMT-Parser im Verwendungszweck typische Übertragsmuster oder stimmt die IBAN der Gegenpartei mit einem der Vereinskonten überein, schlägt das System automatisch `1099 Geldtransit` mit Match-Typ `rule` vor.
 
 ### 2.14 Zentrale Buchungsregeln (`accounting_bank_rules`) & Härtung des Duplikatsabgleichs
