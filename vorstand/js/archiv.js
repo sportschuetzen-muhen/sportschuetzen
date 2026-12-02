@@ -121,6 +121,19 @@ let archivState = {
     currentModalDocId: null
 };
 
+let archivBatchState = {
+    running: false,
+    stopRequested: false,
+    total: 0,
+    done: 0,
+    success: 0,
+    skipped: 0,
+    errors: 0,
+    currentTitle: '',
+    currentDetail: '',
+    logs: []
+};
+
 try { localStorage.removeItem('archiv_ai_token'); } catch (_) {}
 
 let archivAiConfig = {
@@ -560,6 +573,56 @@ function renderArchivShell(container) {
                                     <small class="text-muted">Klicke auf «Öffnen &amp; Transkribieren», um einen Scan im Split-View anzusehen und Text zu hinterlegen.</small>
                                 </div>
                             </div>
+
+                            <!-- Batch-Transkription (nur archiv.manage) -->
+                            <div id="archiv-batch-ocr-card" class="border rounded-3 p-3 mb-3 bg-warning bg-opacity-10 d-none" style="border-color: rgba(245, 158, 11, 0.35) !important;">
+                                <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
+                                    <div>
+                                        <div class="fw-bold small text-dark">
+                                            <i class="fas fa-wand-magic-sparkles text-warning me-1.5"></i>Batch-Transkription (KI Vision-OCR)
+                                        </div>
+                                        <div class="text-muted" style="font-size: 0.76rem;">
+                                            Jedes Dokument wird sofort nach der Erkennung in Supabase gespeichert. Du kannst jederzeit stoppen und später nahtlos fortsetzen.
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="row g-2 align-items-center">
+                                    <div class="col-md-7">
+                                        <select id="archiv-batch-scope" class="form-select form-select-sm" aria-label="Zielbereich für Batch-Transkription">
+                                            <option value="gv_1919_1949" selected>GV-Protokolle 1919–1949</option>
+                                            <option value="gv_all">Alle offenen GV-Protokolle (1919–heute)</option>
+                                            <option value="members_all">Alle offenen Mitglieder-Scans (PDF &amp; Bild)</option>
+                                            <option value="all">Alle offenen Scans inkl. Vorstand (PDF &amp; Bild)</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-5 d-flex gap-2 justify-content-md-end">
+                                        <button type="button" id="archiv-batch-start-btn" class="btn btn-sm btn-warning text-dark fw-bold rounded-pill px-3" onclick="startArchivBatchOcr()">
+                                            <i class="fas fa-play me-1"></i> Batch starten
+                                        </button>
+                                        <button type="button" id="archiv-batch-stop-btn" class="btn btn-sm btn-outline-danger fw-semibold rounded-pill px-3 d-none" onclick="stopArchivBatchOcr()">
+                                            <i class="fas fa-stop me-1"></i> Stoppen
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="form-check mt-2">
+                                    <input class="form-check-input" type="checkbox" id="archiv-batch-embed">
+                                    <label class="form-check-label text-muted" for="archiv-batch-embed" style="font-size: 0.76rem;">
+                                        KI-Vektor-Embeddings direkt miterstellen (+1 Anfrage pro Dokument; für sofortiges «📖 Lesen» &amp; Volltextsuche nicht nötig)
+                                    </label>
+                                </div>
+                                <div id="archiv-batch-progress-wrap" class="mt-3 pt-2 border-top d-none">
+                                    <div class="d-flex justify-content-between align-items-center small mb-1 gap-2">
+                                        <span id="archiv-batch-status-text" class="fw-semibold text-dark text-truncate">Bereit…</span>
+                                        <span id="archiv-batch-counter" class="badge bg-primary rounded-pill flex-shrink-0">0 / 0</span>
+                                    </div>
+                                    <div class="progress mb-2" style="height: 8px; border-radius: 4px;">
+                                        <div id="archiv-batch-progress-bar" class="progress-bar progress-bar-striped progress-bar-animated bg-warning" role="progressbar" style="width: 0%;"></div>
+                                    </div>
+                                    <div id="archiv-batch-stats" class="d-flex flex-wrap gap-2 mb-2" style="font-size: 0.74rem;"></div>
+                                    <div id="archiv-batch-log" class="bg-white border rounded-2 p-2 font-monospace" style="max-height: 140px; overflow-y: auto; font-size: 0.74rem; line-height: 1.4;"></div>
+                                </div>
+                            </div>
+
                             <div id="archiv-pending-list" class="overflow-y-auto pe-1" style="max-height: 440px;"></div>
                         </div>
                     </div>
@@ -1941,6 +2004,8 @@ function renderArchivWerkstatt() {
     const pendingListEl = document.getElementById('archiv-pending-list');
     if (!barsEl || !pendingListEl) return;
 
+    updateArchivBatchScopeOptions();
+
     const catOrder = ['vorstand', 'gebaeude', 'versicherungen', 'anlaesse', 'schiessbetrieb', 'gv', 'berichte', 'einladungen', 'chronik', 'statuten'];
     barsEl.innerHTML = catOrder.map(catKey => {
         const cfg = ARCHIV_CATEGORIES[catKey];
@@ -2289,79 +2354,442 @@ function blobToBase64NoPrefix(blob) {
     });
 }
 
+const ARCHIV_BATCH_SUPPORTED_TYPES = new Set(['pdf', 'jpg', 'jpeg', 'png', 'webp']);
+
+function getArchivBatchCandidates(scope) {
+    return (archivState.documents || [])
+        .filter(d => {
+            if (hasArchivFulltext(d)) return false;
+            const ft = String(d.file_type || 'pdf').toLowerCase();
+            if (!ARCHIV_BATCH_SUPPORTED_TYPES.has(ft)) return false;
+            if (scope === 'gv_1919_1949') {
+                const y = Number(d.year) || 0;
+                return d.visibility !== 'vorstand' && d.category === 'gv' && y >= 1919 && y <= 1949;
+            }
+            if (scope === 'gv_all') {
+                return d.visibility !== 'vorstand' && d.category === 'gv';
+            }
+            if (scope === 'members_all') {
+                return d.visibility !== 'vorstand';
+            }
+            return true;
+        })
+        .sort((a, b) => {
+            const ya = Number(a.year) || 9999;
+            const yb = Number(b.year) || 9999;
+            if (ya !== yb) return ya - yb;
+            return String(a.title || '').localeCompare(String(b.title || ''), 'de');
+        });
+}
+
+function updateArchivBatchScopeOptions() {
+    const cardEl = document.getElementById('archiv-batch-ocr-card');
+    if (!cardEl) return;
+    if (!canManageArchiv()) {
+        cardEl.classList.add('d-none');
+        return;
+    }
+    cardEl.classList.remove('d-none');
+
+    const scopeEl = document.getElementById('archiv-batch-scope');
+    const embedEl = document.getElementById('archiv-batch-embed');
+    if (!scopeEl) return;
+
+    const prevVal = scopeEl.value || 'gv_1919_1949';
+    const scopes = [
+        { val: 'gv_1919_1949', label: 'GV-Protokolle 1919–1949' },
+        { val: 'gv_all', label: 'Alle offenen GV-Protokolle (1919–heute)' },
+        { val: 'members_all', label: 'Alle offenen Mitglieder-Scans (PDF & Bild)' },
+        { val: 'all', label: 'Alle offenen Scans inkl. Vorstand (PDF & Bild)' }
+    ];
+
+    scopeEl.innerHTML = scopes.map(s => {
+        const docs = getArchivBatchCandidates(s.val);
+        const pages = docs.reduce((sum, d) => sum + (Number(d.page_count) || 1), 0);
+        const selected = s.val === prevVal ? 'selected' : '';
+        return `<option value="${s.val}" ${selected}>${escapeHtml(s.label)} (${docs.length} Dok. • ~${pages} Seiten)</option>`;
+    }).join('');
+    scopeEl.disabled = archivBatchState.running;
+    if (embedEl) embedEl.disabled = archivBatchState.running;
+}
+
+async function sleepArchivBatch(seconds, onTick) {
+    const total = Math.max(1, Math.ceil(seconds));
+    for (let rem = total; rem > 0; rem--) {
+        if (archivBatchState.stopRequested) return false;
+        if (typeof onTick === 'function') onTick(rem);
+        await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    return !archivBatchState.stopRequested;
+}
+
+async function callArchivVisionOcrWithRetry(imageBase64, mimeType, options = {}) {
+    const { retryOn429 = false, onStatus = null, shouldAbort = () => false } = options;
+    let attempt429 = 0;
+    let attempt5xx = 0;
+
+    while (true) {
+        if (shouldAbort()) {
+            return { aborted: true, text: '' };
+        }
+        const ocrRes = await apiFetch('archiv', { action: 'vision_ocr' }, {
+            method: 'POST',
+            body: JSON.stringify({ imageBase64, mimeType })
+        });
+        const ocrData = await ocrRes.json().catch(() => null);
+
+        if (ocrRes.ok && ocrData?.success) {
+            return { aborted: false, text: String(ocrData.text || '').trim() };
+        }
+
+        if (ocrRes.status === 429 && retryOn429 && attempt429 < 12) {
+            attempt429++;
+            const okToContinue = await sleepArchivBatch(65, rem => {
+                if (typeof onStatus === 'function') {
+                    onStatus(`Rate-Limit erreicht – fahre automatisch fort in ${rem} s (Versuch ${attempt429}/12)…`);
+                }
+            });
+            if (!okToContinue || shouldAbort()) {
+                return { aborted: true, text: '' };
+            }
+            continue;
+        }
+
+        if (ocrRes.status >= 500 && ocrRes.status <= 504 && attempt5xx < 1) {
+            attempt5xx++;
+            if (typeof onStatus === 'function') {
+                onStatus(`Temporärer Serverfehler (HTTP ${ocrRes.status}) – neuer Versuch in 4 s…`);
+            }
+            const okToContinue = await sleepArchivBatch(4);
+            if (!okToContinue || shouldAbort()) {
+                return { aborted: true, text: '' };
+            }
+            continue;
+        }
+
+        throw new Error(ocrData?.error || `Vision-OCR fehlgeschlagen (HTTP ${ocrRes.status})`);
+    }
+}
+
+async function extractArchivDocVisionText(doc, options = {}) {
+    const { retryOn429 = false, onStatus = null, shouldAbort = () => false } = options;
+    const ft = (doc.file_type || 'pdf').toLowerCase();
+    const signedUrl = await resolveArchivDocSignedUrl(doc);
+    if (!signedUrl || signedUrl === '#') {
+        throw new Error('Dokument-URL konnte nicht signiert werden.');
+    }
+    const fileRes = await fetch(signedUrl);
+    if (!fileRes.ok) {
+        throw new Error(`Datei konnte nicht geladen werden (HTTP ${fileRes.status})`);
+    }
+
+    const pageTexts = [];
+    let totalPages = 1;
+    let maxPages = 1;
+
+    if (['jpg', 'jpeg', 'png', 'webp'].includes(ft)) {
+        if (typeof onStatus === 'function') onStatus('Bild wird per KI transkribiert…');
+        const blob = await fileRes.blob();
+        const mimeType = ARCHIV_EXT_MIME_MAP[ft] || blob.type || 'image/jpeg';
+        const imageBase64 = await blobToBase64NoPrefix(blob);
+        const ocr = await callArchivVisionOcrWithRetry(imageBase64, mimeType, { retryOn429, onStatus, shouldAbort });
+        if (ocr.aborted) return { text: '', totalPages: 1, maxPages: 1, aborted: true };
+        if (ocr.text) pageTexts.push(ocr.text);
+    } else if (ft === 'pdf') {
+        if (!window.pdfjsLib || typeof window.pdfjsLib.getDocument !== 'function') {
+            throw new Error('PDF.js ist im Browser nicht geladen.');
+        }
+        const buf = await fileRes.arrayBuffer();
+        const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+        totalPages = pdf.numPages || 1;
+        maxPages = Math.min(totalPages, 6);
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+
+        for (let p = 1; p <= maxPages; p++) {
+            if (shouldAbort()) {
+                return { text: '', totalPages, maxPages, aborted: true };
+            }
+            if (typeof onStatus === 'function') {
+                onStatus(`Seite ${p}/${maxPages}`, p, maxPages);
+            }
+            const page = await pdf.getPage(p);
+            const viewport = page.getViewport({ scale: 1.7 });
+            canvas.width = Math.round(viewport.width);
+            canvas.height = Math.round(viewport.height);
+            await page.render({ canvasContext: ctx, viewport }).promise;
+
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+            const imageBase64 = dataUrl.split(',')[1] || '';
+            const ocr = await callArchivVisionOcrWithRetry(imageBase64, 'image/jpeg', {
+                retryOn429,
+                onStatus: msg => {
+                    if (typeof onStatus === 'function') {
+                        onStatus(`Seite ${p}/${maxPages}: ${msg}`, p, maxPages);
+                    }
+                },
+                shouldAbort
+            });
+            if (ocr.aborted) {
+                return { text: '', totalPages, maxPages, aborted: true };
+            }
+            if (ocr.text) {
+                pageTexts.push(maxPages > 1 ? `--- Seite ${p} ---\n${ocr.text}` : ocr.text);
+            }
+        }
+    } else {
+        throw new Error('Vision-OCR wird nur für PDF- und Bild-Scans unterstützt.');
+    }
+
+    return {
+        text: pageTexts.join('\n\n').trim(),
+        totalPages,
+        maxPages,
+        aborted: false
+    };
+}
+
+function appendArchivBatchLog(type, message) {
+    const timeStr = new Date().toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    archivBatchState.logs.unshift({ time: timeStr, type, message });
+    if (archivBatchState.logs.length > 40) {
+        archivBatchState.logs.length = 40;
+    }
+    renderArchivBatchProgress();
+}
+
+function renderArchivBatchProgress() {
+    const wrapEl = document.getElementById('archiv-batch-progress-wrap');
+    const statusEl = document.getElementById('archiv-batch-status-text');
+    const counterEl = document.getElementById('archiv-batch-counter');
+    const barEl = document.getElementById('archiv-batch-progress-bar');
+    const statsEl = document.getElementById('archiv-batch-stats');
+    const logEl = document.getElementById('archiv-batch-log');
+    const startBtn = document.getElementById('archiv-batch-start-btn');
+    const stopBtn = document.getElementById('archiv-batch-stop-btn');
+    const scopeEl = document.getElementById('archiv-batch-scope');
+    const embedEl = document.getElementById('archiv-batch-embed');
+
+    if (startBtn) startBtn.classList.toggle('d-none', archivBatchState.running);
+    if (stopBtn) stopBtn.classList.toggle('d-none', !archivBatchState.running);
+    if (scopeEl) scopeEl.disabled = archivBatchState.running;
+    if (embedEl) embedEl.disabled = archivBatchState.running;
+
+    if (!wrapEl) return;
+    if (archivBatchState.total === 0 && !archivBatchState.running && archivBatchState.logs.length === 0) {
+        wrapEl.classList.add('d-none');
+        return;
+    }
+    wrapEl.classList.remove('d-none');
+
+    const pct = archivBatchState.total > 0
+        ? Math.min(100, Math.round((archivBatchState.done / archivBatchState.total) * 100))
+        : 0;
+
+    if (counterEl) counterEl.textContent = `${archivBatchState.done} / ${archivBatchState.total} (${pct}%)`;
+    if (barEl) {
+        barEl.style.width = `${pct}%`;
+        barEl.classList.toggle('progress-bar-animated', archivBatchState.running);
+        barEl.classList.toggle('bg-success', !archivBatchState.running && archivBatchState.errors === 0 && archivBatchState.done > 0);
+        barEl.classList.toggle('bg-warning', archivBatchState.running || archivBatchState.errors > 0 || archivBatchState.done === 0);
+    }
+    if (statusEl) {
+        if (archivBatchState.running) {
+            const prefix = archivBatchState.stopRequested ? '⏹ Stopp angefordert – ' : '';
+            statusEl.textContent = `${prefix}${archivBatchState.currentTitle}${archivBatchState.currentDetail ? ` (${archivBatchState.currentDetail})` : ''}`;
+        } else {
+            statusEl.textContent = archivBatchState.stopRequested ? 'Batch gestoppt' : 'Batch abgeschlossen';
+        }
+    }
+    if (statsEl) {
+        statsEl.innerHTML = `
+            <span class="badge bg-success-subtle text-success border">✔ ${archivBatchState.success} gespeichert</span>
+            <span class="badge bg-secondary-subtle text-dark border">⏭ ${archivBatchState.skipped} übersprungen</span>
+            <span class="badge ${archivBatchState.errors > 0 ? 'bg-danger-subtle text-danger' : 'bg-light text-muted'} border">⚠ ${archivBatchState.errors} Fehler</span>
+        `;
+    }
+    if (logEl) {
+        logEl.innerHTML = archivBatchState.logs.map(entry => {
+            const cls = entry.type === 'error'
+                ? 'text-danger'
+                : (entry.type === 'warn' ? 'text-warning-emphasis' : 'text-success');
+            return `<div class="${cls}">[${escapeHtml(entry.time)}] ${escapeHtml(entry.message)}</div>`;
+        }).join('');
+    }
+}
+
+function stopArchivBatchOcr() {
+    if (!archivBatchState.running) return;
+    archivBatchState.stopRequested = true;
+    renderArchivBatchProgress();
+}
+
+async function startArchivBatchOcr() {
+    if (!canManageArchiv() || archivBatchState.running) return;
+
+    const scopeEl = document.getElementById('archiv-batch-scope');
+    const embedEl = document.getElementById('archiv-batch-embed');
+    const scope = scopeEl?.value || 'gv_1919_1949';
+    const withEmbeddings = Boolean(embedEl?.checked);
+    const candidates = getArchivBatchCandidates(scope);
+
+    if (candidates.length === 0) {
+        await UIConfirmKit.alert({
+            title: 'Keine offenen Scans',
+            message: 'In der gewählten Auswahl sind alle unterstützten PDF- und Bild-Scans bereits transkribiert.',
+            type: 'info'
+        });
+        return;
+    }
+
+    const totalPages = candidates.reduce((sum, d) => sum + (Number(d.page_count) || 1), 0);
+    const confirmed = await UIConfirmKit.confirm({
+        title: 'Batch-Transkription starten?',
+        message: `Es werden ${candidates.length} offene Dokumente (ca. ${totalPages} Seiten) chronologisch per KI Vision-OCR transkribiert und sofort in Supabase gespeichert. Du kannst den Vorgang jederzeit stoppen und später fortsetzen.`,
+        type: 'primary',
+        confirmText: 'Jetzt starten',
+        cancelText: 'Abbrechen'
+    });
+    if (!confirmed) return;
+
+    archivBatchState = {
+        running: true,
+        stopRequested: false,
+        total: candidates.length,
+        done: 0,
+        success: 0,
+        skipped: 0,
+        errors: 0,
+        currentTitle: 'Starte Batch-Transkription…',
+        currentDetail: '',
+        logs: []
+    };
+    renderArchivBatchProgress();
+
+    try {
+        for (const doc of candidates) {
+            if (archivBatchState.stopRequested) break;
+
+            archivBatchState.currentTitle = `${doc.year || '–'} · ${doc.title || 'Dokument'}`;
+            archivBatchState.currentDetail = 'Wird geladen…';
+            renderArchivBatchProgress();
+
+            try {
+                const res = await extractArchivDocVisionText(doc, {
+                    retryOn429: true,
+                    shouldAbort: () => archivBatchState.stopRequested,
+                    onStatus: detail => {
+                        archivBatchState.currentDetail = detail;
+                        renderArchivBatchProgress();
+                    }
+                });
+
+                if (res.aborted || archivBatchState.stopRequested) {
+                    appendArchivBatchLog('warn', `Gestoppt vor Abschluss von «${doc.title}».`);
+                    break;
+                }
+
+                const text = (res.text || '').trim();
+                if (text.length < 15) {
+                    archivBatchState.skipped++;
+                    archivBatchState.done++;
+                    appendArchivBatchLog('warn', `Übersprungen (${doc.year || '–'} ${doc.title}): zu wenig Text erkannt.`);
+                    continue;
+                }
+
+                archivBatchState.currentDetail = 'Speichere in Supabase…';
+                renderArchivBatchProgress();
+
+                const docDate = doc.document_date || (doc.year ? `${doc.year}-01-01` : null);
+                const nowIso = new Date().toISOString();
+                const headers = await getArchivAuthHeaders({ 'Prefer': 'return=representation' });
+                const patchRes = await fetch(`${ARCHIV_SUPABASE_REST}/documents?id=eq.${encodeURIComponent(doc.id)}`, {
+                    method: 'PATCH',
+                    headers,
+                    body: JSON.stringify({
+                        content_text: text,
+                        transcription_status: 'completed',
+                        ocr_method: 'vision_ocr',
+                        updated_at: nowIso
+                    })
+                });
+                if (!patchRes.ok) {
+                    throw new Error(`Speichern fehlgeschlagen (HTTP ${patchRes.status})`);
+                }
+
+                await rebuildDocumentChunksInSupabase(doc.id, doc.title, doc.category, docDate, text);
+                if (withEmbeddings) {
+                    await triggerArchivChunkEmbeddings(doc.id);
+                }
+
+                const idx = archivState.documents.findIndex(d => d.id === doc.id);
+                if (idx !== -1) {
+                    archivState.documents[idx] = {
+                        ...archivState.documents[idx],
+                        content_text: text,
+                        content_length: text.length,
+                        transcription_status: 'completed',
+                        ocr_method: 'vision_ocr',
+                        updated_at: nowIso,
+                        _contentLoaded: true
+                    };
+                }
+
+                archivBatchState.success++;
+                archivBatchState.done++;
+                updateArchivKpisAndBadges();
+                renderArchivWerkstatt();
+                appendArchivBatchLog('success', `✔ ${doc.year || '–'} ${doc.title} (${text.length.toLocaleString('de-CH')} Zeichen)`);
+            } catch (docErr) {
+                archivBatchState.errors++;
+                archivBatchState.done++;
+                console.warn('Batch-OCR Fehler bei', doc.id, doc.title, docErr);
+                appendArchivBatchLog('error', `✖ ${doc.year || '–'} ${doc.title}: ${docErr.message || 'Fehler'}`);
+            }
+
+            if (!archivBatchState.stopRequested) {
+                await new Promise(resolve => setTimeout(resolve, 400));
+            }
+        }
+    } finally {
+        archivBatchState.running = false;
+        archivBatchState.currentDetail = '';
+        renderCategoryPills();
+        renderArchivExplorer();
+        renderArchivWerkstatt();
+        renderArchivBatchProgress();
+
+        const msg = archivBatchState.stopRequested
+            ? `Batch gestoppt: ${archivBatchState.success} Dokumente gespeichert, ${archivBatchState.errors} Fehler.`
+            : `Batch abgeschlossen: ${archivBatchState.success} Dokumente transkribiert, ${archivBatchState.skipped} übersprungen, ${archivBatchState.errors} Fehler.`;
+        if (archivBatchState.stopRequested && typeof showInfo === 'function') {
+            showInfo(msg);
+        } else if (typeof showSuccess === 'function') {
+            showSuccess(msg);
+        }
+    }
+}
+
 async function runArchivVisionOcr(docId, btnEl) {
     if (!canManageArchiv()) return;
     const doc = archivState.documents.find(d => d.id === docId);
     if (!doc) return;
 
     await UIButtonKit.withLoading(btnEl, async () => {
-        const ft = (doc.file_type || 'pdf').toLowerCase();
-        const signedUrl = await resolveArchivDocSignedUrl(doc);
-        if (!signedUrl || signedUrl === '#') {
-            throw new Error('Dokument-URL konnte nicht signiert werden.');
-        }
-        const fileRes = await fetch(signedUrl);
-        if (!fileRes.ok) {
-            throw new Error(`Datei konnte nicht geladen werden (HTTP ${fileRes.status})`);
-        }
-
-        const pageTexts = [];
-        if (['jpg', 'jpeg', 'png', 'webp'].includes(ft)) {
-            const blob = await fileRes.blob();
-            const mimeType = ARCHIV_EXT_MIME_MAP[ft] || blob.type || 'image/jpeg';
-            const imageBase64 = await blobToBase64NoPrefix(blob);
-            const ocrRes = await apiFetch('archiv', { action: 'vision_ocr' }, {
-                method: 'POST',
-                body: JSON.stringify({ imageBase64, mimeType })
-            });
-            const ocrData = await ocrRes.json();
-            if (!ocrRes.ok || !ocrData?.success || !ocrData?.text) {
-                throw new Error(ocrData?.error || `Vision-OCR fehlgeschlagen (HTTP ${ocrRes.status})`);
-            }
-            pageTexts.push(ocrData.text.trim());
-        } else if (ft === 'pdf') {
-            if (!window.pdfjsLib || typeof window.pdfjsLib.getDocument !== 'function') {
-                throw new Error('PDF.js ist im Browser nicht geladen.');
-            }
-            const buf = await fileRes.arrayBuffer();
-            const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
-            const totalPages = pdf.numPages || 1;
-            const maxPages = Math.min(totalPages, 6);
-            const canvas = document.createElement('canvas');
-            const ctx = canvas.getContext('2d');
-
-            for (let p = 1; p <= maxPages; p++) {
-                if (btnEl) {
+        const res = await extractArchivDocVisionText(doc, {
+            retryOn429: false,
+            onStatus: (detail, p, maxPages) => {
+                if (btnEl && p && maxPages) {
                     btnEl.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> Seite ${p}/${maxPages}...`;
                 }
-                const page = await pdf.getPage(p);
-                const viewport = page.getViewport({ scale: 1.7 });
-                canvas.width = Math.round(viewport.width);
-                canvas.height = Math.round(viewport.height);
-                await page.render({ canvasContext: ctx, viewport }).promise;
+            }
+        });
 
-                const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-                const imageBase64 = dataUrl.split(',')[1] || '';
-                const ocrRes = await apiFetch('archiv', { action: 'vision_ocr' }, {
-                    method: 'POST',
-                    body: JSON.stringify({ imageBase64, mimeType: 'image/jpeg' })
-                });
-                const ocrData = await ocrRes.json();
-                if (!ocrRes.ok || !ocrData?.success) {
-                    throw new Error(ocrData?.error || `Vision-OCR Seite ${p} fehlgeschlagen (HTTP ${ocrRes.status})`);
-                }
-                if (ocrData.text && ocrData.text.trim()) {
-                    pageTexts.push(maxPages > 1 ? `--- Seite ${p} ---\n${ocrData.text.trim()}` : ocrData.text.trim());
-                }
-            }
-            if (totalPages > 6 && typeof showInfo === 'function') {
-                showInfo(`Hinweis: Es wurden die ersten 6 von ${totalPages} Seiten transkribiert.`);
-            }
-        } else {
-            throw new Error('Vision-OCR wird nur für PDF- und Bild-Scans unterstützt.');
+        if (res.totalPages > 6 && typeof showInfo === 'function') {
+            showInfo(`Hinweis: Es wurden die ersten 6 von ${res.totalPages} Seiten transkribiert.`);
         }
 
-        const combined = pageTexts.join('\n\n').trim();
+        const combined = (res.text || '').trim();
         if (!combined) {
             await UIConfirmKit.alert({
                 title: 'Kein Text erkannt',
@@ -2851,6 +3279,8 @@ window.openArchivAiSettingsModal = openArchivAiSettingsModal;
 window.applyArchivModelPreset = applyArchivModelPreset;
 window.saveArchivAiSettingsFromModal = saveArchivAiSettingsFromModal;
 window.runArchivVisionOcr = runArchivVisionOcr;
+window.startArchivBatchOcr = startArchivBatchOcr;
+window.stopArchivBatchOcr = stopArchivBatchOcr;
 window.openArchivShareModal = openArchivShareModal;
 window.createArchivShareLink = createArchivShareLink;
 window.copyArchivShareUrl = copyArchivShareUrl;
