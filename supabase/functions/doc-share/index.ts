@@ -1,6 +1,6 @@
 // supabase/functions/doc-share/index.ts
 // ==============================================================================
-// Öffentlicher Kurzlink-Auslieferungs-Endpunkt für freigegebene Ranglisten.
+// Öffentlicher Kurzlink-Auslieferungs-Endpunkt für freigegebene Dokumente & Ranglisten.
 // Wird serverseitig durch die Cloudflare Pages Function (functions/d/[code].js)
 // gestreamt, sodass weder Supabase-Host noch Signed-Tokens exponiert werden.
 // ==============================================================================
@@ -8,15 +8,15 @@
 import { corsHeaders } from "../_shared/cors.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.8";
 
-const ALLOWED_BUCKETS = new Set(["jm-ranglisten"]);
+const ALLOWED_BUCKETS = new Set(["jm-ranglisten", "club-documents"]);
 const CODE_RE = /^[A-Za-z0-9_-]{12,32}$/;
 
 function sanitizeAsciiFilename(raw: string): string {
-  const base = String(raw || "Rangliste.pdf").split("/").pop() || "Rangliste.pdf";
+  const base = String(raw || "Dokument.pdf").split("/").pop() || "Dokument.pdf";
   const cleaned = base
     .replace(/[\r\n"\\]/g, "_")
     .replace(/[^\x20-\x7E]/g, "_");
-  return cleaned || "Rangliste.pdf";
+  return cleaned || "Dokument.pdf";
 }
 
 function detectContentType(storagePath: string, blobType?: string): string {
@@ -25,8 +25,27 @@ function detectContentType(storagePath: string, blobType?: string): string {
   if (lower.endsWith(".png")) return "image/png";
   if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
   if (lower.endsWith(".webp")) return "image/webp";
+  if (lower.endsWith(".gif")) return "image/gif";
+  if (lower.endsWith(".docx")) return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  if (lower.endsWith(".doc") || lower.endsWith(".dot")) return "application/msword";
+  if (lower.endsWith(".xlsx")) return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  if (lower.endsWith(".xls")) return "application/vnd.ms-excel";
+  if (lower.endsWith(".xlsm")) return "application/vnd.ms-excel.sheet.macroEnabled.12";
+  if (lower.endsWith(".pptx")) return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+  if (lower.endsWith(".ppt")) return "application/vnd.ms-powerpoint";
+  if (lower.endsWith(".odt")) return "application/vnd.oasis.opendocument.text";
+  if (lower.endsWith(".ods")) return "application/vnd.oasis.opendocument.spreadsheet";
+  if (lower.endsWith(".msg")) return "application/vnd.ms-outlook";
+  if (lower.endsWith(".rtf")) return "application/rtf";
+  if (lower.endsWith(".csv")) return "text/csv; charset=utf-8";
+  if (lower.endsWith(".txt")) return "text/plain; charset=utf-8";
   if (blobType && blobType !== "application/octet-stream") return blobType;
   return "application/pdf";
+}
+
+function isInlineViewable(contentType: string): boolean {
+  const clean = String(contentType || "").split(";")[0].trim().toLowerCase();
+  return clean === "application/pdf" || clean.startsWith("image/");
 }
 
 function textError(message: string, status: number): Response {
@@ -62,7 +81,7 @@ Deno.serve(async (req: Request) => {
   }
 
   if (!CODE_RE.test(code)) {
-    return textError("Ungültiger Ranglisten-Code.", 400);
+    return textError("Ungültiger Dokument-Code.", 400);
   }
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
@@ -82,11 +101,11 @@ Deno.serve(async (req: Request) => {
     .maybeSingle();
 
   if (linkErr || !linkRow || linkRow.revoked_at) {
-    return textError("Dieser Ranglisten-Link ist ungültig oder wurde deaktiviert.", 404);
+    return textError("Dieser Dokument-Link ist ungültig oder wurde deaktiviert.", 404);
   }
 
   if (linkRow.expires_at && new Date(linkRow.expires_at).getTime() <= Date.now()) {
-    return textError("Dieser Ranglisten-Link ist abgelaufen (180 Tage Gültigkeit).", 410);
+    return textError("Dieser Dokument-Link ist abgelaufen.", 410);
   }
 
   const bucket = String(linkRow.bucket || "");
@@ -100,12 +119,13 @@ Deno.serve(async (req: Request) => {
     .download(storagePath);
 
   if (downloadErr || !fileBlob) {
-    return textError("Die verknüpfte Ranglisten-Datei wurde nicht gefunden.", 404);
+    return textError("Die verknüpfte Datei wurde nicht gefunden.", 404);
   }
 
   const bytes = new Uint8Array(await fileBlob.arrayBuffer());
   const contentType = detectContentType(storagePath, fileBlob.type);
-  const displayName = String(linkRow.filename || storagePath.split("/").pop() || "Rangliste.pdf");
+  const disposition = isInlineViewable(contentType) ? "inline" : "attachment";
+  const displayName = String(linkRow.filename || storagePath.split("/").pop() || "Dokument.pdf");
   const asciiName = sanitizeAsciiFilename(displayName);
   const utf8Name = encodeURIComponent(displayName);
 
@@ -128,7 +148,7 @@ Deno.serve(async (req: Request) => {
     headers: {
       ...corsHeaders,
       "Content-Type": contentType,
-      "Content-Disposition": `inline; filename="${asciiName}"; filename*=UTF-8''${utf8Name}`,
+      "Content-Disposition": `${disposition}; filename="${asciiName}"; filename*=UTF-8''${utf8Name}`,
       "Content-Length": String(bytes.byteLength),
       "Cache-Control": "private, max-age=300",
       "X-Content-Type-Options": "nosniff",

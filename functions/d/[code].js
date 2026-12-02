@@ -1,6 +1,6 @@
 /**
  * Cloudflare Pages Function: /d/<code>
- * Streamt freigegebene Ranglisten direkt aus der Supabase Edge Function `doc-share`,
+ * Streamt freigegebene Dokumente & Ranglisten direkt aus der Supabase Edge Function `doc-share`,
  * ohne Redirect und ohne Exponierung interner Supabase-URLs oder Tokens.
  */
 
@@ -58,8 +58,8 @@ export async function onRequest(context) {
   if (!CODE_RE.test(code)) {
     return renderErrorHtml(
       404,
-      "Rangliste nicht gefunden",
-      "Dieser Ranglisten-Link ist ungültig. Bitte prüfe die vollständige Adresse aus deiner E-Mail oder deinem Rechnungs-PDF."
+      "Dokument nicht gefunden",
+      "Dieser Dokument-Link ist ungültig. Bitte prüfe die vollständige Adresse aus deiner E-Mail oder Nachricht."
     );
   }
 
@@ -79,20 +79,20 @@ export async function onRequest(context) {
         return renderErrorHtml(
           410,
           "Link abgelaufen",
-          "Dieser Ranglisten-Link war 180 Tage gültig und ist inzwischen abgelaufen. Bei Bedarf kannst du beim Kassier oder Schützenmeister einen aktuellen Auszug anfordern."
+          "Dieser Dokument-Link ist inzwischen abgelaufen. Bei Bedarf kannst du beim Vorstand oder Schützenmeister einen neuen Link anfordern."
         );
       }
       if (upstream.status === 404 || upstream.status === 400) {
         return renderErrorHtml(
           404,
-          "Rangliste nicht gefunden",
-          "Dieser Ranglisten-Link ist ungültig, abgelaufen oder wurde deaktiviert."
+          "Dokument nicht gefunden",
+          "Dieser Dokument-Link ist ungültig, abgelaufen oder wurde deaktiviert."
         );
       }
       return renderErrorHtml(
         502,
         "Dokument derzeit nicht erreichbar",
-        "Die Rangliste konnte momentan nicht geladen werden. Bitte versuche es in einigen Augenblicken noch einmal."
+        "Das Dokument konnte momentan nicht geladen werden. Bitte versuche es in einigen Augenblicken noch einmal."
       );
     }
 
@@ -115,7 +115,7 @@ export async function onRequest(context) {
     return renderErrorHtml(
       502,
       "Dokument derzeit nicht erreichbar",
-      "Die Rangliste konnte momentan nicht geladen werden. Bitte versuche es in einigen Augenblicken noch einmal."
+      "Das Dokument konnte momentan nicht geladen werden. Bitte versuche es in einigen Augenblicken noch einmal."
     );
   }
 }

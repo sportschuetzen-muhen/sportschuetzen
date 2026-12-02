@@ -1152,6 +1152,9 @@ async function openArchivDocModal(docId) {
                                 <h5 class="modal-title fw-bold text-primary mb-0" id="archiv-modal-title">Dokument</h5>
                             </div>
                             <div class="d-flex align-items-center gap-2 ms-auto me-2">
+                                <button type="button" id="archiv-modal-share-btn" class="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-semibold d-none" onclick="openArchivShareModal(archivState.currentModalDocId)" title="Befristeten Freigabelink erstellen oder widerrufen">
+                                    <i class="fas fa-share-nodes me-1"></i> Teilen
+                                </button>
                                 <a id="archiv-modal-external-btn" href="#" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold">
                                     <i class="fas fa-external-link-alt me-1"></i> Original öffnen
                                 </a>
@@ -1193,6 +1196,10 @@ async function openArchivDocModal(docId) {
     `;
     const extBtn = document.getElementById('archiv-modal-external-btn');
     if (extBtn) extBtn.href = cacheBustedUrl;
+    const shareBtn = document.getElementById('archiv-modal-share-btn');
+    if (shareBtn) {
+        shareBtn.classList.toggle('d-none', !(canManage && Boolean(extractArchivStoragePath(doc))));
+    }
 
     // 1. Linke Vorschau rendern
     const previewCol = document.getElementById('archiv-modal-preview-col');
@@ -1201,7 +1208,7 @@ async function openArchivDocModal(docId) {
         previewCol.innerHTML = `
             <iframe src="${escapeHtml(cacheBustedUrl)}" style="width: 100%; height: 75vh; border: 0; flex-grow: 1;"></iframe>
         `;
-    } else if (['jpg', 'jpeg', 'png', 'bmp'].includes(ft)) {
+    } else if (['jpg', 'jpeg', 'png', 'bmp', 'webp', 'gif'].includes(ft)) {
         previewCol.innerHTML = `
             <div class="p-3 d-flex align-items-center justify-content-center flex-grow-1 overflow-auto" style="max-height: 75vh;">
                 <img src="${escapeHtml(cacheBustedUrl)}" alt="${escapeHtml(doc.title)}" class="img-fluid rounded shadow-sm" style="max-height: 70vh; object-fit: contain;">
@@ -1278,15 +1285,22 @@ async function openArchivDocModal(docId) {
         </div>
 
         <!-- VOLLTEXT & TRANSKRIPTION -->
-        <div class="d-flex justify-content-between align-items-center mb-1.5">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-1.5 mb-1.5">
             <label class="form-label small fw-bold text-uppercase text-muted mb-0">
                 <i class="fas fa-align-left me-1 text-primary"></i>Extrahierter Volltext / Transkription
             </label>
-            <span class="badge ${doc.content_text ? 'bg-success-subtle text-success' : 'bg-warning-subtle text-warning'} border" style="font-size: 0.68rem;">
-                ${doc.content_text ? `${doc.content_text.length.toLocaleString('de-CH')} Zeichen indexiert` : 'Noch kein Volltext'}
-            </span>
+            <div class="d-flex align-items-center gap-1.5">
+                ${(canManage && ['pdf', 'jpg', 'jpeg', 'png', 'webp'].includes(ft)) ? `
+                <button type="button" class="btn btn-xs btn-outline-warning text-dark rounded-pill px-2.5 py-0.5 fw-semibold" id="archiv-vision-ocr-btn" onclick="runArchivVisionOcr('${doc.id}', this)" title="Scan oder Handschrift per KI automatisch transkribieren">
+                    <i class="fas fa-wand-magic-sparkles me-1 text-warning"></i> Per KI transkribieren
+                </button>
+                ` : ''}
+                <span id="archiv-edit-charcount" class="badge ${doc.content_text ? 'bg-success-subtle text-success' : 'bg-warning-subtle text-warning'} border" style="font-size: 0.68rem;">
+                    ${doc.content_text ? `${doc.content_text.length.toLocaleString('de-CH')} Zeichen indexiert` : 'Noch kein Volltext'}
+                </span>
+            </div>
         </div>
-        <textarea id="archiv-edit-content" class="form-control font-monospace flex-grow-1 mb-3" style="font-size: 0.78rem; line-height: 1.5; min-height: 280px;"
+        <textarea id="archiv-edit-content" data-ocr-method="" class="form-control font-monospace flex-grow-1 mb-3" style="font-size: 0.78rem; line-height: 1.5; min-height: 280px;"
                   placeholder="Hier steht der durchsuchbare Volltext des Dokuments. Du kannst bei historischen Handschriften oder Scans jederzeit Text ergänzen oder korrigieren..."
                   ${canManage ? '' : 'readonly'}>${escapeHtml(doc.content_text || '')}</textarea>
 
@@ -1364,7 +1378,9 @@ async function saveArchivDocChanges(docId, btnEl) {
         const year = !isNaN(yearVal) ? yearVal : null;
         const docDate = document.getElementById('archiv-edit-date')?.value || (year ? `${year}-01-01` : null);
         const visibility = document.getElementById('archiv-edit-visibility')?.value || 'members';
-        const contentText = document.getElementById('archiv-edit-content')?.value.trim() || null;
+        const contentEl = document.getElementById('archiv-edit-content');
+        const contentText = contentEl?.value.trim() || null;
+        const ocrFlag = contentEl?.dataset?.ocrMethod || '';
 
         if (!title) {
             await UIConfirmKit.alert({ title: 'Pflichtfeld fehlt', message: 'Bitte gib einen Dokument-Titel ein.', type: 'warning' });
@@ -1375,7 +1391,7 @@ async function saveArchivDocChanges(docId, btnEl) {
         const prevText = (existingDoc.content_text || '').trim() || null;
         const textChanged = contentText !== prevText;
         const nextOcrMethod = textChanged
-            ? (hasText ? 'manual' : 'none')
+            ? (hasText ? (ocrFlag === 'vision_ocr' ? 'vision_ocr' : 'manual') : 'none')
             : (existingDoc.ocr_method || (hasText ? 'digital_pdf' : 'none'));
 
         const payload = {
@@ -1403,6 +1419,9 @@ async function saveArchivDocChanges(docId, btnEl) {
 
         // Chunks für Volltext-/RAG-Suche atomar aktualisieren
         await rebuildDocumentChunksInSupabase(docId, title, category, docDate, contentText || '');
+        if (hasText) {
+            triggerArchivChunkEmbeddings(docId);
+        }
 
         // Lokalen State aktualisieren
         const idx = archivState.documents.findIndex(d => d.id === docId);
@@ -1690,6 +1709,34 @@ async function submitArchivUpload(btnEl) {
             return;
         }
 
+        const authHeaders = await getArchivAuthHeaders();
+        const fileSha256 = await computeFileSha256(file);
+        if (fileSha256) {
+            let dupDoc = archivState.documents.find(d => d.content_sha256 && d.content_sha256 === fileSha256) || null;
+            if (!dupDoc) {
+                try {
+                    const dupRes = await fetch(
+                        `${ARCHIV_SUPABASE_REST}/documents?content_sha256=eq.${encodeURIComponent(fileSha256)}&select=id,title,year&limit=1`,
+                        { headers: authHeaders }
+                    );
+                    if (dupRes.ok) {
+                        const dupRows = await dupRes.json();
+                        if (Array.isArray(dupRows) && dupRows.length > 0) dupDoc = dupRows[0];
+                    }
+                } catch (_) {}
+            }
+            if (dupDoc) {
+                const proceed = await UIConfirmKit.confirm({
+                    title: 'Mögliches Duplikat erkannt',
+                    message: `Eine identische Datei existiert bereits im Archiv: «${dupDoc.title}» (${dupDoc.year || 'ohne Jahr'}). Möchtest du sie trotzdem erneut hochladen?`,
+                    type: 'warning',
+                    confirmText: 'Trotzdem hochladen',
+                    cancelText: 'Abbrechen'
+                });
+                if (!proceed) return;
+            }
+        }
+
         const year = docDate ? parseInt(docDate.slice(0, 4), 10) : new Date().getFullYear();
         const safeName = sanitizeClientStorageFilename(file.name);
         const prefix = String(Date.now()).slice(-5);
@@ -1697,7 +1744,6 @@ async function submitArchivUpload(btnEl) {
         const encodedPath = storagePath.split('/').map(encodeURIComponent).join('/');
 
         // 1. Datei in Supabase Storage Bucket 'club-documents' hochladen
-        const authHeaders = await getArchivAuthHeaders();
         const uploadRes = await fetch(`${ARCHIV_SUPABASE_STORAGE}/object/club-documents/${encodedPath}`, {
             method: 'POST',
             headers: {
@@ -1732,6 +1778,7 @@ async function submitArchivUpload(btnEl) {
             year,
             document_date: docDate,
             content_text: contentText,
+            content_sha256: fileSha256 || null,
             transcription_status: hasText ? 'completed' : 'pending',
             ocr_method: hasText ? 'digital_pdf' : 'none',
             page_count: 1,
@@ -1751,6 +1798,7 @@ async function submitArchivUpload(btnEl) {
 
         if (hasText && newDoc?.id) {
             await rebuildDocumentChunksInSupabase(newDoc.id, title, category, docDate, contentText);
+            triggerArchivChunkEmbeddings(newDoc.id);
         }
 
         const modalEl = document.getElementById('archiv-upload-modal');
@@ -1971,66 +2019,24 @@ async function sendUserMessage() {
     sendBtn.disabled = true;
 
     try {
-        // 1. Direkt-Suche in Supabase PostgreSQL via RPC search_archive_fulltext
-        const headers = await getArchivAuthHeaders();
+        // Hybrid-RAG & Antwort über Worker / Groq Proxy ausführen (pgvector + tsvector RRF)
         const catParam = archivState.aiScopeCategory === 'all' ? null : archivState.aiScopeCategory;
-        const rpcRes = await fetch(`${ARCHIV_SUPABASE_REST}/rpc/search_archive_fulltext`, {
+        const res = await apiFetch('archiv', { action: 'ask' }, {
             method: 'POST',
-            headers,
             body: JSON.stringify({
-                p_query: question,
-                p_category: catParam,
-                p_limit: 7,
-                p_include_vorstand: true
+                question,
+                category: catParam,
+                model: archivAiConfig.model
             })
         });
-
-        let sources = [];
-        if (rpcRes.ok) {
-            const rpcData = await rpcRes.json();
-            if (Array.isArray(rpcData)) {
-                sources = rpcData.map(row => ({
-                    id: row.id,
-                    document_id: row.document_id,
-                    document_name: row.document_name,
-                    protocol_date: row.protocol_date || (row.year ? `${row.year}` : 'unbekannt'),
-                    year: row.year,
-                    category: row.category,
-                    subcategory: row.subcategory,
-                    visibility: row.visibility,
-                    file_url: row.file_url,
-                    file_type: row.file_type,
-                    content: row.content || '',
-                    similarity: Math.min(0.99, Math.max(0.55, (row.rank || 0.2) * 0.8 + 0.5))
-                }));
-            }
-        }
-
-        // 2. Antwort über Worker / Groq Proxy erzeugen
+        const data = await res.json();
         let answer = '';
-        if (sources.length === 0) {
-            answer = 'Ich konnte im ausgewählten Archiv-Bereich leider keine passenden Textstellen zu deiner Frage finden. Versuche es gerne mit einem kürzeren Stichwort oder wähle oben «Alle Bereiche».';
+        let sources = [];
+        if (data && data.success && data.answer) {
+            answer = data.answer;
+            sources = Array.isArray(data.sources) ? data.sources : [];
         } else {
-            const res = await apiFetch('archiv', { action: 'ask' }, {
-                method: 'POST',
-                body: JSON.stringify({
-                    question,
-                    category: catParam,
-                    model: archivAiConfig.model,
-                    endpoint: archivAiConfig.endpoint,
-                    token: archivAiConfig.token,
-                    preloadedSources: sources
-                })
-            });
-            const data = await res.json();
-            if (data && data.success && data.answer) {
-                answer = data.answer;
-                if (Array.isArray(data.sources) && data.sources.length > 0 && sources.length === 0) {
-                    sources = data.sources;
-                }
-            } else {
-                throw new Error(data?.error || 'Keine Antwort vom KI-Endpunkt erhalten.');
-            }
+            throw new Error(data?.error || 'Keine Antwort vom KI-Endpunkt erhalten.');
         }
 
         document.getElementById(botTypingId)?.remove();
@@ -2121,8 +2127,369 @@ async function sendUserMessage() {
 }
 
 // ============================================================================
-// 9. HILFSFUNKTIONEN & DYNAMISCHE KI-KONFIGURATION
+// 9. HILFSFUNKTIONEN, VISION-OCR, EMBEDDINGS, SHARE-LINKS & KI-KONFIGURATION
 // ============================================================================
+async function computeFileSha256(file) {
+    try {
+        if (!file || !window.crypto?.subtle) return null;
+        const buf = await file.arrayBuffer();
+        const hashBuf = await window.crypto.subtle.digest('SHA-256', buf);
+        return Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    } catch (err) {
+        console.warn('⚠️ SHA-256 konnte nicht berechnet werden:', err);
+        return null;
+    }
+}
+
+async function triggerArchivChunkEmbeddings(docId) {
+    if (!docId || typeof apiFetch !== 'function') return;
+    try {
+        const res = await apiFetch('archiv', { action: 'embed_chunks' }, {
+            method: 'POST',
+            body: JSON.stringify({ documentId: docId })
+        });
+        if (!res.ok) {
+            console.warn(`⚠️ Chunk-Embedding im Hintergrund HTTP ${res.status}`);
+        }
+    } catch (err) {
+        console.warn('⚠️ Chunk-Embedding im Hintergrund übersprungen:', err);
+    }
+}
+
+function blobToBase64NoPrefix(blob) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+            const raw = String(reader.result || '');
+            const idx = raw.indexOf(',');
+            resolve(idx !== -1 ? raw.slice(idx + 1) : raw);
+        };
+        reader.onerror = () => reject(new Error('Datei konnte nicht gelesen werden.'));
+        reader.readAsDataURL(blob);
+    });
+}
+
+async function runArchivVisionOcr(docId, btnEl) {
+    if (!canManageArchiv()) return;
+    const doc = archivState.documents.find(d => d.id === docId);
+    if (!doc) return;
+
+    await UIButtonKit.withLoading(btnEl, async () => {
+        const ft = (doc.file_type || 'pdf').toLowerCase();
+        const signedUrl = await resolveArchivDocSignedUrl(doc);
+        if (!signedUrl || signedUrl === '#') {
+            throw new Error('Dokument-URL konnte nicht signiert werden.');
+        }
+        const fileRes = await fetch(signedUrl);
+        if (!fileRes.ok) {
+            throw new Error(`Datei konnte nicht geladen werden (HTTP ${fileRes.status})`);
+        }
+
+        const pageTexts = [];
+        if (['jpg', 'jpeg', 'png', 'webp'].includes(ft)) {
+            const blob = await fileRes.blob();
+            const mimeType = ARCHIV_EXT_MIME_MAP[ft] || blob.type || 'image/jpeg';
+            const imageBase64 = await blobToBase64NoPrefix(blob);
+            const ocrRes = await apiFetch('archiv', { action: 'vision_ocr' }, {
+                method: 'POST',
+                body: JSON.stringify({ imageBase64, mimeType })
+            });
+            const ocrData = await ocrRes.json();
+            if (!ocrRes.ok || !ocrData?.success || !ocrData?.text) {
+                throw new Error(ocrData?.error || `Vision-OCR fehlgeschlagen (HTTP ${ocrRes.status})`);
+            }
+            pageTexts.push(ocrData.text.trim());
+        } else if (ft === 'pdf') {
+            if (!window.pdfjsLib || typeof window.pdfjsLib.getDocument !== 'function') {
+                throw new Error('PDF.js ist im Browser nicht geladen.');
+            }
+            const buf = await fileRes.arrayBuffer();
+            const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+            const totalPages = pdf.numPages || 1;
+            const maxPages = Math.min(totalPages, 6);
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+
+            for (let p = 1; p <= maxPages; p++) {
+                if (btnEl) {
+                    btnEl.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> Seite ${p}/${maxPages}...`;
+                }
+                const page = await pdf.getPage(p);
+                const viewport = page.getViewport({ scale: 1.7 });
+                canvas.width = Math.round(viewport.width);
+                canvas.height = Math.round(viewport.height);
+                await page.render({ canvasContext: ctx, viewport }).promise;
+
+                const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+                const imageBase64 = dataUrl.split(',')[1] || '';
+                const ocrRes = await apiFetch('archiv', { action: 'vision_ocr' }, {
+                    method: 'POST',
+                    body: JSON.stringify({ imageBase64, mimeType: 'image/jpeg' })
+                });
+                const ocrData = await ocrRes.json();
+                if (!ocrRes.ok || !ocrData?.success) {
+                    throw new Error(ocrData?.error || `Vision-OCR Seite ${p} fehlgeschlagen (HTTP ${ocrRes.status})`);
+                }
+                if (ocrData.text && ocrData.text.trim()) {
+                    pageTexts.push(maxPages > 1 ? `--- Seite ${p} ---\n${ocrData.text.trim()}` : ocrData.text.trim());
+                }
+            }
+            if (totalPages > 6 && typeof showInfo === 'function') {
+                showInfo(`Hinweis: Es wurden die ersten 6 von ${totalPages} Seiten transkribiert.`);
+            }
+        } else {
+            throw new Error('Vision-OCR wird nur für PDF- und Bild-Scans unterstützt.');
+        }
+
+        const combined = pageTexts.join('\n\n').trim();
+        if (!combined) {
+            await UIConfirmKit.alert({
+                title: 'Kein Text erkannt',
+                message: 'Die KI konnte auf diesem Scan keinen lesbaren Text erkennen.',
+                type: 'warning'
+            });
+            return;
+        }
+
+        const textEl = document.getElementById('archiv-edit-content');
+        if (textEl) {
+            const existing = textEl.value.trim();
+            if (existing.length >= 15) {
+                const overwrite = await UIConfirmKit.confirm({
+                    title: 'Vorhandenen Text ersetzen?',
+                    message: 'Im Textfeld steht bereits ein Volltext. Möchtest du ihn durch die KI-Transkription ersetzen?',
+                    type: 'warning',
+                    confirmText: 'Ersetzen',
+                    cancelText: 'Abbrechen'
+                });
+                if (!overwrite) return;
+            }
+            textEl.value = combined;
+            textEl.dataset.ocrMethod = 'vision_ocr';
+            const badge = document.getElementById('archiv-edit-charcount');
+            if (badge) {
+                badge.className = 'badge bg-success-subtle text-success border';
+                badge.textContent = `${combined.length.toLocaleString('de-CH')} Zeichen (KI-Entwurf)`;
+            }
+        }
+
+        if (typeof showSuccess === 'function') {
+            showSuccess('KI-Transkription fertig! Bitte prüfe den Text und klicke auf «Speichern & Indexieren».');
+        }
+    });
+}
+
+// --- Befristete Dokument-Freigabelinks (Migration 158 / doc-share) ---
+const ARCHIV_SHARE_BASE_URL = 'https://rangliste.sportschuetzen-muhen.ch/d';
+let archivShareCurrentDocId = null;
+
+async function openArchivShareModal(docId) {
+    if (!canManageArchiv()) return;
+    const doc = archivState.documents.find(d => d.id === docId);
+    if (!doc) return;
+    const storagePath = extractArchivStoragePath(doc);
+    if (!storagePath) {
+        await UIConfirmKit.alert({
+            title: 'Freigabe nicht möglich',
+            message: 'Für dieses Dokument ist kein gültiger Storage-Pfad hinterlegt.',
+            type: 'warning'
+        });
+        return;
+    }
+    archivShareCurrentDocId = docId;
+
+    let modalEl = document.getElementById('archiv-share-modal');
+    if (!modalEl) {
+        const modalHtml = `
+            <div class="modal fade" id="archiv-share-modal" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content border-0 shadow-lg" style="border-radius: 16px;">
+                        <div class="modal-header bg-light border-bottom">
+                            <h5 class="modal-title fw-bold">
+                                <i class="fas fa-share-nodes text-primary me-2"></i>Dokument befristet teilen
+                            </h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schliessen"></button>
+                        </div>
+                        <div class="modal-body p-4">
+                            <p class="small text-muted mb-3">
+                                Erstelle einen widerrufbaren Kurzlink für <strong id="archiv-share-doc-title"></strong>. Externe Empfänger sehen nur diese eine Datei ohne Einsicht ins restliche Archiv.
+                            </p>
+                            <div class="row g-2 align-items-end mb-3">
+                                <div class="col-6">
+                                    <label for="archiv-share-days" class="form-label small fw-bold mb-1">Gültigkeitsdauer</label>
+                                    <select id="archiv-share-days" class="form-select form-select-sm">
+                                        <option value="7">7 Tage</option>
+                                        <option value="14" selected>14 Tage (Standard)</option>
+                                        <option value="30">30 Tage</option>
+                                    </select>
+                                </div>
+                                <div class="col-6">
+                                    <button type="button" id="archiv-share-create-btn" class="btn btn-sm btn-primary w-100 rounded-pill fw-bold" onclick="createArchivShareLink(this)">
+                                        <i class="fas fa-link me-1"></i> Kurzlink erstellen
+                                    </button>
+                                </div>
+                            </div>
+                            <div id="archiv-share-result-box" class="d-none p-2.5 rounded-3 bg-success-subtle border border-success-subtle mb-3">
+                                <label class="form-label small fw-bold text-success mb-1">Aktiver Freigabelink:</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="text" id="archiv-share-result-url" class="form-control font-monospace bg-white" readonly>
+                                    <button type="button" class="btn btn-success fw-semibold" onclick="copyArchivShareUrl()">
+                                        <i class="fas fa-copy me-1"></i> Kopieren
+                                    </button>
+                                </div>
+                                <div class="small text-success mt-1" id="archiv-share-result-expiry"></div>
+                            </div>
+                            <div class="border-top pt-3">
+                                <div class="small fw-bold text-uppercase text-muted mb-2">Aktive Freigaben für dieses Dokument</div>
+                                <div id="archiv-share-links-list" class="small text-muted">Lade...</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+        document.body.insertAdjacentHTML('beforeend', modalHtml);
+        modalEl = document.getElementById('archiv-share-modal');
+    }
+
+    const titleEl = document.getElementById('archiv-share-doc-title');
+    if (titleEl) titleEl.textContent = doc.title || 'Dokument';
+    document.getElementById('archiv-share-result-box')?.classList.add('d-none');
+
+    if (window.bootstrap && window.bootstrap.Modal) {
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+    await loadArchivShareLinks(storagePath);
+}
+
+async function loadArchivShareLinks(storagePath) {
+    const listEl = document.getElementById('archiv-share-links-list');
+    if (!listEl) return;
+    listEl.innerHTML = `<span class="spinner-border spinner-border-sm text-primary me-1"></span> Lade aktive Links...`;
+    try {
+        const headers = await getArchivAuthHeaders();
+        const res = await fetch(
+            `${ARCHIV_SUPABASE_REST}/document_share_links?bucket=eq.club-documents&storage_path=eq.${encodeURIComponent(storagePath)}&revoked_at=is.null&order=created_at.desc&limit=10`,
+            { headers }
+        );
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const rows = await res.json();
+        const now = Date.now();
+        const activeRows = (Array.isArray(rows) ? rows : []).filter(r => !r.expires_at || new Date(r.expires_at).getTime() > now);
+        if (activeRows.length === 0) {
+            listEl.innerHTML = `<span class="text-muted">Aktuell keine aktiven Freigabelinks vorhanden.</span>`;
+            return;
+        }
+        listEl.innerHTML = activeRows.map(r => {
+            const shareUrl = `${ARCHIV_SHARE_BASE_URL}/${r.code}`;
+            const expStr = r.expires_at ? (window.UIFormatKit?.formatDate ? window.UIFormatKit.formatDate(r.expires_at) : String(r.expires_at).slice(0, 10)) : '–';
+            const hits = Number(r.access_count || 0);
+            return `
+                <div class="d-flex justify-content-between align-items-center p-2 mb-1.5 rounded-2 border bg-light">
+                    <div class="text-truncate me-2">
+                        <div class="font-monospace fw-semibold text-primary text-truncate">${escapeHtml(r.code)}</div>
+                        <div class="text-muted" style="font-size: 0.72rem;">Gültig bis ${escapeHtml(expStr)} • ${hits} Abruf${hits === 1 ? '' : 'e'}</div>
+                    </div>
+                    <div class="btn-group btn-group-sm flex-shrink-0">
+                        <button type="button" class="btn btn-outline-primary" onclick="copyArchivShareUrl('${escapeHtml(escapeJs(shareUrl))}')" title="Link kopieren">
+                            <i class="fas fa-copy"></i>
+                        </button>
+                        <button type="button" class="btn btn-outline-danger" onclick="revokeArchivShareLink('${escapeHtml(escapeJs(r.code))}')" title="Link sofort widerrufen">
+                            <i class="fas fa-ban"></i>
+                        </button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    } catch (err) {
+        listEl.innerHTML = `<span class="text-danger">Freigaben konnten nicht geladen werden: ${escapeHtml(err.message)}</span>`;
+    }
+}
+
+async function createArchivShareLink(btnEl) {
+    const doc = archivState.documents.find(d => d.id === archivShareCurrentDocId);
+    if (!doc) return;
+    const storagePath = extractArchivStoragePath(doc);
+    if (!storagePath) return;
+
+    await UIButtonKit.withLoading(btnEl, async () => {
+        const days = parseInt(document.getElementById('archiv-share-days')?.value || '14', 10);
+        const headers = await getArchivAuthHeaders();
+        const res = await fetch(`${ARCHIV_SUPABASE_REST}/rpc/create_or_get_document_share_link`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+                p_bucket: 'club-documents',
+                p_storage_path: storagePath,
+                p_filename: doc.original_filename || doc.title || 'Dokument.pdf',
+                p_expires_days: isNaN(days) ? 14 : days
+            })
+        });
+        if (!res.ok) {
+            const errTxt = await res.text().catch(() => '');
+            throw new Error(`Link konnte nicht erstellt werden (HTTP ${res.status})${errTxt ? `: ${errTxt.slice(0, 120)}` : ''}`);
+        }
+        const data = await res.json();
+        const code = data?.code;
+        if (!code) throw new Error('Kein Kurzlink-Code erhalten.');
+
+        const shareUrl = `${ARCHIV_SHARE_BASE_URL}/${code}`;
+        const urlInput = document.getElementById('archiv-share-result-url');
+        const expEl = document.getElementById('archiv-share-result-expiry');
+        const boxEl = document.getElementById('archiv-share-result-box');
+        if (urlInput) urlInput.value = shareUrl;
+        if (expEl && data.expires_at) {
+            const expStr = window.UIFormatKit?.formatDate ? window.UIFormatKit.formatDate(data.expires_at) : String(data.expires_at).slice(0, 10);
+            expEl.textContent = `Gültig bis ${expStr}.`;
+        }
+        if (boxEl) boxEl.classList.remove('d-none');
+
+        await loadArchivShareLinks(storagePath);
+    });
+}
+
+async function copyArchivShareUrl(explicitUrl) {
+    const targetUrl = explicitUrl || document.getElementById('archiv-share-result-url')?.value || '';
+    if (!targetUrl) return;
+    try {
+        await navigator.clipboard.writeText(targetUrl);
+        if (typeof showSuccess === 'function') showSuccess('Freigabelink in die Zwischenablage kopiert!');
+    } catch (_) {
+        const input = document.getElementById('archiv-share-result-url');
+        if (input) {
+            input.select();
+            document.execCommand('copy');
+        }
+    }
+}
+
+async function revokeArchivShareLink(code) {
+    if (!code) return;
+    const confirmed = await UIConfirmKit.confirm({
+        title: 'Freigabelink widerrufen?',
+        message: `Möchtest du den Kurzlink «${code}» sofort deaktivieren? Danach ist kein externer Zugriff mehr darüber möglich.`,
+        type: 'danger',
+        confirmText: 'Sofort widerrufen',
+        cancelText: 'Abbrechen'
+    });
+    if (!confirmed) return;
+
+    const headers = await getArchivAuthHeaders();
+    const res = await fetch(`${ARCHIV_SUPABASE_REST}/rpc/revoke_document_share_link`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ p_code: code })
+    });
+    if (!res.ok) {
+        await UIConfirmKit.alert({ title: 'Fehler', message: `Widerruf fehlgeschlagen (HTTP ${res.status}).`, type: 'danger' });
+        return;
+    }
+    const doc = archivState.documents.find(d => d.id === archivShareCurrentDocId);
+    const storagePath = extractArchivStoragePath(doc);
+    if (storagePath) await loadArchivShareLinks(storagePath);
+    if (typeof showSuccess === 'function') showSuccess('Freigabelink wurde widerrufen.');
+}
+
 function extractDateFromFilename(filename) {
     const dmyMatch = filename.match(/(\d{1,2})[\.\-\_](\d{1,2})[\.\-\_](\d{4})/);
     if (dmyMatch) {
@@ -2363,3 +2730,8 @@ window.sendUserMessage = sendUserMessage;
 window.openArchivAiSettingsModal = openArchivAiSettingsModal;
 window.applyArchivModelPreset = applyArchivModelPreset;
 window.saveArchivAiSettingsFromModal = saveArchivAiSettingsFromModal;
+window.runArchivVisionOcr = runArchivVisionOcr;
+window.openArchivShareModal = openArchivShareModal;
+window.createArchivShareLink = createArchivShareLink;
+window.copyArchivShareUrl = copyArchivShareUrl;
+window.revokeArchivShareLink = revokeArchivShareLink;

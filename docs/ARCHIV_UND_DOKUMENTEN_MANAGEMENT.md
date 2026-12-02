@@ -1,12 +1,12 @@
 # Fachdokumentation: Vereins-Archiv, Dokumenten-Management & KI-Suche
 
-> **Status:** PRODUKTIV-ARCHITEKTUR V2.1 (Privater Storage-Bucket, RBAC & Atomare Chunks)  
-> **Stand:** Dezember 2026 (Migrationen 100, 140, 148 & 155 – ca. 1'146 Dokumente & 6'723 Volltext-Chunks)  
+> **Status:** PRODUKTIV-ARCHITEKTUR V2.2 (Lazy-Loading, Hybrid-RAG `pgvector`, Vision-OCR & Share-Links)  
+> **Stand:** Dezember 2026 (Migrationen 100, 140, 148, 155, 156, 157 & 158 – ca. 1'146 Dokumente & 6'723 Chunks)  
 > **Führendes Gesamtsystem:** Supabase PostgreSQL (CT 117) & privater Storage-Bucket (`club-documents`)  
-> **Hardware & Lokale KI:** i7-Worker-PC (`192.168.68.56` / GTX 1070 8 GB, Ollama `11434`, Immich-ML `3003`)  
-> **Live-LLM für Vorstand:** Groq via Homeassistant-Proxy über Cloudflare Worker (`v1-vorstand.js`, `qwen/qwen3.8-27b`)  
-> **Komponenten:** `sportschuetzen-website/frontend/intern.html`, `vorstand/js/archiv.js`, `tools/ingest_archive_to_supabase.py`, `supabase/migrations/100_...`, `140_...`, `148_...`, `155_...`  
-> **Relevanz für KI:** Verbindliche Richtlinie für die vollständige Ablösung von Google Drive durch Supabase Storage (`club-documents`), Paperless-Entkopplung und KI-RAG.
+> **Hardware & Lokale KI:** i7-Worker-PC (`192.168.68.56` / GTX 1070 8 GB, Ollama `11434` inkl. `bge-m3`, Immich-ML `3003`)  
+> **Live-LLM für Vorstand:** Groq via Homeassistant-Proxy über Cloudflare Worker (`WORKER/v1-vorstand.js`, `qwen/qwen3.8-27b` + `@cf/baai/bge-m3`)  
+> **Komponenten:** `sportschuetzen-website/frontend/intern.html`, `vorstand/js/archiv.js`, `tools/ingest_archive_to_supabase.py`, `tools/embed_archive_chunks.py`, `supabase/functions/doc-share/index.ts`, `functions/d/[code].js`, `supabase/migrations/100_...`, `140_...`, `148_...`, `155_...`, `156_...`, `157_...`, `158_...`  
+> **Relevanz für KI:** Verbindliche Richtlinie für die vollständige Ablösung von Google Drive durch Supabase Storage (`club-documents`), Paperless-Entkopplung und Hybrid-RAG.
 
 ---
 
@@ -21,10 +21,10 @@
                                             │
                                             ▼
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ 2. TEXT-EXTRAKTION & LOKALER GPU-WORKER (i7 PC 192.168.68.56 / GTX 1070)               │
+│ 2. TEXT-EXTRAKTION, EMBEDDINGS & LOKALER GPU-WORKER (i7 PC 192.168.68.56 / GTX 1070)   │
 │    • Digitale PDFs, Word (.doc/.docx), Excel (.xls/.xlsx), E-Mails (.msg), .odt        │
-│    • Historische Handschriften (1919–1960): Vision-Transkription & Split-Screen-Editor │
-│    • Automatische Chunk-Generierung (6'724 Abschnitte in 'public.document_chunks')     │
+│    • Historische Handschriften (1919–1960): Vision-OCR-Button & Split-Screen-Editor    │
+│    • Automatische Chunks (6'723 Abschnitte) + 1024-dim BGE-M3 Embeddings via Ollama    │
 └───────────────────────────────────────────┬────────────────────────────────────────────┘
                                             │
                                             ▼
@@ -50,13 +50,13 @@
 ## 2. Die Rollen der Teilsysteme
 
 ### 2.1 Vorstandsportal (`vorstand/js/archiv.js` – 3-Tab-Arbeitsplatz)
-- **Tab 1 – Dokumenten-Explorer:** Ersetzt das frühere Google-Drive-Iframe vollständig. Bietet Domänen-Filter (Vertrauliches Vorstandsarchiv vs. Vereinsarchiv für Mitglieder), Unterordner-Auswahl, Jahrzehnt-Filter (`1919–2020er`), Echtzeit-Volltextsuche mit hervorgehobenen Textstellen, Direkt-Upload nach Supabase Storage (`club-documents/archiv/<subcategory>/`) mit explizitem MIME-Mapping (Migration 148) sowie clientseitiger PDF-Textextraktion über `pdfjsLib` (ohne Cross-Modul-Kopplung an `news`), einen Excel-Export inkl. `storage_path` und ein **Split-Screen Lese- & Bearbeitungs-Modal** (links Original-PDF/Bild-Vorschau über kurzlebige 300s-Signed-URLs mit `?t=` Cache-Busting, rechts Metadaten & editierbarer Volltext mit atomarer Chunk-Neuindexierung via `replace_document_chunks`). Beim Löschen wird auch das Storage-Objekt entfernt.
-- **Tab 2 – KI-Archivar & RAG-Suche:** Durchsucht über `public.search_archive_fulltext` alle Textabschnitte (wahlweise gesamtes Archiv, nur Vorstandsprotokolle, GV & Berichte oder Bau & Versicherungen) und übergibt die Top-Quellen samt Metadaten an den Cloudflare Worker (`WORKER/v1-vorstand.js`), der serverseitig mit fest gepinntem Groq-Proxy-Endpunkt (SSRF-Schutz, kein Token im Browser) antwortet. Stille Fallbacks auf Google Apps Script (`getPdfLink`) sind vollständig eliminiert.
-- **Tab 3 – Transkriptions-Werkstatt:** Zeigt den Indexierungs-Fortschritt pro Kategorie in Echtzeit und listet Bild-Scans ohne Textschicht direkt zum Öffnen im Split-Screen-Editor auf.
+- **Tab 1 – Dokumenten-Explorer (Lazy-Loading & Server-Suche):** Ersetzt das frühere Google-Drive-Iframe vollständig. Lädt initial nur schlanke Metadaten (`content_length`, `content_sha256` ohne Volltext-Payload), während Suchanfragen debounced gegen `public.search_archive_documents` (inkl. `ts_headline`-Snippets) laufen und der Volltext erst beim Öffnen eines Dokuments nachgeladen wird. Bietet Domänen-Filter, Unterordner-Auswahl, Jahrzehnt-Filter (`1919–2020er`), Direkt-Upload nach Supabase Storage (`club-documents/archiv/<subcategory>/`) mit explizitem MIME-Mapping (Migration 148), SHA-256-Duplikatprüfung, clientseitiger PDF-Textextraktion über `pdfjsLib`, Excel-Export inkl. `storage_path` sowie ein **Split-Screen Lese-, Transkriptions- & Freigabe-Modal** (links signierte 300s-Vorschau, rechts Metadaten, Vision-OCR-Button «Per KI transkribieren» via `archiv?action=vision_ocr`, editierbarer Volltext mit atomarer Chunk-Neuindexierung via `replace_document_chunks` + Hintergrund-Embedding `embed_chunks` sowie befristete, widerrufbare Share-Links über `doc-share`). Beim Löschen wird auch das Storage-Objekt entfernt.
+- **Tab 2 – KI-Archivar & Hybrid-RAG-Suche:** Übergibt Fragen direkt an den Cloudflare Worker (`WORKER/v1-vorstand.js`, `action=ask`), der das Query-Embedding (`@cf/baai/bge-m3`) erzeugt und primär `public.search_archive_hybrid` (RRF aus `pgvector` + `tsvector`) sowie als Fallback `public.search_archive_fulltext` nutzt. Alle alten Cloudflare-D1-/GAS-Pfade (`protocol_chunks`, `getPdfLink`) sind entfernt; die LLM-Antwort läuft serverseitig über den fest gepinnten Groq-Proxy-Endpunkt (SSRF-Schutz).
+- **Tab 3 – Transkriptions-Werkstatt:** Zeigt den Indexierungs-Fortschritt pro Kategorie in Echtzeit und listet Bild-Scans ohne Textschicht direkt zum Öffnen und KI-Transkribieren im Split-Screen-Editor auf.
 
 ### 2.2 Mitgliederbereich (`sportschuetzen-website/frontend/intern.html`)
-- Bietet regulären Vereinsmitgliedern Zugriff auf alle 328 freigegebenen Vereinsdokumente (`visibility = 'members'`) in 5 Rubriken (`Generalversammlung`, `Jahresberichte`, `Einladungen & Traktanden`, `Chronik & Presse`, `Statuten & Reglemente`).
-- Integrierte **Epochen-Zeitleiste** (`Alle Jahre`, `2020er` bis `1919–1949 Gründerzeit`) und **Split-Screen Lesemodal (`openMemberDocReaderModal`)** zum komfortablen Lesen historischer Handschrift-Transkriptionen und Office-Dokumente direkt im Browser.
+- Bietet regulären Vereinsmitgliedern Zugriff auf alle freigegebenen Vereinsdokumente (`visibility = 'members'`) in 5 Rubriken (`Generalversammlung`, `Jahresberichte`, `Einladungen & Traktanden`, `Chronik & Presse`, `Statuten & Reglemente`).
+- Arbeitet ebenfalls mit **Lazy-Loading** (initial ohne `content_text`), debounced serverseitiger Volltextsuche (`search_archive_documents` mit `p_include_vorstand = false`), integrierter **Epochen-Zeitleiste** (`Alle Jahre`, `2020er` bis `1919–1949 Gründerzeit`) und **Split-Screen Lesemodal (`openMemberDocReaderModal`)** mit On-Demand-Textnachladung und signierten Vorschauen.
 
 ### 2.3 Paperless-ngx (LXC 119 – 192.168.68.119)
 - **Strikte Entkopplung von der Website:** Paperless-ngx wird **nicht** im kritischen Pfad der Website oder des Mitgliederbereichs aufgerufen.
@@ -66,9 +66,10 @@
 ### 2.4 Lokaler GPU-Worker (Dieser PC – 192.168.68.56)
 - **Hardware:** Intel Core i7, NVIDIA GeForce GTX 1070 (8 GB VRAM, CUDA 12.6).
 - **Lokale Dienste:**
-  - Ollama (`http://127.0.0.1:11434`): Modell `qwen2.5:7b` für Klassifizierung, Textanalyse und Metadaten-Extraktion.
+  - Ollama (`http://127.0.0.1:11434`): Modelle `qwen2.5:7b` (Klassifizierung/Analyse) und `bge-m3` (1024-dim Embeddings für `document_chunks`).
   - Immich Machine Learning (`http://127.0.0.1:3003`): Autonomer ML-Microservice für Gesichtserkennung und Medienanalyse.
-- **Batch-Aufgabe (`tools/ingest_archive_to_supabase.py`):** Extrahiert Texte aus PDFs (PyMuPDF), Word (`.docx` & binäre `.doc`/`.dot`), Excel (`.xlsx`/`.xlsm`/`.xls`), PowerPoint (`.pptx`), OpenDocument (`.odt`/`.ods`), Outlook (`.msg`) sowie `.txt`/`.csv` und synchronisiert diese idempotent über `on_conflict=source_path` nach Supabase CT 117.
+- **Batch-Ingestion (`tools/ingest_archive_to_supabase.py`):** Authentifiziert sich ausschliesslich über `SUPABASE_SERVICE_ROLE_KEY` aus der Umgebung, verwendet deterministische SHA-1-Storage-Pfade und `content_sha256`-Prüfsummen, schützt manuelle Transkriptionen (`ocr_method = 'manual'`) vor Überschreiben und schreibt Chunks atomar via `replace_document_chunks`.
+- **Batch-Embedding (`tools/embed_archive_chunks.py`):** Berechnet lokal über Ollama (`bge-m3`) 1024-dim Vektoren für alle Chunks mit `embedding IS NULL` und schreibt diese über `public.batch_update_chunk_embeddings` nach CT 117.
 
 ### 2.5 Groq LLM API (Live-RAG für Vorstand)
 - **Proxy-Endpunkt (nur serverseitig in `WORKER/v1-vorstand.js` gepinnt):** `https://homeassistant-api.dan-hunziker73.workers.dev/groq/chat/completions`
@@ -104,13 +105,14 @@ Erweiterung der bestehenden Tabelle (Migrationen 50, 51, 61, 82, 100, 140, 148 &
 * `tsv_content` (tsvector – gewichteter deutscher Volltextindex: Titel `A`, Metadaten `B`, Inhalt `C`)
 
 ### 3.2 Tabelle `public.document_chunks` & atomare Indexierung
-Für Volltext-RAG und semantische Vektor-Suche (Migrationen 61, 100, 140 & 155):
-- Spalten: `id`, `document_id` (FK `ON DELETE CASCADE`), `document_name`, `category`, `protocol_date`, `chunk_index`, `page_number`, `content`, `tsv_content` (GIN-Index), `embedding vector(1024)` (`pgvector 0.8.2` auf CT 117 installiert).
-- Atomare Chunk-Pflege über RPC `public.replace_document_chunks(...)` (`SECURITY INVOKER`), sodass `DELETE` + `INSERT` transaktional erfolgen.
+Für Volltext-RAG und semantische Vektor-Suche (Migrationen 61, 100, 140, 155 & 157):
+- Spalten: `id`, `document_id` (FK `ON DELETE CASCADE`), `document_name`, `category`, `protocol_date`, `chunk_index`, `page_number`, `content`, `tsv_content` (GIN-Index), `embedding vector(1024)` mit HNSW-Cosinus-Index (`idx_doc_chunks_embedding_hnsw`, `pgvector 0.8.2`).
+- Atomare Chunk-Pflege über RPC `public.replace_document_chunks(...)` (`SECURITY INVOKER`), sodass `DELETE` + `INSERT` transaktional erfolgen; neue/geänderte Chunks werden im Hintergrund über Worker-Action `embed_chunks` (`@cf/baai/bge-m3`) nachvektorisiert.
 
-### 3.3 Such-RPCs (`search_archive_fulltext` & Ausbauziel `search_archive_hybrid`)
-- **Aktiver Produktivstand:** `public.search_archive_fulltext(p_query, p_category, p_limit, p_include_vorstand)` (`SECURITY INVOKER`, mit Migration 140 auf `authenticated` / `service_role` beschränkt) liefert gewichtete deutsche Volltext-Treffer inklusive Diversifizierung auf max. 2 Chunks pro Dokument.
-- **Geplanter Hybrid-Ausbau (Phase 3):** Befüllung der `embedding vector(1024)`-Spalte via `bge-m3`, HNSW-Index und RPC `public.search_archive_hybrid(...)` zur Kombination von `tsvector` und Kosinus-Ähnlichkeit.
+### 3.3 Such-RPCs & befristete Freigabelinks (Migrationen 156–158)
+- **Dokumenten-Explorer-Suche:** `public.search_archive_documents(p_query, p_category, p_subcategory, p_decade, p_status, p_include_vorstand, p_limit)` (`SECURITY INVOKER`) kombiniert `tsvector` + Teilstring-Matching inkl. `ts_headline`-Snippets.
+- **Hybrid-RAG:** `public.search_archive_hybrid(p_query, p_query_embedding, p_category, p_limit, p_include_vorstand)` (`SECURITY INVOKER`) fusioniert Top-30 `tsvector`- und Top-30 `pgvector`-Treffer per Reciprocal Rank Fusion (RRF, max. 2 Chunks pro Dokument); `public.search_archive_fulltext(...)` dient weiterhin als stabiler Volltext-Fallback.
+- **Befristete Share-Links:** `public.document_share_links` + `create_or_get_document_share_link` + `revoke_document_share_link` (Migration 149 & 158) ermöglichen für `archiv.manage` / `dokumente.manage` widerrufbare Kurzlinks (`/d/<code>` über Pages Function `functions/d/[code].js` und Edge Function `doc-share`) für den privaten Bucket `club-documents` (1–90 Tage, Default 14 Tage).
 
 ---
 
