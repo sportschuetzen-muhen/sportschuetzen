@@ -1259,33 +1259,41 @@
                 if (!authHeader) return;
 
                 const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-                const timeoutId = controller ? setTimeout(() => controller.abort(), 10000) : null;
+                const timeoutId = controller ? setTimeout(() => controller.abort(), 15000) : null;
 
                 try {
                     const SUPABASE_REST_URL = 'https://supabase-muhen.danfamily.uk/rest/v1';
                     const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg5ODI0MTM4LCJleHAiOjE5NDc1MDQxMzh9.N6UO60NvNYVRcYc4gcDzwNGp676PNM5SkqGcbayzY3M';
 
                     // Lazy-Loading: Metadaten + content_length ohne vollen content_text laden
-                    const res = await fetch(`${SUPABASE_REST_URL}/documents?select=id,title,description,category,subcategory,visibility,file_url,storage_path,original_filename,file_size_kb,file_type,year,document_date,sort_order,transcription_status,content_length&order=year.desc.nullslast,sort_order.asc,title.asc&limit=5000`, {
-                        signal: controller ? controller.signal : undefined,
-                        headers: {
-                            'apikey': SUPABASE_ANON_KEY,
-                            'Authorization': authHeader
-                        }
-                    });
+                    // Batch-Pagination à 1'000 Zeilen, um das PostgREST max_rows-Limit (1'000) sauber zu umgehen
+                    const batchSize = 1000;
+                    let offset = 0;
+                    const allDocs = [];
+                    while (offset < 20000) {
+                        const res = await fetch(`${SUPABASE_REST_URL}/documents?select=id,title,description,category,subcategory,visibility,file_url,storage_path,original_filename,file_size_kb,file_type,year,document_date,sort_order,transcription_status,content_length&order=year.desc.nullslast,sort_order.asc,title.asc,id.asc&limit=${batchSize}&offset=${offset}`, {
+                            signal: controller ? controller.signal : undefined,
+                            headers: {
+                                'apikey': SUPABASE_ANON_KEY,
+                                'Authorization': authHeader
+                            }
+                        });
 
-                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                    const data = await res.json();
-                    if (Array.isArray(data)) {
-                        clubDocuments = data;
-                        memberSearchMap = null;
-                        memberSearchQuery = '';
-                        boardSearchMap = null;
-                        boardSearchQuery = '';
-                        renderDocumentsGrid();
-                        renderBoardDocuments();
-                        return;
+                        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                        const batch = await res.json();
+                        if (!Array.isArray(batch) || batch.length === 0) break;
+                        allDocs.push(...batch);
+                        if (batch.length < batchSize) break;
+                        offset += batchSize;
                     }
+                    clubDocuments = allDocs;
+                    memberSearchMap = null;
+                    memberSearchQuery = '';
+                    boardSearchMap = null;
+                    boardSearchQuery = '';
+                    renderDocumentsGrid();
+                    renderBoardDocuments();
+                    return;
                 } catch (e) {
                     console.warn('Dokumente konnten nicht geladen werden:', e);
                     grid.innerHTML = `
@@ -1450,7 +1458,7 @@
                 const countBadge = document.getElementById('doc-count-badge');
                 if (countBadge) {
                     const folderNames = {
-                        'all': 'Dokumente insgesamt',
+                        'all': 'insgesamt',
                         'gv': 'in Generalversammlung',
                         'berichte': 'in Jahresberichte',
                         'einladungen': 'in Einladungen & Traktanden',
