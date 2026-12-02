@@ -650,15 +650,25 @@ async function loadAllArchivDocuments() {
     try {
         const headers = await getArchivAuthHeaders();
         // Lazy-Loading: Lade Metadaten + content_length ohne den vollen content_text (spart 85-95% Payload)
-        const res = await fetch(
-            `${ARCHIV_SUPABASE_REST}/documents?select=id,title,description,category,subcategory,visibility,file_url,storage_path,original_filename,file_size_kb,file_type,year,document_date,transcription_status,ocr_method,page_count,content_length,content_sha256&order=year.desc.nullslast,document_date.desc.nullslast,title.asc&limit=5000`,
-            { headers }
-        );
-        if (!res.ok) {
-            throw new Error(`Supabase HTTP ${res.status}`);
+        // Batch-Pagination à 1'000 Zeilen, um das PostgREST max_rows-Limit (1'000) sauber zu umgehen
+        const batchSize = 1000;
+        let offset = 0;
+        const allDocs = [];
+        while (offset < 20000) {
+            const res = await fetch(
+                `${ARCHIV_SUPABASE_REST}/documents?select=id,title,description,category,subcategory,visibility,file_url,storage_path,original_filename,file_size_kb,file_type,year,document_date,transcription_status,ocr_method,page_count,content_length,content_sha256&order=year.desc.nullslast,document_date.desc.nullslast,title.asc,id.asc&limit=${batchSize}&offset=${offset}`,
+                { headers }
+            );
+            if (!res.ok) {
+                throw new Error(`Supabase HTTP ${res.status}`);
+            }
+            const batch = await res.json();
+            if (!Array.isArray(batch) || batch.length === 0) break;
+            allDocs.push(...batch);
+            if (batch.length < batchSize) break;
+            offset += batchSize;
         }
-        const data = await res.json();
-        archivState.documents = Array.isArray(data) ? data : [];
+        archivState.documents = allDocs;
         archivState.loaded = true;
         archivState.serverSearchMap = null;
         archivState.serverSearchQuery = '';
