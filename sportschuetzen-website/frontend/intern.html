@@ -1215,11 +1215,12 @@
             window.openMemberDocFile = async function(docId) {
                 const doc = clubDocuments.find(d => String(d.id) === String(docId));
                 if (!doc) return;
-                const win = window.open('about:blank', '_blank', 'noopener');
+                const win = window.open('', '_blank');
+                if (win) win.opener = null;
                 try {
                     const signedUrl = await resolveMemberDocUrl(doc);
                     if (!signedUrl) {
-                        if (win) win.close();
+                        if (win && !win.closed) win.close();
                         let statusMsg = document.getElementById('doc-action-status');
                         if (!statusMsg) {
                             const grid = document.getElementById('club-documents-grid');
@@ -1237,14 +1238,13 @@
                         }
                         return;
                     }
-                    if (win) {
-                        win.opener = null;
+                    if (win && !win.closed) {
                         win.location.replace(signedUrl);
                     } else {
                         window.location.href = signedUrl;
                     }
                 } catch (e) {
-                    if (win) win.close();
+                    if (win && !win.closed) win.close();
                     console.error('Fehler beim Öffnen des Dokuments:', e);
                 }
             };
