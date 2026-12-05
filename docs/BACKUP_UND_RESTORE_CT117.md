@@ -8,9 +8,10 @@
 
 ## 1. Backup-Übersicht & Zeitplan (CT 117)
 
-* **Backup-Script:** `/opt/supabase/backup-supabase.sh` (`chmod 0700`, `umask 077`, `set -euo pipefail`)
-* **Cronjob (`root`, Container-Zeitzone UTC):** Täglich um **01:15 UTC** (`02:15 CET` / `03:15 CEST`, somit garantiert vor dem Proxmox-PBS-Lauf um `03:30` Uhr):  
-  `15 1 * * * /opt/supabase/backup-supabase.sh >> /var/log/supabase-backup.log 2>&1`
+* **Backup-Script:** `/opt/supabase/backup-supabase.sh` (`chmod 0700`, `umask 077`, `set -euo pipefail`, `flock`-Sperre `/run/backup-supabase.lock`)
+* **Cronjob (`root`, Container-Zeitzone UTC):** Täglich um **00:15 UTC** (`01:15 CET` / `02:15 CEST`, somit ganzjährig ≥ 75 min vor dem Proxmox-PBS-Lauf um `03:30` Uhr):  
+  `15 0 * * * /opt/supabase/backup-supabase.sh >> /var/log/supabase-backup.log 2>&1`
+* **Logrotation:** `/etc/logrotate.d/supabase-backup` (`weekly`, `rotate 8`, `compress`, `delaycompress`, `missingok`, `notifempty`, `copytruncate`) für `/var/log/supabase-backup.log`.
 * **Zielverzeichnis (`chmod 0700`):** `/opt/backups/supabase/`
   * `db/postgres_<BACKUP_ID>.dump` — Konsistenter PostgreSQL-Dump im Custom-Format (`pg_dump -Fc --no-owner`), unmittelbar nach Erstellung via `pg_restore --list` auf Integrität geprüft (Mindestanzahl Einträge `>= 50`).
   * `db/globals_<BACKUP_ID>.sql.gz` — PostgreSQL-Rollen, Grants und Cluster-Globals (`pg_dumpall --globals-only`), geprüft mit `gzip -t`.
@@ -23,11 +24,11 @@
 
 ### 1.1 Weitere interne Container-Backups & Proxmox/PBS-Architektur (P0)
 
-* **Container-interne DB-/Export-Jobs (alle mit `BACKUP_ID`, JSON-Manifest & SHA-256):**
-  * `CT 108` (`immich`) & `CT 116` (`immich-verein`): täglich `02:00 CET/CEST` (Immich-DB-Dumps).
-  * `CT 117` (`supabase-verein`): täglich `01:15 UTC` (`02:15 CET` / `03:15 CEST`).
-  * `CT 222` (`supabase-privat`): täglich `01:20 UTC` (`02:20 CET` / `03:20 CEST`).
-  * `CT 119` (`paperless-ngx`): täglich `02:50 CET/CEST` (`pg_dump -Fc paperlessdb` + `manage.py document_exporter --delete --compare-checksums`).
+* **Container-interne DB-/Export-Jobs (alle mit `BACKUP_ID`, JSON-Manifest, SHA-256, `flock`-Sperre & `logrotate` auf `CT 117/222/119`):**
+  * `CT 108` (`immich`) & `CT 116` (`immich-verein`): täglich `02:00 CET/CEST` (Immich-DB-Dumps; `/opt/immich/.env` auf `0600` gehärtet).
+  * `CT 117` (`supabase-verein`): täglich `00:15 UTC` (`01:15 CET` / `02:15 CEST`; `/opt/supabase/docker/.env.bak_` auf `0600` gehärtet).
+  * `CT 222` (`supabase-privat`): täglich `00:20 UTC` (`01:20 CET` / `02:20 CEST`; `/opt/supabase/docker/.env.bak_` auf `0600` gehärtet).
+  * `CT 119` (`paperless-ngx`): täglich `02:50 CET/CEST` (`pg_dump -Fc paperlessdb` + `manage.py document_exporter --delete --compare-checksums`; `/opt/paperless/paperless.conf` auf `0600` gehärtet, `/etc/logrotate.d/paperless-backup` aktiv).
 * **Proxmox → PBS (`VM 200` / `192.168.68.100`):**
   * **Datastore:** `Synology-Ext4` (`/mnt/pbs-ext4`, natives `ext4` auf 2-TB-Sparse-`qcow2` auf `Synology_proxmox_backup` mit `backup=0` und harter `systemd`-Mount-Abhängigkeit + `chattr +i` auf dem ungemounteten Mountpoint).
   * **Namespace & Minimalrechte:** Namespace `pve-encrypted`; Proxmox-Storage `Asus_PBS_Enc` nutzt ausschliesslich das API-Token `pve-backup@pbs!asus` mit Rolle `DatastoreBackup` (`propagate=0`) auf `/datastore/Synology-Ext4/pve-encrypted` (kein Prune-/Delete-Recht, `prune-backups keep-all=1` auf Client-Seite).
