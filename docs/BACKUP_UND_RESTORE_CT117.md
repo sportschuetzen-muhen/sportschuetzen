@@ -1,23 +1,40 @@
-# Backup- & Restore-Runbook (Supabase CT 117)
+# Backup- & Restore-Runbook (Supabase CT 117 & Proxmox/PBS)
 
-> **Geltungsbereich:** Proxmox LXC Container `192.168.68.117` (`supabase-verein`)  
-> **Massnahme:** `SP-2026-003` / `SEC-040` (Stand: `2026-11-28`)  
-> **Ergänzung:** Dient der konsistenten lokalen Datenbank- und Storage-Sicherung zusätzlich zu Proxmox-Host-/PBS-Snapshots.
+> **Geltungsbereich:** Proxmox LXC Container `192.168.68.117` (`supabase-verein`) sowie gehärtete Proxmox-/PBS-Sicherung (`asus` / `VM 200 bps`)  
+> **Massnahmen:** `SP-2026-003` / `SEC-040` (Stand: `2026-11-28`), erweitert um **P0 Backup-Härtung** (Stand: `2026-12-05`)  
+> **Ergänzung:** Konsistente Datenbank-, Config- und Storage-Sicherung mit eindeutiger `BACKUP_ID` und SHA-256-Manifest vor der clientseitig verschlüsselten PBS-Sicherung.
 
 ---
 
-## 1. Backup-Übersicht & Zeitplan
+## 1. Backup-Übersicht & Zeitplan (CT 117)
 
-* **Backup-Script:** `/opt/supabase/backup-supabase.sh` (`chmod 0700`, `umask 077`)
-* **Cronjob (`root`):** Täglich um **02:30 Uhr** (`30 2 * * * /opt/supabase/backup-supabase.sh >> /var/log/supabase-backup.log 2>&1`)
+* **Backup-Script:** `/opt/supabase/backup-supabase.sh` (`chmod 0700`, `umask 077`, `set -euo pipefail`)
+* **Cronjob (`root`, Container-Zeitzone UTC):** Täglich um **01:15 UTC** (`02:15 CET` / `03:15 CEST`, somit garantiert vor dem Proxmox-PBS-Lauf um `03:30` Uhr):  
+  `15 1 * * * /opt/supabase/backup-supabase.sh >> /var/log/supabase-backup.log 2>&1`
 * **Zielverzeichnis (`chmod 0700`):** `/opt/backups/supabase/`
-  * `db/postgres_YYYYMMDD_HHMMSS.dump` — Konsistenter PostgreSQL-Dump im Custom-Format (`pg_dump -Fc --no-owner`), unmittelbar nach Erstellung via `pg_restore --list` auf Integrität geprüft (Mindestanzahl Einträge `>= 50`).
-  * `db/globals_YYYYMMDD_HHMMSS.sql.gz` — PostgreSQL-Rollen, Grants und Cluster-Globals (`pg_dumpall --globals-only`).
-  * `config/supabase_config_YYYYMMDD_HHMMSS.tar.gz` — `.env`, `docker-compose.yml`, `volumes/functions`, `volumes/api`, `volumes/pooler`.
+  * `db/postgres_<BACKUP_ID>.dump` — Konsistenter PostgreSQL-Dump im Custom-Format (`pg_dump -Fc --no-owner`), unmittelbar nach Erstellung via `pg_restore --list` auf Integrität geprüft (Mindestanzahl Einträge `>= 50`).
+  * `db/globals_<BACKUP_ID>.sql.gz` — PostgreSQL-Rollen, Grants und Cluster-Globals (`pg_dumpall --globals-only`), geprüft mit `gzip -t`.
+  * `config/supabase_config_<BACKUP_ID>.tar.gz` — `.env`, `docker-compose.yml`, `volumes/functions`, `volumes/api`, `volumes/pooler`, geprüft mit `tar -tzf`.
   * `storage/YYYYMMDD/` — Platzsparender inkrementeller Hardlink-Snapshot von `/opt/supabase/docker/volumes/storage/` (`rsync -a --delete --link-dest=...`).
+  * `manifests/manifest_<BACKUP_ID>.json` — Atomar geschriebenes (`*.tmp` → `mv`) JSON-Manifest mit `status: "ok"`, `backup_id`, `timestamp_utc`, `pg_restore_entries`, Dateigrössen, Dateianzahl und SHA-256-Prüfsummen aller Artefakte (erst nach allen Bestandenen Checks erstellt).
 * **Aufbewahrung (Retention):**
-  * `db/` & `config/`: **14 Tage**
+  * `db/`, `config/` & `manifests/`: **14 Tage**
   * `storage/`: die neuesten **7 Tages-Snapshots**
+
+### 1.1 Weitere interne Container-Backups & Proxmox/PBS-Architektur (P0)
+
+* **Container-interne DB-/Export-Jobs (alle mit `BACKUP_ID`, JSON-Manifest & SHA-256):**
+  * `CT 108` (`immich`) & `CT 116` (`immich-verein`): täglich `02:00 CET/CEST` (Immich-DB-Dumps).
+  * `CT 117` (`supabase-verein`): täglich `01:15 UTC` (`02:15 CET` / `03:15 CEST`).
+  * `CT 222` (`supabase-privat`): täglich `01:20 UTC` (`02:20 CET` / `03:20 CEST`).
+  * `CT 119` (`paperless-ngx`): täglich `02:50 CET/CEST` (`pg_dump -Fc paperlessdb` + `manage.py document_exporter --delete --compare-checksums`).
+* **Proxmox → PBS (`VM 200` / `192.168.68.100`):**
+  * **Datastore:** `Synology-Ext4` (`/mnt/pbs-ext4`, natives `ext4` auf 2-TB-Sparse-`qcow2` auf `Synology_proxmox_backup` mit `backup=0` und harter `systemd`-Mount-Abhängigkeit + `chattr +i` auf dem ungemounteten Mountpoint).
+  * **Namespace & Minimalrechte:** Namespace `pve-encrypted`; Proxmox-Storage `Asus_PBS_Enc` nutzt ausschliesslich das API-Token `pve-backup@pbs!asus` mit Rolle `DatastoreBackup` (`propagate=0`) auf `/datastore/Synology-Ext4/pve-encrypted` (kein Prune-/Delete-Recht, `prune-backups keep-all=1` auf Client-Seite).
+  * **Clientseitige Verschlüsselung:** Aktiv (Key-Fingerprint `e6:3b:68:6c:c1:57:aa:09`); Key-Export und Paperkey sind extern/offline hinterlegt.
+  * **Proxmox-Backup-Jobs:** `pve-daily-enc` (täglich `03:30` auf `Asus_PBS_Enc` für alle aktiven CT/VM), `pve-weekly-enc` (sonntags `04:00` auf `Asus_PBS_Enc` für gestoppte CTs `102–105, 109, 111`), `pbs-vm-weekly` (sonntags `04:45` auf `Synology_proxmox_backup`, `zstd`, `keep-last=3` für `VM 200` OS-Disk ohne Datastore-Disk `scsi1`).
+  * **Autarke PBS-Wartung:** `prune-pve-encrypted` täglich `05:15` (`7d / 4w / 3m`), `verify-pve-encrypted` Mo–Sa `05:30` (`outdated-after 30`), Garbage Collection sonntags `05:30`, Benachrichtigung über `notification-system`.
+  * *Hinweis zu externen Synology-Bind-Mounts (`mp*`):* Externe NFS-Mounts (z. B. Vereins- und Privatfotos auf der Synology) werden von Proxmox-`vzdump`/PBS nicht mitgesichert und werden in Phase P1 separat über `restic` + USB-Rotation abgedeckt.
 
 ---
 
@@ -94,3 +111,14 @@ Für den formalen Nachweis von `RTO` (Wiederherstellungszeit) und `RPO` (Datenst
 2. `.env`, `docker-compose.yml` und ein aktuelles DB-/Storage-Backup gemäss Abschnitt 3 einspielen.
 3. Tabellenanzahl (`public`), `auth.users`, `storage.objects`, GoTrue-Health und einen PDF-Download aus `operatives-storage` / `club-documents` prüfen.
 4. Dauer und Ergebnis in [`docs/SP-2026-003_SICHERHEITSPRUEFUNG.md`](SP-2026-003_SICHERHEITSPRUEFUNG.md) protokollieren und Test-LXC danach löschen.
+
+### 4.1 Durchgeführter Nachweis (`2026-12-05` – P0-Abnahme)
+
+* **Gesicherter Snapshot:** `Asus_PBS_Enc:backup/ct/117/2026-12-05T15:08:00Z` (clientseitig verschlüsselt mit Key-Fingerprint `e6:3b:68:6c:c1:57:aa:09`, Backup-Dauer `102s`, `6.932 GiB` komprimiert aus `13.041 GiB`).
+* **Isolierter Test-Restore (`CT 999`):** Wiederhergestellt auf `local-lvm` (`--unprivileged 1 --onboot 0`, `net0` entfernt, Dauer `130s`, `105.002 MiB/s`), danach strictly read-only (`mount -t ext4 -o ro,noload`) verifiziert:
+  * Manifest `manifest_20261205_145703.json` (`status: "ok"`) vorhanden.
+  * Alle SHA-256-Prüfsummen (`db_dump`, `db_globals`, `config`), `gzip -t` und `tar -tzf` bestanden ohne Abweichung.
+  * `pg_restore --list` lieferte exakt **`2184` Einträge** (übereinstimmend mit dem Manifest).
+  * Storage-Snapshot und Live-Storage-Verzeichnis enthielten jeweils exakt **`1633` Dateien**.
+* **Rechte-Negativtest (`CT 112`):** `pvesm free` und `pvesm prune-backups` über `Asus_PBS_Enc` (`pve-backup@pbs!asus`) wurden jeweils mit `permission check failed - missing Datastore.Modify|Datastore.Prune` abgewiesen.
+* **Abschluss:** Test-Container `CT 999` vollständig gelöscht (`pct destroy 999 --purge`) und anschliessend der alte `root@pam`-Storage-Eintrag `Asus_PBS` auf Proxmox via `pvesm remove Asus_PBS` entfernt (alte Snapshots in PBS `Synology-Backup` bleiben für die Übergangsfrist unangetastet).
