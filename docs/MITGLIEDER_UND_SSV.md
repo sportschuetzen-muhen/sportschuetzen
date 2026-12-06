@@ -225,6 +225,7 @@ Dies erleichtert dem Vorstand und den Schützenmeistern die sofortige Einordnung
 ### 7.12 Homepage-Sichtbarkeit einzelner Vorstandsfunktionen (Migration 162)
 * **Spalte `member_functions.show_on_website` (`BOOLEAN NOT NULL DEFAULT true`):** Steuert pro aktiver Vorstandsfunktion (`RA001` bzw. `%vorstand%`), ob der Titel in der öffentlichen View `public.v_board_members_public` (und damit auf `verein.html`) erscheint.
 * **SSV-Import-Schutz & UI-Steuerung:** Im Mitglieder-Detailmodal (Tab *«Funktionen»*) können Benutzer mit `members.manage`-Berechtigung die Sichtbarkeit direkt per «Homepage»-Schalter (`mglToggleFunctionHomepage`) umschalten. Da `apply_ssv_import_batch` die Spalte `show_on_website` bei Updates unberührt lässt, bleibt diese Auswahl auch nach künftigen Verbandsimporten erhalten.
+* **Cache-Konsistenz (`AppCache`):** Der lokale Mitglieder-Cache (`mitglieder`) prüft `schemaVersion: 2`, damit ältere Browser-Caches ohne `member_functions.id` und `show_on_website` automatisch neu geladen werden, und wird beim Umschalten des Schalters sofort aktualisiert.
 
 
 

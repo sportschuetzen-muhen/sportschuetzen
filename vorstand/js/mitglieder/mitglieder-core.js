@@ -13,6 +13,7 @@ window._mglHistoryCache = window._mglHistoryCache || {};
 
 // Globaler Singleton-Promise zur Vermeidung paralleler Anfragen
 window._mglLoadPromise = null;
+window.MGL_CACHE_SCHEMA_VERSION = 2;
 
 // Ermittelt das Alter einer Person
 function mglCalcAge(birthDate) {
@@ -268,7 +269,7 @@ window.ensureMitgliederLoaded = async function(forceReload = false) {
   // 2. Blitzschnell aus AppCache (localStorage) laden (0 ms Wartezeit)
   if (!forceReload && window.AppCache) {
     const cached = window.AppCache.get('mitglieder');
-    if (cached && Array.isArray(cached.data) && cached.data.length > 0) {
+    if (cached && cached.schemaVersion === window.MGL_CACHE_SCHEMA_VERSION && Array.isArray(cached.data) && cached.data.length > 0) {
       window._mglData = cached.data;
       if (cached.lizenzen) window._mglLizenzenCache = cached.lizenzen;
       if (cached.funktionen) window._mglFunktionenCache = cached.funktionen;
@@ -396,6 +397,7 @@ window.ensureMitgliederLoaded = async function(forceReload = false) {
 
       if (window.AppCache) {
         window.AppCache.set('mitglieder', {
+          schemaVersion: window.MGL_CACHE_SCHEMA_VERSION,
           data: window._mglData,
           lizenzen: window._mglLizenzenCache,
           funktionen: window._mglFunktionenCache,
@@ -552,7 +554,7 @@ async function loadMitgliederData(forceReload = false) {
     }
     if (window.AppCache) {
       const cached = window.AppCache.get('mitglieder');
-      if (cached && Array.isArray(cached.data) && cached.data.length > 0) {
+      if (cached && cached.schemaVersion === window.MGL_CACHE_SCHEMA_VERSION && Array.isArray(cached.data) && cached.data.length > 0) {
         console.log("⚡ loadMitgliederData: Lade ohne Netzwerk-Wartezeit aus AppCache (localStorage)...");
         window._mglData = cached.data;
         window._mglLizenzenCache = cached.lizenzen || {};

@@ -509,6 +509,17 @@ window.mglToggleFunctionHomepage = async function(fnId, pn, checkboxEl) {
       if (targetFn) targetFn.show_on_website = nextVal;
     }
 
+    if (window.AppCache && Array.isArray(window._mglData) && window._mglData.length > 0) {
+      window.AppCache.set('mitglieder', {
+        schemaVersion: window.MGL_CACHE_SCHEMA_VERSION || 2,
+        data: window._mglData,
+        lizenzen: window._mglLizenzenCache || {},
+        funktionen: window._mglFunktionenCache || {},
+        training: window._mglTrainingCache || {},
+        historie: window._mglHistoryCache || {}
+      }, 120);
+    }
+
     checkboxEl.title = nextVal ? 'Auf Homepage sichtbar' : 'Auf Homepage ausgeblendet';
     if (typeof showSuccess === 'function') {
       showSuccess(nextVal ? 'Funktion wird auf der Homepage angezeigt.' : 'Funktion auf der Homepage ausgeblendet.');
