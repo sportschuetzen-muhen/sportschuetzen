@@ -4629,16 +4629,21 @@ window.rnResetMahnungTemplate = async function() {
 // 2. MANUELLE MAHNUNG: VERSAND AUSFÜHREN
 window.rnExecuteSendMahnung = async function(event, invoiceId) {
   if (event) event.preventDefault();
-  if (!(await window.rnEnsureWriteAccess('Mahnungen zu versenden'))) return;
-
-  const inv = (window._invoices || []).find(i => String(i.id) === String(invoiceId));
-  if (!inv) return;
-
-  const emailInput = document.getElementById('rn-mahnung-email');
-  const subjectInput = document.getElementById('rn-mahnung-subject');
-  const bodyInput = document.getElementById('rn-mahnung-body');
+  if (window._rnMahnungSendingInProgress) return;
+  window._rnMahnungSendingInProgress = true;
   const submitBtn = document.getElementById('rn-mahnung-submit-btn');
-  const errAlert = document.getElementById('rn-mahnung-error-alert');
+  if (submitBtn) submitBtn.disabled = true;
+
+  try {
+    if (!(await window.rnEnsureWriteAccess('Mahnungen zu versenden'))) return;
+
+    const inv = (window._invoices || []).find(i => String(i.id) === String(invoiceId));
+    if (!inv) return;
+
+    const emailInput = document.getElementById('rn-mahnung-email');
+    const subjectInput = document.getElementById('rn-mahnung-subject');
+    const bodyInput = document.getElementById('rn-mahnung-body');
+    const errAlert = document.getElementById('rn-mahnung-error-alert');
 
   if (errAlert) { errAlert.classList.add('d-none'); errAlert.textContent = ''; }
 
@@ -4821,7 +4826,9 @@ window.rnExecuteSendMahnung = async function(event, invoiceId) {
     } else {
       await window.rnUiAlert('Mahnung-Fehler', 'Fehler beim Mahnungs-Versand: ' + escapeHtml(err.message), 'danger');
     }
+  }
   } finally {
+    window._rnMahnungSendingInProgress = false;
     if (submitBtn) {
       submitBtn.disabled = false;
       submitBtn.innerHTML = '<i class="fas fa-paper-plane me-1.5"></i>Mahnung jetzt verbindlich versenden';
@@ -5194,7 +5201,13 @@ window.rnUpdateBatchSelectedCount = function() {
 
 // 4. AUTOMATISCHER SAMMEL-MAHNLAUF: AUSFÜHRUNG
 window.rnExecuteBatchMahnung = async function() {
-  if (!(await window.rnEnsureWriteAccess('den Sammel-Mahnlauf zu starten'))) return;
+  if (window._rnBatchMahnungInProgress) return;
+  window._rnBatchMahnungInProgress = true;
+  const batchBtn = document.getElementById('rn-batch-submit-btn');
+  if (batchBtn) batchBtn.disabled = true;
+
+  try {
+    if (!(await window.rnEnsureWriteAccess('den Sammel-Mahnlauf zu starten'))) return;
 
   const checkedBoxes = document.querySelectorAll('.rn-batch-check:checked');
   if (checkedBoxes.length === 0) {
@@ -5342,6 +5355,13 @@ window.rnExecuteBatchMahnung = async function() {
     await window.rnUiAlert('Sammel-Mahnlauf Fehler', 'Der Sammel-Mahnlauf ist fehlgeschlagen: ' + escapeHtml(err.message), 'danger');
   } finally {
     hideLoadingOverlay();
+  }
+  } finally {
+    window._rnBatchMahnungInProgress = false;
+    hideLoadingOverlay();
+    if (typeof window.rnUpdateBatchSelectedCount === 'function') {
+      window.rnUpdateBatchSelectedCount();
+    }
   }
 };
 

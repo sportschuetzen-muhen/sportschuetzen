@@ -1712,6 +1712,32 @@
   // ===========================================================================
   let confirmModalInstance = null;
   let confirmModalEl = null;
+  let confirmDialogActive = false;
+
+  function showConfirmModalElevated(modalEl, bsModal) {
+    if (!modalEl || !bsModal) return;
+    document.body.appendChild(modalEl);
+    modalEl.style.setProperty('z-index', '2200', 'important');
+    const elevateBackdrop = () => {
+      const backdrops = document.querySelectorAll('.modal-backdrop');
+      if (backdrops.length > 0) {
+        const topBackdrop = backdrops[backdrops.length - 1];
+        topBackdrop.classList.add('ui-confirm-backdrop');
+        topBackdrop.style.setProperty('z-index', '2150', 'important');
+      }
+    };
+    bsModal.show();
+    elevateBackdrop();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(elevateBackdrop);
+    }
+  }
+
+  function restoreParentModalOpenClass() {
+    if (document.querySelector('.modal.show')) {
+      document.body.classList.add('modal-open');
+    }
+  }
 
   function ensureConfirmModalDOM() {
     if (confirmModalEl && document.body.contains(confirmModalEl)) {
@@ -1727,7 +1753,7 @@
       el.setAttribute('data-bs-backdrop', 'static');
       el.setAttribute('data-bs-keyboard', 'true');
       el.dataset.noMovable = 'true';
-      el.style.zIndex = '1095';
+      el.style.setProperty('z-index', '2200', 'important');
 
       el.innerHTML = `
         <div class="modal-dialog modal-dialog-centered" style="max-width: 440px;">
@@ -1770,6 +1796,15 @@
         options = { message: options };
       }
       return new Promise((resolve) => {
+        if (confirmDialogActive) {
+          if (confirmModalEl && document.body.contains(confirmModalEl)) {
+            document.body.appendChild(confirmModalEl);
+            confirmModalEl.style.setProperty('z-index', '2200', 'important');
+          }
+          resolve(false);
+          return;
+        }
+        confirmDialogActive = true;
         const modalEl = ensureConfirmModalDOM();
         const bsModal = confirmModalInstance || (typeof bootstrap !== 'undefined' && bootstrap.Modal ? bootstrap.Modal.getOrCreateInstance(modalEl) : null);
 
@@ -1835,12 +1870,14 @@
         let safetyTimer = null;
 
         function cleanup() {
+          confirmDialogActive = false;
           if (safetyTimer) { clearTimeout(safetyTimer); safetyTimer = null; }
           okBtn.removeEventListener('click', onOk);
           cancelBtn.removeEventListener('click', onCancel);
           closeBtn.removeEventListener('click', onCancel);
           modalEl.removeEventListener('hidden.bs.modal', onHidden);
           modalEl.removeEventListener('shown.bs.modal', onShown);
+          setTimeout(restoreParentModalOpenClass, 0);
         }
 
         function finish(val) {
@@ -1889,8 +1926,9 @@
         modalEl.addEventListener('shown.bs.modal', onShown, { once: true });
 
         if (bsModal) {
-          bsModal.show();
+          showConfirmModalElevated(modalEl, bsModal);
         } else {
+          confirmDialogActive = false;
           const ok = window.confirm(message.replace(/<[^>]*>?/gm, ''));
           resolve(ok);
         }
@@ -1907,6 +1945,15 @@
         options = { message: options };
       }
       return new Promise((resolve) => {
+        if (confirmDialogActive) {
+          if (confirmModalEl && document.body.contains(confirmModalEl)) {
+            document.body.appendChild(confirmModalEl);
+            confirmModalEl.style.setProperty('z-index', '2200', 'important');
+          }
+          resolve();
+          return;
+        }
+        confirmDialogActive = true;
         const modalEl = ensureConfirmModalDOM();
         const bsModal = confirmModalInstance || (typeof bootstrap !== 'undefined' && bootstrap.Modal ? bootstrap.Modal.getOrCreateInstance(modalEl) : null);
 
@@ -1959,11 +2006,13 @@
         let safetyTimer = null;
 
         function cleanup() {
+          confirmDialogActive = false;
           if (safetyTimer) { clearTimeout(safetyTimer); safetyTimer = null; }
           okBtn.removeEventListener('click', onDismiss);
           closeBtn.removeEventListener('click', onDismiss);
           modalEl.removeEventListener('hidden.bs.modal', onHidden);
           modalEl.removeEventListener('shown.bs.modal', onShown);
+          setTimeout(restoreParentModalOpenClass, 0);
         }
 
         function finish() {
@@ -1996,8 +2045,9 @@
         modalEl.addEventListener('shown.bs.modal', onShown, { once: true });
 
         if (bsModal) {
-          bsModal.show();
+          showConfirmModalElevated(modalEl, bsModal);
         } else {
+          confirmDialogActive = false;
           window.alert(message.replace(/<[^>]*>?/gm, ''));
           resolve();
         }
@@ -2015,6 +2065,15 @@
         options = { message: options };
       }
       return new Promise((resolve) => {
+        if (confirmDialogActive) {
+          if (confirmModalEl && document.body.contains(confirmModalEl)) {
+            document.body.appendChild(confirmModalEl);
+            confirmModalEl.style.setProperty('z-index', '2200', 'important');
+          }
+          resolve(null);
+          return;
+        }
+        confirmDialogActive = true;
         const modalEl = ensureConfirmModalDOM();
         const bsModal = confirmModalInstance || (typeof bootstrap !== 'undefined' && bootstrap.Modal ? bootstrap.Modal.getOrCreateInstance(modalEl) : null);
 
@@ -2109,6 +2168,7 @@
         let safetyTimer = null;
 
         function cleanup() {
+          confirmDialogActive = false;
           if (safetyTimer) { clearTimeout(safetyTimer); safetyTimer = null; }
           okBtn.removeEventListener('click', onOk);
           cancelBtn.removeEventListener('click', onCancel);
@@ -2116,6 +2176,7 @@
           modalEl.removeEventListener('hidden.bs.modal', onHidden);
           modalEl.removeEventListener('shown.bs.modal', onShown);
           inputs.forEach(inp => inp.removeEventListener('keydown', onInputKeydown));
+          setTimeout(restoreParentModalOpenClass, 0);
         }
 
         function finish(val) {
@@ -2211,8 +2272,9 @@
         modalEl.addEventListener('shown.bs.modal', onShown, { once: true });
 
         if (bsModal) {
-          bsModal.show();
+          showConfirmModalElevated(modalEl, bsModal);
         } else {
+          confirmDialogActive = false;
           const fallbackVal = window.prompt(message.replace(/<[^>]*>?/gm, ''), options.defaultValue || '');
           resolve(fallbackVal);
         }

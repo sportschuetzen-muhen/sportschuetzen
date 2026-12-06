@@ -170,6 +170,13 @@
         .modal-backdrop {
             z-index: 2050 !important;
         }
+        /* UIConfirmKit immer oberhalb anderer offener Modale (2100) */
+        #ui-confirm-modal {
+            z-index: 2200 !important;
+        }
+        .modal-backdrop.ui-confirm-backdrop {
+            z-index: 2150 !important;
+        }
         .login-card {
             background: rgba(255, 255, 255, 0.97);
             backdrop-filter: blur(20px);
@@ -3084,7 +3091,7 @@
 <script src="js/inventar/inventar-journal.js?v=20261113_1"></script>
 <script src="js/inventar/inventar-pdf.js?v=20261113_1"></script>
 <script src="js/inventar/inventar-import.js?v=20261113_1"></script>
-<script src="js/ui-table-kit.js?v=20261107_3"></script>
+<script src="js/ui-table-kit.js?v=20261206_1"></script>
 <script src="js/termine/termine-core.js"></script>
 <script src="js/termine/termine-ui.js"></script>
 <script src="js/termine.js"></script>
@@ -3152,7 +3159,7 @@
 <script src="js/rechnungen/rechnungen-ui.js?v=20261114_1"></script>
 <script src="js/rechnungen/rechnungen-templates.js?v=20261114_1"></script>
 <script src="js/rechnungen/rechnungen-layouts.js?v=20261114_1"></script>
-<script src="js/rechnungen/rechnungen-actions.js?v=20261206_2"></script>
+<script src="js/rechnungen/rechnungen-actions.js?v=20261206_3"></script>
 <script src="js/pdf-engine.js?v=20261114_1"></script>
 <!-- Zentraler Vorlagen- & Klausel-Pool -->
 <script src="js/vorlagen/templates-ui.js?v=20261206_2"></script>
