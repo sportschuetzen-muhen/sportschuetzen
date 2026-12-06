@@ -1,8 +1,8 @@
 # Backup- & Restore-Runbook (Supabase CT 117 & Proxmox/PBS)
 
-> **Geltungsbereich:** Proxmox LXC Container `192.168.68.117` (`supabase-verein`) sowie gehärtete Proxmox-/PBS-Sicherung (`asus` / `VM 200 bps`)  
-> **Massnahmen:** `SP-2026-003` / `SEC-040` (Stand: `2026-11-28`), erweitert um **P0 Backup-Härtung** (Stand: `2026-12-05`)  
-> **Ergänzung:** Konsistente Datenbank-, Config- und Storage-Sicherung mit eindeutiger `BACKUP_ID` und SHA-256-Manifest vor der clientseitig verschlüsselten PBS-Sicherung.
+> **Geltungsbereich:** Proxmox LXC Container `192.168.68.117` (`supabase-verein`), gehärtete Proxmox-/PBS-Sicherung (`asus` / `VM 200 bps`) sowie verschlüsseltes OneDrive-Offsite-Backup (`restic` + `rclone`)  
+> **Massnahmen:** `SP-2026-003` / `SEC-040` (Stand: `2026-11-28`), erweitert um **P0 Backup-Härtung** (`2026-12-05`) sowie **P1 OneDrive-Offsite-Backup & ASUS/Proxmox SMTP-Alerting** (Stand: `2026-12-06`)  
+> **Ergänzung:** Konsistente Datenbank-, Config- und Storage-Sicherung mit eindeutiger `BACKUP_ID` und SHA-256-Manifest vor der clientseitig verschlüsselten PBS-Sicherung sowie täglicher clientseitig verschlüsselter Auslagerung (`restic` + `rclone`) nach OneDrive Personal.
 
 ---
 
@@ -35,7 +35,34 @@
   * **Clientseitige Verschlüsselung:** Aktiv (Key-Fingerprint `e6:3b:68:6c:c1:57:aa:09`); Key-Export und Paperkey sind extern/offline hinterlegt.
   * **Proxmox-Backup-Jobs:** `pve-daily-enc` (täglich `03:30` auf `Asus_PBS_Enc` für alle aktiven CT/VM), `pve-weekly-enc` (sonntags `04:00` auf `Asus_PBS_Enc` für gestoppte CTs `102–105, 109, 111`), `pbs-vm-weekly` (sonntags `04:45` auf `Synology_proxmox_backup`, `zstd`, `keep-last=3` für `VM 200` OS-Disk ohne Datastore-Disk `scsi1`).
   * **Autarke PBS-Wartung:** `prune-pve-encrypted` täglich `05:15` (`7d / 4w / 3m`), `verify-pve-encrypted` Mo–Sa `05:30` (`outdated-after 30`), Garbage Collection sonntags `05:30`, Benachrichtigung über `notification-system`.
-  * *Hinweis zu externen Synology-Bind-Mounts (`mp*`):* Externe NFS-Mounts (z. B. Vereins- und Privatfotos auf der Synology) werden von Proxmox-`vzdump`/PBS nicht mitgesichert und werden in Phase P1 separat über `restic` + USB-Rotation abgedeckt.
+  * *Hinweis zu externen Synology-Bind-Mounts (`mp*`):* Externe NFS-Mounts werden von Proxmox-`vzdump`/PBS nicht mitgesichert. Die **Vereinsfotos** (`/mnt/pve/Synology_Photos/Verein`) werden seit `2026-12-06` über das P1-OneDrive-Offsite-Backup (`restic`) täglich extern mitgesichert; die grossen privaten Fotoarchive (`/mnt/pve/Synology_Photos`) bleiben für die physische 2-Platten-USB-Rotation / Btrfs-Snapshots vorgesehen.
+
+### 1.2 P1 Offsite-Cloud-Backup (`restic` + `rclone` → OneDrive) & SMTP-Alerting (`asus`)
+
+* **Zentrale Architektur auf `asus` (`192.168.68.58`, Debian 13):**
+  * **Tools:** `restic 0.18.0` (Standard-Packgrösse `16 MiB`, Client-seitige AES-256/Poly1305-Verschlüsselung & Deduplizierung) + `rclone v1.76.0` (offizielles Debian-Paket) mit `-o rclone.args="serve restic --stdio --tpslimit 4 --tpslimit-burst 4 --low-level-retries 10 --retries 5"`.
+  * **Ziel-Repository:** `rclone:onedrive-backup:Proxmox-Offsite-Restic` auf OneDrive Personal (`drive_type = personal`, Repo-ID `002aa42c2a`, Key-ID `6f4dcf30`).
+  * **Strikte Secret-Isolation (`0600 root:root`, nur auf `asus`, niemals in Git, Containern oder Backup-Staging):** `/root/.config/offsite-backup/restic.pass` (zusätzlich offline im Passwortmanager & auf Papier gesichert), `/root/.config/rclone/rclone.conf`, `/root/.config/offsite-backup/smtp.env` sowie `/etc/pve/priv/notifications.cfg` (explizit beim `/etc/pve`-Backup ausgeschlossen). Ein Guardrail im Staging bricht sofort mit Fehleralarm ab, falls eine Secret-Datei im Staging auftaucht.
+  * **Schutz gegen versehentliches/böswilliges Löschen:** Der Ordner `Proxmox-Offsite-Restic` wird im Windows-OneDrive-Client vom lokalen Desktop-Sync ausgeschlossen; bei OneDrive-/Netzwerkfehlern werden niemals lokale Container- oder PBS-Backups gelöscht.
+* **Zeitplan & Retention (`/etc/cron.d/offsite-onedrive`):**
+  * **Täglich `06:00 CET/CEST`:** `/opt/offsite-backup/backup-onedrive.sh` (`flock`-Sperre `/run/offsite-onedrive.lock`, Logrotation via `/etc/logrotate.d/offsite-onedrive`).
+  * **Sonntags automatisch:** `restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune` (`ENABLE_PRUNE=1`, erst nach bestandenem 3-Container-Restore-Test aktiviert) + `restic check --read-data-subset=5%` + wöchentliche Status-Mail (`INFO`).
+* **Gesicherter Umfang (Kern-Paket — `~5.18 GiB` Quelldaten / `~4.1 GB` Staging / `~3.39 GiB` verschlüsselt auf OneDrive):**
+  * **`CT 117` (`supabase-verein`):** Neuester verifizierter Stand gemäss Manifest (`db_dump`, `db_globals`, `config`, zugehöriger `storage_snapshot`) + `/opt/muhen-ca`.
+  * **`CT 222` (`supabase-privat`):** Neuester verifizierter Stand gemäss Manifest (`db_dump`, `db_globals`, `config`, zugehöriger `storage_snapshot`).
+  * **`CT 119` (`paperless-ngx`):** Neuester verifizierter Stand gemäss Manifest (`db_dump`, `config`, `document_export`).
+  * **`CT 116` (`immich-verein`):** Neuester `immich-db-backup-*.sql.gz`, `/opt/immich/.env`, `/opt/immich/upload/{library,upload,profile}` (ohne regenerierbare `thumbs`/`encoded-video`) sowie direkt ab Host-Mount `/mnt/pve/Synology_Photos/Verein`.
+  * **`CT 108` (`immich` privat):** Neuester `immich-db-backup-*.sql.gz`, `/opt/immich/.env` und `README_PARTIAL_BACKUP.txt`.
+  * **`CT 112` (`cloudflared`):** `/etc/cloudflared` (inkl. `config.yml`) & `/root/.cloudflared`.
+  * **Proxmox `asus` Host-Konfiguration:** `/etc/pve` (ohne `priv/notifications.cfg`, `priv/lock` & flüchtige PVE-Laufzeitdateien), `/etc/fstab`, `/etc/network/interfaces`, `/etc/hosts`, `/etc/hostname`, `/etc/ssh/sshd_config*`, `/root/.ssh/authorized_keys`, benutzerdefinierte `/etc/systemd/system/*.service`/`.timer`, `/etc/cron.d`, `/var/spool/cron/crontabs` sowie `/opt/offsite-backup/{backup-onedrive.sh,stage-and-verify.py,send-alert.py}` (ohne `.env`/`.pass`).
+
+> [!WARNING]
+> **Teilbackup `CT 108` (`immich` privat):** Im OneDrive-Offsite-Backup sind für `CT 108` ausschliesslich der **PostgreSQL-Dump (`immich-db-backup-*.sql.gz`) und `/opt/immich/.env`** enthalten — **nicht** die privaten Originalfotos (`/mnt/pve/Synology_Photos` / `/mnt/photos`). Ein Datenbank- und Konfigurations-Restore ist direkt aus OneDrive möglich; **die Originalfotos müssen separat aus der 2-Platten-USB-Rotation bzw. von der Synology wiederhergestellt werden.** Ohne diese Originaldateien ist eine vollständige Immich-Wiederherstellung von `CT 108` nicht möglich.
+
+* **Integritätsprüfung & Infomaniak SMTP-Alerting:**
+  * **Pre-Checks pro Lauf (`/opt/offsite-backup/stage-and-verify.py`):** Live-OAuth-/Repo-Test (`rclone about`, `restic cat config`), Manifest-`status=ok`, Alter `<= 30h`, SHA-256-Abgleich aller Dumps/Configs/`export/manifest.json`, `gzip -t`, `tar -tzf`, exakter Dateianzahl-Abgleich sowie Secret-Leak-Scan.
+  * **Strukturierte Protokolle:** `/var/log/offsite-onedrive.log`, `/var/log/offsite-onedrive-last.json`, `/var/log/offsite-onedrive-history.jsonl` (Snapshot-ID, Dauer, Dateien, Bytes, Prune-/Check-Status, Warnungen).
+  * **E-Mail-Alerting:** `/opt/offsite-backup/send-alert.py` (Infomaniak `mail.infomaniak.com:587` STARTTLS) sowie Proxmox VE Endpoint `infomaniak-smtp` + Matcher `infomaniak-matcher` senden Fehler- und Auth-Warnungen (`[AUTH-FEHLER]` bei abgelaufenem/ungültigem OneDrive-Token) sowie den sonntäglichen Statusbericht an **`info@sportschuetzen-muhen.ch`** und **`dan.hunziker@me.com`**.
 
 ---
 
@@ -103,6 +130,41 @@ docker ps --format 'table {{.Names}}\t{{.Status}}'
 docker exec supabase-db psql -U postgres -d postgres -c "SELECT count(*) AS public_tables FROM pg_tables WHERE schemaname='public';" -c "SELECT count(*) AS auth_users FROM auth.users;" -c "SELECT count(*) AS storage_objects FROM storage.objects;"
 ```
 
+### 3.6 Unabhängige Notfall-Wiederherstellung ab OneDrive (ohne `asus` / Bare-Metal)
+
+Bei einem Totalausfall von `asus` können sämtliche gesicherten Daten auf jedem beliebigen frischen Linux-System allein mit `restic`, `rclone`, dem Microsoft-OneDrive-Login und dem offline gesicherten Restic-Passwort wiederhergestellt werden:
+
+```bash
+# 1. Tools installieren
+apt-get update && apt-get install -y restic curl
+curl -fsSL -o /tmp/rclone.deb https://downloads.rclone.org/rclone-current-linux-amd64.deb
+dpkg -i /tmp/rclone.deb && rm -f /tmp/rclone.deb
+
+# 2. OneDrive-Remote einrichten (Name: onedrive-backup, Typ: onedrive, Personal)
+rclone config
+
+# 3. Offline gesichertes Restic-Passwort hinterlegen (0600)
+umask 077
+printf '%s\n' '<OFFLINE_RESTIC_PASSWORT>' > /tmp/restic.pass
+chmod 600 /tmp/restic.pass
+
+export RESTIC_REPOSITORY="rclone:onedrive-backup:Proxmox-Offsite-Restic"
+export RESTIC_PASSWORD_FILE="/tmp/restic.pass"
+RCLONE_ARGS="serve restic --stdio --tpslimit 4 --tpslimit-burst 4 --low-level-retries 10 --retries 5"
+
+# 4. Snapshots prüfen & wiederherstellen
+restic -o rclone.args="$RCLONE_ARGS" snapshots
+mkdir -p /tmp/offsite-restore && chmod 700 /tmp/offsite-restore
+restic -o rclone.args="$RCLONE_ARGS" restore latest --target /tmp/offsite-restore
+```
+
+Anschliessend aus `/tmp/offsite-restore/var/cache/offsite-backup-stage/` bzw. `/tmp/offsite-restore/mnt/pve/Synology_Photos/Verein/` gezielt wiederherstellen:
+* **`CT 117` / `CT 222` (`supabase-*`):** SHA-256 gegen `manifests/manifest_*.json` prüfen, danach gemäss Abschnitt 3.1–3.5 (`config/`, `storage/`, `globals_*.sql.gz`, `postgres_*.dump`) einspielen; für `CT 117` zusätzlich `muhen-ca/` nach `/opt/muhen-ca`.
+* **`CT 119` (`paperless-ngx`):** `paperless_config_*.tar.gz` & `paperlessdb_*.dump` via `pg_restore --clean --if-exists` einspielen und `export/` via `manage.py document_importer` importieren.
+* **`CT 116` (`immich-verein`):** `gunzip -c db/immich-db-backup-*.sql.gz` in PostgreSQL einspielen, `config/.env` sowie `upload/{library,upload,profile}` zurückspielen und `Synology_Photos/Verein/` auf den Ziel-Mount kopieren.
+* **`CT 108` (`immich` privat):** DB-Dump & `.env` einspielen, **und zwingend die privaten Originalfotos separat aus der USB-Rotation / Synology wiederherstellen**.
+* **`CT 112` & Proxmox:** `etc-cloudflared/` + `root-cloudflared/` sowie `proxmox-asus-config/` als Referenz/Basis beim Neuaufbau nutzen (`/etc/pve/priv/notifications.cfg` bzw. SMTP-Passwort anschliessend neu hinterlegen).
+
 ---
 
 ## 4. Isolierter Test-Restore-Nachweis
@@ -123,3 +185,13 @@ Für den formalen Nachweis von `RTO` (Wiederherstellungszeit) und `RPO` (Datenst
   * Storage-Snapshot und Live-Storage-Verzeichnis enthielten jeweils exakt **`1633` Dateien**.
 * **Rechte-Negativtest (`CT 112`):** `pvesm free` und `pvesm prune-backups` über `Asus_PBS_Enc` (`pve-backup@pbs!asus`) wurden jeweils mit `permission check failed - missing Datastore.Modify|Datastore.Prune` abgewiesen.
 * **Abschluss:** Test-Container `CT 999` vollständig gelöscht (`pct destroy 999 --purge`) und anschliessend der alte `root@pam`-Storage-Eintrag `Asus_PBS` auf Proxmox via `pvesm remove Asus_PBS` entfernt (alte Snapshots in PBS `Synology-Backup` bleiben für die Übergangsfrist unangetastet).
+
+### 4.2 Durchgeführter P1-Offsite-Restore-Nachweis (`2026-12-06` – OneDrive 3-Container-Restore-Test)
+
+* **Erster vollständiger Offsite-Lauf (`asus` → OneDrive):** Snapshot `821d1c4e32f1edd9569baf03125e67c8a74a1f6545a6182e6e3e40f193077308` (`821d1c4e`), Dauer `539 s`, `7'857` Dateien (`5.176 GiB` Quelldaten → `3.393 GiB` / `213` Objekte dedupliziert & verschlüsselt auf OneDrive), `0` Warnungen, alle Manifest-/SHA-256-/`gzip -t`/`tar -tzf`/Dateianzahl-Pre-Checks bestanden.
+* **Secret-Leak- & Config-Prüfung (`12'385` Snapshot-Pfade):** `0` Secrets im Snapshot (`restic.pass`, `rclone.conf`, `smtp.env`, `priv/notifications.cfg` nicht enthalten); `proxmox-asus-config` & `ct112-cloudflared` vorhanden.
+* **Isolierter 3-Container-Restore direkt aus OneDrive (`/tmp/restic-restore-verify`, `75` Dateien / `97.508 MiB` in `19 s`):**
+  * **`CT 117` (`supabase-verein`):** SHA-256 von `db_dump`, `db_globals` & `config` gegen wiederhergestelltes Manifest identisch, `gzip -t` & `tar -tzf` OK, `pg_restore --list` lieferte `2'169` TOC-Einträge, `2` Storage-Stichproben OK.
+  * **`CT 119` (`paperless-ngx`):** SHA-256 von `db_dump`, `config` & `export/manifest.json` identisch, `tar -tzf` OK, `pg_restore --list` lieferte `743` TOC-Einträge, `2` PDF-Stichproben OK.
+  * **`CT 116` (`immich-verein`):** `gzip -t` & PostgreSQL-Dump-Header OK, `.env` OK, `2` `upload/library`-Stichproben & `4` `Synology_Photos/Verein`-Stichproben (SHA-256 gegen Original identisch) OK.
+* **Integritätsprüfung & Freischaltung:** `restic check --read-data-subset=10%` (`20 / 20` Packs) ergab `no errors were found`. Temp-Verzeichnis bereinigt, danach `ENABLE_PRUNE=1` und täglicher Cronjob `/etc/cron.d/offsite-onedrive` (`06:00`) aktiviert. Infomaniak-SMTP-Alerting (`send-alert.py` & Proxmox-Target `infomaniak-smtp`) an `info@sportschuetzen-muhen.ch` & `dan.hunziker@me.com` live verifiziert (`SMTP_OK` / `PVE_TEST_OK`).
