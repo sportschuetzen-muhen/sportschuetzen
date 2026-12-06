@@ -66,7 +66,8 @@
           outro: t.outro,
           notice: t.notice,
           mail_subject: t.mail_subject,
-          mail_body: t.mail_body
+          mail_body: t.mail_body,
+          due_days: t.due_days
         };
         window._invoiceLayouts[t.code] = entry;
         const capKey = t.code.charAt(0).toUpperCase() + t.code.slice(1);
@@ -75,6 +76,7 @@
           aliasMap[t.code].forEach(alias => { window._invoiceLayouts[alias] = entry; });
         }
       });
+      window._invoiceLayoutsLoadedFromDb = true;
       try {
         localStorage.setItem('portal_invoice_layouts', JSON.stringify(window._invoiceLayouts));
       } catch (_) {}
@@ -172,7 +174,8 @@
     // Templates nach Fachbereich filtern
     let templatesInCat = [];
     if (currentCat === 'rechnung') {
-      templatesInCat = window._docTemplatesData.filter(t => t.category === 'rechnung' || t.category === 'mahnung');
+      // Legacy-Code 'mahnung' dient nur intern als Fallback und wird nicht als eigener Tab angezeigt
+      templatesInCat = window._docTemplatesData.filter(t => (t.category === 'rechnung' || t.category === 'mahnung') && t.code !== 'mahnung');
     } else if (currentCat === 'vermietung') {
       templatesInCat = window._docTemplatesData.filter(t => t.category === 'vermietung_mail' || t.category === 'vertrag' || t.code === 'mietvertrag');
     } else if (currentCat === 'brief') {
@@ -191,6 +194,9 @@
 
     const isVermietungMail = (currentTemplate.category === 'vermietung_mail' || currentTemplate.code?.startsWith('vm_'));
     const isMietvertragPdf = (currentTemplate.code === 'mietvertrag' || currentTemplate.category === 'vertrag');
+    const isMahnungTemplate = (currentTemplate.category === 'mahnung' || String(currentTemplate.code || '').toLowerCase().startsWith('mahnung'));
+    const mahnungDefaultDueDays = currentTemplate.code === 'mahnung_1' ? 14 : (currentTemplate.code === 'mahnung_2' ? 10 : 7);
+    const effectiveMahnungDueDays = (currentTemplate.due_days !== undefined && currentTemplate.due_days !== null) ? currentTemplate.due_days : mahnungDefaultDueDays;
 
     // Sub-Tabs / Pills für aktive Kategorie
     const subTabsHtml = `
@@ -201,7 +207,8 @@
         ${templatesInCat.map(t => {
           const isActive = (window._selectedDocCode === t.code);
           const isPdf = (t.category === 'vertrag' || t.code === 'mietvertrag' || t.code === 'freier_brief');
-          const icon = isPdf ? 'fa-file-pdf text-danger' : (t.category === 'vermietung_mail' ? 'fa-envelope text-info' : 'fa-file-lines text-primary');
+          const isMahnungTab = (t.category === 'mahnung' || String(t.code || '').toLowerCase().startsWith('mahnung'));
+          const icon = isPdf ? 'fa-file-pdf text-danger' : (t.category === 'vermietung_mail' ? 'fa-envelope text-info' : (isMahnungTab ? 'fa-bell text-warning' : 'fa-file-lines text-primary'));
           return `
             <button class="btn btn-xs ${isActive ? 'btn-dark fw-bold shadow-sm' : 'btn-light border text-dark'} d-flex align-items-center gap-1.5 py-1 px-2.5" onclick="docSelectTemplate('${t.code}')">
               <i class="fas ${icon}" style="font-size:11px;"></i>
@@ -231,6 +238,13 @@
         '{wirtschaft_name}', '{wirtschaft_phone}', '{wirtschaft_email}',
         '{gebuehr_holz}', '{gebuehr_abfallsack}', '{gebuehr_reinigung}', '{gebuehr_storno}',
         '{gebuehr_glas}', '{gebuehr_teller}', '{zahlungsfrist_tage}', '{mietobjekt}'
+      ];
+    } else if (currentCat === 'rechnung' && isMahnungTemplate) {
+      categoryPlaceholders = [
+        '{rechnungsnummer}', '{rechnungsjahr}', '{gesamtbetrag}', '{offener_betrag}', '{faelligkeitsdatum}',
+        '{mahnfrist_tage}', '{mahnstufe}',
+        '{vorname}', '{nachname}', '{anrede}', '{strasse}', '{plz}', '{ort}',
+        '{absender_vorname}', '{absender_nachname}', '{absender_funktion}', '{absender_email}', '{absender_mobil}'
       ];
     } else if (currentCat === 'rechnung') {
       categoryPlaceholders = [
@@ -270,7 +284,7 @@
             <button class="btn btn-sm btn-outline-secondary" onclick="navTo('gv-dossier')" title="Zur Generalversammlung wechseln">
               <i class="fas fa-landmark me-1.5 text-success"></i> Generalversammlung
             </button>
-            ${isVermietungMail ? `
+            ${(isVermietungMail || isMahnungTemplate) ? `
               <button class="btn btn-sm btn-outline-primary" onclick="docSendTestMail('${currentTemplate.code}')" title="Test-E-Mail an meine Adresse senden">
                 <i class="fas fa-paper-plane me-1.5 text-primary"></i> Test-Mail an mich
               </button>
@@ -363,49 +377,82 @@
                   </div>
                 </div>
 
-                <div class="mb-3">
-                  <label class="form-label fw-bold small text-muted">Dokumententitel / Betreffzeile (PDF)</label>
-                  <input type="text" class="form-control fw-bold text-primary" id="doc-f-title" required value="${escapeHtml(currentTemplate.title || '')}" onfocus="window._docLastFocusedField = this" onclick="window._docLastFocusedField = this">
-                </div>
-
-                <div class="mb-3">
-                  <label class="form-label fw-bold small text-muted">Einleitungstext / Anschreiben (PDF)</label>
-                  <textarea class="form-control" id="doc-f-intro" rows="3" onfocus="window._docLastFocusedField = this" onclick="window._docLastFocusedField = this">${escapeHtml(currentTemplate.intro || '')}</textarea>
-                </div>
-
-                <div class="mb-3">
-                  <label class="form-label fw-bold small text-muted">Schlusstext & Grussformel (PDF)</label>
-                  <textarea class="form-control" id="doc-f-outro" rows="2" onfocus="window._docLastFocusedField = this" onclick="window._docLastFocusedField = this">${escapeHtml(currentTemplate.outro || '')}</textarea>
-                </div>
-
-                <div class="row g-3 mb-3">
-                  <div class="col-sm-8">
-                    <label class="form-label fw-bold small text-muted">Fusszeilen-Hinweis (PDF)</label>
-                    <input type="text" class="form-control" id="doc-f-notice" value="${escapeHtml(currentTemplate.notice || '')}" onfocus="window._docLastFocusedField = this" onclick="window._docLastFocusedField = this">
+                ${isMahnungTemplate ? `
+                  <div class="alert alert-info border-info-subtle py-2.5 px-3 rounded-3 mb-3 small">
+                    <i class="fas fa-info-circle me-1.5 text-primary"></i>
+                    <strong>Mahnungen werden per E-Mail versendet.</strong> Die bestehende Original-Rechnung (inkl. Schweizer QR-Zahlteil) wird beim Versand automatisch unverändert als PDF angehängt.
                   </div>
-                  <div class="col-sm-4">
-                    <label class="form-label fw-bold small text-muted">Zahlungsfrist (Tage)</label>
-                    <input type="number" class="form-control text-end" id="doc-f-duedays" value="${currentTemplate.due_days || 30}">
-                  </div>
-                </div>
 
-                <div class="p-3 bg-light rounded-3 border mb-3">
-                  <h6 class="fw-bold text-primary mb-2"><i class="fas fa-envelope me-1.5"></i>E-Mail Begleittext (bei Rechnungs- & Mahnversand)</h6>
-                  <div class="mb-2">
-                    <label class="form-label small text-muted mb-1">E-Mail Betreff</label>
-                    <input type="text" class="form-control form-control-sm fw-semibold" id="doc-f-mail-subj" value="${escapeHtml(currentTemplate.mail_subject || '')}" oninput="docUpdateLiveMailPreview()" onfocus="window._docLastFocusedField = this" onclick="window._docLastFocusedField = this">
+                  <div class="mb-3">
+                    <label class="form-label fw-bold small text-muted">Mahnfrist (Tage)</label>
+                    <input type="number" class="form-control text-end" id="doc-f-duedays" min="1" max="90" value="${effectiveMahnungDueDays}" oninput="docUpdateLiveMailPreview()">
+                    <small class="text-muted mt-1 d-block" style="font-size: 11px;">
+                      Kann als Platzhalter <code>{mahnfrist_tage}</code> in Betreff und Text genutzt werden (Mahn-Intervalle im Sammel-Mahnlauf bleiben bei 30 / 14 / 10 Tagen).
+                    </small>
                   </div>
-                  <div>
-                    <label class="form-label small text-muted mb-1">E-Mail Nachrichtentext (WYSIWYG-Editor)</label>
-                    <textarea class="form-control form-control-sm" id="doc-f-mail-body" rows="6" oninput="docUpdateLiveMailPreview()">${escapeHtml(currentTemplate.mail_body || '')}</textarea>
-                  </div>
-                </div>
 
-                <div class="d-grid">
-                  <button type="submit" class="btn btn-primary py-2.5 fw-bold rounded-3 shadow-sm write-protected" id="doc-submit-btn">
-                    <i class="fas fa-save me-1.5"></i> Vorlage speichern
-                  </button>
-                </div>
+                  <div class="p-3 bg-light rounded-3 border mb-3">
+                    <h6 class="fw-bold text-primary mb-2"><i class="fas fa-envelope me-1.5"></i>E-Mail Vorlage für diese Mahnstufe</h6>
+                    <div class="mb-2">
+                      <label class="form-label small text-muted mb-1">E-Mail Betreff</label>
+                      <input type="text" class="form-control form-control-sm fw-semibold" id="doc-f-mail-subj" required value="${escapeHtml(currentTemplate.mail_subject || '')}" oninput="docUpdateLiveMailPreview()" onfocus="window._docLastFocusedField = this" onclick="window._docLastFocusedField = this">
+                    </div>
+                    <div>
+                      <label class="form-label small text-muted mb-1">E-Mail Nachrichtentext (WYSIWYG-Editor)</label>
+                      <textarea class="form-control form-control-sm" id="doc-f-mail-body" rows="10" oninput="docUpdateLiveMailPreview()">${escapeHtml(currentTemplate.mail_body || '')}</textarea>
+                    </div>
+                  </div>
+
+                  <div class="d-grid">
+                    <button type="submit" class="btn btn-primary py-2.5 fw-bold rounded-3 shadow-sm write-protected" id="doc-submit-btn">
+                      <i class="fas fa-save me-1.5"></i> Mahnvorlage speichern
+                    </button>
+                  </div>
+                ` : `
+                  <div class="mb-3">
+                    <label class="form-label fw-bold small text-muted">Dokumententitel / Betreffzeile (PDF)</label>
+                    <input type="text" class="form-control fw-bold text-primary" id="doc-f-title" required value="${escapeHtml(currentTemplate.title || '')}" onfocus="window._docLastFocusedField = this" onclick="window._docLastFocusedField = this">
+                  </div>
+
+                  <div class="mb-3">
+                    <label class="form-label fw-bold small text-muted">Einleitungstext / Anschreiben (PDF)</label>
+                    <textarea class="form-control" id="doc-f-intro" rows="3" onfocus="window._docLastFocusedField = this" onclick="window._docLastFocusedField = this">${escapeHtml(currentTemplate.intro || '')}</textarea>
+                  </div>
+
+                  <div class="mb-3">
+                    <label class="form-label fw-bold small text-muted">Schlusstext & Grussformel (PDF)</label>
+                    <textarea class="form-control" id="doc-f-outro" rows="2" onfocus="window._docLastFocusedField = this" onclick="window._docLastFocusedField = this">${escapeHtml(currentTemplate.outro || '')}</textarea>
+                  </div>
+
+                  <div class="row g-3 mb-3">
+                    <div class="col-sm-8">
+                      <label class="form-label fw-bold small text-muted">Fusszeilen-Hinweis (PDF)</label>
+                      <input type="text" class="form-control" id="doc-f-notice" value="${escapeHtml(currentTemplate.notice || '')}" onfocus="window._docLastFocusedField = this" onclick="window._docLastFocusedField = this">
+                    </div>
+                    <div class="col-sm-4">
+                      <label class="form-label fw-bold small text-muted">Zahlungsfrist (Tage)</label>
+                      <input type="number" class="form-control text-end" id="doc-f-duedays" value="${currentTemplate.due_days || 30}">
+                    </div>
+                  </div>
+
+                  <div class="p-3 bg-light rounded-3 border mb-3">
+                    <h6 class="fw-bold text-primary mb-2"><i class="fas fa-envelope me-1.5"></i>E-Mail Begleittext (bei Rechnungs- & Mahnversand)</h6>
+                    <div class="mb-2">
+                      <label class="form-label small text-muted mb-1">E-Mail Betreff</label>
+                      <input type="text" class="form-control form-control-sm fw-semibold" id="doc-f-mail-subj" value="${escapeHtml(currentTemplate.mail_subject || '')}" oninput="docUpdateLiveMailPreview()" onfocus="window._docLastFocusedField = this" onclick="window._docLastFocusedField = this">
+                    </div>
+                    <div>
+                      <label class="form-label small text-muted mb-1">E-Mail Nachrichtentext (WYSIWYG-Editor)</label>
+                      <textarea class="form-control form-control-sm" id="doc-f-mail-body" rows="6" oninput="docUpdateLiveMailPreview()">${escapeHtml(currentTemplate.mail_body || '')}</textarea>
+                    </div>
+                  </div>
+
+                  <div class="d-grid">
+                    <button type="submit" class="btn btn-primary py-2.5 fw-bold rounded-3 shadow-sm write-protected" id="doc-submit-btn">
+                      <i class="fas fa-save me-1.5"></i> Vorlage speichern
+                    </button>
+                  </div>
+                `}
               </form>
             </div>
 
@@ -416,7 +463,9 @@
                   <h6 class="fw-bold text-primary mb-0">
                     <i class="fas fa-eye me-1.5"></i>Live-Vorschau (E-Mail Begleittext)
                   </h6>
-                  <span class="badge bg-primary" style="font-size: 10px;">Rechnungsmuster aktiv</span>
+                  ${isMahnungTemplate
+                    ? '<span class="badge bg-warning text-dark" style="font-size: 10px;">Mahnungsmuster aktiv</span>'
+                    : '<span class="badge bg-primary" style="font-size: 10px;">Rechnungsmuster aktiv</span>'}
                 </div>
                 <div id="doc-live-mail-preview-container" class="mt-2">
                   <!-- Wird dynamisch befüllt -->
@@ -624,7 +673,7 @@
     }
   };
 
-  function buildInvoiceEmailPreviewHtml(subject, bodyText, templateCode) {
+  function buildInvoiceEmailRenderData(subject, bodyText, templateCode) {
     const curUser = window.currentUser || {};
     const uFirst = curUser.vorname || curUser.first_name || 'Daniel';
     const uLast = curUser.nachname || curUser.last_name || 'Hunziker';
@@ -632,11 +681,27 @@
     const uEmail = curUser.email || curUser.mail || 'info@sportschuetzen-muhen.ch';
     const uPhone = curUser.phone || curUser.mobile || '079 755 18 87';
 
+    const codeStr = String(templateCode || '').toLowerCase();
+    const tpl = (window._docTemplatesData || []).find(t => t.code === templateCode) || {};
+    const isMahnungTpl = (tpl.category === 'mahnung' || codeStr.startsWith('mahnung'));
+    const stufeMatch = codeStr.match(/mahnung_(\d)/);
+    const mahnstufe = stufeMatch ? stufeMatch[1] : '1';
+    const defaultFrist = mahnstufe === '1' ? 14 : (mahnstufe === '2' ? 10 : 7);
+    const inputDueVal = document.getElementById('doc-f-duedays')?.value;
+    const mahnfristTage = String(
+      (inputDueVal !== undefined && inputDueVal !== '' && !isNaN(Number(inputDueVal)))
+        ? parseInt(inputDueVal, 10)
+        : ((tpl.due_days !== undefined && tpl.due_days !== null) ? tpl.due_days : defaultFrist)
+    );
+
     const sample = {
       rechnungsnummer: 'RE-2026-0042',
       rechnungsjahr: new Date().getFullYear().toString(),
       gesamtbetrag: '150.00',
+      offener_betrag: '150.00',
       faelligkeitsdatum: '30.04.2026',
+      mahnfrist_tage: mahnfristTage,
+      mahnstufe: mahnstufe,
       vorname: 'Max',
       nachname: 'Muster',
       anrede: 'Lieber Max',
@@ -651,17 +716,21 @@
     };
 
     let bannerColor = '#1a3a5a';
-    if (String(templateCode || '').startsWith('mahnung_3')) bannerColor = '#7f1d1d';
-    else if (String(templateCode || '').startsWith('mahnung_2')) bannerColor = '#c53030';
-    else if (String(templateCode || '').startsWith('mahnung')) bannerColor = '#d97706';
+    if (codeStr.startsWith('mahnung_3')) bannerColor = '#7f1d1d';
+    else if (codeStr.startsWith('mahnung_2')) bannerColor = '#c53030';
+    else if (codeStr.startsWith('mahnung')) bannerColor = '#d97706';
 
     let renderedSubject = subject || '';
     let renderedBody = bodyText || '';
+    let bannerTitle = isMahnungTpl
+      ? (window.getCleanDocTemplateTitle(tpl) || 'Mahnung')
+      : (tpl.title || 'Rechnung');
 
     Object.entries(sample).forEach(([k, v]) => {
       const rx = new RegExp(`\\{${k}\\}`, 'gi');
       renderedSubject = renderedSubject.replace(rx, v);
       renderedBody = renderedBody.replace(rx, v);
+      if (!isMahnungTpl) bannerTitle = bannerTitle.replace(rx, v);
     });
 
     let finalBodyHtml = '';
@@ -673,24 +742,39 @@
       ).join('');
     }
 
-    const tplTitle = (window._docTemplatesData || []).find(t => t.code === templateCode)?.title || 'Rechnung';
+    const bannerSubtitle = isMahnungTpl
+      ? `${bannerTitle} · Mahnwesen`
+      : `${bannerTitle} · Rechnungs- & Mahnwesen`;
+
+    return {
+      bannerColor,
+      bannerSubtitle,
+      renderedSubject,
+      renderedBody,
+      finalBodyHtml,
+      isMahnungTpl
+    };
+  }
+
+  function buildInvoiceEmailPreviewHtml(subject, bodyText, templateCode) {
+    const data = buildInvoiceEmailRenderData(subject, bodyText, templateCode);
 
     return `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 100%; border: 1px solid #cbd5e1; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); background:#ffffff;">
         <!-- Header Banner -->
-        <div style="background-color: ${bannerColor}; color: #ffffff; padding: 18px 20px; text-align: center;">
+        <div style="background-color: ${data.bannerColor}; color: #ffffff; padding: 18px 20px; text-align: center;">
           <h4 style="margin: 0 0 3px 0; font-size: 17px; font-weight: 700; color: #ffffff; letter-spacing: 0.5px;">SPORTSCHÜTZEN MUHEN</h4>
-          <p style="margin: 0; font-size: 11.5px; opacity: 0.9; color: #e2e8f0;">${escapeHtml(tplTitle)} · Rechnungs- & Mahnwesen</p>
+          <p style="margin: 0; font-size: 11.5px; opacity: 0.9; color: #e2e8f0;">${escapeHtml(data.bannerSubtitle)}</p>
         </div>
 
         <!-- Betreffzeile -->
         <div style="background: #f8fafc; padding: 10px 18px; border-bottom: 1px solid #e2e8f0; font-size: 12.5px; color: #334155;">
-          <strong>Betreff:</strong> <span class="text-primary fw-bold">${escapeHtml(renderedSubject)}</span>
+          <strong>Betreff:</strong> <span class="text-primary fw-bold">${escapeHtml(data.renderedSubject)}</span>
         </div>
 
         <!-- Body Content -->
         <div style="padding: 20px 22px; color: #1e293b; font-size: 13.5px; line-height: 1.6;">
-          ${finalBodyHtml}
+          ${data.finalBodyHtml}
         </div>
 
         <!-- Club Footer -->
@@ -925,10 +1009,11 @@
         const container = document.getElementById('dokument-vorlagen-container');
         if (container) window.renderDokumentVorlagen(container);
 
-        // Automatische PDF-Neugenerierung für offene Entwurfs-Rechnungen dieses Vorlagentyps
-        if (window._docActiveCategory === 'rechnung' && window.RechnungsCore && typeof window.RechnungsCore.renderPdf === 'function') {
+        // Automatische PDF-Neugenerierung für offene Entwurfs-Rechnungen dieses Vorlagentyps (nicht für Mahnungen)
+        const savedTpl = (window._docTemplatesData || []).find(t => String(t.id) === String(templateId));
+        const codeLower = String(savedTpl?.code || window._selectedDocCode || '').toLowerCase().trim();
+        if (window._selectedDocCategory === 'rechnung' && codeLower && !codeLower.startsWith('mahnung') && window.RechnungsCore && typeof window.RechnungsCore.renderPdf === 'function') {
           try {
-            const codeLower = (code || '').toLowerCase().trim();
             const matchTypes = [codeLower, codeLower.charAt(0).toUpperCase() + codeLower.slice(1)];
             if (codeLower === 'depot_pfand') matchTypes.push('Depot / Pfand', 'depot / pfand');
             if (codeLower === 'materialverkauf') matchTypes.push('Materialverkauf', 'Material- & Kleiderbezug');
@@ -968,14 +1053,16 @@
   // 6. TEST-MAIL VERSENDEN
   window.docSendTestMail = async function(templateCode) {
     const userEmail = (window.currentUser && (window.currentUser.email || window.currentUser.mail)) || 'info@sportschuetzen-muhen.ch';
-    const confirmed = window.UIConfirmKit
-      ? await window.UIConfirmKit.confirm({
-          title: 'Test-E-Mail senden',
-          message: `Möchtest du eine Test-E-Mail für «${templateCode}» an ${userEmail} senden?`,
-          confirmText: 'Test-Mail senden',
-          type: 'primary'
-        })
-      : confirm(`Test-E-Mail für '${templateCode}' an ${userEmail} senden?`);
+    if (!window.UIConfirmKit || typeof window.UIConfirmKit.confirm !== 'function') {
+      showError("Bestätigungsdialog (UIConfirmKit) ist nicht verfügbar.");
+      return;
+    }
+    const confirmed = await window.UIConfirmKit.confirm({
+      title: 'Test-E-Mail senden',
+      message: `Möchtest du eine Test-E-Mail für «${escapeHtml(templateCode)}» an <strong>${escapeHtml(userEmail)}</strong> senden?`,
+      confirmText: 'Test-Mail senden',
+      type: 'primary'
+    });
     if (!confirmed) return;
 
     if (typeof showLoadingOverlay === 'function') {
@@ -986,16 +1073,43 @@
       const subj = document.getElementById('doc-f-mail-subj')?.value || 'Test E-Mail';
       const mailBodyEl = document.getElementById('doc-f-mail-body');
       const body = (mailBodyEl?._clubWysiwygInstance ? mailBodyEl._clubWysiwygInstance.getCleanHtml() : mailBodyEl?.value) || 'Test Inhalt';
-      const fullHtml = buildRentalEmailPreviewHtml(subj, body, templateCode, { forPreview: false });
+      const isMahnungOrInvoice = String(templateCode || '').toLowerCase().startsWith('mahnung') || window._selectedDocCategory === 'rechnung';
 
-      if (typeof window.sendMailViaEngine === 'function') {
-        const res = await window.sendMailViaEngine({
+      let mailPayload;
+      if (isMahnungOrInvoice) {
+        const rendered = buildInvoiceEmailRenderData(subj, body, templateCode);
+        const tpl = (window._docTemplatesData || []).find(t => t.code === templateCode) || {};
+        const fullHtml = (typeof window.renderClubEmailHtml === 'function')
+          ? window.renderClubEmailHtml({
+              title: rendered.renderedSubject || 'Test E-Mail',
+              subtitle: window.getCleanDocTemplateTitle(tpl) || 'Mahnwesen',
+              contentHtml: rendered.finalBodyHtml
+            })
+          : rendered.finalBodyHtml;
+        const toPlain = (window.ClubWysiwyg && typeof window.ClubWysiwyg.htmlToPlainText === 'function')
+          ? window.ClubWysiwyg.htmlToPlainText
+          : (window.clubHtmlToPlainText || (s => s.replace(/<[^>]+>/g, '')));
+        mailPayload = {
+          to: userEmail,
+          subject: `[TEST] ${rendered.renderedSubject}`,
+          html: fullHtml,
+          text: toPlain(rendered.renderedBody || rendered.renderedSubject),
+          moduleRef: 'vorlagen_test',
+          recordId: `TEST-${templateCode}`
+        };
+      } else {
+        const fullHtml = buildRentalEmailPreviewHtml(subj, body, templateCode, { forPreview: false });
+        mailPayload = {
           to: userEmail,
           subject: `[TEST] ${subj}`,
           html: fullHtml,
           module: 'vermietung_test',
           referenceId: `TEST-${templateCode}`
-        });
+        };
+      }
+
+      if (typeof window.sendMailViaEngine === 'function') {
+        const res = await window.sendMailViaEngine(mailPayload);
 
         if (res.success) {
           showSuccess(`🎉 Test-E-Mail erfolgreich an ${userEmail} gesendet!`);

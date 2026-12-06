@@ -300,29 +300,40 @@ window.loadInvoiceLayoutsData = async function() {
     return window._invoiceLayouts;
   }
   try {
-    const { data, error } = await supa.from('invoice_layouts').select('*');
+    const { data, error } = await supa
+      .from('document_templates')
+      .select('code, category, title, intro, outro, notice, mail_subject, mail_body, due_days, updated_at')
+      .in('category', ['rechnung', 'mahnung', 'brief']);
     if (error) throw error;
+    const aliasMap = {
+      'depot_pfand': ['Depot / Pfand', 'depot / pfand'],
+      'materialverkauf': ['Materialverkauf', 'Material- & Kleiderbezug'],
+      'jahresbeitrag': ['Jahresbeitrag'],
+      'vermietung': ['Vermietung'],
+      'schulsport': ['Schulsport'],
+      'sponsoring': ['Sponsoring'],
+      'sonstige': ['Sonstige'],
+      'mahnung': ['Mahnung'],
+      'mahnung_1': ['Mahnung 1', '1. Mahnung'],
+      'mahnung_2': ['Mahnung 2', '2. Mahnung'],
+      'mahnung_3': ['Mahnung 3', '3. Mahnung'],
+      'freier_brief': ['Freier Brief'],
+      'brief_standard': ['Freier Brief']
+    };
     const map = {};
-    (data || []).forEach(item => {
-      if (item.type) {
-        map[item.type] = item;
-        const capKey = item.type.charAt(0).toUpperCase() + item.type.slice(1);
+    (data || []).forEach(row => {
+      if (row.code) {
+        const item = { ...row, type: row.code };
+        map[row.code] = item;
+        const capKey = row.code.charAt(0).toUpperCase() + row.code.slice(1);
         map[capKey] = item;
-        // Aliase für konsistentes Type-Mapping
-        if (item.type === 'depot_pfand') {
-          map['Depot / Pfand'] = item;
-          map['depot / pfand'] = item;
-        } else if (item.type === 'materialverkauf') {
-          map['Materialverkauf'] = item;
-          map['Material- & Kleiderbezug'] = item;
-        } else if (item.type === 'jahresbeitrag') {
-          map['Jahresbeitrag'] = item;
-        } else if (item.type === 'vermietung') {
-          map['Vermietung'] = item;
+        if (aliasMap[row.code]) {
+          aliasMap[row.code].forEach(alias => { map[alias] = item; });
         }
       }
     });
     window._invoiceLayouts = { ...defaults, ...map };
+    window._invoiceLayoutsLoadedFromDb = true;
     return window._invoiceLayouts;
   } catch (e) {
     console.error('❌ Supabase Layouts-Abfrage fehlgeschlagen:', e);

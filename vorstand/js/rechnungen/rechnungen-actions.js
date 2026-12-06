@@ -1955,14 +1955,10 @@ window.rnOnMailSenderChanged = function(invoiceId) {
   }
 };
 
-window.rnOnMahnungSenderChanged = function(invoiceId) {
-  const sel = document.getElementById('rn-mahnung-sender-select');
-  if (!sel) return;
-  const pn = sel.value;
+function rnResolveSenderPreviewInfo(pn) {
   const memberSource = (typeof window.rnGetMembersList === 'function' ? window.rnGetMembersList() : null)
     || (window._mglData || []);
   const m = memberSource.find(x => String(x.PersonNumber) === String(pn));
-  const infoEl = document.getElementById('rn-mahnung-sender-info');
 
   const loggedInPN = String(localStorage.getItem('portal_personnumber') || '').trim();
   const loggedInUser = String(localStorage.getItem('portal_user') || '').trim();
@@ -1978,14 +1974,17 @@ window.rnOnMahnungSenderChanged = function(invoiceId) {
   let senderName = 'Sportschützen Muhen';
   let senderEmail = 'info@sportschuetzen-muhen.ch';
   let senderFunktion = 'Vorstand';
+  let senderMobil = '';
 
   if (isLoggedIn) {
     senderName = loggedInUser || (m ? `${m.FirstName || ''} ${m.LastName || ''}`.trim() : 'Sportschützen Muhen');
     senderEmail = loggedInEmail || (m ? (m.PrimaryEmail || m.Email) : '') || 'info@sportschuetzen-muhen.ch';
     senderFunktion = loggedInRole || 'Vorstand';
+    senderMobil = (m && (m.Mobile || m.Phone)) || '';
   } else if (m) {
     senderName = `${m.FirstName || ''} ${m.LastName || ''}`.trim();
     senderEmail = m.PrimaryEmail || m.Email || 'info@sportschuetzen-muhen.ch';
+    senderMobil = m.Mobile || m.Phone || '';
     if (window._mglFunktionenCache && window._mglFunktionenCache[pn]) {
       const activeFns = window._mglFunktionenCache[pn].filter(f => !f.OfficialFunctionExitDate);
       if (activeFns.length > 0) senderFunktion = activeFns.map(f => f.OfficialFunctionCategory).join(', ');
@@ -1994,8 +1993,26 @@ window.rnOnMahnungSenderChanged = function(invoiceId) {
     }
   }
 
+  return {
+    personNumber: pn,
+    name: senderName,
+    vorname: m ? (m.FirstName || '') : (senderName.split(' ')[0] || ''),
+    nachname: m ? (m.LastName || '') : (senderName.split(' ').slice(1).join(' ') || ''),
+    email: senderEmail,
+    funktion: senderFunktion,
+    mobil: senderMobil,
+    verein: 'Sportschützen Muhen'
+  };
+}
+
+window.rnOnMahnungSenderChanged = function(invoiceId) {
+  const sel = document.getElementById('rn-mahnung-sender-select');
+  if (!sel) return;
+  const senderObj = rnResolveSenderPreviewInfo(sel.value);
+  window._rnMahnSenderObj = senderObj;
+  const infoEl = document.getElementById('rn-mahnung-sender-info');
   if (infoEl) {
-    infoEl.innerHTML = `<i class="fas fa-check-circle text-success me-1"></i>${escapeHtml(senderName)} &lt;${escapeHtml(senderEmail)}&gt; (${escapeHtml(senderFunktion)})`;
+    infoEl.innerHTML = `<i class="fas fa-check-circle text-success me-1"></i>${escapeHtml(senderObj.name)} &lt;${escapeHtml(senderObj.email)}&gt; (${escapeHtml(senderObj.funktion)})`;
   }
 };
 
@@ -3872,6 +3889,145 @@ function rnGetDaysSince(dateStr) {
   return Math.floor((Date.now() - d.getTime()) / (1000 * 60 * 60 * 24));
 }
 
+// Zentrale Vorlagen-Auflösung für Einzelmahnung & Sammel-Mahnlauf
+window.rnResolveMahnungTemplate = function(stufe, inv, recipient, sender, layoutsMap) {
+  const st = Number(stufe || 1);
+  const stufenLabels = {
+    1: '1. Zahlungserinnerung',
+    2: '2. Mahnung',
+    3: '3. und letzte Mahnung'
+  };
+  const stufenTitle = stufenLabels[st] || `Mahnung (Stufe ${st})`;
+
+  const map = layoutsMap || window._invoiceLayouts || {};
+  const defaults = (typeof rnGetDefaultLayouts === 'function') ? rnGetDefaultLayouts() : {};
+  const lookupKeys = [`mahnung_${st}`, `Mahnung ${st}`, `${st}. Mahnung`, 'mahnung', 'Mahnung'];
+
+  let layout = null;
+  for (const k of lookupKeys) {
+    if (map[k] && (map[k].mail_subject || map[k].mail_body)) {
+      layout = map[k];
+      break;
+    }
+  }
+  if (!layout) {
+    layout = defaults[`Mahnung ${st}`] || defaults['Mahnung'] || {};
+  }
+
+  const defaultFrist = st === 1 ? 14 : (st === 2 ? 10 : 7);
+  const dueDays = (layout.due_days !== undefined && layout.due_days !== null && Number(layout.due_days) > 0)
+    ? Number(layout.due_days)
+    : defaultFrist;
+
+  const formatIsoOrSwiss = (val) => {
+    if (!val) return '';
+    const clean = String(val).split('T')[0].split(' ')[0].trim();
+    if (window.UIFormatKit && typeof window.UIFormatKit.formatDate === 'function') {
+      const formatted = window.UIFormatKit.formatDate(clean);
+      if (formatted && formatted !== '—') return formatted;
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+      const [y, m, d] = clean.split('-');
+      return `${d}.${m}.${y}`;
+    }
+    return clean;
+  };
+
+  const rec = recipient || {};
+  const snd = sender || {};
+  const totalAmount = Number(inv?.total_amount || 0);
+  const openAmount = Number(
+    (inv && inv.open_amount !== undefined && inv.open_amount !== null)
+      ? inv.open_amount
+      : totalAmount
+  );
+
+  const absVorname = snd.vorname || '';
+  const absNachname = snd.nachname || '';
+  const absName = (snd.name || `${absVorname} ${absNachname}`).trim() || snd.verein || 'Sportschützen Muhen';
+
+  const extraVars = {
+    strasse: rec.strasse || '',
+    plz: rec.plz || '',
+    ort: rec.ort || '',
+    offener_betrag: openAmount.toFixed(2),
+    gesamtbetrag: totalAmount.toFixed(2),
+    rechnungsdatum: formatIsoOrSwiss(inv?.created_at) || formatIsoOrSwiss(new Date().toISOString()),
+    faelligkeitsdatum: formatIsoOrSwiss(inv?.due_date) || '30 Tage',
+    mahnstufe: String(st),
+    mahnfrist_tage: String(dueDays),
+    absender_vorname: absVorname,
+    absender_nachname: absNachname,
+    absender_name: absName,
+    absender_email: snd.email || 'info@sportschuetzen-muhen.ch',
+    absender_mobil: snd.mobil || snd.telefon || '',
+    absender_funktion: snd.funktion || 'Vorstand',
+    absender_verein: snd.verein || 'Sportschützen Muhen'
+  };
+
+  const rawSubject = layout.mail_subject || `${stufenTitle}: Rechnung {rechnungsnummer} | Sportschützen Muhen`;
+  const rawBody = layout.mail_body || 'Guten Tag {vorname} {nachname},\n\nfür folgende Rechnung konnte noch kein Zahlungseingang festgestellt werden:\n\nRechnungsnummer: {rechnungsnummer}\nAusstehender Betrag: CHF {offener_betrag}\n\nWir bitten dich höflich um Überweisung innert {mahnfrist_tage} Tagen. Die Original-Rechnung mit QR-Zahlteil findest du im Anhang.\n\nFreundliche Grüsse\nSportschützen Muhen';
+
+  const applyVars = (str) => {
+    if (typeof window.rnReplaceMailPlaceholders === 'function') {
+      return window.rnReplaceMailPlaceholders(str, { invoice: inv, recipient: rec, sender: snd, extraVars });
+    }
+    let out = String(str || '');
+    const fallbackVars = {
+      vorname: rec.vorname || '',
+      nachname: rec.nachname || '',
+      anrede: rec.anrede || '',
+      firma: rec.firma || '',
+      abteilung: rec.abteilung || '',
+      rechnungsnummer: inv?.id || '',
+      rechnungsjahr: String(inv?.year || ''),
+      iban: typeof VEREIN_IBAN !== 'undefined' ? VEREIN_IBAN : '',
+      ...extraVars
+    };
+    Object.entries(fallbackVars).forEach(([k, v]) => {
+      out = out.replace(new RegExp(`\\{{1,2}\\s*${k}\\s*\\}{1,2}`, 'gi'), String(v ?? ''));
+    });
+    return out;
+  };
+
+  const invIdStr = String(inv?.id || '');
+  const cleanSubjNum = invIdStr.replace(/^RE[-_]?/i, '') || invIdStr;
+  const invIdEscaped = invIdStr.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
+  let subject = applyVars(rawSubject);
+  if (invIdEscaped) {
+    subject = subject.replace(new RegExp('Rechnung\\s+' + invIdEscaped, 'gi'), 'Rechnung ' + cleanSubjNum);
+  }
+  subject = subject
+    .replace(/Rechnung\s+RE[-_]/gi, 'Rechnung ')
+    .replace(/\bRE-(\d)/gi, '$1');
+
+  const body = applyVars(rawBody);
+
+  let bodyHtml = '';
+  if (/<[a-z][\s\S]*>/i.test(body)) {
+    bodyHtml = body;
+  } else {
+    bodyHtml = body.split(/\n\s*\n/).map(p =>
+      `<p style="margin:0 0 12px 0; line-height: 1.55;">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`
+    ).join('');
+  }
+
+  const toPlain = (window.ClubWysiwyg && typeof window.ClubWysiwyg.htmlToPlainText === 'function')
+    ? window.ClubWysiwyg.htmlToPlainText
+    : (window.clubHtmlToPlainText || (s => String(s || '').replace(/<[^>]+>/g, '')));
+  const plainText = toPlain(body || subject);
+
+  return {
+    layout,
+    subject,
+    body,
+    bodyHtml,
+    plainText,
+    stufenTitle,
+    dueDays
+  };
+};
+
 // 1. MANUELLE MAHNUNG: DIALOG ÖFFNEN
 window.rnOpenMahnungModal = async function(invoiceId, name) {
   const inv = (window._invoices || []).find(i => String(i.id) === String(invoiceId));
@@ -3891,7 +4047,10 @@ window.rnOpenMahnungModal = async function(invoiceId, name) {
     return;
   }
 
-  // Externe Kontakte laden, falls noch nicht im Speicher
+  // Aktuelle Vorlagen (inkl. Mahnvorlagen) und externe Kontakte aus Supabase sicherstellen
+  if (typeof window.loadInvoiceLayoutsData === 'function') {
+    try { await window.loadInvoiceLayoutsData(); } catch (_) {}
+  }
   if ((!window._externalContacts || window._externalContacts.length === 0) && typeof loadInvoiceContactsData === 'function') {
     try { await loadInvoiceContactsData(); } catch (_) {}
   }
@@ -3934,34 +4093,12 @@ window.rnOpenMahnungModal = async function(invoiceId, name) {
     }
   }
 
-  const replaceMailVars = (str, stufeNum) => {
-    let res = String(str || '')
-      .replace(/{vorname}/g, recipient.vorname || '')
-      .replace(/{nachname}/g, recipient.nachname || '')
-      .replace(/{anrede}/g, recipient.anrede || '')
-      .replace(/{firma}/g, recipient.firma || '')
-      .replace(/{abteilung}/g, recipient.abteilung || '')
-      .replace(/{rechnungsnummer}/g, inv.id)
-      .replace(/{rechnungsjahr}/g, String(inv.year || ''))
-      .replace(/{gesamtbetrag}/g, Number(inv.total_amount || 0).toFixed(2))
-      .replace(/{rechnungsdatum}/g, inv.created_at ? String(inv.created_at).split(' ')[0] : '')
-      .replace(/{iban}/g, typeof VEREIN_IBAN !== 'undefined' ? VEREIN_IBAN : '')
-      .replace(/{absender_name}/g, senderName)
-      .replace(/{absender_email}/g, senderEmail)
-      .replace(/{absender_vorname}/g, (sender && sender.vorname) || '')
-      .replace(/{absender_nachname}/g, (sender && sender.nachname) || '')
-      .replace(/{absender_verein}/g, (sender && sender.verein) || 'Sportschützen Muhen')
-      .replace(/{absender_funktion}/g, (sender && sender.funktion) || 'Vorstand')
-      .replace(/{mahnstufe}/g, String(stufeNum || 1));
-    return res.replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+,/g, ',');
-  };
-
   window._rnMahnLayoutsMap = layoutsMap;
   window._rnMahnCurrentInvoice = inv;
   window._rnMahnRecipient = recipient;
+  window._rnMahnSenderObj = sender;
   window._rnMahnSenderName = senderName;
   window._rnMahnSenderEmail = senderEmail;
-  window._rnMahnReplaceMailVars = replaceMailVars;
   window._rnMahnSelectedStufe = recommendedStufe;
 
   const stufenLabels = {
@@ -3971,27 +4108,14 @@ window.rnOpenMahnungModal = async function(invoiceId, name) {
   };
   window._rnMahnStufenLabels = stufenLabels;
 
-  const initLayout = (layoutsMap && (layoutsMap[`Mahnung ${recommendedStufe}`] || layoutsMap['Mahnung']))
-    || (typeof rnGetDefaultLayouts === 'function' ? (rnGetDefaultLayouts()[`Mahnung ${recommendedStufe}`] || rnGetDefaultLayouts()['Mahnung']) : {})
-    || {};
-
-  const cleanSubjNum = String(inv.id || '').replace(/^RE[-_]?/i, '') || String(inv.id || '');
-  const initialSubject = (initLayout.mail_subject
-    ? replaceMailVars(initLayout.mail_subject, recommendedStufe)
-        .replace(new RegExp('Rechnung\\s+' + String(inv.id || '').replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&'), 'gi'), 'Rechnung ' + cleanSubjNum)
-        .replace(/Rechnung\s+RE[-_]/gi, 'Rechnung ')
-        .replace(/\bRE-(\d)/gi, '$1')
-    : `Zahlungserinnerung: Rechnung ${cleanSubjNum} | Sportschützen Muhen`);
-
-  const initialBody = initLayout.mail_body
-    ? replaceMailVars(initLayout.mail_body, recommendedStufe)
-    : replaceMailVars('Guten Tag {vorname} {nachname},\n\nbei der Überprüfung unserer Buchhaltung haben wir festgestellt, dass für folgende Rechnung noch kein Zahlungseingang vorliegt:\n\nRechnungsnummer: {rechnungsnummer}\nAusstehender Betrag: CHF {gesamtbetrag}\n\nWir bitten dich höflich, den Betrag innert 14 Tagen zu begleichen. Den QR-Einzahlungsschein findest du im Anhang.\n\nSportliche Grüsse\nSportschützen Muhen', recommendedStufe);
+  const initResolved = window.rnResolveMahnungTemplate(recommendedStufe, inv, recipient, sender, layoutsMap);
+  const initialSubject = initResolved.subject;
+  const initialBody = initResolved.body;
 
   window._rnMahnDefaultSubject = initialSubject;
   window._rnMahnDefaultBody = initialBody;
 
-  const cleanNameForFile = escapeHtml(String(inv.name || 'Empfaenger').replace(/\s+/g, '_'));
-  const initialPdfFilename = `${recommendedStufe === 1 ? 'Zahlungserinnerung' : 'Mahnung_' + recommendedStufe}_${inv.id}_${cleanNameForFile}.pdf`;
+  const initialPdfFilename = `Rechnung_${inv.id}.pdf`;
 
   let modalEl = document.getElementById('rnModalSendMahnung');
   if (modalEl) modalEl.remove();
@@ -4204,14 +4328,14 @@ window.rnOpenMahnungModal = async function(invoiceId, name) {
                       <i class="fas fa-file-pdf fa-2x"></i>
                     </div>
                     <div>
-                      <strong class="d-block text-dark small" id="rn-mahnung-pdf-filename">${initialPdfFilename}</strong>
+                      <strong class="d-block text-dark small" id="rn-mahnung-pdf-filename">${escapeHtml(initialPdfFilename)}</strong>
                       <span class="text-muted" style="font-size: 11px;">
-                        <i class="fas fa-qrcode text-dark me-1"></i>Offizielles Mahnungsdokument mit Schweizer QR-Code Zahlteil und Rechnungskopie
+                        <i class="fas fa-qrcode text-dark me-1"></i>Bestehende Original-Rechnung mit Schweizer QR-Zahlteil (unverändert)
                       </span>
                     </div>
                   </div>
                   <span class="badge bg-warning-subtle text-dark border border-warning-subtle px-2.5 py-1.5 rounded-pill">
-                    <i class="fas fa-paperclip me-1"></i>Wird automatisch generiert & angehängt
+                    <i class="fas fa-paperclip me-1"></i>Original-PDF wird angehängt
                   </span>
                 </div>
               </div>
@@ -4273,8 +4397,7 @@ window.rnSelectMahnstufe = function(st) {
   window._rnMahnSelectedStufe = st;
   const inv = window._rnMahnCurrentInvoice;
   const recipient = window._rnMahnRecipient;
-  const layoutsMap = window._rnMahnLayoutsMap;
-  const replaceMailVars = window._rnMahnReplaceMailVars;
+  const layoutsMap = window._rnMahnLayoutsMap || window._invoiceLayouts;
   const stufenLabels = window._rnMahnStufenLabels || {
     1: { name: '1. Zahlungserinnerung' },
     2: { name: '2. Mahnung' },
@@ -4298,23 +4421,10 @@ window.rnSelectMahnstufe = function(st) {
     }
   });
 
-  // 2. Vorlage für gewählte Stufe ermitteln
-  const key = `Mahnung ${st}`;
-  const l = (layoutsMap && (layoutsMap[key] || layoutsMap['Mahnung']))
-    || (typeof rnGetDefaultLayouts === 'function' ? (rnGetDefaultLayouts()[key] || rnGetDefaultLayouts()['Mahnung']) : {})
-    || {};
-
-  const cleanSubjNum = String(inv?.id || '').replace(/^RE[-_]?/i, '') || String(inv?.id || '');
-  let defSubj = (l.mail_subject
-    ? (replaceMailVars ? replaceMailVars(l.mail_subject, st) : l.mail_subject)
-    : `Zahlungserinnerung: Rechnung ${cleanSubjNum} | Sportschützen Muhen`)
-    .replace(new RegExp('Rechnung\\s+' + String(inv?.id || '').replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&'), 'gi'), 'Rechnung ' + cleanSubjNum)
-    .replace(/Rechnung\s+RE[-_]/gi, 'Rechnung ')
-    .replace(/\bRE-(\d)/gi, '$1');
-
-  let defBody = l.mail_body
-    ? (replaceMailVars ? replaceMailVars(l.mail_body, st) : l.mail_body)
-    : (replaceMailVars ? replaceMailVars('Guten Tag {vorname} {nachname},\n\nfür folgende Rechnung konnte noch kein Zahlungseingang festgestellt werden:\n\nRechnungsnummer: {rechnungsnummer}\nAusstehender Betrag: CHF {gesamtbetrag}\n\nWir bitten höflich um Überweisung.\n\nFreundliche Grüsse\nSportschützen Muhen', st) : '');
+  // 2. Vorlage für gewählte Stufe über zentralen Resolver auflösen
+  const resolved = window.rnResolveMahnungTemplate(st, inv, recipient, window._rnMahnSenderObj || null, layoutsMap);
+  const defSubj = resolved.subject;
+  const defBody = resolved.body;
 
   window._rnMahnDefaultSubject = defSubj;
   window._rnMahnDefaultBody = defBody;
@@ -4342,8 +4452,7 @@ window.rnSelectMahnstufe = function(st) {
 
   const pdfEl = document.getElementById('rn-mahnung-pdf-filename');
   if (pdfEl && inv) {
-    const cleanName = escapeHtml(String(inv.name || 'Empfaenger').replace(/\s+/g, '_'));
-    pdfEl.textContent = `${st === 1 ? 'Zahlungserinnerung' : 'Mahnung_' + st}_${inv.id}_${cleanName}.pdf`;
+    pdfEl.textContent = `Rechnung_${inv.id}.pdf`;
   }
 
   // Falls Vorschau aktiv ist, Text synchronisieren
@@ -4517,18 +4626,16 @@ window.rnExecuteSendMahnung = async function(event, invoiceId) {
       : (typeof jbGetSenderForInvoiceType === 'function' ? jbGetSenderForInvoiceType('Mahnung') : null);
   }
 
-  const layoutKey = `Mahnung ${targetStufe}`;
-  const baseLayout = (window._invoiceLayouts && (window._invoiceLayouts[layoutKey] || window._invoiceLayouts['Mahnung']))
-    || (typeof rnGetDefaultLayouts === 'function' ? (rnGetDefaultLayouts()[layoutKey] || rnGetDefaultLayouts()['Mahnung']) : {})
-    || {};
+  const resolvedBase = window.rnResolveMahnungTemplate(targetStufe, inv, recipient, sender, window._invoiceLayouts);
+  const baseLayout = resolvedBase.layout || {};
 
-  const cleanTargetSubject = (targetSubject || baseLayout.mail_subject || '')
+  const cleanTargetSubject = (targetSubject || resolvedBase.subject || '')
     .replace(/Rechnung\s+RE[-_]/gi, 'Rechnung ')
     .replace(/\bRE-(\d)/gi, '$1');
   const customLayout = Object.assign({}, baseLayout, {
     mail_subject: cleanTargetSubject,
-    mail_body: targetBody || baseLayout.mail_body,
-    mail_intro: targetBody || baseLayout.mail_intro
+    mail_body: targetBody || resolvedBase.body,
+    mail_intro: targetBody || resolvedBase.body
   });
 
   if (submitBtn) {
@@ -4719,14 +4826,77 @@ window.rnGetDueDunningInvoices = function() {
   return candidates;
 };
 
+// Hilfsfunktionen für Absender & Vorlagen-Vorschau im Sammel-Mahnlauf
+window.rnOnBatchSenderChanged = function() {
+  const sel = document.getElementById('rn-batch-sender-select');
+  if (!sel) return;
+  const senderObj = rnResolveSenderPreviewInfo(sel.value);
+  window._rnBatchPreviewSender = senderObj;
+
+  const infoEl = document.getElementById('rn-batch-sender-info');
+  if (infoEl) {
+    infoEl.innerHTML = `<i class="fas fa-check-circle text-success me-1"></i>${escapeHtml(senderObj.name)} &lt;${escapeHtml(senderObj.email)}&gt; (${escapeHtml(senderObj.funktion)})`;
+  }
+
+  if (window._rnBatchActivePreviewStufe) {
+    window.rnToggleBatchTemplatePreview(window._rnBatchActivePreviewStufe, true);
+  }
+};
+
+window.rnToggleBatchTemplatePreview = function(stufe, forceOpen = false) {
+  const box = document.getElementById('rn-batch-template-preview-box');
+  if (!box) return;
+
+  if (!forceOpen && !box.classList.contains('d-none') && window._rnBatchActivePreviewStufe === stufe) {
+    box.classList.add('d-none');
+    window._rnBatchActivePreviewStufe = null;
+    return;
+  }
+
+  const candidates = window._rnBatchCandidates || [];
+  const sampleCand = candidates.find(c => c.nextStufe === stufe) || candidates[0];
+  if (!sampleCand) return;
+
+  const inv = sampleCand.invoice;
+  const recipient = (typeof rnGetRecipientForInvoice === 'function')
+    ? rnGetRecipientForInvoice(inv)
+    : { email: sampleCand.email || '' };
+  const sender = window._rnBatchPreviewSender
+    || (typeof rnGetLoggedInSender === 'function' ? rnGetLoggedInSender('Mahnung ' + stufe) : null);
+
+  const rendered = window.rnResolveMahnungTemplate(stufe, inv, recipient, sender, window._invoiceLayouts);
+  window._rnBatchActivePreviewStufe = stufe;
+
+  const subjEl = document.getElementById('rn-batch-prev-subject');
+  const titleEl = document.getElementById('rn-batch-prev-title');
+  const bodyEl = document.getElementById('rn-batch-prev-body');
+  if (titleEl) titleEl.textContent = `Vorlagen-Vorschau Stufe ${stufe} (Beispiel: ${inv.name} · ${inv.id})`;
+  if (subjEl) subjEl.textContent = rendered.subject;
+  if (bodyEl) bodyEl.innerHTML = rendered.bodyHtml;
+  box.classList.remove('d-none');
+};
+
 // Modal für Sammel-Mahnlauf öffnen
 window.rnOpenBatchMahnungModal = async function() {
-  // Externe Kontakte laden, falls noch nicht im Speicher
+  // Aktuelle Vorlagen und externe Kontakte aus Supabase laden
+  if (typeof window.loadInvoiceLayoutsData === 'function') {
+    try { await window.loadInvoiceLayoutsData(); } catch (_) {}
+  }
   if ((!window._externalContacts || window._externalContacts.length === 0) && typeof loadInvoiceContactsData === 'function') {
     try { await loadInvoiceContactsData(); } catch (_) {}
   }
 
   const candidates = window.rnGetDueDunningInvoices();
+  window._rnBatchCandidates = candidates;
+  window._rnBatchActivePreviewStufe = null;
+
+  const distinctStufen = [...new Set(candidates.map(c => c.nextStufe))].sort((a, b) => a - b);
+  const stufenNames = { 1: '1. Mahnung', 2: '2. Mahnung', 3: '3. Mahnung' };
+  const previewButtonsHtml = distinctStufen.map(st => `
+    <button type="button" class="btn btn-xs btn-outline-primary fw-semibold" onclick="rnToggleBatchTemplatePreview(${st})">
+      <i class="fas fa-eye me-1"></i>Vorschau: ${stufenNames[st] || ('Stufe ' + st)}
+    </button>
+  `).join('');
 
   let modalEl = document.getElementById('rnModalBatchMahnung');
   if (!modalEl) {
@@ -4795,9 +4965,53 @@ window.rnOpenBatchMahnungModal = async function() {
             <strong>Stufe 2</strong> nach weiteren 14 Tagen · 
             <strong>Stufe 3</strong> nach weiteren 10 Tagen. 
             Mitglieder mit Sperre <em>"Nie mahnen"</em> werden automatisch geschützt.
+            Jede Stufe nutzt deine gespeicherte E-Mail-Vorlage aus «Dokumenten-Vorlagen» und hängt die unveränderte Original-Rechnung als PDF an.
           </div>
 
-          <div class="table-responsive border rounded-3 mb-3" style="max-height: 420px; overflow-y: auto;">
+          <!-- Steuerleiste: Absender & Vorlagen-Vorschau -->
+          <div class="row g-3 align-items-center bg-light p-3 rounded-3 border mb-3">
+            <div class="col-lg-6">
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <label class="form-label fw-bold small text-muted mb-0">
+                  <i class="fas fa-user-tie me-1 text-primary"></i>Absender für diesen Mahnlauf:
+                </label>
+                <div class="form-check form-switch mb-0">
+                  <input class="form-check-input" type="checkbox" id="rn-batch-sender-only-vorstand" checked onchange="rnPopulateSenderSelect('rn-batch-sender-select', document.getElementById('rn-batch-sender-select')?.value, this.checked); rnOnBatchSenderChanged();">
+                  <label class="form-check-label small fw-semibold" for="rn-batch-sender-only-vorstand" style="font-size: 10px;">Auf Vorstand beschränken</label>
+                </div>
+              </div>
+              <select class="form-select form-select-sm fw-semibold" id="rn-batch-sender-select" onchange="rnOnBatchSenderChanged()">
+                <!-- Dynamisch geladen -->
+              </select>
+              <div class="form-text text-muted" id="rn-batch-sender-info" style="font-size: 11px;">
+                Zustelladresse des Vorstands
+              </div>
+            </div>
+            <div class="col-lg-6">
+              <div class="small fw-bold text-muted mb-1">
+                <i class="fas fa-file-alt me-1 text-warning"></i>Aktive Vorlagen aus Dokumenten-Vorlagen:
+              </div>
+              <div class="d-flex flex-wrap gap-1.5 align-items-center">
+                ${previewButtonsHtml || '<span class="text-muted small">Keine fälligen Mahnungen</span>'}
+              </div>
+            </div>
+          </div>
+
+          <!-- Ausklappbare Vorlagen-Vorschau -->
+          <div id="rn-batch-template-preview-box" class="d-none border rounded-3 p-3 bg-white shadow-sm mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
+              <strong class="small text-primary" id="rn-batch-prev-title">Vorlagen-Vorschau</strong>
+              <button type="button" class="btn btn-xs btn-light border" onclick="document.getElementById('rn-batch-template-preview-box').classList.add('d-none'); window._rnBatchActivePreviewStufe = null;">
+                <i class="fas fa-times"></i> Schliessen
+              </button>
+            </div>
+            <div class="small mb-2 text-dark">
+              <strong>Betreff:</strong> <span id="rn-batch-prev-subject"></span>
+            </div>
+            <div id="rn-batch-prev-body" class="small text-dark p-2.5 bg-light rounded border" style="max-height: 200px; overflow-y: auto;"></div>
+          </div>
+
+          <div class="table-responsive border rounded-3 mb-3" style="max-height: 360px; overflow-y: auto;">
             <table class="table table-hover align-middle mb-0" id="rn-batch-table" style="font-size: 13px;">
               <thead class="table-light sticky-top">
                 <tr>
@@ -4834,6 +5048,13 @@ window.rnOpenBatchMahnungModal = async function() {
 
   const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
   modal.show();
+
+  const initialSender = (typeof rnGetLoggedInSender === 'function') ? rnGetLoggedInSender('Mahnung') : null;
+  const initialSenderPN = (initialSender && (initialSender.personNumber || initialSender.person_number || initialSender.PersonNumber)) || null;
+  if (typeof window.rnPopulateSenderSelect === 'function') {
+    window.rnPopulateSenderSelect('rn-batch-sender-select', initialSenderPN, true);
+  }
+  window.rnOnBatchSenderChanged();
 
   rnUpdateBatchSelectedCount();
 
@@ -4910,6 +5131,17 @@ window.rnExecuteBatchMahnung = async function() {
     }
   });
 
+  const selectedSenderPn = document.getElementById('rn-batch-sender-select')?.value || null;
+  let batchSender = null;
+  if (selectedSenderPn && window.RechnungsCore && typeof window.RechnungsCore.resolveSender === 'function') {
+    try {
+      batchSender = await window.RechnungsCore.resolveSender({ personNumber: selectedSenderPn }, 'Mahnung');
+    } catch (_) {}
+  }
+  if (!batchSender) {
+    batchSender = (typeof rnGetLoggedInSender === 'function') ? rnGetLoggedInSender('Mahnung') : null;
+  }
+
   // Modal schliessen
   const modalEl = document.getElementById('rnModalBatchMahnung');
   if (modalEl) {
@@ -4920,6 +5152,9 @@ window.rnExecuteBatchMahnung = async function() {
   showLoadingOverlay(`Verarbeite Sammel-Mahnlauf (${items.length} Mahnungen werden erstellt und versendet)...`);
 
   try {
+    if (typeof window.loadInvoiceLayoutsData === 'function' && !window._invoiceLayoutsLoadedFromDb) {
+      try { await window.loadInvoiceLayoutsData(); } catch (_) {}
+    }
     const sb = typeof getRechnungenSupabaseClient === 'function' ? getRechnungenSupabaseClient() : null;
     const nowStr = typeof formatSwissDate === 'function' ? formatSwissDate(new Date()) : new Date().toLocaleDateString('de-CH');
     const nowIsoDate = window.rnDateToIsoLocal(new Date());
@@ -4930,26 +5165,22 @@ window.rnExecuteBatchMahnung = async function() {
       const inv = window._invoices.find(i => String(i.id) === String(itm.invoiceId));
       if (!inv) continue;
 
-      const stufenTitle = itm.mahnstufe === 1 ? '1. Zahlungserinnerung' : (itm.mahnstufe === 2 ? '2. Mahnung' : '3. Letzte Mahnung');
-      const sender = (typeof rnGetLoggedInSender === 'function') ? rnGetLoggedInSender(inv.type || 'Jahresbeitrag') : null;
-      const baseLayout = (window._invoiceLayouts && window._invoiceLayouts[inv.type]) || {};
+      const sender = batchSender;
+      const rendered = window.rnResolveMahnungTemplate(itm.mahnstufe, inv, itm.recipient, sender, window._invoiceLayouts);
 
-      const restBetrag = Number(inv.open_amount !== undefined ? inv.open_amount : (inv.total_amount || 0));
-      const bodyText = `Guten Tag ${itm.recipient.vorname || ''} ${itm.recipient.nachname || ''},\n\nwir möchten dich freundlich daran erinnern, dass die Rechnung ${itm.invoiceId} über CHF ${restBetrag.toFixed(2)} noch zur Zahlung aussteht.\n\nDen QR-Einzahlungsschein findest du im PDF-Anhang. Bitte überweise den Betrag in den nächsten Tagen.`;
-      
       const emailHtml = (typeof window.renderClubEmailHtml === 'function')
         ? window.renderClubEmailHtml({
-            title: `${stufenTitle}: Rechnung ${itm.invoiceId}`,
+            title: rendered.subject,
             subtitle: inv.type || 'Mahnung',
-            contentHtml: `<p>${escapeHtml(bodyText).replace(/\n/g, '<br>')}</p>`
+            contentHtml: rendered.bodyHtml
           })
-        : `<p>${escapeHtml(bodyText).replace(/\n/g, '<br>')}</p>`;
+        : rendered.bodyHtml;
 
       const { attachments } = await window.rnBuildPdfAttachmentForMail(itm.invoiceId, {
         inv,
         recipient: itm.recipient,
         sender,
-        layout: baseLayout,
+        layout: rendered.layout,
         forceRecreate: false
       });
 
@@ -4957,9 +5188,9 @@ window.rnExecuteBatchMahnung = async function() {
         const senderDisplayName = sender?.name || [sender?.vorname, sender?.nachname].filter(Boolean).join(' ') || 'Sportschützen Muhen';
         const mailRes = await window.sendMailViaEngine({
           to: itm.recipient.email,
-          subject: `${stufenTitle}: Rechnung ${itm.invoiceId} | Sportschützen Muhen`,
+          subject: rendered.subject,
           html: emailHtml,
-          text: bodyText,
+          text: rendered.plainText,
           senderName: senderDisplayName,
           senderEmail: 'info@sportschuetzen-muhen.ch',
           attachments: attachments,
