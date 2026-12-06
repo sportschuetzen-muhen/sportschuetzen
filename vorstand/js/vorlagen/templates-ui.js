@@ -56,6 +56,9 @@
         'mahnung_1': ['Mahnung 1', '1. Mahnung'],
         'mahnung_2': ['Mahnung 2', '2. Mahnung'],
         'mahnung_3': ['Mahnung 3', '3. Mahnung'],
+        'mahnung_ext_1': ['Mahnung Extern 1', '1. Mahnung (Extern)'],
+        'mahnung_ext_2': ['Mahnung Extern 2', '2. Mahnung (Extern)'],
+        'mahnung_ext_3': ['Mahnung Extern 3', '3. Mahnung (Extern)'],
         'brief_standard': ['Freier Brief']
       };
       window._docTemplatesData.forEach(t => {
@@ -98,9 +101,12 @@
       'schulsport': 'Schulsport / Kurse',
       'sponsoring': 'Sponsoring & Gönner',
       'sonstige': 'Sonstige Rechnungen',
-      'mahnung_1': '1. Mahnung (Erinnerung)',
-      'mahnung_2': '2. Mahnung',
-      'mahnung_3': '3. Mahnung (Letzte Frist)',
+      'mahnung_1': '1. Mahnung (Mitglieder · Du)',
+      'mahnung_2': '2. Mahnung (Mitglieder · Du)',
+      'mahnung_3': '3. Mahnung (Mitglieder · Du)',
+      'mahnung_ext_1': '1. Mahnung (Externe · Sie)',
+      'mahnung_ext_2': '2. Mahnung (Externe · Sie)',
+      'mahnung_ext_3': '3. Mahnung (Externe · Sie)',
       'mahnung': 'Mahnung (Standard)',
       'mietvertrag': 'Mietvertrag & Benützungsreglement Schützenstube',
       'vm_vertrag': 'Mail: Mietvertrag & QR-Rechnung',
@@ -175,7 +181,21 @@
     let templatesInCat = [];
     if (currentCat === 'rechnung') {
       // Legacy-Code 'mahnung' dient nur intern als Fallback und wird nicht als eigener Tab angezeigt
-      templatesInCat = window._docTemplatesData.filter(t => (t.category === 'rechnung' || t.category === 'mahnung') && t.code !== 'mahnung');
+      const mahnOrder = {
+        'mahnung_1': 1, 'mahnung_2': 2, 'mahnung_3': 3,
+        'mahnung_ext_1': 4, 'mahnung_ext_2': 5, 'mahnung_ext_3': 6
+      };
+      templatesInCat = window._docTemplatesData
+        .filter(t => (t.category === 'rechnung' || t.category === 'mahnung') && t.code !== 'mahnung')
+        .sort((a, b) => {
+          const aCode = String(a.code || '').toLowerCase();
+          const bCode = String(b.code || '').toLowerCase();
+          const aIsMahn = a.category === 'mahnung' || aCode.startsWith('mahnung');
+          const bIsMahn = b.category === 'mahnung' || bCode.startsWith('mahnung');
+          if (aIsMahn !== bIsMahn) return aIsMahn ? 1 : -1;
+          if (aIsMahn && bIsMahn) return (mahnOrder[aCode] || 99) - (mahnOrder[bCode] || 99);
+          return String(a.code || '').localeCompare(String(b.code || ''));
+        });
     } else if (currentCat === 'vermietung') {
       templatesInCat = window._docTemplatesData.filter(t => t.category === 'vermietung_mail' || t.category === 'vertrag' || t.code === 'mietvertrag');
     } else if (currentCat === 'brief') {
@@ -195,7 +215,10 @@
     const isVermietungMail = (currentTemplate.category === 'vermietung_mail' || currentTemplate.code?.startsWith('vm_'));
     const isMietvertragPdf = (currentTemplate.code === 'mietvertrag' || currentTemplate.category === 'vertrag');
     const isMahnungTemplate = (currentTemplate.category === 'mahnung' || String(currentTemplate.code || '').toLowerCase().startsWith('mahnung'));
-    const mahnungDefaultDueDays = currentTemplate.code === 'mahnung_1' ? 14 : (currentTemplate.code === 'mahnung_2' ? 10 : 7);
+    const isExternMahnung = String(currentTemplate.code || '').toLowerCase().startsWith('mahnung_ext_');
+    const mahnStufeMatch = String(currentTemplate.code || '').toLowerCase().match(/mahnung_(?:ext_)?(\d)/);
+    const mahnStufeNum = mahnStufeMatch ? Number(mahnStufeMatch[1]) : 1;
+    const mahnungDefaultDueDays = mahnStufeNum === 1 ? 14 : (mahnStufeNum === 2 ? 10 : 7);
     const effectiveMahnungDueDays = (currentTemplate.due_days !== undefined && currentTemplate.due_days !== null) ? currentTemplate.due_days : mahnungDefaultDueDays;
 
     // Sub-Tabs / Pills für aktive Kategorie
@@ -207,8 +230,10 @@
         ${templatesInCat.map(t => {
           const isActive = (window._selectedDocCode === t.code);
           const isPdf = (t.category === 'vertrag' || t.code === 'mietvertrag' || t.code === 'freier_brief');
-          const isMahnungTab = (t.category === 'mahnung' || String(t.code || '').toLowerCase().startsWith('mahnung'));
-          const icon = isPdf ? 'fa-file-pdf text-danger' : (t.category === 'vermietung_mail' ? 'fa-envelope text-info' : (isMahnungTab ? 'fa-bell text-warning' : 'fa-file-lines text-primary'));
+          const tCodeLow = String(t.code || '').toLowerCase();
+          const isMahnungTab = (t.category === 'mahnung' || tCodeLow.startsWith('mahnung'));
+          const isExternTab = tCodeLow.startsWith('mahnung_ext_');
+          const icon = isPdf ? 'fa-file-pdf text-danger' : (t.category === 'vermietung_mail' ? 'fa-envelope text-info' : (isExternTab ? 'fa-building text-warning' : (isMahnungTab ? 'fa-bell text-warning' : 'fa-file-lines text-primary')));
           return `
             <button class="btn btn-xs ${isActive ? 'btn-dark fw-bold shadow-sm' : 'btn-light border text-dark'} d-flex align-items-center gap-1.5 py-1 px-2.5" onclick="docSelectTemplate('${t.code}')">
               <i class="fas ${icon}" style="font-size:11px;"></i>
@@ -243,7 +268,7 @@
       categoryPlaceholders = [
         '{rechnungsnummer}', '{rechnungsjahr}', '{gesamtbetrag}', '{offener_betrag}', '{faelligkeitsdatum}',
         '{mahnfrist_tage}', '{mahnstufe}',
-        '{vorname}', '{nachname}', '{anrede}', '{strasse}', '{plz}', '{ort}',
+        '{anrede_zeile}', '{vorname}', '{nachname}', '{anrede}', '{firma}', '{strasse}', '{plz}', '{ort}',
         '{absender_vorname}', '{absender_nachname}', '{absender_funktion}', '{absender_email}', '{absender_mobil}'
       ];
     } else if (currentCat === 'rechnung') {
@@ -378,9 +403,10 @@
                 </div>
 
                 ${isMahnungTemplate ? `
-                  <div class="alert alert-info border-info-subtle py-2.5 px-3 rounded-3 mb-3 small">
-                    <i class="fas fa-info-circle me-1.5 text-primary"></i>
-                    <strong>Mahnungen werden per E-Mail versendet.</strong> Die bestehende Original-Rechnung (inkl. Schweizer QR-Zahlteil) wird beim Versand automatisch unverändert als PDF angehängt.
+                  <div class="alert ${isExternMahnung ? 'alert-warning border-warning-subtle' : 'alert-info border-info-subtle'} py-2.5 px-3 rounded-3 mb-3 small">
+                    <i class="fas ${isExternMahnung ? 'fa-building text-warning' : 'fa-users text-primary'} me-1.5"></i>
+                    <strong>Zielgruppe: ${isExternMahnung ? 'Externe / Firmen (Sie-Form)' : 'Vereinsmitglieder (Du-Form)'}.</strong>
+                    Mahnungen werden per E-Mail versendet – die bestehende Original-Rechnung (inkl. Schweizer QR-Zahlteil) wird automatisch unverändert als PDF angehängt.
                   </div>
 
                   <div class="mb-3">
@@ -464,7 +490,7 @@
                     <i class="fas fa-eye me-1.5"></i>Live-Vorschau (E-Mail Begleittext)
                   </h6>
                   ${isMahnungTemplate
-                    ? '<span class="badge bg-warning text-dark" style="font-size: 10px;">Mahnungsmuster aktiv</span>'
+                    ? `<span class="badge ${isExternMahnung ? 'bg-info text-dark' : 'bg-warning text-dark'}" style="font-size: 10px;">${isExternMahnung ? 'Mahnungsmuster (Externe · Sie)' : 'Mahnungsmuster (Mitglieder · Du)'}</span>`
                     : '<span class="badge bg-primary" style="font-size: 10px;">Rechnungsmuster aktiv</span>'}
                 </div>
                 <div id="doc-live-mail-preview-container" class="mt-2">
@@ -684,7 +710,8 @@
     const codeStr = String(templateCode || '').toLowerCase();
     const tpl = (window._docTemplatesData || []).find(t => t.code === templateCode) || {};
     const isMahnungTpl = (tpl.category === 'mahnung' || codeStr.startsWith('mahnung'));
-    const stufeMatch = codeStr.match(/mahnung_(\d)/);
+    const isExternMahnung = codeStr.startsWith('mahnung_ext_');
+    const stufeMatch = codeStr.match(/mahnung_(?:ext_)?(\d)/);
     const mahnstufe = stufeMatch ? stufeMatch[1] : '1';
     const defaultFrist = mahnstufe === '1' ? 14 : (mahnstufe === '2' ? 10 : 7);
     const inputDueVal = document.getElementById('doc-f-duedays')?.value;
@@ -694,7 +721,7 @@
         : ((tpl.due_days !== undefined && tpl.due_days !== null) ? tpl.due_days : defaultFrist)
     );
 
-    const sample = {
+    const sample = isExternMahnung ? {
       rechnungsnummer: 'RE-2026-0042',
       rechnungsjahr: new Date().getFullYear().toString(),
       gesamtbetrag: '150.00',
@@ -702,9 +729,32 @@
       faelligkeitsdatum: '30.04.2026',
       mahnfrist_tage: mahnfristTage,
       mahnstufe: mahnstufe,
+      firma: 'Muster Bau AG',
+      vorname: 'Peter',
+      nachname: 'Keller',
+      anrede: 'Herr',
+      anrede_zeile: 'Guten Tag Herr Keller',
+      strasse: 'Industriestrasse 8',
+      plz: '5037',
+      ort: 'Muhen',
+      absender_vorname: uFirst,
+      absender_nachname: uLast,
+      absender_funktion: uRole,
+      absender_email: uEmail,
+      absender_mobil: uPhone
+    } : {
+      rechnungsnummer: 'RE-2026-0042',
+      rechnungsjahr: new Date().getFullYear().toString(),
+      gesamtbetrag: '150.00',
+      offener_betrag: '150.00',
+      faelligkeitsdatum: '30.04.2026',
+      mahnfrist_tage: mahnfristTage,
+      mahnstufe: mahnstufe,
+      firma: '',
       vorname: 'Max',
       nachname: 'Muster',
       anrede: 'Lieber Max',
+      anrede_zeile: 'Hallo Max',
       strasse: 'Hauptstrasse 42',
       plz: '5037',
       ort: 'Muhen',
@@ -716,9 +766,11 @@
     };
 
     let bannerColor = '#1a3a5a';
-    if (codeStr.startsWith('mahnung_3')) bannerColor = '#7f1d1d';
-    else if (codeStr.startsWith('mahnung_2')) bannerColor = '#c53030';
-    else if (codeStr.startsWith('mahnung')) bannerColor = '#d97706';
+    if (isMahnungTpl) {
+      if (mahnstufe === '3') bannerColor = '#7f1d1d';
+      else if (mahnstufe === '2') bannerColor = '#c53030';
+      else bannerColor = '#d97706';
+    }
 
     let renderedSubject = subject || '';
     let renderedBody = bodyText || '';

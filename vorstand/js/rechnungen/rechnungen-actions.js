@@ -3889,9 +3889,23 @@ function rnGetDaysSince(dateStr) {
   return Math.floor((Date.now() - d.getTime()) / (1000 * 60 * 60 * 24));
 }
 
+// Zielgruppen-Erkennung für Mahnungen: true = Extern / Firma (Sie-Form), false = Vereinsmitglied (Du-Form)
+window.rnIsExternalMahnungRecipient = function(inv, recipient) {
+  if (recipient && recipient.type === 'mitglied') return false;
+  const pn = String((inv && (inv.PersonNumber || inv.person_number)) || (recipient && recipient.person_number) || '').trim();
+  if (!pn || /^EXT/i.test(pn)) return true;
+  if (recipient && (recipient.typ === 'firma' || Boolean(recipient.firma))) return true;
+  return false;
+};
+
 // Zentrale Vorlagen-Auflösung für Einzelmahnung & Sammel-Mahnlauf
-window.rnResolveMahnungTemplate = function(stufe, inv, recipient, sender, layoutsMap) {
+window.rnResolveMahnungTemplate = function(stufe, inv, recipient, sender, layoutsMap, options = {}) {
   const st = Number(stufe || 1);
+  const isExternal = (typeof options.isExternal === 'boolean')
+    ? options.isExternal
+    : window.rnIsExternalMahnungRecipient(inv, recipient);
+  const templateCode = isExternal ? `mahnung_ext_${st}` : `mahnung_${st}`;
+
   const stufenLabels = {
     1: '1. Zahlungserinnerung',
     2: '2. Mahnung',
@@ -3901,7 +3915,9 @@ window.rnResolveMahnungTemplate = function(stufe, inv, recipient, sender, layout
 
   const map = layoutsMap || window._invoiceLayouts || {};
   const defaults = (typeof rnGetDefaultLayouts === 'function') ? rnGetDefaultLayouts() : {};
-  const lookupKeys = [`mahnung_${st}`, `Mahnung ${st}`, `${st}. Mahnung`, 'mahnung', 'Mahnung'];
+  const lookupKeys = isExternal
+    ? [`mahnung_ext_${st}`, `Mahnung Extern ${st}`, `${st}. Mahnung (Extern)`, `mahnung_${st}`, `Mahnung ${st}`, 'mahnung', 'Mahnung']
+    : [`mahnung_${st}`, `Mahnung ${st}`, `${st}. Mahnung`, 'mahnung', 'Mahnung'];
 
   let layout = null;
   for (const k of lookupKeys) {
@@ -3946,7 +3962,25 @@ window.rnResolveMahnungTemplate = function(stufe, inv, recipient, sender, layout
   const absNachname = snd.nachname || '';
   const absName = (snd.name || `${absVorname} ${absNachname}`).trim() || snd.verein || 'Sportschützen Muhen';
 
+  let anredeZeile = 'Guten Tag';
+  if (isExternal) {
+    const rawAnr = String(rec.anrede || '').trim();
+    const rawNach = String(rec.nachname || '').trim();
+    const rawVor = String(rec.vorname || '').trim();
+    if (rawNach && /^(Herr|Frau)$/i.test(rawAnr)) {
+      anredeZeile = `Guten Tag ${rawAnr.charAt(0).toUpperCase() + rawAnr.slice(1).toLowerCase()} ${rawNach}`;
+    } else if (rawVor && rawNach && !rec.firma) {
+      anredeZeile = `Guten Tag ${rawVor} ${rawNach}`;
+    } else {
+      anredeZeile = 'Sehr geehrte Damen und Herren';
+    }
+  } else {
+    const rawVor = String(rec.vorname || '').trim();
+    anredeZeile = rawVor ? `Hallo ${rawVor}` : 'Guten Tag';
+  }
+
   const extraVars = {
+    anrede_zeile: anredeZeile,
     strasse: rec.strasse || '',
     plz: rec.plz || '',
     ort: rec.ort || '',
@@ -3966,7 +4000,9 @@ window.rnResolveMahnungTemplate = function(stufe, inv, recipient, sender, layout
   };
 
   const rawSubject = layout.mail_subject || `${stufenTitle}: Rechnung {rechnungsnummer} | Sportschützen Muhen`;
-  const rawBody = layout.mail_body || 'Guten Tag {vorname} {nachname},\n\nfür folgende Rechnung konnte noch kein Zahlungseingang festgestellt werden:\n\nRechnungsnummer: {rechnungsnummer}\nAusstehender Betrag: CHF {offener_betrag}\n\nWir bitten dich höflich um Überweisung innert {mahnfrist_tage} Tagen. Die Original-Rechnung mit QR-Zahlteil findest du im Anhang.\n\nFreundliche Grüsse\nSportschützen Muhen';
+  const rawBody = layout.mail_body || (isExternal
+    ? '{anrede_zeile},\n\nfür folgende Rechnung konnte bislang noch kein Zahlungseingang festgestellt werden:\n\nRechnungsnummer: {rechnungsnummer}\nOffener Betrag: CHF {offener_betrag}\n\nWir bitten Sie höflich um Überweisung innert {mahnfrist_tage} Tagen. Die Original-Rechnung mit Schweizer QR-Zahlteil finden Sie im PDF-Anhang.\n\nFreundliche Grüsse\nSportschützen Muhen'
+    : 'Guten Tag {vorname} {nachname},\n\nfür folgende Rechnung konnte noch kein Zahlungseingang festgestellt werden:\n\nRechnungsnummer: {rechnungsnummer}\nAusstehender Betrag: CHF {offener_betrag}\n\nWir bitten dich höflich um Überweisung innert {mahnfrist_tage} Tagen. Die Original-Rechnung mit QR-Zahlteil findest du im Anhang.\n\nFreundliche Grüsse\nSportschützen Muhen');
 
   const applyVars = (str) => {
     if (typeof window.rnReplaceMailPlaceholders === 'function') {
@@ -4024,7 +4060,9 @@ window.rnResolveMahnungTemplate = function(stufe, inv, recipient, sender, layout
     bodyHtml,
     plainText,
     stufenTitle,
-    dueDays
+    dueDays,
+    isExternal,
+    templateCode
   };
 };
 
@@ -4093,6 +4131,7 @@ window.rnOpenMahnungModal = async function(invoiceId, name) {
     }
   }
 
+  const initialIsExternal = window.rnIsExternalMahnungRecipient(inv, recipient);
   window._rnMahnLayoutsMap = layoutsMap;
   window._rnMahnCurrentInvoice = inv;
   window._rnMahnRecipient = recipient;
@@ -4100,6 +4139,7 @@ window.rnOpenMahnungModal = async function(invoiceId, name) {
   window._rnMahnSenderName = senderName;
   window._rnMahnSenderEmail = senderEmail;
   window._rnMahnSelectedStufe = recommendedStufe;
+  window._rnMahnIsExternal = initialIsExternal;
 
   const stufenLabels = {
     1: { name: '1. Zahlungserinnerung', frist: '14 Tage Frist', fee: 'CHF 0.–', color: 'warning', icon: 'fa-bell' },
@@ -4108,7 +4148,7 @@ window.rnOpenMahnungModal = async function(invoiceId, name) {
   };
   window._rnMahnStufenLabels = stufenLabels;
 
-  const initResolved = window.rnResolveMahnungTemplate(recommendedStufe, inv, recipient, sender, layoutsMap);
+  const initResolved = window.rnResolveMahnungTemplate(recommendedStufe, inv, recipient, sender, layoutsMap, { isExternal: initialIsExternal });
   const initialSubject = initResolved.subject;
   const initialBody = initResolved.body;
 
@@ -4194,6 +4234,22 @@ window.rnOpenMahnungModal = async function(invoiceId, name) {
 
           <form id="rn-mahnung-form" onsubmit="event.preventDefault(); rnExecuteSendMahnung(event, '${inv.id}');">
             
+            <!-- Zielgruppe / Anrede-Umschalter -->
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-2.5 bg-light rounded-3 border mb-3">
+              <div class="small">
+                <span class="fw-bold text-muted"><i class="fas fa-user-tag me-1 text-primary"></i>Vorlagengruppe:</span>
+                <span class="text-muted ms-1" style="font-size: 11px;">Automatisch erkannt – bei Bedarf manuell umschaltbar</span>
+              </div>
+              <div class="btn-group btn-group-sm" role="group" aria-label="Zielgruppe wählen">
+                <button type="button" id="rn-mahn-aud-member" class="btn ${!initialIsExternal ? 'btn-primary fw-bold' : 'btn-outline-secondary'}" onclick="rnSetMahnungAudience(false)">
+                  <i class="fas fa-users me-1"></i>Mitglied · Du
+                </button>
+                <button type="button" id="rn-mahn-aud-ext" class="btn ${initialIsExternal ? 'btn-primary fw-bold' : 'btn-outline-secondary'}" onclick="rnSetMahnungAudience(true)">
+                  <i class="fas fa-building me-1"></i>Extern / Firma · Sie
+                </button>
+              </div>
+            </div>
+
             <!-- Mahnstufen-Auswahl -->
             <div class="mb-4">
               <div class="d-flex justify-content-between align-items-center mb-2">
@@ -4392,6 +4448,22 @@ window.rnOpenMahnungModal = async function(invoiceId, name) {
   }
 };
 
+// Hilfsfunktion: Zielgruppe (Mitglied · Du vs. Extern · Sie) im Mahn-Modal umschalten
+window.rnSetMahnungAudience = function(isExt) {
+  window._rnMahnIsExternal = Boolean(isExt);
+  const btnMember = document.getElementById('rn-mahn-aud-member');
+  const btnExt = document.getElementById('rn-mahn-aud-ext');
+  if (btnMember) {
+    btnMember.className = `btn ${!window._rnMahnIsExternal ? 'btn-primary fw-bold' : 'btn-outline-secondary'}`;
+  }
+  if (btnExt) {
+    btnExt.className = `btn ${window._rnMahnIsExternal ? 'btn-primary fw-bold' : 'btn-outline-secondary'}`;
+  }
+  if (typeof window.rnSelectMahnstufe === 'function') {
+    window.rnSelectMahnstufe(window._rnMahnSelectedStufe || 1);
+  }
+};
+
 // Hilfsfunktion: Stufenauswahl im Mahn-Modal umschalten
 window.rnSelectMahnstufe = function(st) {
   window._rnMahnSelectedStufe = st;
@@ -4421,8 +4493,9 @@ window.rnSelectMahnstufe = function(st) {
     }
   });
 
-  // 2. Vorlage für gewählte Stufe über zentralen Resolver auflösen
-  const resolved = window.rnResolveMahnungTemplate(st, inv, recipient, window._rnMahnSenderObj || null, layoutsMap);
+  // 2. Vorlage für gewählte Stufe & Zielgruppe über zentralen Resolver auflösen
+  const isExternal = Boolean(window._rnMahnIsExternal);
+  const resolved = window.rnResolveMahnungTemplate(st, inv, recipient, window._rnMahnSenderObj || null, layoutsMap, { isExternal });
   const defSubj = resolved.subject;
   const defBody = resolved.body;
 
@@ -4442,7 +4515,8 @@ window.rnSelectMahnstufe = function(st) {
   // 3. Hinweise & Badges aktualisieren
   const hintEl = document.getElementById('rn-mahnung-body-hint');
   if (hintEl) {
-    hintEl.innerHTML = `<i class="fas fa-info-circle me-1"></i>Vollständiger E-Mail-Text aus der Vorlage ('Mahnung ${st}'). Kann vor dem Senden frei angepasst werden.`;
+    const groupLabel = isExternal ? 'Externe · Sie' : 'Mitglieder · Du';
+    hintEl.innerHTML = `<i class="fas fa-info-circle me-1"></i>Vollständiger E-Mail-Text aus der Vorlage ('Mahnung ${st} · ${groupLabel}'). Kann vor dem Senden frei angepasst werden.`;
   }
 
   const subEl = document.getElementById('rnm-mahn-preview-header-subtitle');
@@ -4626,7 +4700,7 @@ window.rnExecuteSendMahnung = async function(event, invoiceId) {
       : (typeof jbGetSenderForInvoiceType === 'function' ? jbGetSenderForInvoiceType('Mahnung') : null);
   }
 
-  const resolvedBase = window.rnResolveMahnungTemplate(targetStufe, inv, recipient, sender, window._invoiceLayouts);
+  const resolvedBase = window.rnResolveMahnungTemplate(targetStufe, inv, recipient, sender, window._invoiceLayouts, { isExternal: Boolean(window._rnMahnIsExternal) });
   const baseLayout = resolvedBase.layout || {};
 
   const cleanTargetSubject = (targetSubject || resolvedBase.subject || '')
@@ -4839,22 +4913,26 @@ window.rnOnBatchSenderChanged = function() {
   }
 
   if (window._rnBatchActivePreviewStufe) {
-    window.rnToggleBatchTemplatePreview(window._rnBatchActivePreviewStufe, true);
+    window.rnToggleBatchTemplatePreview(window._rnBatchActivePreviewStufe, Boolean(window._rnBatchActivePreviewIsExt), true);
   }
 };
 
-window.rnToggleBatchTemplatePreview = function(stufe, forceOpen = false) {
+window.rnToggleBatchTemplatePreview = function(stufe, isExternal = false, forceOpen = false) {
   const box = document.getElementById('rn-batch-template-preview-box');
   if (!box) return;
 
-  if (!forceOpen && !box.classList.contains('d-none') && window._rnBatchActivePreviewStufe === stufe) {
+  const isExtBool = Boolean(isExternal);
+  if (!forceOpen && !box.classList.contains('d-none') && window._rnBatchActivePreviewStufe === stufe && Boolean(window._rnBatchActivePreviewIsExt) === isExtBool) {
     box.classList.add('d-none');
     window._rnBatchActivePreviewStufe = null;
+    window._rnBatchActivePreviewIsExt = false;
     return;
   }
 
   const candidates = window._rnBatchCandidates || [];
-  const sampleCand = candidates.find(c => c.nextStufe === stufe) || candidates[0];
+  const sampleCand = candidates.find(c => c.nextStufe === stufe && Boolean(c.isExternal) === isExtBool)
+    || candidates.find(c => c.nextStufe === stufe)
+    || candidates[0];
   if (!sampleCand) return;
 
   const inv = sampleCand.invoice;
@@ -4864,13 +4942,15 @@ window.rnToggleBatchTemplatePreview = function(stufe, forceOpen = false) {
   const sender = window._rnBatchPreviewSender
     || (typeof rnGetLoggedInSender === 'function' ? rnGetLoggedInSender('Mahnung ' + stufe) : null);
 
-  const rendered = window.rnResolveMahnungTemplate(stufe, inv, recipient, sender, window._invoiceLayouts);
+  const rendered = window.rnResolveMahnungTemplate(stufe, inv, recipient, sender, window._invoiceLayouts, { isExternal: isExtBool });
   window._rnBatchActivePreviewStufe = stufe;
+  window._rnBatchActivePreviewIsExt = isExtBool;
 
   const subjEl = document.getElementById('rn-batch-prev-subject');
   const titleEl = document.getElementById('rn-batch-prev-title');
   const bodyEl = document.getElementById('rn-batch-prev-body');
-  if (titleEl) titleEl.textContent = `Vorlagen-Vorschau Stufe ${stufe} (Beispiel: ${inv.name} · ${inv.id})`;
+  const groupLabel = isExtBool ? 'Externe · Sie' : 'Mitglieder · Du';
+  if (titleEl) titleEl.textContent = `Vorlagen-Vorschau Stufe ${stufe} (${groupLabel} · Beispiel: ${inv.name} · ${inv.id})`;
   if (subjEl) subjEl.textContent = rendered.subject;
   if (bodyEl) bodyEl.innerHTML = rendered.bodyHtml;
   box.classList.remove('d-none');
@@ -4886,15 +4966,34 @@ window.rnOpenBatchMahnungModal = async function() {
     try { await loadInvoiceContactsData(); } catch (_) {}
   }
 
-  const candidates = window.rnGetDueDunningInvoices();
+  const candidates = window.rnGetDueDunningInvoices().map(c => {
+    const rec = (typeof rnGetRecipientForInvoice === 'function')
+      ? rnGetRecipientForInvoice(c.invoice)
+      : { email: c.email || '' };
+    return {
+      ...c,
+      isExternal: window.rnIsExternalMahnungRecipient(c.invoice, rec)
+    };
+  });
   window._rnBatchCandidates = candidates;
   window._rnBatchActivePreviewStufe = null;
+  window._rnBatchActivePreviewIsExt = false;
 
-  const distinctStufen = [...new Set(candidates.map(c => c.nextStufe))].sort((a, b) => a - b);
+  const previewCombos = [];
+  const seenCombos = new Set();
+  candidates.forEach(c => {
+    const key = `${c.nextStufe}_${c.isExternal ? 'ext' : 'mgl'}`;
+    if (!seenCombos.has(key)) {
+      seenCombos.add(key);
+      previewCombos.push({ stufe: c.nextStufe, isExternal: c.isExternal });
+    }
+  });
+  previewCombos.sort((a, b) => (a.stufe - b.stufe) || (Number(a.isExternal) - Number(b.isExternal)));
+
   const stufenNames = { 1: '1. Mahnung', 2: '2. Mahnung', 3: '3. Mahnung' };
-  const previewButtonsHtml = distinctStufen.map(st => `
-    <button type="button" class="btn btn-xs btn-outline-primary fw-semibold" onclick="rnToggleBatchTemplatePreview(${st})">
-      <i class="fas fa-eye me-1"></i>Vorschau: ${stufenNames[st] || ('Stufe ' + st)}
+  const previewButtonsHtml = previewCombos.map(p => `
+    <button type="button" class="btn btn-xs ${p.isExternal ? 'btn-outline-info text-dark' : 'btn-outline-primary'} fw-semibold" onclick="rnToggleBatchTemplatePreview(${p.stufe}, ${p.isExternal})">
+      <i class="fas ${p.isExternal ? 'fa-building' : 'fa-users'} me-1"></i>Vorschau: ${stufenNames[p.stufe] || ('Stufe ' + p.stufe)} (${p.isExternal ? 'Externe · Sie' : 'Mitglieder · Du'})
     </button>
   `).join('');
 
@@ -4918,6 +5017,9 @@ window.rnOpenBatchMahnungModal = async function() {
     const inv = c.invoice;
     const canSend = !c.nieMahnen && c.email && c.email.includes('@');
     const isChecked = canSend ? 'checked' : '';
+    const audienceBadge = c.isExternal
+      ? '<span class="badge bg-info-subtle text-dark border border-info-subtle ms-1" style="font-size: 10px;"><i class="fas fa-building me-1"></i>Extern · Sie</span>'
+      : '<span class="badge bg-light text-muted border ms-1" style="font-size: 10px;"><i class="fas fa-users me-1"></i>Mitglied · Du</span>';
 
     return `
       <tr class="${c.nieMahnen ? 'table-danger' : (!c.email ? 'table-warning' : '')}">
@@ -4925,7 +5027,7 @@ window.rnOpenBatchMahnungModal = async function() {
           <input type="checkbox" class="form-check-input rn-batch-check" id="rn-batch-item-${idx}" data-invoice-id="${inv.id}" data-next-stufe="${c.nextStufe}" data-email="${escapeHtml(c.email)}" ${isChecked} ${!canSend ? 'disabled' : ''} onchange="rnUpdateBatchSelectedCount()">
         </td>
         <td>
-          <div class="fw-bold text-dark">${escapeHtml(inv.name)}</div>
+          <div class="fw-bold text-dark">${escapeHtml(inv.name)} ${audienceBadge}</div>
           <div class="text-muted font-monospace small">${inv.id} · ${inv.type}</div>
         </td>
         <td class="text-end fw-bold font-monospace text-primary">${fmtChf(inv.total_amount)}</td>
@@ -5001,7 +5103,7 @@ window.rnOpenBatchMahnungModal = async function() {
           <div id="rn-batch-template-preview-box" class="d-none border rounded-3 p-3 bg-white shadow-sm mb-3">
             <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
               <strong class="small text-primary" id="rn-batch-prev-title">Vorlagen-Vorschau</strong>
-              <button type="button" class="btn btn-xs btn-light border" onclick="document.getElementById('rn-batch-template-preview-box').classList.add('d-none'); window._rnBatchActivePreviewStufe = null;">
+              <button type="button" class="btn btn-xs btn-light border" onclick="document.getElementById('rn-batch-template-preview-box').classList.add('d-none'); window._rnBatchActivePreviewStufe = null; window._rnBatchActivePreviewIsExt = false;">
                 <i class="fas fa-times"></i> Schliessen
               </button>
             </div>
@@ -5166,7 +5268,8 @@ window.rnExecuteBatchMahnung = async function() {
       if (!inv) continue;
 
       const sender = batchSender;
-      const rendered = window.rnResolveMahnungTemplate(itm.mahnstufe, inv, itm.recipient, sender, window._invoiceLayouts);
+      const isExternal = window.rnIsExternalMahnungRecipient(inv, itm.recipient);
+      const rendered = window.rnResolveMahnungTemplate(itm.mahnstufe, inv, itm.recipient, sender, window._invoiceLayouts, { isExternal });
 
       const emailHtml = (typeof window.renderClubEmailHtml === 'function')
         ? window.renderClubEmailHtml({

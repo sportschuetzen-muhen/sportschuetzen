@@ -317,6 +317,9 @@ window.loadInvoiceLayoutsData = async function() {
       'mahnung_1': ['Mahnung 1', '1. Mahnung'],
       'mahnung_2': ['Mahnung 2', '2. Mahnung'],
       'mahnung_3': ['Mahnung 3', '3. Mahnung'],
+      'mahnung_ext_1': ['Mahnung Extern 1', '1. Mahnung (Extern)'],
+      'mahnung_ext_2': ['Mahnung Extern 2', '2. Mahnung (Extern)'],
+      'mahnung_ext_3': ['Mahnung Extern 3', '3. Mahnung (Extern)'],
       'freier_brief': ['Freier Brief'],
       'brief_standard': ['Freier Brief']
     };
