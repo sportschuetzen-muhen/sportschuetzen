@@ -120,21 +120,30 @@
         }
 
         try {
+            const nowStr = new Date().toLocaleString('de-CH');
+            const timeStr = new Date().toLocaleTimeString('de-CH');
+            const innerHtml = `
+                <p>Hallo,</p>
+                <p>dies ist eine automatische Test-Nachricht aus dem Vereinsportal der Sportschützen Muhen, um die Zustellbarkeit und die aktive Mail-Engine-Konfiguration zu prüfen.</p>
+                <ul>
+                    <li><strong>System:</strong> Supabase Edge Function (<code>send-email</code>)</li>
+                    <li><strong>Zeitstempel:</strong> ${nowStr}</li>
+                    <li><strong>Empfänger:</strong> ${safeEmail}</li>
+                </ul>
+                <p style="margin-bottom:0;">Falls du diese Nachricht direkt im Posteingang erhältst, ist der Versandweg korrekt eingerichtet.</p>
+            `;
+            const htmlPayload = typeof window.renderClubEmailHtml === 'function'
+                ? window.renderClubEmailHtml({
+                    title: 'Verbindungstest Mail-Engine',
+                    subtitle: 'System-Diagnose',
+                    contentHtml: innerHtml
+                })
+                : `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Verbindungstest Mail-Engine</title></head><body style="font-family:Arial,Helvetica,sans-serif;color:#1e293b;padding:20px;">${innerHtml}</body></html>`;
+
             const res = await window.sendMailViaEngine({
                 to: cleanEmail,
-                subject: `Test-Mail Supabase Mail-Engine [${new Date().toLocaleTimeString('de-CH')}]`,
-                html: `
-                    <div style="font-family: Arial, sans-serif; padding: 20px; border: 1px solid #ddd; border-radius: 8px; max-width: 500px;">
-                        <h3 style="color: #198754; margin-top: 0;">🎉 Supabase Mail-Engine Test</h3>
-                        <p>Dies ist eine automatische Test-Nachricht aus dem Vereinsportal der Sportschützen Muhen.</p>
-                        <ul>
-                            <li><strong>System:</strong> Supabase Edge Function (send-email)</li>
-                            <li><strong>Zeitstempel:</strong> ${new Date().toLocaleString('de-CH')}</li>
-                            <li><strong>Empfänger:</strong> ${safeEmail}</li>
-                        </ul>
-                        <p style="font-size: 12px; color: #666; margin-bottom: 0;">Versand über die zentrale Supabase Mail-Engine.</p>
-                    </div>
-                `,
+                subject: `Verbindungstest Mail-Engine – Sportschützen Muhen (${timeStr})`,
+                html: htmlPayload,
                 moduleRef: 'system_test',
                 recordId: 'TEST-' + Date.now()
             });

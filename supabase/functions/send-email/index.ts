@@ -86,6 +86,50 @@ function utf8ToBase64Wrapped(str: string): string {
   return wrapBase64(bytesToBase64(new TextEncoder().encode(String(str || ""))));
 }
 
+// Hilfsfunktion: RFC-2045 Quoted-Printable Encoding (max. 76 Zeichen pro Zeile, kein MIME_BASE64_TEXT)
+function encodeQuotedPrintable(str: string): string {
+  const normalized = String(str || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const lines = normalized.split("\n");
+  const encoder = new TextEncoder();
+  const outLines: string[] = [];
+
+  for (const line of lines) {
+    const bytes = encoder.encode(line);
+    let currentLine = "";
+    let lineLen = 0;
+
+    for (let i = 0; i < bytes.length; i++) {
+      const b = bytes[i];
+      const isTrailingWs = (b === 32 || b === 9) && i === bytes.length - 1;
+      const isLeadingDot = b === 46 && lineLen === 0;
+
+      let token: string;
+      if (!isTrailingWs && !isLeadingDot && ((b >= 33 && b <= 126 && b !== 61) || b === 32 || b === 9)) {
+        token = String.fromCharCode(b);
+      } else {
+        token = "=" + b.toString(16).toUpperCase().padStart(2, "0");
+      }
+
+      if (lineLen + token.length > 75) {
+        currentLine += "=";
+        outLines.push(currentLine);
+        currentLine = "";
+        lineLen = 0;
+        if (token === ".") {
+          token = "=2E";
+        }
+      }
+
+      currentLine += token;
+      lineLen += token.length;
+    }
+
+    outLines.push(currentLine);
+  }
+
+  return outLines.join("\r\n");
+}
+
 // Hilfsfunktion: URL-sicheres Base64 für Gmail REST API (`raw`)
 function bytesToBase64Url(bytes: Uint8Array): string {
   return bytesToBase64(bytes)
@@ -245,6 +289,14 @@ class SmtpClient {
     const writer = this.conn.writable.getWriter();
     await writer.write(new TextEncoder().encode(data));
     writer.releaseLock();
+  }
+
+  async expectResponse(expectedCodePrefix: string, label: string = "DATA"): Promise<string> {
+    const response = await this.readResponse();
+    if (!response.startsWith(expectedCodePrefix)) {
+      throw new Error(`SMTP Fehler nach '${label}': ${response}`);
+    }
+    return response;
   }
 
   async close() {
@@ -940,7 +992,8 @@ Deno.serve(async (req) => {
     const boundaryAlt = "----=_Alt_" + crypto.randomUUID().replace(/-/g, "");
     const messageId = `<${crypto.randomUUID()}@${senderEmail.split("@")[1] || "sportschuetzen-muhen.ch"}>`;
     const mailDate = new Date().toUTCString().replace(/GMT$/, "+0000");
-    const cleanReplyTo = stripHeaderChars(payload.replyTo || senderEmail);
+    const rawReplyTo = stripHeaderChars(payload.replyTo || "");
+    const cleanReplyTo = (rawReplyTo && rawReplyTo.toLowerCase() !== senderEmail.toLowerCase()) ? rawReplyTo : "";
     const hasAttachments = preparedAttachments.length > 0;
 
     const buildHeaders = (includeBcc: boolean): string => {
@@ -972,13 +1025,13 @@ Deno.serve(async (req) => {
 
     rfc822Body += `--${boundaryAlt}\r\n`;
     rfc822Body += `Content-Type: text/plain; charset=utf-8\r\n`;
-    rfc822Body += `Content-Transfer-Encoding: base64\r\n\r\n`;
-    rfc822Body += utf8ToBase64Wrapped(bodyText) + "\r\n\r\n";
+    rfc822Body += `Content-Transfer-Encoding: quoted-printable\r\n\r\n`;
+    rfc822Body += encodeQuotedPrintable(bodyText) + "\r\n\r\n";
 
     rfc822Body += `--${boundaryAlt}\r\n`;
     rfc822Body += `Content-Type: text/html; charset=utf-8\r\n`;
-    rfc822Body += `Content-Transfer-Encoding: base64\r\n\r\n`;
-    rfc822Body += utf8ToBase64Wrapped(bodyHtml) + "\r\n\r\n";
+    rfc822Body += `Content-Transfer-Encoding: quoted-printable\r\n\r\n`;
+    rfc822Body += encodeQuotedPrintable(bodyHtml) + "\r\n\r\n";
 
     rfc822Body += `--${boundaryAlt}--\r\n`;
 
@@ -1034,11 +1087,13 @@ Deno.serve(async (req) => {
 
         await client.sendCommand("DATA", "354");
 
-        // RFC 5321 Dot-Stuffing sicherstellen
-        const rawSmtpMsg = (buildHeaders(false) + rfc822Body).replace(/\r\n\./g, "\r\n..");
-        const smtpPayload = rawSmtpMsg + "\r\n.\r\n";
+        // RFC 5321 Dot-Stuffing sicherstellen und exakt mit "\r\n.\r\n" abschliessen
+        const rawSmtpMsg = (buildHeaders(false) + rfc822Body)
+          .replace(/^\./, "..")
+          .replace(/\r\n\./g, "\r\n..");
+        const smtpPayload = rawSmtpMsg.endsWith("\r\n") ? rawSmtpMsg + ".\r\n" : rawSmtpMsg + "\r\n.\r\n";
         await client.sendRawData(smtpPayload);
-        const resData = await client.sendCommand("", "250");
+        const resData = await client.expectResponse("250", "DATA");
         console.log("✅ SMTP Versand erfolgreich:", resData);
         sendSuccess = true;
       } catch (smtpErr) {
