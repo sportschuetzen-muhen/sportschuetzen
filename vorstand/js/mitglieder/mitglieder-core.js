@@ -219,13 +219,15 @@ function mapLicenseFromSupabase(r) {
 
 function mapFunctionFromSupabase(r) {
   return {
+    id: r.id,
     PersonNumber: r.person_number,
     OfficialFunctionCategory: r.official_function_category,
     OfficialFunctionRemark: r.official_function_remark,
     OfficialFunctionEntryDate: r.official_function_entry_date,
     OfficialFunctionExitDate: r.official_function_exit_date,
     UseOnBoardAndFunctionaryReport: r.use_on_board_and_functionary_report ? 1 : 0,
-    rabattkategorie: r.rabattkategorie
+    rabattkategorie: r.rabattkategorie,
+    show_on_website: r.show_on_website !== false
   };
 }
 

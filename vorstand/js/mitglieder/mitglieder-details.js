@@ -131,17 +131,32 @@ function mglOpenDetail(pn) {
       </tr>`;
     }).join('') || '<tr><td colspan="6" class="text-muted text-center">Keine Lizenzen</td></tr>';
 
+    const canEditVerein = typeof hasWriteAccess === 'function' ? hasWriteAccess('members') : (typeof userHasRole === 'function' ? userHasRole('admin') : false);
+
     const fnRows = fn.map(f => {
       const aktiv = typeof mglIsFunctionActive === 'function' ? mglIsFunctionActive(f) : !String(f.OfficialFunctionExitDate || '').trim();
       const rabattKat = f.rabatt_kategorie || f.rabattkategorie;
+      const isBoardFn = aktiv && (String(rabattKat || '').trim() === 'RA001' || /vorstand/i.test(String(f.OfficialFunctionCategory || '')));
+      const showOnWebsite = f.show_on_website !== false;
+      let homepageCell = '<span class="text-muted small" title="Nur aktive Vorstandsfunktionen erscheinen auf der Homepage">–</span>';
+      if (isBoardFn) {
+        if (canEditVerein && f.id) {
+          homepageCell = `<div class="form-check form-switch d-inline-flex justify-content-center m-0">
+            <input class="form-check-input" type="checkbox" role="switch" ${showOnWebsite ? 'checked' : ''} aria-label="Auf Homepage sichtbar" title="${showOnWebsite ? 'Auf Homepage sichtbar' : 'Auf Homepage ausgeblendet'}" onchange="mglToggleFunctionHomepage('${escapeJs(String(f.id))}', '${escapeJs(String(pn))}', this)">
+          </div>`;
+        } else {
+          homepageCell = `<span class="badge ${showOnWebsite ? 'bg-info-subtle text-info-emphasis border border-info-subtle' : 'bg-light text-muted border'}">${showOnWebsite ? 'Sichtbar' : 'Ausgeblendet'}</span>`;
+        }
+      }
       return `<tr>
         <td class="tk-col-fn">${escapeHtml(f.OfficialFunctionCategory || '–')}</td>
         <td class="tk-col-eintritt">${mglFmtDate(f.OfficialFunctionEntryDate)}</td>
         <td class="tk-col-austritt">${mglFmtDate(f.OfficialFunctionExitDate)}</td>
         <td class="tk-col-rabatt">${rabattKat ? `<span class="badge bg-warning text-dark">${escapeHtml(rabattKat)}</span>` : '–'}</td>
         <td class="tk-col-status"><span class="badge ${aktiv ? 'bg-success' : 'bg-secondary'}">${aktiv ? 'aktiv' : 'ehemalig'}</span></td>
+        <td class="tk-col-homepage text-center">${homepageCell}</td>
       </tr>`;
-    }).join('') || '<tr><td colspan="5" class="text-muted text-center">Keine Funktionen</td></tr>';
+    }).join('') || '<tr><td colspan="6" class="text-muted text-center">Keine Funktionen</td></tr>';
 
     const timeline = timelineData.length
       ? timelineData.map(t => `
@@ -160,8 +175,6 @@ function mglOpenDetail(pn) {
         </div>
       `).join('')
       : '<div class="mgl-empty">Keine Timeline-Einträge</div>';
-
-    const canEditVerein = typeof hasWriteAccess === 'function' ? hasWriteAccess('members') : (typeof userHasRole === 'function' ? userHasRole('admin') : false);
 
     body.innerHTML = `
       <div class="p-3 p-md-4 bg-light">
@@ -298,11 +311,13 @@ function mglOpenDetail(pn) {
                     <th data-col-id="austritt" data-col-name="Austritt" class="py-2">Austritt</th>
                     <th data-col-id="rabatt" data-col-name="Rabatt" class="py-2">Rabatt</th>
                     <th data-col-id="status" data-col-name="Status" class="py-2">Status</th>
+                    <th data-col-id="homepage" data-col-name="Homepage" class="py-2 text-center">Homepage</th>
                   </tr>
                 </thead>
                 <tbody>${fnRows}</tbody>
               </table>
             </div>
+            <div class="small text-muted mt-2"><i class="fas fa-globe me-1"></i>Über den Schalter <strong>Homepage</strong> steuerst du, welche aktiven Funktionen auf der öffentlichen Vereinsseite angezeigt werden. Die Einstellung bleibt auch nach SSV-Importen erhalten.</div>
           </div>
 
           <div class="tab-pane fade" id="mglTabTimeline">
@@ -467,3 +482,47 @@ function mglOpenDetail(pn) {
     body.innerHTML = `<div class="alert alert-danger m-3">Fehler: ${escapeHtml(e.message || 'Unbekannter Fehler')}</div>`;
   }
 }
+
+window.mglToggleFunctionHomepage = async function(fnId, pn, checkboxEl) {
+  if (!fnId || !checkboxEl) return;
+  const nextVal = Boolean(checkboxEl.checked);
+  checkboxEl.disabled = true;
+
+  try {
+    const supa = window.getSupabaseClient ? window.getSupabaseClient() : null;
+    if (!supa) {
+      throw new Error('Keine Supabase-Verbindung verfügbar.');
+    }
+
+    const { error } = await supa
+      .from('member_functions')
+      .update({ show_on_website: nextVal, updated_at: new Date().toISOString() })
+      .eq('id', fnId);
+
+    if (error) {
+      throw new Error(error.message || 'Unbekannter Datenbankfehler');
+    }
+
+    const cachedList = _mglFunktionenCache?.[pn];
+    if (Array.isArray(cachedList)) {
+      const targetFn = cachedList.find(f => String(f.id) === String(fnId));
+      if (targetFn) targetFn.show_on_website = nextVal;
+    }
+
+    checkboxEl.title = nextVal ? 'Auf Homepage sichtbar' : 'Auf Homepage ausgeblendet';
+    if (typeof showSuccess === 'function') {
+      showSuccess(nextVal ? 'Funktion wird auf der Homepage angezeigt.' : 'Funktion auf der Homepage ausgeblendet.');
+    }
+  } catch (err) {
+    checkboxEl.checked = !nextVal;
+    if (window.UIConfirmKit?.alert) {
+      await window.UIConfirmKit.alert({
+        title: 'Speichern fehlgeschlagen',
+        message: 'Die Homepage-Sichtbarkeit konnte nicht gespeichert werden: ' + (err.message || err),
+        type: 'danger'
+      });
+    }
+  } finally {
+    checkboxEl.disabled = false;
+  }
+};

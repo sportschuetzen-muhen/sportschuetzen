@@ -1872,9 +1872,11 @@ textarea.form-control {
 }
 
 .board-role {
+    display: block;
     font-size: 0.9rem;
     color: var(--accent-color);
     font-weight: 600;
+    line-height: 1.4;
 }
 
 /* Board Avatars Color coding gradients */

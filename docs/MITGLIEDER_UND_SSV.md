@@ -222,6 +222,10 @@ Dies erleichtert dem Vorstand und den Schützenmeistern die sofortige Einordnung
   - **Excel-Export:** 1-Klick-Export aller Jubilare und Dienstjahre nach Excel via `UIExportKit`.
   - **Core-Berechnung (`mitglieder-core.js`):** Berechnung von `_mitgliedsjahre`, `_ernennungsjahr` und Jubiläums-Flags erfolgt zentral beim Laden in `mapMemberFromSupabase`.
 
+### 7.12 Homepage-Sichtbarkeit einzelner Vorstandsfunktionen (Migration 162)
+* **Spalte `member_functions.show_on_website` (`BOOLEAN NOT NULL DEFAULT true`):** Steuert pro aktiver Vorstandsfunktion (`RA001` bzw. `%vorstand%`), ob der Titel in der öffentlichen View `public.v_board_members_public` (und damit auf `verein.html`) erscheint.
+* **SSV-Import-Schutz & UI-Steuerung:** Im Mitglieder-Detailmodal (Tab *«Funktionen»*) können Benutzer mit `members.manage`-Berechtigung die Sichtbarkeit direkt per «Homepage»-Schalter (`mglToggleFunctionHomepage`) umschalten. Da `apply_ssv_import_batch` die Spalte `show_on_website` bei Updates unberührt lässt, bleibt diese Auswahl auch nach künftigen Verbandsimporten erhalten.
+
 
 
 
