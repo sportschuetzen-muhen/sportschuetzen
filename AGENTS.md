@@ -92,6 +92,12 @@ Für sämtliche bestehende und neu implementierte Module im Vorstands- und Verei
 - **Dauerhafte 5-teilige Dokumentation (`A`–`E`):** In `docs/SICHERHEITSPRUEFUNG_UND_FREIGABE.md` werden dauerhaft geführt: **A.** Sicherheitsprüfungen (`SP-YYYY-NNN`), **B.** Sicherheitsbefunde (`SEC-xxx`), **C.** Änderungsprotokoll, **D.** Regressionstests (`RT-xx`) und **E.** Sicherheitsfreigabe inkl. Abschlussbericht (9 Pflichtpunkte).
 - **Abschlusskriterien:** Eine Prüfung gilt als abgeschlossen und freigabefähig, sobald alle vereinbarten Prüfbereiche untersucht, alle `P0`- und `P1`-Befunde behoben und verifiziert, alle Regressionstests bestanden sowie `P2`/`P3`-Befunde, akzeptierte Restrisiken und nicht geprüfte Bereiche transparent ausgewiesen sind.
 
+## 11. Offene Termin-Erinnerung (ab 10.01.2027 – nach Erledigung entfernen)
+- **Ab dem 10.01.2027:** Den Benutzer beim ersten Arbeitsstart in diesem Projekt proaktiv daran erinnern:
+  1. Bei Infomaniak (`manager.infomaniak.com` → Domains → `sportschuetzen-muhen.ch` → DNS-Zone) den Eintrag `_dmarc.sportschuetzen-muhen.ch` von `v=DMARC1; p=none; rua=mailto:info@sportschuetzen-muhen.ch;` auf `v=DMARC1; p=quarantine; rua=mailto:info@sportschuetzen-muhen.ch;` (oder `p=reject`) umzustellen.
+  2. Kurz zu prüfen, ob der Mailversand über `info@sportschuetzen-muhen.ch` im Vorstandsportal (Mail → Versandprotokoll) aktiv ist und sauber im Posteingang landet.
+  3. Sobald der Benutzer die Erledigung bestätigt, diesen Abschnitt 11 aus `AGENTS.md` wieder entfernen (und die zugehörige Antigravity-Automation deaktivieren/löschen).
+
 
 
 
