@@ -1231,6 +1231,160 @@ async function mailExcel() {
 }
 
 // ============================================================
+// POSTFACH-SCHALTER (Infomaniak <-> Gmail in mail_engine_settings)
+// ============================================================
+let _mailProviderState = {
+  provider: null,
+  sender_email: null,
+  updated_at: null
+};
+
+async function loadMailProviderConfig() {
+  const badge = document.getElementById('mail-provider-badge');
+  const meta = document.getElementById('mail-provider-meta');
+  if (!badge) return;
+
+  try {
+    const sb = (typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null) ||
+               window.supabaseClient ||
+               (typeof supabase !== 'undefined' ? supabase : null);
+    if (!sb) throw new Error('Supabase-Client nicht initialisiert.');
+
+    const { data, error } = await sb.rpc('get_mail_provider_config');
+    if (error) throw new Error(error.message);
+
+    _mailProviderState = {
+      provider: data?.provider === 'gmail' ? 'gmail' : 'infomaniak',
+      sender_email: data?.sender_email || (data?.provider === 'gmail' ? 'sportschuetzen.muhen@gmail.com' : 'info@sportschuetzen-muhen.ch'),
+      updated_at: data?.updated_at || null
+    };
+    _renderMailProviderBar();
+  } catch (e) {
+    console.error('❌ Fehler beim Laden des Mail-Providers:', e);
+    badge.className = 'badge bg-danger';
+    badge.textContent = 'Fehler beim Laden';
+    if (meta) {
+      meta.textContent = `Status konnte nicht geladen werden: ${e.message}`;
+    }
+  }
+}
+
+function _renderMailProviderBar() {
+  const badge = document.getElementById('mail-provider-badge');
+  const meta = document.getElementById('mail-provider-meta');
+  const btnInfo = document.getElementById('btn-mail-provider-infomaniak');
+  const btnGmail = document.getElementById('btn-mail-provider-gmail');
+  if (!badge) return;
+
+  const isGmail = _mailProviderState.provider === 'gmail';
+  const canManage = window.Perms ? (window.Perms.has('mail.manage') || window.Perms.has('*')) : true;
+
+  if (isGmail) {
+    badge.className = 'badge bg-warning text-dark';
+    badge.innerHTML = `<i class="fab fa-google me-1"></i> Aktiv: Gmail · ${escapeHtml(_mailProviderState.sender_email || 'sportschuetzen.muhen@gmail.com')}`;
+  } else {
+    badge.className = 'badge bg-primary';
+    badge.innerHTML = `<i class="fas fa-envelope me-1"></i> Aktiv: Infomaniak · ${escapeHtml(_mailProviderState.sender_email || 'info@sportschuetzen-muhen.ch')}`;
+  }
+
+  if (btnInfo) {
+    btnInfo.className = `btn btn-sm write-protected ${!isGmail ? 'btn-primary' : 'btn-outline-secondary'}`;
+    btnInfo.disabled = !canManage;
+  }
+  if (btnGmail) {
+    btnGmail.className = `btn btn-sm write-protected ${isGmail ? 'btn-warning text-dark fw-semibold' : 'btn-outline-secondary'}`;
+    btnGmail.disabled = !canManage;
+  }
+
+  if (meta) {
+    const updatedTxt = _mailProviderState.updated_at
+      ? `Zuletzt aktualisiert: ${_mailFormatDateTime(_mailProviderState.updated_at)} · `
+      : '';
+    meta.textContent = `${updatedTxt}Gilt für alle ausgehenden Portal-, Vermietungs- & Rechnungs-Mails. Auth-Mails (Login/Passwort) laufen separat über GoTrue.`;
+  }
+}
+
+async function switchMailProvider(targetProvider, btnEl = null) {
+  if (targetProvider !== 'infomaniak' && targetProvider !== 'gmail') return;
+  if (_mailProviderState.provider === targetProvider) return;
+
+  if (window.Perms && !window.Perms.has('mail.manage') && !window.Perms.has('*')) {
+    if (window.UIConfirmKit) {
+      await window.UIConfirmKit.alert({
+        title: 'Keine Berechtigung',
+        message: 'Zum Umschalten des Versand-Postfachs benötigst du die Berechtigung «Mail verwalten».',
+        type: 'warning'
+      });
+    }
+    return;
+  }
+
+  const targetLabel = targetProvider === 'gmail'
+    ? 'Gmail (sportschuetzen.muhen@gmail.com)'
+    : 'Infomaniak (info@sportschuetzen-muhen.ch)';
+
+  if (window.UIConfirmKit && typeof window.UIConfirmKit.confirm === 'function') {
+    const confirmed = await window.UIConfirmKit.confirm({
+      title: 'Versand-Postfach umschalten?',
+      message: `Möchtest du alle ausgehenden Portal-, Rechnungs- und Vermietungs-Mails ab sofort über <strong>${escapeHtml(targetLabel)}</strong> versenden?<br><br><span class="text-muted small">Hinweis: Supabase Auth-Mails (Passwort-Reset / Login-Code) bleiben davon unberührt.</span>`,
+      type: 'warning',
+      confirmText: 'Jetzt umschalten',
+      cancelText: 'Abbrechen'
+    });
+    if (!confirmed) return;
+  }
+
+  const runSwitch = async () => {
+    const sb = (typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null) ||
+               window.supabaseClient ||
+               (typeof supabase !== 'undefined' ? supabase : null);
+    if (!sb) throw new Error('Supabase-Client nicht initialisiert.');
+
+    const { data, error } = await sb.rpc('set_mail_provider_config', { p_provider: targetProvider });
+    if (error) throw new Error(error.message);
+
+    _mailProviderState = {
+      provider: data?.provider === 'gmail' ? 'gmail' : 'infomaniak',
+      sender_email: data?.sender_email || (targetProvider === 'gmail' ? 'sportschuetzen.muhen@gmail.com' : 'info@sportschuetzen-muhen.ch'),
+      updated_at: data?.updated_at || new Date().toISOString()
+    };
+    _renderMailProviderBar();
+
+    if (typeof showSuccess === 'function') {
+      showSuccess(`Versand-Postfach auf ${targetLabel} umgestellt. Du kannst den Versand direkt mit «SMTP-Test senden» prüfen.`);
+    } else if (window.UIConfirmKit) {
+      await window.UIConfirmKit.alert({
+        title: 'Versand-Postfach umgestellt',
+        message: `Ausgehende Mails werden ab sofort über <strong>${escapeHtml(targetLabel)}</strong> versendet. Du kannst das direkt über «SMTP-Test senden» prüfen.`,
+        type: 'info'
+      });
+    }
+  };
+
+  try {
+    if (btnEl && window.UIButtonKit && typeof window.UIButtonKit.withLoading === 'function') {
+      await window.UIButtonKit.withLoading(btnEl, runSwitch);
+    } else {
+      await runSwitch();
+    }
+  } catch (e) {
+    console.error('❌ Fehler beim Umschalten des Mail-Providers:', e);
+    if (typeof showError === 'function') {
+      showError(`Fehler beim Umschalten: ${e.message}`);
+    } else if (window.UIConfirmKit) {
+      await window.UIConfirmKit.alert({
+        title: 'Umschalten fehlgeschlagen',
+        message: `Das Versand-Postfach konnte nicht umgestellt werden: ${escapeHtml(e.message)}`,
+        type: 'danger'
+      });
+    }
+  }
+}
+
+window.loadMailProviderConfig = loadMailProviderConfig;
+window.switchMailProvider = switchMailProvider;
+
+// ============================================================
 // MAIL-LOG (Versandprotokoll aus public.mail_logs / Supabase)
 // ============================================================
 let _mailLogData = [];
@@ -1244,6 +1398,8 @@ let _mailLogLoaded = false;
 async function loadMailLogData(force = false, btnEl = null) {
   const container = document.getElementById('mail-log-container');
   if (!container) return;
+
+  loadMailProviderConfig();
 
   if (_mailLogLoaded && !force) {
     filterMailLog();
@@ -1264,7 +1420,7 @@ async function loadMailLogData(force = false, btnEl = null) {
 
       const { data, error } = await sb
         .from('mail_logs')
-        .select('id,module_ref,record_id,recipient_email,recipient_name,cc_email,subject,body_snippet,status,error_message,sender_name,has_pdf,sent_via,sent_at')
+        .select('id,module_ref,record_id,recipient_email,recipient_name,cc_email,subject,body_snippet,status,error_message,sender_name,sender_email,has_pdf,sent_via,sent_at')
         .order('sent_at', { ascending: false })
         .limit(500);
 
@@ -1426,8 +1582,9 @@ function _showMailLogDetail(itemOrId) {
     ['CC',          escapeHtml(r.cc_email || '–')],
     ['Betreff',     escapeHtml(r.subject || '–')],
     ['Status',      _mailLogStatusBadge(r.status)],
-    ['Absender',    escapeHtml(r.sender_name || '–')],
-    ['Versandweg',  escapeHtml(r.sent_via || '–')],
+    ['Absender',      escapeHtml(r.sender_name || '–')],
+    ['Absender-Mail', escapeHtml(r.sender_email || '–')],
+    ['Versandweg',    escapeHtml(r.sent_via || '–')],
     ['PDF-Anhang',  r.has_pdf ? '✅ Ja' : '–'],
     ['Vorschau',    r.body_snippet ? `<pre class="mb-0 p-2 bg-light rounded border" style="white-space:pre-wrap;font-size:0.8rem;max-height:200px;overflow:auto">${escapeHtml(r.body_snippet)}</pre>` : '–'],
     ...(r.error_message ? [['Fehlermeldung', `<span class="text-danger">${escapeHtml(r.error_message)}</span>`]] : [])

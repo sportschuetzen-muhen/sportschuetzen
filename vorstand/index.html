@@ -1511,6 +1511,35 @@
 
         <!-- Tab 2: Versandprotokoll (mail_logs) -->
         <div class="tab-pane fade" id="mail-tab-log" role="tabpanel">
+            <!-- Postfach-Schalter (Infomaniak <-> Gmail) -->
+            <div class="card border-0 shadow-sm mb-3" id="mail-provider-card" style="border-radius: 12px;">
+                <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <div>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <span class="fw-semibold small text-dark">
+                                <i class="fas fa-server me-1 text-primary"></i> Versand-Postfach (Mail-Engine):
+                            </span>
+                            <span id="mail-provider-badge" class="badge bg-secondary">Lade Status…</span>
+                        </div>
+                        <div id="mail-provider-meta" class="text-muted mt-1" style="font-size: 0.76rem;">
+                            Gilt für alle ausgehenden Portal-, Vermietungs- &amp; Rechnungs-Mails. Auth-Mails (Login/Passwort) laufen separat über GoTrue.
+                        </div>
+                    </div>
+                    <div class="btn-group btn-group-sm" role="group" id="mail-provider-switcher" aria-label="Versand-Postfach wählen">
+                        <button type="button" class="btn btn-outline-secondary write-protected" id="btn-mail-provider-infomaniak"
+                                onclick="switchMailProvider('infomaniak', this)"
+                                title="Ausgehende Mails über Infomaniak (info@sportschuetzen-muhen.ch) senden">
+                            <i class="fas fa-envelope me-1"></i> Infomaniak (info@…)
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary write-protected" id="btn-mail-provider-gmail"
+                                onclick="switchMailProvider('gmail', this)"
+                                title="Ausgehende Mails über Gmail (sportschuetzen.muhen@gmail.com) senden">
+                            <i class="fab fa-google me-1"></i> Gmail (sportschuetzen.muhen@…)
+                        </button>
+                    </div>
+                </div>
+            </div>
+
             <!-- Toolbar -->
             <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
                 <select id="mail-log-filter-module" class="form-select form-select-sm" style="width:auto"

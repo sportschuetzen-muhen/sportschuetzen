@@ -132,7 +132,7 @@
                             <li><strong>Zeitstempel:</strong> ${new Date().toLocaleString('de-CH')}</li>
                             <li><strong>Empfänger:</strong> ${safeEmail}</li>
                         </ul>
-                        <p style="font-size: 12px; color: #666; margin-bottom: 0;">Bereit für Phase 20 (Gmail / Infomaniak Transition).</p>
+                        <p style="font-size: 12px; color: #666; margin-bottom: 0;">Versand über die zentrale Supabase Mail-Engine.</p>
                     </div>
                 `,
                 moduleRef: 'system_test',

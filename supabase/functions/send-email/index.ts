@@ -61,6 +61,133 @@ function encodeHeaderPhrase(str: string): string {
   return encodeSubject(str);
 }
 
+// Hilfsfunktion: Bytes sicher in Base64 konvertieren (ohne Spread-Stackoverflow)
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    for (let j = 0; j < chunk.length; j++) {
+      binary += String.fromCharCode(chunk[j]);
+    }
+  }
+  return btoa(binary);
+}
+
+// Hilfsfunktion: Base64 RFC-5322-konform auf max. 76 Zeichen pro Zeile umbrechen
+function wrapBase64(b64: string): string {
+  const clean = String(b64 || "").replace(/\s+/g, "");
+  if (!clean) return "";
+  return clean.match(/.{1,76}/g)?.join("\r\n") || clean;
+}
+
+// Hilfsfunktion: UTF-8 String in umbrochenes Base64 (76 Zeichen/Zeile) kodieren
+function utf8ToBase64Wrapped(str: string): string {
+  return wrapBase64(bytesToBase64(new TextEncoder().encode(String(str || ""))));
+}
+
+// Hilfsfunktion: URL-sicheres Base64 für Gmail REST API (`raw`)
+function bytesToBase64Url(bytes: Uint8Array): string {
+  return bytesToBase64(bytes)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+// Hilfsfunktion: Dateinamen in Content-Type / Content-Disposition RFC-konform kodieren
+function encodeMimeFilename(name: string): string {
+  const clean = String(name || "Anhang.pdf").replace(/[\r\n\"]/g, "").trim() || "Anhang.pdf";
+  if (/^[\x20-\x7E]+$/.test(clean)) {
+    return clean;
+  }
+  return encodeSubject(clean);
+}
+
+// Hilfsfunktion: Sauberen Plaintext-Fallback aus HTML erzeugen
+function htmlToPlainText(html: string): string {
+  return String(html || "")
+    .replace(/<head[\s\S]*?<\/head>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|tr|li|h[1-6]|table|blockquote)>/gi, "\n")
+    .replace(/<td[^>]*>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&bull;/gi, "•")
+    .replace(/&middot;/gi, "·")
+    .replace(/&ndash;/gi, "–")
+    .replace(/&mdash;/gi, "—")
+    .replace(/&auml;/g, "ä").replace(/&Auml;/g, "Ä")
+    .replace(/&ouml;/g, "ö").replace(/&Ouml;/g, "Ö")
+    .replace(/&uuml;/g, "ü").replace(/&Uuml;/g, "Ü")
+    .replace(/&szlig;/g, "ß")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+// Versand via Gmail REST API (OAuth2 Refresh Token)
+async function sendViaGmailApi(
+  rawRfc822: string,
+  clientId: string,
+  clientSecret: string,
+  refreshToken: string
+): Promise<{ messageId: string | null }> {
+  const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      refresh_token: refreshToken,
+      grant_type: "refresh_token",
+    }).toString(),
+  });
+
+  const tokenText = await tokenRes.text();
+  let tokenJson: Record<string, any> = {};
+  try {
+    tokenJson = JSON.parse(tokenText);
+  } catch (_) {}
+
+  if (!tokenRes.ok || !tokenJson.access_token) {
+    const detail = tokenJson.error_description || tokenJson.error || tokenText || `HTTP ${tokenRes.status}`;
+    throw new Error(`Gmail OAuth Token-Fehler (HTTP ${tokenRes.status}): ${detail}`);
+  }
+
+  const rawEncoded = bytesToBase64Url(new TextEncoder().encode(rawRfc822));
+  const sendRes = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${tokenJson.access_token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ raw: rawEncoded }),
+  });
+
+  const sendText = await sendRes.text();
+  let sendJson: Record<string, any> = {};
+  try {
+    sendJson = JSON.parse(sendText);
+  } catch (_) {}
+
+  if (!sendRes.ok) {
+    const detail = sendJson?.error?.message || sendText || `HTTP ${sendRes.status}`;
+    throw new Error(`Gmail API Fehler (HTTP ${sendRes.status}): ${detail}`);
+  }
+
+  return { messageId: sendJson.id || null };
+}
+
 // SMTP Client mittels Deno TCP / TLS
 class SmtpClient {
   private conn: Deno.TlsConn | Deno.TcpConn | null = null;
@@ -276,12 +403,12 @@ Deno.serve(async (req) => {
     } catch (_) {}
   }
 
-  // SMTP & IMAP Konfiguration aus Supabase Secrets
+  // SMTP, IMAP & Gmail API Konfiguration aus Supabase Secrets
   const smtpHost = Deno.env.get("SMTP_HOST") || "mail.infomaniak.com";
   const smtpPort = parseInt(Deno.env.get("SMTP_PORT") || "465", 10);
   const smtpUser = Deno.env.get("SMTP_USER") || "info@sportschuetzen-muhen.ch";
   const smtpPass = Deno.env.get("SMTP_PASS") || "";
-  const defaultFrom = Deno.env.get("SMTP_FROM") || `Sportschützen Muhen <${smtpUser}>`;
+  const smtpEhloDomain = Deno.env.get("SMTP_EHLO_DOMAIN") || "sportschuetzen-muhen.ch";
   const forceSimulate = Deno.env.get("SIMULATE_EMAIL") === "true";
   const imapHost = Deno.env.get("IMAP_HOST") || (smtpHost.includes("infomaniak") ? "mail.infomaniak.com" : smtpHost);
   const imapPort = parseInt(Deno.env.get("IMAP_PORT") || "993", 10);
@@ -289,6 +416,30 @@ Deno.serve(async (req) => {
   const imapPass = Deno.env.get("IMAP_PASS") || smtpPass;
   const imapSentFolder = Deno.env.get("IMAP_SENT_FOLDER") || "Sent";
   const saveToSentFolder = Deno.env.get("IMAP_SAVE_SENT") !== "false" && !smtpHost.includes("gmail");
+
+  const gmailClientId = Deno.env.get("GMAIL_CLIENT_ID") || "";
+  const gmailClientSecret = Deno.env.get("GMAIL_CLIENT_SECRET") || "";
+  const gmailRefreshToken = Deno.env.get("GMAIL_REFRESH_TOKEN") || "";
+  const gmailSenderEmail = Deno.env.get("GMAIL_SENDER_EMAIL") || "sportschuetzen.muhen@gmail.com";
+
+  // Aktiven Versand-Provider aus public.mail_engine_settings ermitteln (Standard: infomaniak)
+  let activeProvider: "infomaniak" | "gmail" = "infomaniak";
+  try {
+    const { data: cfgRow, error: cfgErr } = await supabase
+      .from("mail_engine_settings")
+      .select("setting_value")
+      .eq("setting_key", "mail_provider")
+      .maybeSingle();
+    if (!cfgErr && cfgRow?.setting_value) {
+      if (String(cfgRow.setting_value).trim().toLowerCase() === "gmail") {
+        activeProvider = "gmail";
+      }
+    } else if (cfgErr) {
+      console.warn("⚠️ Konnte mail_engine_settings nicht lesen, nutze Standard 'infomaniak':", cfgErr.message);
+    }
+  } catch (cfgEx) {
+    console.warn("⚠️ Fehler beim Lesen von mail_engine_settings, nutze Standard 'infomaniak':", cfgEx);
+  }
 
   let payload: SendEmailPayload;
   try {
@@ -368,7 +519,9 @@ Deno.serve(async (req) => {
   }
 
   const stripHeaderChars = (val: string) => String(val || "").replace(/[\r\n<>]/g, "").trim();
-  const senderEmail = stripHeaderChars(smtpUser) || "info@sportschuetzen-muhen.ch";
+  const senderEmail = activeProvider === "gmail"
+    ? (stripHeaderChars(gmailSenderEmail) || "sportschuetzen.muhen@gmail.com")
+    : (stripHeaderChars(smtpUser) || "info@sportschuetzen-muhen.ch");
   const senderName = String(payload.senderName || "Sportschützen Muhen").replace(/[\r\n]/g, " ").trim();
   const fromHeader = `${encodeHeaderPhrase(senderName)} <${senderEmail}>`;
 
@@ -571,7 +724,7 @@ Deno.serve(async (req) => {
   }
 
   const subject = String(payload.subject || "Mitteilung Sportschützen Muhen").replace(/[\r\n]/g, " ").trim();
-  const bodyText = payload.text || (payload.html ? payload.html.replace(/<[^>]*>/g, " ") : "");
+  const bodyText = payload.text || (payload.html ? htmlToPlainText(payload.html) : "");
   const bodyHtml = payload.html || `<div style="font-family: sans-serif; font-size: 14px;">${bodyText.replace(/\n/g, "<br>")}</div>`;
   const snippet = bodyText.substring(0, 450);
 
@@ -757,7 +910,10 @@ Deno.serve(async (req) => {
     }
   }
 
-  const isSimulation = payload.simulate || forceSimulate || !smtpPass;
+  const missingCreds = activeProvider === "gmail"
+    ? (!gmailClientId || !gmailClientSecret || !gmailRefreshToken)
+    : !smtpPass;
+  const isSimulation = Boolean(payload.simulate || forceSimulate || missingCreds);
   const moduleRef = payload.moduleRef || payload.module || "allgemein";
   const recordId = payload.recordId || payload.referenceId || null;
   const primaryRecipient = recipients[0];
@@ -768,18 +924,24 @@ Deno.serve(async (req) => {
   let errorMessage: string | null = null;
   let sentFolderSaved = false;
   let sentFolderError: string | null = null;
-  let sentVia = isSimulation ? "Test_Simuliert" : (smtpHost.includes("gmail") ? "Supabase_Gmail_SMTP" : "Supabase_Infomaniak_SMTP");
+  let gmailMessageId: string | null = null;
+  const sentVia = isSimulation
+    ? "Test_Simuliert"
+    : (activeProvider === "gmail"
+      ? "Supabase_Gmail_API"
+      : (smtpHost.includes("gmail") ? "Supabase_Gmail_SMTP" : "Supabase_Infomaniak_SMTP"));
 
   if (isSimulation) {
-    console.log(`🧪 [SIMULATION] Mail an ${recipients.join(", ")} | Betreff: ${subject}`);
+    console.log(`🧪 [SIMULATION | ${activeProvider}] Mail an ${recipients.join(", ")} | Betreff: ${subject}`);
     sendSuccess = true;
   } else {
-    // MIME Multipart Konstruktion (einmalig für SMTP & Sent-Ablage via IMAP)
-    const boundaryMixed = "===MIXED_" + Math.random().toString(36).substring(2) + "===";
-    const boundaryAlt = "===ALT_" + Math.random().toString(36).substring(2) + "===";
+    // MIME Multipart Konstruktion (RFC-5322-konform für SMTP, Gmail API & IMAP Sent-Ablage)
+    const boundaryMixed = "----=_Mixed_" + crypto.randomUUID().replace(/-/g, "");
+    const boundaryAlt = "----=_Alt_" + crypto.randomUUID().replace(/-/g, "");
     const messageId = `<${crypto.randomUUID()}@${senderEmail.split("@")[1] || "sportschuetzen-muhen.ch"}>`;
-    const mailDate = new Date().toUTCString();
+    const mailDate = new Date().toUTCString().replace(/GMT$/, "+0000");
     const cleanReplyTo = stripHeaderChars(payload.replyTo || senderEmail);
+    const hasAttachments = preparedAttachments.length > 0;
 
     const buildHeaders = (includeBcc: boolean): string => {
       let h = "";
@@ -794,87 +956,115 @@ Deno.serve(async (req) => {
       h += `Date: ${mailDate}\r\n`;
       h += `Message-ID: ${messageId}\r\n`;
       h += `MIME-Version: 1.0\r\n`;
-      h += `Content-Type: multipart/mixed; boundary="${boundaryMixed}"\r\n\r\n`;
+      if (hasAttachments) {
+        h += `Content-Type: multipart/mixed; boundary="${boundaryMixed}"\r\n\r\n`;
+      } else {
+        h += `Content-Type: multipart/alternative; boundary="${boundaryAlt}"\r\n\r\n`;
+      }
       return h;
     };
 
     let rfc822Body = "";
-    rfc822Body += `--${boundaryMixed}\r\n`;
-    rfc822Body += `Content-Type: multipart/alternative; boundary="${boundaryAlt}"\r\n\r\n`;
+    if (hasAttachments) {
+      rfc822Body += `--${boundaryMixed}\r\n`;
+      rfc822Body += `Content-Type: multipart/alternative; boundary="${boundaryAlt}"\r\n\r\n`;
+    }
 
     rfc822Body += `--${boundaryAlt}\r\n`;
     rfc822Body += `Content-Type: text/plain; charset=utf-8\r\n`;
     rfc822Body += `Content-Transfer-Encoding: base64\r\n\r\n`;
-    rfc822Body += btoa(unescape(encodeURIComponent(bodyText))) + "\r\n\r\n";
+    rfc822Body += utf8ToBase64Wrapped(bodyText) + "\r\n\r\n";
 
     rfc822Body += `--${boundaryAlt}\r\n`;
     rfc822Body += `Content-Type: text/html; charset=utf-8\r\n`;
     rfc822Body += `Content-Transfer-Encoding: base64\r\n\r\n`;
-    rfc822Body += btoa(unescape(encodeURIComponent(bodyHtml))) + "\r\n\r\n";
+    rfc822Body += utf8ToBase64Wrapped(bodyHtml) + "\r\n\r\n";
 
-    rfc822Body += `--${boundaryAlt}--\r\n\r\n`;
+    rfc822Body += `--${boundaryAlt}--\r\n`;
 
-    // Anhänge
-    for (const att of preparedAttachments) {
-      rfc822Body += `--${boundaryMixed}\r\n`;
-      rfc822Body += `Content-Type: ${att.contentType}; name="${att.filename}"\r\n`;
-      rfc822Body += `Content-Transfer-Encoding: base64\r\n`;
-      rfc822Body += `Content-Disposition: attachment; filename="${att.filename}"\r\n\r\n`;
-      // Zeilenumbrüche alle 76 Zeichen für Base64
-      const formattedBase64 = att.base64.match(/.{1,76}/g)?.join("\r\n") || att.base64;
-      rfc822Body += formattedBase64 + "\r\n\r\n";
+    if (hasAttachments) {
+      rfc822Body += "\r\n";
+      for (const att of preparedAttachments) {
+        const safeFilename = encodeMimeFilename(att.filename);
+        rfc822Body += `--${boundaryMixed}\r\n`;
+        rfc822Body += `Content-Type: ${att.contentType}; name="${safeFilename}"\r\n`;
+        rfc822Body += `Content-Transfer-Encoding: base64\r\n`;
+        rfc822Body += `Content-Disposition: attachment; filename="${safeFilename}"\r\n\r\n`;
+        rfc822Body += wrapBase64(att.base64) + "\r\n\r\n";
+      }
+      rfc822Body += `--${boundaryMixed}--\r\n`;
     }
 
-    rfc822Body += `--${boundaryMixed}--\r\n`;
+    if (activeProvider === "gmail") {
+      try {
+        console.log(`📡 Sende via Gmail API (${senderEmail})...`);
+        const gmailRes = await sendViaGmailApi(
+          buildHeaders(true) + rfc822Body,
+          gmailClientId,
+          gmailClientSecret,
+          gmailRefreshToken
+        );
+        gmailMessageId = gmailRes.messageId;
+        sentFolderSaved = true;
+        sendSuccess = true;
+        console.log("✅ Gmail API Versand erfolgreich:", gmailMessageId || "(ok)");
+      } catch (gmailErr) {
+        console.error("❌ Gmail API Versandfehler:", gmailErr);
+        sendSuccess = false;
+        errorMessage = gmailErr.message || String(gmailErr);
+      }
+    } else {
+      const client = new SmtpClient();
+      try {
+        console.log(`📡 Verbinde mit SMTP Server ${smtpHost}:${smtpPort} (EHLO ${smtpEhloDomain})...`);
+        await client.connect(smtpHost, smtpPort, smtpPort === 465);
 
-    const client = new SmtpClient();
-    try {
-      console.log(`📡 Verbinde mit SMTP Server ${smtpHost}:${smtpPort}...`);
-      await client.connect(smtpHost, smtpPort, smtpPort === 465);
+        await client.sendCommand(`EHLO ${smtpEhloDomain}`, "250");
+        await client.sendCommand("AUTH LOGIN", "334");
+        await client.sendCommand(btoa(smtpUser), "334");
+        await client.sendCommand(btoa(smtpPass), "235");
 
-      await client.sendCommand("EHLO muhen.local", "250");
-      await client.sendCommand("AUTH LOGIN", "334");
-      await client.sendCommand(btoa(smtpUser), "334");
-      await client.sendCommand(btoa(smtpPass), "235");
+        // Absender
+        await client.sendCommand(`MAIL FROM:<${senderEmail}>`, "250");
 
-      // Absender
-      await client.sendCommand(`MAIL FROM:<${senderEmail}>`, "250");
+        // Alle Empfänger
+        for (const rcpt of allTargetAddresses) {
+          await client.sendCommand(`RCPT TO:<${rcpt}>`, "250");
+        }
 
-      // Alle Empfänger
-      for (const rcpt of allTargetAddresses) {
-        await client.sendCommand(`RCPT TO:<${rcpt}>`, "250");
+        await client.sendCommand("DATA", "354");
+
+        // RFC 5321 Dot-Stuffing sicherstellen
+        const rawSmtpMsg = (buildHeaders(false) + rfc822Body).replace(/\r\n\./g, "\r\n..");
+        const smtpPayload = rawSmtpMsg + "\r\n.\r\n";
+        await client.sendRawData(smtpPayload);
+        const resData = await client.sendCommand("", "250");
+        console.log("✅ SMTP Versand erfolgreich:", resData);
+        sendSuccess = true;
+      } catch (smtpErr) {
+        console.error("❌ SMTP Versandfehler:", smtpErr);
+        sendSuccess = false;
+        errorMessage = smtpErr.message || String(smtpErr);
+      } finally {
+        await client.close();
       }
 
-      await client.sendCommand("DATA", "354");
-
-      const smtpPayload = buildHeaders(false) + rfc822Body + "\r\n.\r\n";
-      await client.sendRawData(smtpPayload);
-      const resData = await client.sendCommand("", "250");
-      console.log("✅ SMTP Versand erfolgreich:", resData);
-      sendSuccess = true;
-    } catch (smtpErr) {
-      console.error("❌ SMTP Versandfehler:", smtpErr);
-      sendSuccess = false;
-      errorMessage = smtpErr.message || String(smtpErr);
-    } finally {
-      await client.close();
-    }
-
-    // Nach erfolgreichem SMTP-Versand eine Kopie im IMAP Sent-Ordner ablegen (Infomaniak legt SMTP-Mails nicht automatisch in Sent ab)
-    if (sendSuccess && saveToSentFolder && imapHost && imapUser && imapPass) {
-      const imapClient = new ImapClient();
-      try {
-        await imapClient.connect(imapHost, imapPort);
-        await imapClient.login(imapUser, imapPass);
-        const sentCopyBytes = new TextEncoder().encode(buildHeaders(true) + rfc822Body);
-        await imapClient.appendSeen(imapSentFolder, sentCopyBytes);
-        sentFolderSaved = true;
-        console.log(`📥 Kopie im IMAP-Ordner '${imapSentFolder}' (${imapUser}) abgelegt.`);
-      } catch (imapErr) {
-        sentFolderError = imapErr?.message || String(imapErr);
-        console.warn(`⚠️ IMAP-Sent-Ablage in '${imapSentFolder}' fehlgeschlagen:`, sentFolderError);
-      } finally {
-        await imapClient.close();
+      // Nach erfolgreichem SMTP-Versand eine Kopie im IMAP Sent-Ordner ablegen (Infomaniak legt SMTP-Mails nicht automatisch in Sent ab)
+      if (sendSuccess && saveToSentFolder && imapHost && imapUser && imapPass) {
+        const imapClient = new ImapClient();
+        try {
+          await imapClient.connect(imapHost, imapPort);
+          await imapClient.login(imapUser, imapPass);
+          const sentCopyBytes = new TextEncoder().encode(buildHeaders(true) + rfc822Body);
+          await imapClient.appendSeen(imapSentFolder, sentCopyBytes);
+          sentFolderSaved = true;
+          console.log(`📥 Kopie im IMAP-Ordner '${imapSentFolder}' (${imapUser}) abgelegt.`);
+        } catch (imapErr) {
+          sentFolderError = imapErr?.message || String(imapErr);
+          console.warn(`⚠️ IMAP-Sent-Ablage in '${imapSentFolder}' fehlgeschlagen:`, sentFolderError);
+        } finally {
+          await imapClient.close();
+        }
       }
     }
   }
@@ -908,9 +1098,13 @@ Deno.serve(async (req) => {
         all_recipients: recipients,
         cc: ccList,
         attachments_count: preparedAttachments.length,
-        smtp_host: smtpHost,
+        mail_provider: activeProvider,
+        smtp_host: activeProvider === "gmail" ? "gmail.googleapis.com" : smtpHost,
+        gmail_message_id: gmailMessageId,
         sent_folder_saved: sentFolderSaved,
-        sent_folder: saveToSentFolder ? imapSentFolder : null,
+        sent_folder: activeProvider === "gmail"
+          ? "SENT"
+          : (saveToSentFolder ? imapSentFolder : null),
         sent_folder_error: sentFolderError,
       },
     }).select("id").single();
@@ -926,16 +1120,19 @@ Deno.serve(async (req) => {
 
   // 5. Response an Aufrufer
   if (sendSuccess) {
+    const providerLabel = activeProvider === "gmail" ? "Gmail" : "Infomaniak";
     return new Response(
       JSON.stringify({
         success: true,
         logId: logId,
         simulated: isSimulation,
+        provider: activeProvider,
+        senderEmail: senderEmail,
         recipientCount: recipients.length,
         sentFolderSaved: sentFolderSaved,
         message: isSimulation
-          ? "E-Mail simuliert (kein SMTP-Versand, da SIMULATE_EMAIL aktiv oder SMTP_PASS nicht hinterlegt)"
-          : `E-Mail erfolgreich via ${smtpHost} an ${recipients.length} Empfänger versendet.`,
+          ? `E-Mail simuliert (${providerLabel} / ${senderEmail}, da SIMULATE_EMAIL aktiv oder Zugangsdaten fehlen)`
+          : `E-Mail erfolgreich via ${providerLabel} (${senderEmail}) an ${recipients.length} Empfänger versendet.`,
       }),
       {
         status: 200,
@@ -946,7 +1143,9 @@ Deno.serve(async (req) => {
     return new Response(
       JSON.stringify({
         success: false,
-        error: errorMessage || "Unbekannter SMTP-Fehler",
+        provider: activeProvider,
+        senderEmail: senderEmail,
+        error: errorMessage || "Unbekannter Versandfehler",
         logId: logId,
       }),
       {
