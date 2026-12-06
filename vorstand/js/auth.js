@@ -731,7 +731,7 @@ async function submitForgotPassword(e) {
 
         if (alertDiv) {
             alertDiv.className = 'alert alert-success py-2.5 px-3 small mb-3';
-            alertDiv.innerHTML = `<i class="fas fa-check-circle me-1"></i> Falls <strong>${escapeHtml(inputVal)}</strong> als Vorstandskonto hinterlegt ist, wurde ein Reset-Link gesendet.<br><span class="mt-1 d-block">Bitte prüfe deinen Posteingang sowie den <strong>Spam-/Junk-Ordner</strong>.</span>`;
+            alertDiv.innerHTML = `<i class="fas fa-check-circle me-1"></i> Falls <strong>${escapeHtml(inputVal)}</strong> als Vorstandskonto hinterlegt ist, wurde ein Reset-Link gesendet (Absender: <strong>info@sportschuetzen-muhen.ch</strong>).<br><span class="mt-1 d-block">Bitte prüfe deinen Posteingang sowie den <strong>Spam-/Junk-Ordner</strong>. Falls nichts ankommt, versuche es nach einer Minute nochmals oder melde dich beim Administrator.</span>`;
             alertDiv.classList.remove('d-none');
         }
         if (btn) btn.classList.add('d-none');

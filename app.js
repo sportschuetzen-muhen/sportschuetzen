@@ -1417,6 +1417,7 @@ window.togglePasswordVisibility = function(inputId, iconId, btnId) {
 };
 
 window.showMainLogin = function() {
+    clearSsoResendCooldown();
     const mainStep = document.getElementById('login-step-main');
     const ssoStep = document.getElementById('sso-step-input');
     const verifyStep = document.getElementById('sso-step-verify');
@@ -1879,6 +1880,57 @@ window.doMemberLogin = async function() {
 };
 
 // --- SCHRITT 2: Bestätigungscode per Mail anfordern (nur zum Passwort festlegen / zurücksetzen) ---
+let _ssoResendTimer = null;
+let _ssoResendRemaining = 0;
+
+function clearSsoResendCooldown() {
+    if (_ssoResendTimer) {
+        clearInterval(_ssoResendTimer);
+        _ssoResendTimer = null;
+    }
+    _ssoResendRemaining = 0;
+    const resendBtn = document.getElementById('sso-resend-btn');
+    if (resendBtn) {
+        resendBtn.disabled = false;
+        resendBtn.textContent = "🔄 Code nochmals senden";
+    }
+    const statusDiv = document.getElementById('sso-resend-status');
+    if (statusDiv) {
+        statusDiv.style.display = 'none';
+        statusDiv.textContent = '';
+    }
+}
+
+function startSsoResendCooldown(seconds = 60) {
+    if (_ssoResendTimer) {
+        clearInterval(_ssoResendTimer);
+        _ssoResendTimer = null;
+    }
+    _ssoResendRemaining = Math.max(0, Number(seconds) || 60);
+    const resendBtn = document.getElementById('sso-resend-btn');
+    const syncBtn = () => {
+        if (!resendBtn) return;
+        if (_ssoResendRemaining > 0) {
+            resendBtn.disabled = true;
+            resendBtn.textContent = `🔄 Code nochmals senden (${_ssoResendRemaining}s)`;
+        } else {
+            resendBtn.disabled = false;
+            resendBtn.textContent = "🔄 Code nochmals senden";
+        }
+    };
+    syncBtn();
+    if (_ssoResendRemaining > 0) {
+        _ssoResendTimer = setInterval(() => {
+            _ssoResendRemaining -= 1;
+            syncBtn();
+            if (_ssoResendRemaining <= 0) {
+                clearInterval(_ssoResendTimer);
+                _ssoResendTimer = null;
+            }
+        }, 1000);
+    }
+}
+
 window.sendSsoOtpCode = async function() {
     const mailInput = document.getElementById('sso-mail-identifier');
     const errDiv = document.getElementById('sso-mail-error');
@@ -1927,6 +1979,12 @@ window.sendSsoOtpCode = async function() {
         document.getElementById('sso-step-input').style.display = 'none';
         document.getElementById('sso-step-verify').style.display = 'block';
         document.getElementById('sso-sent-email').textContent = maskEmail(email);
+        const resendStatus = document.getElementById('sso-resend-status');
+        if (resendStatus) {
+            resendStatus.style.display = 'none';
+            resendStatus.textContent = '';
+        }
+        startSsoResendCooldown(60);
         const otpInput = document.getElementById('sso-otp-code');
         if (otpInput) {
             otpInput.value = '';
@@ -1943,6 +2001,71 @@ window.sendSsoOtpCode = async function() {
         if (sendBtn) {
             sendBtn.disabled = false;
             sendBtn.textContent = "✉️ Bestätigungscode senden";
+        }
+    }
+};
+
+window.resendSsoOtpCode = async function() {
+    const email = String(window._ssoPendingEmail || '').trim().toLowerCase();
+    const errDiv = document.getElementById('sso-verify-error');
+    const statusDiv = document.getElementById('sso-resend-status');
+    const resendBtn = document.getElementById('sso-resend-btn');
+
+    if (_ssoResendRemaining > 0) return;
+    if (!isValidAppEmail(email)) {
+        if (errDiv) {
+            errDiv.textContent = "Bitte gib deine E-Mail-Adresse zuerst erneut ein.";
+            errDiv.style.display = 'block';
+        }
+        return;
+    }
+
+    if (errDiv) errDiv.style.display = 'none';
+    if (statusDiv) statusDiv.style.display = 'none';
+    if (resendBtn) {
+        resendBtn.disabled = true;
+        resendBtn.textContent = "Sende neuen Code...";
+    }
+
+    let sentOk = false;
+    try {
+        const supa = getAppSupabase();
+        if (!supa || !supa.auth) throw new Error("Supabase-Verbindung steht momentan nicht zur Verfügung.");
+
+        const returnUrlObj = new URL(window.location.href.split('#')[0]);
+        returnUrlObj.searchParams.set('action', 'set_password');
+        const { error: otpErr } = await supa.auth.signInWithOtp({
+            email: email,
+            options: {
+                emailRedirectTo: returnUrlObj.toString(),
+                shouldCreateUser: true
+            }
+        });
+
+        if (otpErr) {
+            const msg = String(otpErr.message || '').toLowerCase();
+            if (msg.includes('over_email_send_rate_limit') || msg.includes('rate limit')) {
+                throw new Error(formatAppAuthError(otpErr));
+            }
+            console.info("OTP-Erneut-Anfrage generisch behandelt.");
+        }
+
+        sentOk = true;
+        if (statusDiv) {
+            statusDiv.textContent = "Neuer Code wurde angefordert (Absender: info@sportschuetzen-muhen.ch – bitte auch Spam-Ordner prüfen).";
+            statusDiv.style.display = 'block';
+        }
+        startSsoResendCooldown(60);
+    } catch (err) {
+        console.error("OTP Resend-Fehler:", err);
+        if (errDiv) {
+            errDiv.textContent = err.message || "Fehler beim erneuten Versenden des Bestätigungscodes.";
+            errDiv.style.display = 'block';
+        }
+    } finally {
+        if (!sentOk && resendBtn && _ssoResendRemaining <= 0) {
+            resendBtn.disabled = false;
+            resendBtn.textContent = "🔄 Code nochmals senden";
         }
     }
 };
@@ -2906,6 +3029,9 @@ function wireStaticEventHandlers() {
 
     const ssoBack = document.getElementById('sso-back-btn');
     if (ssoBack) ssoBack.addEventListener('click', () => window.showMainLogin());
+
+    const ssoResend = document.getElementById('sso-resend-btn');
+    if (ssoResend) ssoResend.addEventListener('click', () => window.resendSsoOtpCode());
 
     const closeHelp = document.getElementById('close-login-help');
     if (closeHelp) closeHelp.addEventListener('click', () => window.closeLoginHelp());

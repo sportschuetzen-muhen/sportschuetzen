@@ -534,6 +534,11 @@ input[type=number] {
     font-size: 0.8rem;
     color: #15803d;
 }
+.login-verify-banner a {
+    color: #14532d;
+    font-weight: 700;
+    text-decoration: underline;
+}
 .login-otp-input {
     font-size: 1.5rem !important;
     letter-spacing: 6px !important;
@@ -556,6 +561,22 @@ input[type=number] {
 .btn-back-link:hover {
     color: #0f3a5d;
     text-decoration: underline;
+}
+.sso-resend-btn {
+    min-height: 36px;
+    padding: 6px 12px;
+    font-weight: 600;
+    color: #0f3a5d;
+    border-radius: 8px;
+}
+.sso-resend-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    text-decoration: none;
+}
+.sso-resend-btn:focus-visible {
+    outline: 2px solid #0f3a5d;
+    outline-offset: 2px;
 }
 
 .btn-help-link {

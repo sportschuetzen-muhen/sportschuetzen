@@ -871,9 +871,24 @@ function initContactForm() {
 
             status.style.display = "block";
             status.style.backgroundColor = "rgba(16, 185, 129, 0.1)";
-            status.style.color = "#10b981";
-            status.style.border = "1px solid rgba(16, 185, 129, 0.2)";
-            status.innerText = "Vielen Dank! Deine Nachricht wurde erfolgreich an uns übermittelt. Wir setzen uns bald mit dir in Verbindung.";
+            status.style.color = "#065f46";
+            status.style.border = "1px solid rgba(16, 185, 129, 0.25)";
+            status.style.textAlign = "left";
+            status.style.lineHeight = "1.55";
+            status.style.fontWeight = "500";
+            setSanitizedHtml(
+                status,
+                `<div style="font-weight:700; margin-bottom:6px;">✅ Vielen Dank! Deine Nachricht wurde erfolgreich übermittelt.</div>` +
+                `<div style="font-size:0.93rem;">Unsere Antwort senden wir dir von <strong>info@sportschuetzen-muhen.ch</strong> an <strong>${escapeHtml(email)}</strong> – bitte prüfe auch deinen <strong>Spam-/Junk-Ordner</strong>.</div>` +
+                `<div style="font-size:0.9rem; margin-top:6px;">Falls du nach einigen Tagen keine Rückmeldung erhältst, melde dich gerne nochmals direkt per E-Mail an <a href="mailto:info@sportschuetzen-muhen.ch" style="color:#065f46; text-decoration:underline; font-weight:700;">info@sportschuetzen-muhen.ch</a> oder erneut über dieses Formular.</div>`
+            );
+            if (window.SpsMailReminder) {
+                window.SpsMailReminder.record({
+                    type: 'kontakt',
+                    subject: subject,
+                    email: email
+                });
+            }
             form.reset();
             validatedFields.forEach((el) => {
                 delete el.dataset.touched;
@@ -886,7 +901,9 @@ function initContactForm() {
             status.style.backgroundColor = "rgba(239, 68, 68, 0.1)";
             status.style.color = "#ef4444";
             status.style.border = "1px solid rgba(239, 68, 68, 0.2)";
-            status.innerText = "Fehler: " + (error.message || "Die Nachricht konnte nicht gesendet werden. Bitte versuche es später erneut oder kontaktiere uns direkt per E-Mail.");
+            status.style.textAlign = "center";
+            status.style.fontWeight = "600";
+            status.innerText = "Fehler: " + (error.message || "Die Nachricht konnte nicht gesendet werden. Bitte versuche es später erneut oder kontaktiere uns direkt per E-Mail an info@sportschuetzen-muhen.ch.");
         } finally {
             submitBtn.disabled = false;
             submitBtn.innerText = originalBtnText;

@@ -255,8 +255,8 @@ OneSignalDeferred.push(async function (OneSignal) {
         <div id="sso-step-verify" style="display:none;">
             <div class="login-verify-banner">
                 <div class="login-verify-title">📬 Bestätigungscode angefordert</div>
-                <div>Falls <span id="sso-sent-email" style="font-weight:700;"></span> bei uns hinterlegt ist, haben wir dir einen <b>6-stelligen Code</b> gesendet (bitte auch Spam-Ordner prüfen).</div>
-                <div class="login-verify-hint">💡 Nach der Code-Eingabe legst du dein neues Passwort fest.</div>
+                <div>Falls <span id="sso-sent-email" style="font-weight:700;"></span> bei uns hinterlegt ist, haben wir dir einen <b>6-stelligen Code</b> von <b>info@sportschuetzen-muhen.ch</b> gesendet (bitte auch Spam-/Junk-Ordner prüfen).</div>
+                <div class="login-verify-hint">💡 Nach der Code-Eingabe legst du dein neues Passwort fest. Kein Code angekommen? Fordere ihn nach kurzer Wartezeit nochmals an oder melde dich bei <a href="mailto:info@sportschuetzen-muhen.ch?subject=Sch%C3%BCtzen-App%20Login-Code%20nicht%20erhalten">info@sportschuetzen-muhen.ch</a>.</div>
             </div>
 
             <form id="sso-verify-form" novalidate>
@@ -267,9 +267,13 @@ OneSignalDeferred.push(async function (OneSignal) {
                 </div>
 
                 <div id="sso-verify-error" class="login-alert-danger" role="alert" style="display:none;"></div>
+                <div id="sso-resend-status" class="login-verify-hint" role="status" aria-live="polite" style="display:none; margin: 0 0 10px 0; text-align: center;"></div>
 
                 <button id="sso-verify-btn" type="submit" class="btn-main login-btn-submit">
                     ➡️ Code prüfen &amp; Passwort festlegen
+                </button>
+                <button id="sso-resend-btn" class="btn-back-link sso-resend-btn" type="button">
+                    🔄 Code nochmals senden
                 </button>
                 <button id="sso-back-btn" class="btn-back-link" type="button">
                     ← Zurück zur Anmeldung

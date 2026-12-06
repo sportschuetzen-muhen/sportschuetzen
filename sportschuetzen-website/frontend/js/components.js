@@ -59,6 +59,64 @@
             }
         });
     }
+
+    // Datenschutzfreundlicher Rueckkehrer-Hinweis (localStorage, max. 7 Tage, nur maskierte E-Mail)
+    const REMINDER_STORAGE_KEY = 'sps_recent_mail_submission_v1';
+    const REMINDER_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+    let recordedInCurrentPage = false;
+
+    function maskReminderEmail(email) {
+        const clean = String(email || '').trim();
+        const atIdx = clean.indexOf('@');
+        if (atIdx <= 0 || atIdx === clean.length - 1) return '';
+        const local = clean.slice(0, atIdx);
+        const domain = clean.slice(atIdx + 1);
+        return `${local.charAt(0)}***@${domain}`;
+    }
+
+    window.SpsMailReminder = {
+        record(data) {
+            recordedInCurrentPage = true;
+            try {
+                const payload = {
+                    type: String(data?.type || 'kontakt'),
+                    bookingNumber: String(data?.bookingNumber || '').trim(),
+                    mietdatum: String(data?.mietdatum || '').trim(),
+                    subject: String(data?.subject || '').trim(),
+                    maskedEmail: maskReminderEmail(data?.email || ''),
+                    createdAt: Date.now()
+                };
+                window.localStorage.setItem(REMINDER_STORAGE_KEY, JSON.stringify(payload));
+            } catch (_) {}
+        },
+        getActive() {
+            try {
+                const raw = window.localStorage.getItem(REMINDER_STORAGE_KEY);
+                if (!raw) return null;
+                const parsed = JSON.parse(raw);
+                if (!parsed || typeof parsed !== 'object' || !parsed.createdAt) {
+                    window.localStorage.removeItem(REMINDER_STORAGE_KEY);
+                    return null;
+                }
+                if ((Date.now() - Number(parsed.createdAt)) > REMINDER_MAX_AGE_MS) {
+                    window.localStorage.removeItem(REMINDER_STORAGE_KEY);
+                    return null;
+                }
+                return parsed;
+            } catch (_) {
+                try { window.localStorage.removeItem(REMINDER_STORAGE_KEY); } catch (_2) {}
+                return null;
+            }
+        },
+        clear() {
+            try {
+                window.localStorage.removeItem(REMINDER_STORAGE_KEY);
+            } catch (_) {}
+        },
+        wasRecordedInCurrentPage() {
+            return recordedInCurrentPage;
+        }
+    };
 })();
 
 class SiteHeader extends HTMLElement {
@@ -112,10 +170,12 @@ class SiteHeader extends HTMLElement {
                     </nav>
                 </div>
             </header>
+            <div id="sps-mail-reminder-slot" class="sps-mail-reminder-slot"></div>
         `;
 
         this.initMobileNav();
         this.initMemberBadge();
+        this.initMailReminderBanner();
     }
 
     initMobileNav() {
@@ -292,6 +352,116 @@ class SiteHeader extends HTMLElement {
         } else {
             window.addEventListener('DOMContentLoaded', () => {
                 if (window.AuthSession) window.AuthSession.onChange(updateUI);
+            });
+        }
+    }
+
+    initMailReminderBanner() {
+        const slot = this.querySelector('#sps-mail-reminder-slot');
+        const headerEl = this.querySelector('.glass-nav');
+        if (!slot || !window.SpsMailReminder) return;
+
+        if (window.SpsMailReminder.wasRecordedInCurrentPage()) return;
+        const active = window.SpsMailReminder.getActive();
+        if (!active) return;
+
+        const escapeBannerHtml = (str) => String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+
+        const isRental = active.type === 'vermietung' || active.type === 'anfrage';
+        const isInquiry = active.type === 'anfrage';
+        const maskedHint = active.maskedEmail ? ` (an <strong>${escapeBannerHtml(active.maskedEmail)}</strong>)` : '';
+
+        let titleHtml = '';
+        let textHtml = '';
+        let mailSubject = '';
+        let mailBody = '';
+        let actionsHtml = '';
+
+        if (isRental) {
+            const parts = [];
+            if (active.bookingNumber) parts.push(escapeBannerHtml(active.bookingNumber));
+            if (active.mietdatum) parts.push(`am ${escapeBannerHtml(active.mietdatum)}`);
+            const refText = parts.length ? ` (${parts.join(' ')})` : '';
+
+            titleHtml = `Hast du unsere E-Mail zu deiner ${isInquiry ? 'Terminanfrage' : 'Buchung'}${refText} erhalten?`;
+            textHtml = `Unsere E-Mails kommen von <strong>info@sportschuetzen-muhen.ch</strong>${maskedHint} und landen leider manchmal im <strong>Spam-/Junk-Ordner</strong>. Falls nichts angekommen ist, melde dich bitte kurz – wir senden dir die Unterlagen gerne nochmals zu.`;
+
+            mailSubject = `Keine E-Mail erhalten: ${isInquiry ? 'Terminanfrage' : 'Buchung'}${active.bookingNumber ? ' ' + active.bookingNumber : ''}`;
+            mailBody = `Hallo zusammen,\n\nich habe am ${active.mietdatum || 'gewünschten Datum'} eine ${isInquiry ? 'Terminanfrage' : 'Buchung'} (${active.bookingNumber || 'ohne Nummer'}) eingereicht, aber bisher keine E-Mail (auch nicht im Spam) erhalten.\n\nBitte sendet mir die Unterlagen nochmals zu.\n\nDanke und freundliche Grüsse`;
+
+            const mailtoHref = `mailto:info@sportschuetzen-muhen.ch?subject=${encodeURIComponent(mailSubject)}&body=${encodeURIComponent(mailBody)}`;
+            actionsHtml = `
+                <a class="sps-reminder-btn sps-reminder-btn-primary" href="${escapeBannerHtml(mailtoHref)}">
+                    <span aria-hidden="true">✉️</span> Kein Mail erhalten? Melden
+                </a>
+                <a class="sps-reminder-btn sps-reminder-btn-secondary" href="index.html#kontakt">Kontaktformular</a>
+                <button type="button" class="sps-reminder-close" aria-label="Hinweis zum E-Mail-Empfang ausblenden">
+                    Erhalten / Ausblenden <span aria-hidden="true">×</span>
+                </button>
+            `;
+        } else {
+            const subjText = active.subject ? ` («${escapeBannerHtml(active.subject)}»)` : '';
+            titleHtml = `Wartest du auf eine Antwort zu deiner Kontaktanfrage${subjText}?`;
+            textHtml = `Unsere Antworten kommen von <strong>info@sportschuetzen-muhen.ch</strong>${maskedHint} und landen gelegentlich im <strong>Spam-/Junk-Ordner</strong>. Falls du nichts erhalten hast, melde dich gerne nochmals direkt bei uns.`;
+
+            mailSubject = `Rückfrage zu meiner Kontaktanfrage${active.subject ? ': ' + active.subject : ''}`;
+            mailBody = `Hallo zusammen,\n\nich habe vor Kurzem über das Kontaktformular geschrieben, aber bisher keine Antwort (auch nicht im Spam) erhalten.\n\nDanke für eine kurze Rückmeldung.\n\nFreundliche Grüsse`;
+
+            const mailtoHref = `mailto:info@sportschuetzen-muhen.ch?subject=${encodeURIComponent(mailSubject)}&body=${encodeURIComponent(mailBody)}`;
+            actionsHtml = `
+                <a class="sps-reminder-btn sps-reminder-btn-primary" href="${escapeBannerHtml(mailtoHref)}">
+                    <span aria-hidden="true">✉️</span> Direkt per E-Mail melden
+                </a>
+                <button type="button" class="sps-reminder-close" aria-label="Hinweis zum E-Mail-Empfang ausblenden">
+                    Verstanden <span aria-hidden="true">×</span>
+                </button>
+            `;
+        }
+
+        const updateOffset = () => {
+            if (!headerEl || !slot.classList.contains('is-active')) return;
+            const navHeight = headerEl.getBoundingClientRect().height || 68;
+            const bodyPadTop = parseFloat(window.getComputedStyle(document.body).paddingTop) || 0;
+            const offset = Math.max(0, Math.ceil(navHeight - bodyPadTop));
+            slot.style.setProperty('--sps-nav-offset', `${offset}px`);
+        };
+
+        slot.innerHTML = `
+            <div class="sps-mail-reminder-banner" role="status" aria-live="polite">
+                <div class="container sps-mail-reminder-inner">
+                    <div class="sps-mail-reminder-icon" aria-hidden="true">📬</div>
+                    <div class="sps-mail-reminder-body">
+                        <div class="sps-mail-reminder-title">${titleHtml}</div>
+                        <p class="sps-mail-reminder-text">${textHtml}</p>
+                    </div>
+                    <div class="sps-mail-reminder-actions">
+                        ${actionsHtml}
+                    </div>
+                </div>
+            </div>
+        `;
+        slot.classList.add('is-active');
+        updateOffset();
+
+        const onResize = () => updateOffset();
+        window.addEventListener('resize', onResize, { passive: true });
+        if (document.fonts && document.fonts.ready) {
+            document.fonts.ready.then(() => updateOffset()).catch(() => {});
+        }
+
+        const closeBtn = slot.querySelector('.sps-reminder-close');
+        if (closeBtn) {
+            closeBtn.addEventListener('click', () => {
+                window.SpsMailReminder.clear();
+                window.removeEventListener('resize', onResize);
+                slot.classList.remove('is-active');
+                slot.style.removeProperty('--sps-nav-offset');
+                slot.innerHTML = '';
             });
         }
     }

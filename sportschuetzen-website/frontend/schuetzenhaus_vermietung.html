@@ -948,6 +948,140 @@
       color: #92400e;
     }
 
+    /* Dauerhafte Bestaetigungs-Box nach Buchung / Anfrage */
+    .booking-confirmation-banner {
+      border-radius: 12px;
+      padding: 16px 18px;
+      margin-bottom: 20px;
+      line-height: 1.5;
+      font-size: 0.92rem;
+    }
+
+    .booking-confirmation-banner.is-success {
+      background: #f0fdf4;
+      border: 1.5px solid #86efac;
+      color: #14532d;
+      box-shadow: 0 4px 16px rgba(22, 101, 52, 0.08);
+    }
+
+    .booking-confirmation-banner.is-warning {
+      background: #fffbeb;
+      border: 1.5px solid #fcd34d;
+      color: #78350f;
+      box-shadow: 0 4px 16px rgba(217, 119, 6, 0.1);
+    }
+
+    .booking-confirmation-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+
+    .booking-confirmation-title {
+      font-weight: 800;
+      font-size: 1.02rem;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .booking-confirmation-close {
+      background: rgba(255, 255, 255, 0.85);
+      border: 1px solid rgba(15, 60, 92, 0.2);
+      color: #334155;
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+      min-block-size: 36px;
+      min-inline-size: 36px;
+      flex-shrink: 0;
+      transition: background-color 0.2s ease, border-color 0.2s ease;
+    }
+
+    .booking-confirmation-close:hover {
+      background: #ffffff;
+      border-color: var(--primary-color);
+      color: var(--primary-color);
+    }
+
+    .booking-confirmation-meta {
+      background: rgba(255, 255, 255, 0.78);
+      border: 1px solid rgba(15, 60, 92, 0.12);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      font-size: 0.88rem;
+      color: #1e293b;
+    }
+
+    .booking-confirmation-spam-hint {
+      background: rgba(255, 255, 255, 0.9);
+      border-left: 4px solid #f59e0b;
+      border-radius: 6px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      font-size: 0.88rem;
+      color: #1e293b;
+    }
+
+    .booking-confirmation-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .booking-confirmation-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-block-size: 36px;
+      padding: 8px 13px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      text-decoration: none;
+      transition: background-color 0.2s ease, border-color 0.2s ease;
+    }
+
+    .booking-confirmation-btn-primary {
+      background: var(--primary-color);
+      color: #ffffff;
+      border: 1px solid var(--primary-color);
+    }
+
+    .booking-confirmation-btn-primary:hover {
+      background: var(--primary-light);
+      color: #ffffff;
+    }
+
+    .booking-confirmation-btn-secondary {
+      background: #ffffff;
+      color: var(--primary-color);
+      border: 1px solid #cbd5e1;
+    }
+
+    .booking-confirmation-btn-secondary:hover {
+      border-color: var(--primary-color);
+      background: #f8fafc;
+    }
+
+    :where(.booking-confirmation-close, .booking-confirmation-btn):focus-visible {
+      outline: 2px solid var(--primary-color);
+      outline-offset: 2px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .booking-confirmation-close,
+      .booking-confirmation-btn {
+        transition: none;
+      }
+    }
+
     /* Button styles in inquiry mode */
     .btn-submit.inquiry-mode {
       background-color: #d97706;
@@ -1709,6 +1843,8 @@
                 Reservation oder Terminanfrage zu starten.</div>
             </div>
           </div>
+
+          <div id="booking-confirmation-banner" class="booking-confirmation-banner" role="status" aria-live="polite" hidden></div>
 
           <form class="booking-form" id="res-form" onsubmit="submitBooking(event)">
 
@@ -2644,14 +2780,30 @@
             showCustomToast(
               "success",
               "Terminanfrage übermittelt",
-              `Vielen Dank! Deine Terminanfrage ${vnr ? '(' + vnr + ') ' : ''}für den ${payload.mietdatum} wurde erfolgreich eingereicht. Eine Bestätigung wurde an deine E-Mail gesendet.`
+              `Vielen Dank! Deine Terminanfrage ${vnr ? '(' + vnr + ') ' : ''}für den ${payload.mietdatum} wurde erfolgreich eingereicht. Eine Bestätigung wurde an deine E-Mail gesendet (bitte auch Spam-Ordner prüfen).`
             );
           } else {
             showCustomToast(
-              "success",
+              "warning",
               "Terminanfrage gespeichert",
               `Deine Terminanfrage ${vnr ? '(' + vnr + ') ' : ''}für den ${payload.mietdatum} wurde gespeichert. Hinweis: Die automatische Bestätigungs-E-Mail konnte nicht sofort zugestellt werden – wir melden uns direkt bei dir.`
             );
+          }
+
+          showBookingConfirmationBanner({
+            isInquiry: true,
+            vnr: vnr,
+            mietdatum: payload.mietdatum,
+            email: payload.email,
+            mailSent: customerMailOk
+          });
+          if (window.SpsMailReminder) {
+            window.SpsMailReminder.record({
+              type: 'anfrage',
+              bookingNumber: vnr,
+              mietdatum: payload.mietdatum,
+              email: payload.email
+            });
           }
 
         } else {
@@ -2819,7 +2971,7 @@
             showCustomToast(
               "success",
               "Reservierung erfolgreich",
-              `Deine Reservierung (${vnr}) wurde erfolgreich verbucht! Der Mietvertrag mit QR-Einzahlungsschein wurde soeben per E-Mail an dich gesendet.`
+              `Deine Reservierung (${vnr}) wurde erfolgreich verbucht! Der Mietvertrag mit QR-Einzahlungsschein wurde soeben per E-Mail an dich gesendet (bitte auch Spam-Ordner prüfen).`
             );
           } else {
             showCustomToast(
@@ -2827,6 +2979,22 @@
               "Reservierung gespeichert – E-Mail ausstehend",
               `Deine Reservierung (${vnr}) für den ${payload.mietdatum} ist verbindlich im System erfasst. Die automatische Zustellung des Mietvertrags-PDFs hat leider geklemmt – bitte melde dich kurz bei info@sportschuetzen-muhen.ch, wir senden dir den Vertrag direkt zu.`
             );
+          }
+
+          showBookingConfirmationBanner({
+            isInquiry: false,
+            vnr: vnr,
+            mietdatum: payload.mietdatum,
+            email: payload.email,
+            mailSent: Boolean(pdfUrl && contractMailSent)
+          });
+          if (window.SpsMailReminder) {
+            window.SpsMailReminder.record({
+              type: 'vermietung',
+              bookingNumber: vnr,
+              mietdatum: payload.mietdatum,
+              email: payload.email
+            });
           }
         }
 
@@ -2935,20 +3103,104 @@
         showCustomToast(
           "success",
           "Terminanfrage übermittelt",
-          `Vielen Dank! Deine Terminanfrage ${vnr ? '(' + vnr + ') ' : ''}für den ${payload.mietdatum} wurde erfolgreich eingereicht. Wir prüfen die zeitliche Machbarkeit und melden uns in Kürze bei dir.`
+          `Vielen Dank! Deine Terminanfrage ${vnr ? '(' + vnr + ') ' : ''}für den ${payload.mietdatum} wurde erfolgreich eingereicht. Wir prüfen die zeitliche Machbarkeit und melden uns in Kürze bei dir (bitte auch Spam-Ordner prüfen).`
         );
       } else {
         showCustomToast(
           "success",
           "Reservierung erfolgreich",
-          `Deine Reservierung (${vnr}) wurde erfolgreich verbucht! Der Mietvertrag mit QR-Einzahlungsschein wurde soeben per E-Mail an dich gesendet.`
+          `Deine Reservierung (${vnr}) wurde erfolgreich verbucht! Der Mietvertrag mit QR-Einzahlungsschein wurde soeben per E-Mail an dich gesendet (bitte auch Spam-Ordner prüfen).`
         );
+      }
+
+      showBookingConfirmationBanner({
+        isInquiry: isCurrentlyInquiry,
+        vnr: vnr,
+        mietdatum: payload.mietdatum,
+        email: payload.email,
+        mailSent: true
+      });
+      if (window.SpsMailReminder) {
+        window.SpsMailReminder.record({
+          type: isCurrentlyInquiry ? 'anfrage' : 'vermietung',
+          bookingNumber: vnr,
+          mietdatum: payload.mietdatum,
+          email: payload.email
+        });
       }
 
       document.getElementById('res-form').reset();
       selectedDateISO = null;
       updateBookingStatusCard(null, null);
       loadCalendarEvents();
+    }
+
+    function escapeBookingHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showBookingConfirmationBanner({ isInquiry, vnr, mietdatum, email, mailSent }) {
+      const banner = document.getElementById('booking-confirmation-banner');
+      if (!banner) return;
+
+      const safeVnr = escapeBookingHtml(vnr || '–');
+      const safeDate = escapeBookingHtml(mietdatum || '–');
+      const safeEmail = escapeBookingHtml(email || '');
+      const kindLabel = isInquiry ? 'Terminanfrage' : 'Reservierung';
+
+      const titleText = mailSent
+        ? (isInquiry ? 'Terminanfrage erfolgreich übermittelt' : 'Reservierung erfolgreich verbucht')
+        : `${kindLabel} gespeichert – E-Mail ausstehend`;
+
+      const iconHtml = mailSent
+        ? '<i class="fa-solid fa-circle-check" aria-hidden="true"></i>'
+        : '<i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>';
+
+      const mailSubject = `Keine E-Mail erhalten: ${kindLabel}${vnr ? ' ' + vnr : ''}`;
+      const mailBody = `Hallo zusammen,\n\nich habe für den ${mietdatum || 'gewünschten Termin'} eine ${kindLabel} (${vnr || 'ohne Nummer'}) an ${email || 'meine E-Mail-Adresse'} eingereicht, aber bisher keine E-Mail (auch nicht im Spam) erhalten.\n\nBitte sendet mir die Unterlagen nochmals zu.\n\nDanke und freundliche Grüsse`;
+      const mailtoHref = `mailto:info@sportschuetzen-muhen.ch?subject=${encodeURIComponent(mailSubject)}&body=${encodeURIComponent(mailBody)}`;
+
+      const spamHintHtml = mailSent
+        ? `<strong>Wichtiger Hinweis zum E-Mail-Empfang:</strong> Unsere E-Mails kommen von <strong>info@sportschuetzen-muhen.ch</strong> und landen leider manchmal im <strong>Spam-/Junk-Ordner</strong> – bitte schau auch dort kurz nach.<br>Falls innert 10–15 Minuten keine E-Mail ankommt, melde dich bitte kurz per E-Mail oder nochmals über das Kontaktformular – wir senden dir die Unterlagen sofort nochmals zu. <strong>Bitte buche den Termin nicht erneut</strong>, deine ${kindLabel} ist bereits im System gespeichert.`
+        : `<strong>Automatische E-Mail konnte nicht zugestellt werden:</strong> Deine ${kindLabel} ist verbindlich im System erfasst. Bitte prüfe kurz, ob obige E-Mail-Adresse stimmt, und melde dich per E-Mail oder über das Kontaktformular – wir senden dir die Unterlagen direkt zu. <strong>Bitte buche den Termin nicht erneut.</strong>`;
+
+      banner.className = `booking-confirmation-banner ${mailSent ? 'is-success' : 'is-warning'}`;
+      banner.innerHTML = `
+        <div class="booking-confirmation-header">
+          <div class="booking-confirmation-title">${iconHtml} <span>${escapeBookingHtml(titleText)}</span></div>
+          <button type="button" class="booking-confirmation-close" aria-label="Bestätigung schliessen">Schliessen <span aria-hidden="true">×</span></button>
+        </div>
+        <div class="booking-confirmation-meta">
+          <div><strong>Referenz:</strong> ${safeVnr} &nbsp;|&nbsp; <strong>Datum:</strong> ${safeDate}</div>
+          <div><strong>Eingegebene E-Mail:</strong> ${safeEmail || '–'} <span style="color:#64748b;">(Tippfehler entdeckt? Melde dich kurz bei uns.)</span></div>
+        </div>
+        <div class="booking-confirmation-spam-hint">${spamHintHtml}</div>
+        <div class="booking-confirmation-actions">
+          <a class="booking-confirmation-btn booking-confirmation-btn-primary" href="${escapeBookingHtml(mailtoHref)}">
+            <span aria-hidden="true">✉️</span> Kein Mail erhalten? Jetzt melden
+          </a>
+          <a class="booking-confirmation-btn booking-confirmation-btn-secondary" href="index.html#kontakt">
+            <span aria-hidden="true">💬</span> Zum Kontaktformular
+          </a>
+        </div>
+      `;
+      banner.hidden = false;
+
+      const closeBtn = banner.querySelector('.booking-confirmation-close');
+      if (closeBtn) {
+        closeBtn.addEventListener('click', () => {
+          banner.hidden = true;
+          banner.innerHTML = '';
+        });
+      }
+
+      const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      banner.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'nearest' });
     }
 
     // Custom Toast Notification System
