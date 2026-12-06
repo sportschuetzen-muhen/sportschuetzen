@@ -801,15 +801,43 @@ Deno.serve(async (req: Request) => {
           const currentIdx = mediaIndex++;
           let { title, neutralTitle, detectedPersons } = cleanTitleAndExtractPersons(asset.originalFileName || '', effectiveAlbumName, currentIdx);
 
-          // 1. Personen aus Immich ML-Erkennung übernehmen falls auf Server getaggt
+          // 1. Personen & Gesichts-Bounding-Boxes aus Immich ML-Erkennung übernehmen (nur benannte, nicht versteckte Personen)
+          const detectedFaces: Array<{ id: string; person_id: string; name: string; x: number; y: number; w: number; h: number }> = [];
           if (Array.isArray(asset.people) && asset.people.length > 0) {
             for (const p of asset.people) {
-              const pName = (p.name || '').trim();
-              if (pName && !detectedPersons.includes(pName)) {
+              if (p?.isHidden === true) continue;
+              const pName = String(p?.name || '').trim();
+              if (!pName) continue;
+              if (!detectedPersons.includes(pName)) {
                 detectedPersons.push(pName);
+              }
+              const personFaces = Array.isArray(p.faces) ? p.faces : [];
+              for (const face of personFaces) {
+                const imgW = Number(face?.imageWidth);
+                const imgH = Number(face?.imageHeight);
+                const x1 = Number(face?.boundingBoxX1);
+                const y1 = Number(face?.boundingBoxY1);
+                const x2 = Number(face?.boundingBoxX2);
+                const y2 = Number(face?.boundingBoxY2);
+                if (imgW > 0 && imgH > 0 && x2 > x1 && y2 > y1) {
+                  const x = +Math.max(0, Math.min(100, (x1 / imgW) * 100)).toFixed(2);
+                  const y = +Math.max(0, Math.min(100, (y1 / imgH) * 100)).toFixed(2);
+                  const w = +Math.max(0, Math.min(100 - x, ((x2 - x1) / imgW) * 100)).toFixed(2);
+                  const h = +Math.max(0, Math.min(100 - y, ((y2 - y1) / imgH) * 100)).toFixed(2);
+                  detectedFaces.push({
+                    id: String(face?.id || ''),
+                    person_id: String(p?.id || ''),
+                    name: pName,
+                    x,
+                    y,
+                    w,
+                    h
+                  });
+                }
               }
             }
           }
+          detectedFaces.sort((a, b) => a.x - b.x || a.y - b.y);
 
           // 2. Falls Personen erkannt wurden: neutralen Titel (ohne Namen) und internen Titel (mit Namen, ohne Doppelung) trennen
           let finalPhotoTitle = title;
@@ -904,6 +932,7 @@ Deno.serve(async (req: Request) => {
             tags: tags,
             public_tags: publicTags,
             detected_persons: detectedPersons,
+            detected_faces: detectedFaces,
             sort_order: mediaIndex
           };
 
