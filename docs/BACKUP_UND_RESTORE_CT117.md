@@ -1,7 +1,7 @@
 # Backup- & Restore-Runbook (Supabase CT 117 & Proxmox/PBS)
 
 > **Geltungsbereich:** Proxmox LXC Container `192.168.68.117` (`supabase-verein`), gehärtete Proxmox-/PBS-Sicherung (`asus` / `VM 200 bps`) sowie verschlüsseltes OneDrive-Offsite-Backup (`restic` + `rclone`)  
-> **Massnahmen:** `SP-2026-003` / `SEC-040` (Stand: `2026-11-28`), erweitert um **P0 Backup-Härtung** (`2026-12-05`) sowie **P1 OneDrive-Offsite-Backup & ASUS/Proxmox SMTP-Alerting** (Stand: `2026-12-06`)  
+> **Massnahmen:** `SP-2026-003` / `SEC-040` (Stand: `2026-11-28`), erweitert um **P0 Backup-Härtung** (`2026-12-05`) sowie **P1 OneDrive-Offsite-Backup & ASUS/Proxmox/PBS SMTP-Alerting** (Stand: `2026-12-06`)  
 > **Ergänzung:** Konsistente Datenbank-, Config- und Storage-Sicherung mit eindeutiger `BACKUP_ID` und SHA-256-Manifest vor der clientseitig verschlüsselten PBS-Sicherung sowie täglicher clientseitig verschlüsselter Auslagerung (`restic` + `rclone`) nach OneDrive Personal.
 
 ---
@@ -34,7 +34,7 @@
   * **Namespace & Minimalrechte:** Namespace `pve-encrypted`; Proxmox-Storage `Asus_PBS_Enc` nutzt ausschliesslich das API-Token `pve-backup@pbs!asus` mit Rolle `DatastoreBackup` (`propagate=0`) auf `/datastore/Synology-Ext4/pve-encrypted` (kein Prune-/Delete-Recht, `prune-backups keep-all=1` auf Client-Seite).
   * **Clientseitige Verschlüsselung:** Aktiv (Key-Fingerprint `e6:3b:68:6c:c1:57:aa:09`); Key-Export und Paperkey sind extern/offline hinterlegt.
   * **Proxmox-Backup-Jobs:** `pve-daily-enc` (täglich `03:30` auf `Asus_PBS_Enc` für alle aktiven CT/VM), `pve-weekly-enc` (sonntags `04:00` auf `Asus_PBS_Enc` für gestoppte CTs `102–105, 109, 111`), `pbs-vm-weekly` (sonntags `04:45` auf `Synology_proxmox_backup`, `zstd`, `keep-last=3` für `VM 200` OS-Disk ohne Datastore-Disk `scsi1`).
-  * **Autarke PBS-Wartung:** `prune-pve-encrypted` täglich `05:15` (`7d / 4w / 3m`), `verify-pve-encrypted` Mo–Sa `05:30` (`outdated-after 30`), Garbage Collection sonntags `05:30`, Benachrichtigung über `notification-system`.
+  * **Autarke PBS-Wartung & Benachrichtigung (PBS `4.2.0`):** `prune-pve-encrypted` täglich `05:15` (`7d / 4w / 3m`), `verify-pve-encrypted` Mo–Sa `05:30` (`outdated-after 30`), Garbage Collection sonntags `05:30`; Datastore `Synology-Ext4` auf `Use global settings` (Notification System) mit PBS-Target `infomaniak-smtp` (`mail.infomaniak.com:587` STARTTLS, Absender `info@sportschuetzen-muhen.ch`, Empfänger `info@sportschuetzen-muhen.ch` & `dan.hunziker@me.com`) und Matcher `infomaniak-matcher`.
   * *Hinweis zu externen Synology-Bind-Mounts (`mp*`):* Externe NFS-Mounts werden von Proxmox-`vzdump`/PBS nicht mitgesichert. Die **Vereinsfotos** (`/mnt/pve/Synology_Photos/Verein`) werden seit `2026-12-06` über das P1-OneDrive-Offsite-Backup (`restic`) täglich extern mitgesichert; die grossen privaten Fotoarchive (`/mnt/pve/Synology_Photos`) bleiben für die physische 2-Platten-USB-Rotation / Btrfs-Snapshots vorgesehen.
 
 ### 1.2 P1 Offsite-Cloud-Backup (`restic` + `rclone` → OneDrive) & SMTP-Alerting (`asus`)
@@ -62,7 +62,7 @@
 * **Integritätsprüfung & Infomaniak SMTP-Alerting:**
   * **Pre-Checks pro Lauf (`/opt/offsite-backup/stage-and-verify.py`):** Live-OAuth-/Repo-Test (`rclone about`, `restic cat config`), Manifest-`status=ok`, Alter `<= 30h`, SHA-256-Abgleich aller Dumps/Configs/`export/manifest.json`, `gzip -t`, `tar -tzf`, exakter Dateianzahl-Abgleich sowie Secret-Leak-Scan.
   * **Strukturierte Protokolle:** `/var/log/offsite-onedrive.log`, `/var/log/offsite-onedrive-last.json`, `/var/log/offsite-onedrive-history.jsonl` (Snapshot-ID, Dauer, Dateien, Bytes, Prune-/Check-Status, Warnungen).
-  * **E-Mail-Alerting:** `/opt/offsite-backup/send-alert.py` (Infomaniak `mail.infomaniak.com:587` STARTTLS) sowie Proxmox VE Endpoint `infomaniak-smtp` + Matcher `infomaniak-matcher` senden Fehler- und Auth-Warnungen (`[AUTH-FEHLER]` bei abgelaufenem/ungültigem OneDrive-Token) sowie den sonntäglichen Statusbericht an **`info@sportschuetzen-muhen.ch`** und **`dan.hunziker@me.com`**.
+  * **E-Mail-Alerting:** `/opt/offsite-backup/send-alert.py` (Infomaniak `mail.infomaniak.com:587` STARTTLS), Proxmox VE Endpoint `infomaniak-smtp` + Matcher `infomaniak-matcher` (`asus`) sowie Proxmox Backup Server (`VM 200 bps`, PBS `4.2.0`) mit `infomaniak-smtp` + `infomaniak-matcher` (inkl. Verify-, Prune- und GC-Meldungen) senden Fehler- und Auth-Warnungen (`[AUTH-FEHLER]` bei abgelaufenem/ungültigem OneDrive-Token) sowie Statusberichte an **`info@sportschuetzen-muhen.ch`** und **`dan.hunziker@me.com`**.
 
 ---
 
@@ -194,4 +194,4 @@ Für den formalen Nachweis von `RTO` (Wiederherstellungszeit) und `RPO` (Datenst
   * **`CT 117` (`supabase-verein`):** SHA-256 von `db_dump`, `db_globals` & `config` gegen wiederhergestelltes Manifest identisch, `gzip -t` & `tar -tzf` OK, `pg_restore --list` lieferte `2'169` TOC-Einträge, `2` Storage-Stichproben OK.
   * **`CT 119` (`paperless-ngx`):** SHA-256 von `db_dump`, `config` & `export/manifest.json` identisch, `tar -tzf` OK, `pg_restore --list` lieferte `743` TOC-Einträge, `2` PDF-Stichproben OK.
   * **`CT 116` (`immich-verein`):** `gzip -t` & PostgreSQL-Dump-Header OK, `.env` OK, `2` `upload/library`-Stichproben & `4` `Synology_Photos/Verein`-Stichproben (SHA-256 gegen Original identisch) OK.
-* **Integritätsprüfung & Freischaltung:** `restic check --read-data-subset=10%` (`20 / 20` Packs) ergab `no errors were found`. Temp-Verzeichnis bereinigt, danach `ENABLE_PRUNE=1` und täglicher Cronjob `/etc/cron.d/offsite-onedrive` (`06:00`) aktiviert. Infomaniak-SMTP-Alerting (`send-alert.py` & Proxmox-Target `infomaniak-smtp`) an `info@sportschuetzen-muhen.ch` & `dan.hunziker@me.com` live verifiziert (`SMTP_OK` / `PVE_TEST_OK`).
+* **Integritätsprüfung & Freischaltung:** `restic check --read-data-subset=10%` (`20 / 20` Packs) ergab `no errors were found`. Temp-Verzeichnis bereinigt, danach `ENABLE_PRUNE=1` und täglicher Cronjob `/etc/cron.d/offsite-onedrive` (`06:00`) aktiviert. Infomaniak-SMTP-Alerting (`send-alert.py`, Proxmox-Target `infomaniak-smtp` sowie PBS-`VM 200`-Target `infomaniak-smtp` + Matcher `infomaniak-matcher`) an `info@sportschuetzen-muhen.ch` & `dan.hunziker@me.com` live verifiziert (`SMTP_OK` / `PVE_TEST_OK` / `PBS_TEST_OK`: `This is a test of the notification target 'infomaniak-smtp'.`).
