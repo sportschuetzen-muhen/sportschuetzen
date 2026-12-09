@@ -111,7 +111,7 @@
   }
 
   function buildRentalEmailHtml(title, bannerColor, bodyHtml, settings, options = {}) {
-    const logoUrl = settings?.logo_url || 'https://sps-b55.pages.dev/icons/icon-512.png';
+    const logoUrl = settings?.logo_url || 'https://app.sportschuetzen-muhen.ch/icons/icon-512.png';
     const clubName = settings?.club_name || 'Sportschützen Muhen';
     const bannerTitle = options.bannerTitle || title;
     const normalizedBody = normalizeRentalBodyForEmail(bodyHtml);
@@ -213,7 +213,7 @@ ${cardHtml}
       zahlungsfrist_tage: String(s.payment_due_days || 14),
       zahlungsfrist: String(s.payment_due_days || 14),
       mietobjekt: s.rental_object || 'Schützenstube Rüteli',
-      cockpit_url: 'https://sportschuetzen-muhen.ch/vorstand/#vermietung',
+      cockpit_url: 'https://app.sportschuetzen-muhen.ch/vorstand/#vermietung',
       club_email: clubEmail,
       ...placeholderMap
     };

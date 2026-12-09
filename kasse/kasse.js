@@ -1666,7 +1666,12 @@ const KasseModule = (function () {
     }
   }
 
-  function logoutBoardSessionFromKasse() {
+  async function logoutBoardSessionFromKasse() {
+    try {
+      if (typeof EposPrint !== 'undefined' && typeof EposPrint.signOutGateway === 'function') {
+        await EposPrint.signOutGateway();
+      }
+    } catch (_) {}
     const keys = [
       'sb-supabase-muhen-auth-token',
       'sportschuetzen_user',
@@ -1683,7 +1688,81 @@ const KasseModule = (function () {
     } catch (_) {}
     const warnEl = document.getElementById('setting-board-jwt-warning');
     if (warnEl) warnEl.style.display = 'none';
-    showToast('✓ Vorstands-Sitzung auf diesem Gerät abgemeldet');
+    await refreshAdminPinSettingsUI();
+    showToast('✓ Sitzung auf diesem Gerät abgemeldet (Kassenbestände bleiben erhalten)');
+  }
+
+  function refreshGatewayAuthUI() {
+    const statusEl = document.getElementById('setting-gateway-auth-status');
+    const webLocksWarn = document.getElementById('setting-gateway-weblocks-warning');
+    const loggedInEl = document.getElementById('setting-gateway-logged-in');
+    const loggedOutEl = document.getElementById('setting-gateway-logged-out');
+    const emailEl = document.getElementById('setting-gateway-user-email');
+    const errEl = document.getElementById('setting-gateway-login-error');
+
+    const supportsLocks = typeof EposPrint !== 'undefined' && typeof EposPrint.supportsWebLocks === 'function'
+      ? EposPrint.supportsWebLocks()
+      : Boolean(navigator?.locks?.request);
+    if (webLocksWarn) webLocksWarn.style.display = supportsLocks ? 'none' : 'block';
+
+    const info = typeof EposPrint !== 'undefined' && typeof EposPrint.getGatewaySessionInfo === 'function'
+      ? EposPrint.getGatewaySessionInfo()
+      : { loggedIn: false, email: '', isTokenValid: false };
+
+    if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+    if (info.loggedIn) {
+      if (loggedInEl) loggedInEl.style.display = 'block';
+      if (loggedOutEl) loggedOutEl.style.display = 'none';
+      if (emailEl) emailEl.textContent = info.email || 'Angemeldetes Konto';
+      if (statusEl) {
+        statusEl.innerHTML = info.isTokenValid
+          ? '<span style="color: #10b981; font-weight: 700;">🟢 Aktiv</span>'
+          : '<span style="color: #38bdf8; font-weight: 700;">🔄 Bereit (Auto-Refresh)</span>';
+      }
+    } else {
+      if (loggedInEl) loggedInEl.style.display = 'none';
+      if (loggedOutEl) loggedOutEl.style.display = 'block';
+      if (statusEl) {
+        statusEl.innerHTML = '<span style="color: var(--text-muted);">Nicht angemeldet</span>';
+      }
+    }
+  }
+
+  async function loginGatewayFromSettings() {
+    const emailInput = document.getElementById('setting-gateway-email');
+    const pwdInput = document.getElementById('setting-gateway-password');
+    const errEl = document.getElementById('setting-gateway-login-error');
+    const btn = document.getElementById('btn-gateway-login');
+
+    if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+    if (btn) { btn.disabled = true; btn.textContent = 'Prüfe Anmeldung...'; }
+
+    try {
+      if (typeof EposPrint === 'undefined' || typeof EposPrint.signInGateway !== 'function') {
+        throw new Error('Gateway-Modul ist nicht verfügbar.');
+      }
+      await EposPrint.signInGateway(emailInput?.value || '', pwdInput?.value || '');
+      if (pwdInput) pwdInput.value = '';
+      await refreshAdminPinSettingsUI();
+      showToast('✓ Am LAN-Druck-Gateway angemeldet');
+    } catch (e) {
+      if (errEl) {
+        errEl.textContent = e?.message || 'Anmeldung fehlgeschlagen.';
+        errEl.style.display = 'block';
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '🔐 Am LAN-Druck-Gateway anmelden'; }
+    }
+  }
+
+  async function logoutGatewayFromSettings() {
+    try {
+      if (typeof EposPrint !== 'undefined' && typeof EposPrint.signOutGateway === 'function') {
+        await EposPrint.signOutGateway();
+      }
+    } catch (_) {}
+    await refreshAdminPinSettingsUI();
+    showToast('✓ Vom LAN-Druck-Gateway abgemeldet (Kassenbestände bleiben erhalten)');
   }
 
   async function refreshAdminPinSettingsUI() {
@@ -1693,14 +1772,18 @@ const KasseModule = (function () {
     const boardWarn = document.getElementById('setting-board-jwt-warning');
     const record = await getAdminPinRecord();
 
+    const showBoardTransitionWarning = hasActiveBoardJwtInLocalStorage()
+      && (window.location.hostname || '').toLowerCase() !== 'kasse.sportschuetzen-muhen.ch';
+
     if (setupBanner) setupBanner.style.display = record ? 'none' : 'block';
-    if (boardWarn) boardWarn.style.display = hasActiveBoardJwtInLocalStorage() ? 'block' : 'none';
+    if (boardWarn) boardWarn.style.display = showBoardTransitionWarning ? 'block' : 'none';
     if (lockBtn) lockBtn.style.display = record ? 'inline-block' : 'none';
     if (statusEl) {
       statusEl.innerHTML = record
         ? '<span style="color: #10b981; font-weight: 700;">🟢 Aktiv (PBKDF2)</span>'
         : '<span style="color: #f59e0b; font-weight: 700;">⚠️ Nicht gesetzt</span>';
     }
+    refreshGatewayAuthUI();
   }
 
   // ─────────────────────────────────────────────────────────────
@@ -2103,9 +2186,21 @@ const KasseModule = (function () {
     closeAdminPinModal,
     submitAdminPinModal,
     saveAdminPinFromSettings,
-    logoutBoardSessionFromKasse
+    logoutBoardSessionFromKasse,
+    loginGatewayFromSettings,
+    logoutGatewayFromSettings,
+    refreshGatewayAuthUI
   };
 })();
+
+window.addEventListener('storage', (e) => {
+  if (e && e.key === 'sb-supabase-muhen-auth-token') {
+    const modal = document.getElementById('settings-modal');
+    if (modal && modal.classList.contains('active') && typeof KasseModule?.refreshGatewayAuthUI === 'function') {
+      KasseModule.refreshGatewayAuthUI();
+    }
+  }
+});
 
 window.addEventListener('DOMContentLoaded', () => {
   // PWA Standalone Modus erkennen (iOS Home Screen WebClip / Desktop PWA)

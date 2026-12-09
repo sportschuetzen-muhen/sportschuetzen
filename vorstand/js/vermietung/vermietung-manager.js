@@ -290,7 +290,7 @@ window.normalizeRentalBodyForEmail = normalizeRentalBodyForEmail;
 
 // Baut das Outlook-/MSO-kompatible HTML-Layout (linksbündig max. 800px, iPhone-responsive 100%)
 function buildRentalEmailHtml(title, bannerColor, bodyHtml, settings, options = {}) {
-  const logoUrl = settings?.logo_url || 'https://sps-b55.pages.dev/icons/icon-512.png';
+  const logoUrl = settings?.logo_url || 'https://app.sportschuetzen-muhen.ch/icons/icon-512.png';
   const clubName = settings?.club_name || 'Sportschützen Muhen';
   const bannerTitle = options.bannerTitle || title;
   const esc = typeof escapeHtml === 'function' ? escapeHtml : (v) => String(v ?? '');

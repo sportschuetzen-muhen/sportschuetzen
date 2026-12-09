@@ -4,7 +4,7 @@
  * WebKit / Safari Härtung: Verhindert "response served by service worker has redirections"
  */
 
-const CACHE_NAME = 'festkasse-v21';
+const CACHE_NAME = 'festkasse-v22';
 const ASSETS_TO_CACHE = [
   './index.html',
   './kasse.css',
@@ -15,7 +15,7 @@ const ASSETS_TO_CACHE = [
   './abschluss.js',
   './kellner.js',
   './manifest.json',
-  '../apple-touch-icon.png'
+  './apple-touch-icon.png'
 ];
 
 // Hilfsfunktion: Bereinigt Responses von WebKit Redirect-Metadaten

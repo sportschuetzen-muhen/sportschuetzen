@@ -1529,7 +1529,7 @@ document.getElementById("uploadForm").onsubmit = async (e) => {
                 {beleg_button}
                 <p style="font-size:13px; color:#6b7280; margin-top:24px; border-top:1px solid #e5e7eb; padding-top:16px;">
                     Sobald die Freigabe durch den Schützenmeister erfolgt ist, erscheint das Resultat offiziell in der Jahresmeisterschaft.<br>
-                    <a href="https://www.sportschuetzen-muhen.ch/resultate/aktuelles_Jahr/jahresmeisterschaft" style="color:#0284c7; text-decoration:none;">Zur Online-Rangliste</a>
+                    <a href="https://sportschuetzen-muhen.ch/resultate.html" style="color:#0284c7; text-decoration:none;">Zur Online-Rangliste</a>
                 </p>
                 <p style="font-size:14px; margin-top:20px; color:#374151;">
                     Guet Schuss!<br>

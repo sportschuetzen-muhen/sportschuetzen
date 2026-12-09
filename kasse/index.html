@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Festkasse">
-  <link rel="apple-touch-icon" href="../apple-touch-icon.png">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
   
   <!-- Styling -->
   <link rel="stylesheet" href="kasse.css">
@@ -504,7 +504,41 @@
           </div>
         </div>
 
-        <!-- ABSCHNITT 7: KASSEN-ADMIN-PIN (PBKDF2-SHA256) -->
+        <!-- ABSCHNITT 7: LAN-DRUCK-GATEWAY SITZUNG (OPTIONAL, NUR FÜR CT 117) -->
+        <div style="background: rgba(15, 23, 42, 0.6); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
+            <label style="font-size: 13px; font-weight: 700; color: #38bdf8;">
+              🌐 LAN-Druck-Gateway Sitzung (optional, nur für CT 117):
+            </label>
+            <span id="setting-gateway-auth-status" style="font-size: 11px; color: var(--text-muted);">Nicht angemeldet</span>
+          </div>
+          <div id="setting-gateway-weblocks-warning" style="display: none; background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(245, 158, 11, 0.45); padding: 8px 10px; border-radius: 6px; font-size: 11px; color: #fde68a; margin-bottom: 8px; line-height: 1.45;">
+            ⚠️ <strong>Hinweis:</strong> Dieser Browser unterstützt kein tabübergreifendes Web Locks (<code>navigator.locks</code>). Betreibe die Festkasse in diesem Browser verbindlich nur in einem einzelnen Fenster/Tab.
+          </div>
+          <div id="setting-gateway-logged-in" style="display: none;">
+            <div style="font-size: 12px; color: var(--text-main); margin-bottom: 8px;">
+              Angemeldet für CT 117 als <strong id="setting-gateway-user-email" style="color: #38bdf8;"></strong>.
+            </div>
+            <button type="button" class="btn-secondary" style="width: 100%; padding: 7px 12px; font-size: 12px; font-weight: 700;" onclick="KasseModule.logoutGatewayFromSettings()">
+              🚪 Vom LAN-Druck-Gateway abmelden
+            </button>
+          </div>
+          <div id="setting-gateway-logged-out">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px;">
+              <input type="email" id="setting-gateway-email" class="search-input" style="padding: 0 10px; font-size: 13px;" autocomplete="username" placeholder="E-Mail-Adresse">
+              <input type="password" id="setting-gateway-password" class="search-input" style="padding: 0 10px; font-size: 13px;" autocomplete="current-password" placeholder="Passwort" onkeydown="if(event.key==='Enter'){event.preventDefault();KasseModule.loginGatewayFromSettings();}">
+            </div>
+            <div id="setting-gateway-login-error" style="display: none; font-size: 11px; color: #fca5a5; background: rgba(239, 68, 68, 0.16); border: 1px solid rgba(239, 68, 68, 0.4); padding: 6px 8px; border-radius: 6px; margin-bottom: 8px;"></div>
+            <button type="button" id="btn-gateway-login" class="btn-secondary" style="width: 100%; padding: 7px 12px; font-size: 12px; font-weight: 700;" onclick="KasseModule.loginGatewayFromSettings()">
+              🔐 Am LAN-Druck-Gateway anmelden
+            </button>
+            <div style="font-size: 11px; color: var(--text-muted); margin-top: 6px; line-height: 1.4;">
+              Offline-Verkauf, Kassenabschluss und direkter ePOS-Druck funktionieren ohne Anmeldung. Die Anmeldung ist nur nötig, wenn du über das CT-117-LAN-Gateway druckst.
+            </div>
+          </div>
+        </div>
+
+        <!-- ABSCHNITT 8: KASSEN-ADMIN-PIN (PBKDF2-SHA256) -->
         <div style="background: rgba(15, 23, 42, 0.6); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
             <label style="font-size: 13px; font-weight: 700; color: #f472b6;">

@@ -243,7 +243,7 @@
         noticeHtml = '',
         senderInfo = ''
     } = {}) {
-        const logoUrl = 'https://sportschuetzen-muhen.github.io/sportschuetzen/icons/icon-192.png';
+        const logoUrl = 'https://app.sportschuetzen-muhen.ch/icons/icon-192.png';
         const cleanTitle = (typeof escapeHtml === 'function') ? escapeHtml(title) : title;
         const cleanSubtitle = (typeof escapeHtml === 'function') ? escapeHtml(subtitle) : subtitle;
         const cleanSender = String(senderInfo || '').replace(/undefined/gi, '').trim();

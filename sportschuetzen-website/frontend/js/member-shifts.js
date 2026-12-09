@@ -82,6 +82,9 @@ window.MemberShifts = (function () {
         if (window.location.protocol === 'file:') {
             return '../../kasse/index.html';
         }
+        if (window.AuthSession && typeof window.AuthSession.getAppUrls === 'function') {
+            return window.AuthSession.getAppUrls().kasse;
+        }
         return '/kasse/';
     }
 

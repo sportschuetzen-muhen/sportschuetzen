@@ -545,7 +545,7 @@ function renderRentalSettingsForm() {
 
   const iban = s.iban || 'CH06 8080 8003 6331 3189 2';
   const mapsUrl = s.maps_url || 'https://www.google.com/maps/search/?api=1&query=Schützenhaus+Muhen';
-  const fbUrl = s.feedback_base_url || 'https://sps-b55.pages.dev/sportschuetzen-website/frontend/storno_feedback';
+  const fbUrl = s.feedback_base_url || 'https://sportschuetzen-muhen.ch/storno_feedback';
 
   container.innerHTML = `
     <form id="rental-settings-form" onsubmit="event.preventDefault(); saveRentalSettings();">

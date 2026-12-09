@@ -20,6 +20,7 @@ interface SendPushPayload {
 const ALLOWED_PUSH_MAIN_HOSTS = new Set([
   "sportschuetzen-muhen.ch",
   "www.sportschuetzen-muhen.ch",
+  "app.sportschuetzen-muhen.ch",
   "sps-b55.pages.dev",
 ]);
 
@@ -27,6 +28,14 @@ function isAllowedPushPath(pathname: string, prefix = ""): boolean {
   return (
     pathname === `${prefix}/` ||
     pathname === `${prefix}/index.html` ||
+    pathname === `${prefix}/resultate.html` ||
+    pathname === `${prefix}/resultate` ||
+    pathname === `${prefix}/verein.html` ||
+    pathname === `${prefix}/verein` ||
+    pathname === `${prefix}/intern.html` ||
+    pathname === `${prefix}/intern` ||
+    pathname === `${prefix}/schuetzenhaus_vermietung.html` ||
+    pathname === `${prefix}/schuetzenhaus_vermietung` ||
     pathname.startsWith(`${prefix}/app/`) ||
     pathname.startsWith(`${prefix}/sportschuetzen-website/frontend/`) ||
     pathname.startsWith(`${prefix}/vorstand/`)

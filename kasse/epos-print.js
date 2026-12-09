@@ -16,7 +16,11 @@
 
 const EposPrint = (function () {
   const SUPABASE_PRINT_URL = 'https://supabase-muhen.danfamily.uk/functions/v1/pos-print';
+  const SUPABASE_AUTH_URL = 'https://supabase-muhen.danfamily.uk/auth/v1';
   const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg5ODI0MTM4LCJleHAiOjE5NDc1MDQxMzh9.N6UO60NvNYVRcYc4gcDzwNGp676PNM5SkqGcbayzY3M';
+  const AUTH_STORAGE_KEY = 'sb-supabase-muhen-auth-token';
+  const REFRESH_LOCK_NAME = 'sm_kasse_gotrue_refresh';
+  let _activeRefreshPromise = null;
 
   // XML-Escaping
   function escapeXml(str) {
@@ -385,34 +389,246 @@ ${bodyXml}
   // ───────────────────────────────────────────────────────────────────────────
   // TREIBER 3: LAN-PRINT-GATEWAY (Supabase Edge Function / Port 9100 ESC/POS)
   // ───────────────────────────────────────────────────────────────────────────
-  function isJwtUnexpired(token) {
+  function supportsWebLocks() {
+    return Boolean(typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function');
+  }
+
+  function readStoredSession() {
+    try {
+      const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function extractSessionFields(sessionObj) {
+    if (!sessionObj || typeof sessionObj !== 'object') return null;
+    const base = sessionObj.currentSession && typeof sessionObj.currentSession === 'object'
+      ? sessionObj.currentSession
+      : sessionObj;
+    const accessToken = base.access_token || sessionObj.access_token || '';
+    const refreshToken = base.refresh_token || sessionObj.refresh_token || '';
+    const user = base.user || sessionObj.user || null;
+    const expiresAt = Number(base.expires_at || sessionObj.expires_at || 0);
+    if (!accessToken && !refreshToken) return null;
+    return { access_token: accessToken, refresh_token: refreshToken, expires_at: expiresAt, user };
+  }
+
+  function writeStoredSession(data) {
+    if (!data || !data.access_token) return null;
+    const expiresIn = Number(data.expires_in) || 3600;
+    const expiresAt = Number(data.expires_at) || (Math.floor(Date.now() / 1000) + expiresIn);
+    const sessionRecord = {
+      access_token: data.access_token,
+      refresh_token: data.refresh_token || '',
+      token_type: data.token_type || 'bearer',
+      expires_in: expiresIn,
+      expires_at: expiresAt,
+      user: data.user || null
+    };
+    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(sessionRecord));
+    return sessionRecord;
+  }
+
+  function clearStoredSession() {
+    try {
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+    } catch (_) {}
+  }
+
+  function isJwtUnexpired(token, minRemainingSeconds = 60) {
     try {
       const parts = String(token || '').split('.');
       if (parts.length !== 3) return false;
       const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
       const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
       const payload = JSON.parse(atob(padded));
-      return typeof payload.exp === 'number' && payload.exp > Math.floor(Date.now() / 1000) + 30;
+      return typeof payload.exp === 'number' && payload.exp > Math.floor(Date.now() / 1000) + minRemainingSeconds;
     } catch (_) {
       return false;
     }
   }
 
-  async function sendPrintRequest(payload, timeoutMs = 6000) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-    try {
-      let bearerToken = SUPABASE_ANON_KEY;
+  function getGatewaySessionInfo() {
+    const fields = extractSessionFields(readStoredSession());
+    if (!fields) {
+      return { loggedIn: false, email: '', hasRefreshToken: false, isTokenValid: false };
+    }
+    let email = fields.user?.email || '';
+    if (!email && fields.access_token) {
       try {
-        const raw = localStorage.getItem('sb-supabase-muhen-auth-token');
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          const tok = parsed?.access_token || parsed?.currentSession?.access_token;
-          if (tok && isJwtUnexpired(tok)) bearerToken = tok;
+        const parts = String(fields.access_token).split('.');
+        if (parts.length === 3) {
+          const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+          const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+          const payload = JSON.parse(atob(padded));
+          email = payload.email || '';
         }
       } catch (_) {}
+    }
+    return {
+      loggedIn: Boolean(fields.access_token || fields.refresh_token),
+      email,
+      hasRefreshToken: Boolean(fields.refresh_token),
+      isTokenValid: isJwtUnexpired(fields.access_token, 30)
+    };
+  }
 
+  async function signInGateway(email, password) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const pwd = String(password || '');
+    if (!cleanEmail || !pwd) {
+      throw new Error('Bitte gib deine E-Mail-Adresse und dein Passwort ein.');
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw new Error('Gerät ist offline. Für die Gateway-Anmeldung wird eine Internetverbindung benötigt.');
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const resp = await fetch(`${SUPABASE_AUTH_URL}/token?grant_type=password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'apikey': SUPABASE_ANON_KEY
+        },
+        body: JSON.stringify({ email: cleanEmail, password: pwd }),
+        signal: controller.signal
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data?.access_token) {
+        const msg = String(data?.error_description || data?.msg || data?.error || '').toLowerCase();
+        if (msg.includes('invalid login credentials')) {
+          throw new Error('E-Mail-Adresse oder Passwort ist ungültig.');
+        }
+        throw new Error(data?.error_description || data?.msg || `Anmeldung fehlgeschlagen (HTTP ${resp.status}).`);
+      }
+      writeStoredSession(data);
+      return getGatewaySessionInfo();
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        throw new Error('Zeitüberschreitung bei der Anmeldung am Supabase-Server.');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function signOutGateway() {
+    const fields = extractSessionFields(readStoredSession());
+    try {
+      if (fields?.access_token && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 2500);
+        try {
+          await fetch(`${SUPABASE_AUTH_URL}/logout`, {
+            method: 'POST',
+            headers: {
+              'apikey': SUPABASE_ANON_KEY,
+              'Authorization': `Bearer ${fields.access_token}`
+            },
+            signal: controller.signal
+          });
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    } catch (_) {
+      // Offline- oder Serverfehler beim Logout blockieren die lokale Bereinigung nicht
+    } finally {
+      clearStoredSession();
+    }
+  }
+
+  async function performTokenRefreshLocked(force = false) {
+    // Innerhalb des Locks frisch aus localStorage lesen (Tab-Synchronisation nach Rotation)
+    const fields = extractSessionFields(readStoredSession());
+    if (!fields) return null;
+
+    if (!force && fields.access_token && isJwtUnexpired(fields.access_token, 60)) {
+      return fields.access_token;
+    }
+    if (!fields.refresh_token) {
+      return isJwtUnexpired(fields.access_token, 5) ? fields.access_token : null;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw new Error('Gerät ist offline – LAN-Druck-Gateway benötigt Verbindung zu CT 117. Deine Sitzung bleibt gespeichert.');
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    let resp;
+    let data = {};
+    try {
+      resp = await fetch(`${SUPABASE_AUTH_URL}/token?grant_type=refresh_token`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'apikey': SUPABASE_ANON_KEY
+        },
+        body: JSON.stringify({ refresh_token: fields.refresh_token }),
+        signal: controller.signal
+      });
+      data = await resp.json().catch(() => ({}));
+    } catch (netErr) {
+      // Netzwerk-/Timeout-Fehler: refresh_token NICHT löschen (übersteht kurze WLAN-Ausfälle)
+      throw new Error('Verbindung zu CT 117 fehlgeschlagen – deine Sitzung bleibt für den nächsten Versuch erhalten.');
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (resp.ok && data?.access_token) {
+      const updated = writeStoredSession({
+        ...data,
+        refresh_token: data.refresh_token || fields.refresh_token,
+        user: data.user || fields.user
+      });
+      return updated?.access_token || data.access_token;
+    }
+
+    if (resp.status === 400 || resp.status === 401) {
+      clearStoredSession();
+      throw new Error('Gateway-Sitzung abgelaufen – bitte melde dich in den Kassen-Einstellungen neu an.');
+    }
+
+    // 5xx / vorübergehender Serverfehler: Session behalten
+    throw new Error(`Token-Aktualisierung vorübergehend nicht möglich (HTTP ${resp.status}). Deine Sitzung bleibt erhalten.`);
+  }
+
+  function refreshAccessToken(force = false) {
+    if (_activeRefreshPromise) return _activeRefreshPromise;
+
+    const runRefresh = () => {
+      if (supportsWebLocks()) {
+        return navigator.locks.request(REFRESH_LOCK_NAME, () => performTokenRefreshLocked(force));
+      }
+      return performTokenRefreshLocked(force);
+    };
+
+    _activeRefreshPromise = runRefresh().finally(() => {
+      _activeRefreshPromise = null;
+    });
+    return _activeRefreshPromise;
+  }
+
+  async function getValidAccessToken() {
+    const fields = extractSessionFields(readStoredSession());
+    if (!fields) return null;
+    if (fields.access_token && isJwtUnexpired(fields.access_token, 60)) {
+      return fields.access_token;
+    }
+    return await refreshAccessToken(false);
+  }
+
+  async function executePrintPost(payload, bearerToken, timeoutMs) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
       const response = await fetch(SUPABASE_PRINT_URL, {
         method: 'POST',
         headers: {
@@ -423,15 +639,31 @@ ${bodyXml}
         body: JSON.stringify(payload),
         signal: controller.signal
       });
+      const result = await response.json().catch(() => ({}));
+      return { response, result };
+    } finally {
       clearTimeout(timer);
+    }
+  }
 
-      const result = await response.json();
+  async function sendPrintRequest(payload, timeoutMs = 6000) {
+    try {
+      const userToken = await getValidAccessToken();
+      let bearerToken = userToken || SUPABASE_ANON_KEY;
+      let { response, result } = await executePrintPost(payload, bearerToken, timeoutMs);
+
+      if (response.status === 401 && extractSessionFields(readStoredSession())?.refresh_token) {
+        const refreshed = await refreshAccessToken(true);
+        if (refreshed) {
+          ({ response, result } = await executePrintPost(payload, refreshed, timeoutMs));
+        }
+      }
+
       if (!response.ok || result.success === false) {
         throw new Error(result.error || `HTTP ${response.status}`);
       }
       return result;
     } catch (err) {
-      clearTimeout(timer);
       console.warn('[EposPrint] Fehler beim Senden an Print-Gateway:', err);
       throw err;
     }
@@ -644,6 +876,10 @@ ${bodyXml}
     sendToEpson,
     printOrder,
     printZReport,
-    testPrint
+    testPrint,
+    signInGateway,
+    signOutGateway,
+    getGatewaySessionInfo,
+    supportsWebLocks
   };
 })();

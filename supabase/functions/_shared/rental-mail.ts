@@ -150,7 +150,7 @@ export function buildRentalPlaceholders(d: Row | null, s: Record<string, string>
     gebuehr_reinigung: Number(s.cleaning_fee_per_hour || 35).toFixed(2),
     gebuehr_storno: Number(s.storno_fee || 100).toFixed(2),
     bemerkung: r.inquiry_note || r.admin_comment || "–",
-    cockpit_url: "https://sportschuetzen-muhen.ch/vorstand/#vermietung",
+    cockpit_url: "https://app.sportschuetzen-muhen.ch/vorstand/#vermietung",
     feedback_url: feedbackBaseUrl ? `${feedbackBaseUrl}?vnr=${encodeURIComponent(bookingNr)}` : "",
     club_email: clubEmail,
   };
@@ -279,7 +279,7 @@ export function buildRentalEmailHtml(
   s: Record<string, string>,
   options: { bannerTitle?: string; fullDocument?: boolean } = {},
 ): string {
-  const logoUrl = s.logo_url || "https://sps-b55.pages.dev/icons/icon-512.png";
+  const logoUrl = s.logo_url || "https://app.sportschuetzen-muhen.ch/icons/icon-512.png";
   const clubName = s.club_name || "Sportschützen Muhen";
   const bannerTitle = options.bannerTitle || title;
   const normalizedBody = normalizeRentalBodyForEmail(bodyHtml);

@@ -1,0 +1,10 @@
+/*
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: geolocation=(), payment=(), usb=(), camera=(), microphone=()
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://terminal.raisenow.io; style-src 'self' 'unsafe-inline' https://terminal.raisenow.io https://assets.raisenow.io; font-src 'self' data: https://assets.raisenow.io; img-src 'self' data: blob: https://terminal.raisenow.io https://tamaro.raisenow.com https://tamaro-configurations.raisenow.com; media-src 'none'; connect-src 'self' https://supabase-muhen.danfamily.uk https://terminal.raisenow.io https://api.raisenow.io https://tamaro-configurations.raisenow.com https://widget-api.raisenow.com https://payment.raisenow.com https://pay.raisenow.io https://beacon.raisenow.io https://192.168.68.200 https://192.168.68.201 https://192.168.68.202 https://192.168.68.203 https://192.168.68.204 https://192.168.68.205 https://192.168.68.206 https://192.168.68.207 https://192.168.68.208 https://192.168.68.209; worker-src 'self'; manifest-src 'self'; frame-src 'self' blob: data: https://terminal.raisenow.io https://pay.raisenow.io https://payment.raisenow.com https://tamaro.raisenow.com; form-action 'self' https://pay.raisenow.io https://payment.raisenow.com https://terminal.raisenow.io; object-src 'none'; base-uri 'self'; frame-ancestors 'self'
+
+/sw.js
+  Cache-Control: no-cache

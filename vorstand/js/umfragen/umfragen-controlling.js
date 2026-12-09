@@ -1486,7 +1486,7 @@ function updateGVMailPreview() {
   previewBody.innerHTML = `
     <div style="background: #ffffff; border: 1px solid #dee2e6; border-radius: 8px; padding: 18px; font-family: Arial, sans-serif; color: #2d3748; line-height: 1.6;">
       <div style="display: flex; align-items: center; margin-bottom: 15px; padding-bottom: 10px; border-bottom: 1px solid #edf2f7;">
-        <img src="https://sportschuetzen-muhen.github.io/sportschuetzen/icons/icon-512.png" width="36" height="36" style="border-radius: 6px; margin-right: 12px;">
+        <img src="https://app.sportschuetzen-muhen.ch/icons/icon-512.png" width="36" height="36" style="border-radius: 6px; margin-right: 12px;">
         <div style="font-weight: bold; font-size: 14px; color: #1a365d;">Sportschützen Muhen – Einladung</div>
       </div>
       <div style="font-size: 15px; font-weight: bold; margin-bottom: 10px; color: #1a202c;">Hallo [Vorname],</div>

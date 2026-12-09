@@ -723,7 +723,7 @@ window.rnOpenSendMailModal = async function(invoiceId, name) {
                 <div id="rnm-pane-prev" class="d-none border rounded-3 p-3 bg-light shadow-2xs" style="min-height: 200px; max-height: 320px; overflow-y: auto;">
                   <div class="bg-white p-3 rounded-2 border shadow-xs" style="max-width: 600px; margin: 0 auto; font-family: 'Segoe UI', Arial, sans-serif;">
                     <div class="d-flex align-items-center border-bottom pb-2 mb-3 gap-2">
-                      <img src="https://sportschuetzen-muhen.github.io/sportschuetzen/icons/icon-192.png" width="40" height="40" class="rounded" alt="Logo">
+                      <img src="https://app.sportschuetzen-muhen.ch/icons/icon-192.png" width="40" height="40" class="rounded" alt="Logo">
                       <div>
                         <div class="fw-bold text-dark" style="font-size: 14px; line-height: 1.2;">Sportschützen Muhen</div>
                         <div class="text-muted" style="font-size: 11px;">Rechnungsversand</div>
@@ -4360,7 +4360,7 @@ window.rnOpenMahnungModal = async function(invoiceId, name) {
                 <div id="rnm-mahn-pane-prev" class="d-none border rounded-3 p-3 bg-light shadow-2xs" style="min-height: 200px; max-height: 320px; overflow-y: auto;">
                   <div class="bg-white p-3 rounded-2 border shadow-xs" style="max-width: 600px; margin: 0 auto; font-family: 'Segoe UI', Arial, sans-serif;">
                     <div class="d-flex align-items-center border-bottom pb-2 mb-3 gap-2">
-                      <img src="https://sportschuetzen-muhen.github.io/sportschuetzen/icons/icon-192.png" width="40" height="40" class="rounded" alt="Logo">
+                      <img src="https://app.sportschuetzen-muhen.ch/icons/icon-192.png" width="40" height="40" class="rounded" alt="Logo">
                       <div>
                         <div class="fw-bold text-dark" style="font-size: 14px; line-height: 1.2;">Sportschützen Muhen</div>
                         <div class="text-muted" style="font-size: 11px;" id="rnm-mahn-preview-header-subtitle">Mahnwesen · ${stufenLabels[recommendedStufe].name}</div>

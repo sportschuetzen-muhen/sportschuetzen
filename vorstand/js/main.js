@@ -618,15 +618,28 @@ window.onload = () => {
 // =========================================================
 function getAppUrls() {
     const loc = window.location;
-    const hostname = loc.hostname;
-    let root = '';
+    const hostname = (loc.hostname || '').toLowerCase();
 
+    if (hostname === 'sportschuetzen-muhen.ch' || hostname.endsWith('.sportschuetzen-muhen.ch')) {
+        return {
+            root: 'https://app.sportschuetzen-muhen.ch/',
+            webApp: 'https://app.sportschuetzen-muhen.ch/index.html',
+            portal: 'https://app.sportschuetzen-muhen.ch/vorstand/index.html',
+            kasse: 'https://kasse.sportschuetzen-muhen.ch/',
+            website: 'https://sportschuetzen-muhen.ch/index.html',
+            intern: 'https://sportschuetzen-muhen.ch/intern.html'
+        };
+    }
+
+    let root = '';
     if (hostname === 'localhost' || hostname === '127.0.0.1') {
         const path = loc.pathname;
         if (path.includes('/sportschuetzen-website/frontend/')) {
             root = loc.origin + path.replace(/\/sportschuetzen-website\/frontend\/.*$/, '/');
         } else if (path.includes('/vorstand/')) {
             root = loc.origin + path.replace(/\/vorstand\/.*$/, '/');
+        } else if (path.includes('/kasse/')) {
+            root = loc.origin + path.replace(/\/kasse\/.*$/, '/');
         } else {
             root = loc.origin + path.replace(/\/[^/]*$/, '/');
         }
@@ -635,8 +648,6 @@ function getAppUrls() {
     } else if (hostname.includes('github.io')) {
         const match = loc.pathname.match(/^(\/[^/]+\/)/);
         root = loc.origin + (match ? match[1] : '/');
-    } else if (hostname.includes('sportschuetzen-muhen.ch')) {
-        root = 'https://sportschuetzen-muhen.ch/';
     } else {
         root = loc.origin + '/';
     }
@@ -647,6 +658,7 @@ function getAppUrls() {
         root: root,
         webApp: root + 'index.html',
         portal: root + 'vorstand/index.html',
+        kasse: root + 'kasse/',
         website: root + 'sportschuetzen-website/frontend/index.html',
         intern: root + 'sportschuetzen-website/frontend/intern.html'
     };

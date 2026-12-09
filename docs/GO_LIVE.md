@@ -71,89 +71,141 @@ Nicht veröffentlicht werden dadurch: `supabase/`, `docs/`, `scripts/`, `tools/`
 
 ---
 
-## 5. KI-Umsetzungsanweisung: Domain-Go-Live auf `sportschuetzen-muhen.ch` (Variante A — noch NICHT ausgeführt)
+## 5. Endgültige 3-Domain-Architektur (Variante A)
 
-> **Status:** Zur späteren Ausführung vorgemerkt (**noch NICHT umsetzen**).
-> Eine KI darf diesen Abschnitt erst ausführen, wenn der Benutzer ausdrücklich die Domain-Umstellung auf `sportschuetzen-muhen.ch` beauftragt und den konkreten Änderungsplan gemäss `AGENTS.md` Regel 3 freigegeben hat.
+> **Status:** Auf Branch `migration-supabase` vorbereitet (Preview-Tests & DNS-/HTTPS-Abnahme erforderlich).
+> **Sperrvermerk:** `main` bleibt als produktiver Branch unverändert. Die Datenbank-Migration `supabase/migrations/164_domain_go_live_urls.sql` ist im Repository vorbereitet, darf aber **erst auf CT 117 eingespielt werden**, nachdem alle drei Domains per DNS + HTTPS erreichbar sind und die vollständige Abnahme bestanden wurde.
 
-### 5.1 Ziel-Architektur (Variante A: Getrennte Domains auf Cloudflare Pages)
+### 5.1 Verbindliche Ziel-Architektur (exakt 3 Domains – kein separates Vorstands-Subdomain-Projekt)
 
-* **`https://sportschuetzen-muhen.ch` & `https://www.sportschuetzen-muhen.ch` → Öffentliche Vereins-Website**
-  * Eigenes Cloudflare-Pages-Projekt aus demselben GitHub-Repository `sportschuetzen-muhen/sportschuetzen` (Production-Branch `main`).
-  * Build-Skript `scripts/build-website.sh` kopiert `sportschuetzen-website/frontend/*` sowie `_headers` in das Ausgabe-Verzeichnis `_site_website` und entfernt interne Doku-Reste (`docs/`). Dadurch liegen `index.html`, `sitemap.xml`, `robots.txt`, `resultate.html`, `schuetzenhaus_vermietung.html`, `storno_feedback.html`, `verein.html`, `intern.html`, `merkblatt_mieter.html`, `datenschutz.html` und `assets/hero-schiessstand.jpg` direkt im Root `/` mit aktiven Security-Headern (`_headers`).
-* **`https://app.sportschuetzen-muhen.ch` → Web-App, Vorstandsportal & Festkasse**
-  * Bestehendes Cloudflare-Pages-Projekt (`sps-b55.pages.dev`, Build via `scripts/build-site.sh` → `_site`) bleibt für Schützen-Web-App (`/`), Vorstandsportal (`/vorstand/`) und Festkasse (`/kasse/`).
+| Domain | Funktion | Cloudflare Pages Projekt | Build Command & Output Directory |
+|---|---|---|---|
+| `https://sportschuetzen-muhen.ch` *(+ `www` → 301 Redirect)* | Öffentliche Vereinswebsite (Startseite, Resultate, Termine, Verein, Vermietung, `/intern.html`) | Neues Projekt **Website** | `bash scripts/build-website.sh` → `_site_website` |
+| `https://app.sportschuetzen-muhen.ch` | Zentrale Vereinsplattform (Schützen-App `/`, Vorstandsportal `/vorstand/`, alle internen Module) | Bestehendes Projekt (`sps-b55.pages.dev`) | `bash scripts/build-site.sh` → `_site` |
+| `https://kasse.sportschuetzen-muhen.ch` | Eigenständige Festkassen-PWA (Offline-POS, Z-Abschluss, direkter ePOS-Druck, optional `pos-print`) | Neues Projekt **Festkasse** | `bash scripts/build-kasse.sh` → `_site_kasse` |
 
-*(Hinweis: Cloudflare Pages ist zwingend gegenüber GitHub Pages zu bevorzugen, da GitHub Pages keine `_headers`-Datei ausliefert und somit CSP, HSTS und `no-store` auf `/vorstand/*` fehlen würden.)*
-
----
-
-### 5.2 Präzise Aufgabenliste für die KI bei Umsetzung
-
-1. **Neues Website-Build-Skript anlegen (`scripts/build-website.sh`):**
-   * Kopiert `sportschuetzen-website/frontend/.` und `_headers` nach `_site_website/`, entfernt `_site_website/docs` sowie eventuelle `*.bak*`-Dateien.
-   * Prüfen, ob in `_headers` Pfade wie `/sportschuetzen-website/frontend/intern.html` zusätzlich als `/intern.html` (`Cache-Control: no-store, max-age=0`) aufgenommen werden sollen.
-
-2. **Routing & `getAppUrls()` auf die getrennten Domains umstellen:**
-   In den folgenden 3 Dateien `getAppUrls()` für `sportschuetzen-muhen.ch`, `www.sportschuetzen-muhen.ch` und `app.sportschuetzen-muhen.ch` anpassen, sodass:
-   * `root` & `webApp` → `https://app.sportschuetzen-muhen.ch/` bzw. `https://app.sportschuetzen-muhen.ch/index.html`
-   * `portal` → `https://app.sportschuetzen-muhen.ch/vorstand/index.html`
-   * `website` → `https://sportschuetzen-muhen.ch/index.html` (bzw. `/`)
-   * `intern` → `https://sportschuetzen-muhen.ch/intern.html`
-   Betroffene Dateien:
-   * `sportschuetzen-website/frontend/js/auth-session.js`
-   * `vorstand/js/main.js`
-   * `app.js`
-
-3. **Origin-, CORS- und Redirect-Allowlists um `https://app.sportschuetzen-muhen.ch` erweitern:**
-   * `app.js` (`TRUSTED_REDIRECT_ORIGINS`)
-   * `app/app_gruppe.html`, `app/app_jm.html`, `app/app_mannschaft.html` (PostMessage / Origin-Listen)
-   * `WORKER/v1-vorstand.js` (`ALLOWED_ARCHIVE_FILE_ORIGINS`)
-   * `supabase/functions/send-push-notification/index.ts` (`ALLOWED_PUSH_MAIN_HOSTS` um `"app.sportschuetzen-muhen.ch"` erweitern und `isAllowedPushPath()` auch für die Website-Root-Seiten `/resultate.html`, `/verein.html`, `/intern.html`, `/schuetzenhaus_vermietung.html` freigeben; danach `send-push-notification` auf CT 117 deployen und `supabase-edge-functions` neustarten).
-
-4. **Cross-Origin-SSO zwischen `sportschuetzen-muhen.ch` und `app.sportschuetzen-muhen.ch` prüfen:**
-   * `localStorage` wird nicht zwischen `sportschuetzen-muhen.ch` und `app.sportschuetzen-muhen.ch` geteilt.
-   * Sicherstellen, dass der Login/Logout auf `https://sportschuetzen-muhen.ch/intern.html` nativ gegen Supabase Auth (`supabase-muhen.danfamily.uk`) bzw. den Ticket-/Rücksprung-Flow über `auth-session.js` sauber funktioniert und keine `localStorage`-Annahme über Origins hinweg bricht.
-
-5. **Alt-URLs im Code, in den Edge Functions & auf CT 117 bereinigen:**
-   * `sportschuetzen-website/frontend/intern.html` (Link zur Schützen-App): `https://sps-b55.pages.dev/` → `https://app.sportschuetzen-muhen.ch/`
-   * `app/upload.js`: alte ClubDesk-URL `https://www.sportschuetzen-muhen.ch/resultate/aktuelles_Jahr/jahresmeisterschaft` → `https://sportschuetzen-muhen.ch/resultate.html`
-   * `supabase/functions/_shared/rental-mail.ts` & `sportschuetzen-website/frontend/js/rental-mail-layout.js`: `cockpit_url` → `https://app.sportschuetzen-muhen.ch/vorstand/#vermietung`, `logo_url`-Fallback → `https://app.sportschuetzen-muhen.ch/icons/icon-512.png` (danach betroffene Edge Functions auf CT 117 synchronisieren & `supabase-edge-functions` neustarten).
-   * Mail-Icons in `vorstand/js/mail-engine.js`, `vorstand/js/rechnungen/rechnungen-actions.js` und `vorstand/js/umfragen/umfragen-controlling.js` von `https://sportschuetzen-muhen.github.io/sportschuetzen/icons/...` auf `https://app.sportschuetzen-muhen.ch/icons/...` umstellen.
-   * **CT 117 Datenbank (`public.rental_settings`):** `feedback_base_url` → `https://sportschuetzen-muhen.ch/storno_feedback.html` (per `psql` prüfen, ob `.html` oder Extensionless via Pages-Routing nötig ist) und `logo_url` → `https://app.sportschuetzen-muhen.ch/icons/icon-512.png` per Migration aktualisieren.
-   * **CT 117 Auth (`/opt/supabase/docker/.env`):** `ADDITIONAL_REDIRECT_URLS` um `https://app.sportschuetzen-muhen.ch/*` ergänzen (`SITE_URL=https://sportschuetzen-muhen.ch`, `https://www.sportschuetzen-muhen.ch/*` und `https://sportschuetzen-muhen.ch/*` sind bereits vorhanden) und `supabase-auth` neustarten.
-
-6. **Synchronisation (`AGENTS.md` Regel 5):**
-   * Code-Änderungen & Migration prüfen, Doku nachführen, auf `migration-supabase` committen/pushen und `main` per Fast-Forward nachziehen.
+* **Keine 4. Domain:** `vorstand.sportschuetzen-muhen.ch` wird **nicht** eingeführt; das Vorstandsportal bleibt unter `https://app.sportschuetzen-muhen.ch/vorstand/`.
+* **Gemeinsames Backend (CT 117):** PostgreSQL, GoTrue Auth, Row Level Security, Storage und Edge Functions unter `https://supabase-muhen.danfamily.uk`.
+* **Übergangs-Fallback:** `sps-b55.pages.dev` bleibt während der Umstellungsphase als Übergangsmöglichkeit erhalten.
 
 ---
 
-### 5.3 Pflicht-Hinweis an die KI: Schrittweise Benutzer-Anleitung für Cloudflare, Infomaniak & OneSignal mitliefern
+### 5.2 Git-, Branch- & Cloudflare-Deployment-Strategie
 
-Sobald der Benutzer die Umsetzung dieser Domain-Umstellung beauftragt, **muss** die KI ihm am Ende eine verständliche, klickbare Schritt-für-Schritt-Anleitung für alle manuellen Schritte in den externen Dashboards ausgeben:
+* **Entwicklung & Commits:** Ausschliesslich auf `migration-supabase`.
+* **Tests:** Über Cloudflare Preview Deployments für den Branch `migration-supabase`.
+* **Produktiver Branch:** `main` bleibt auf allen drei Cloudflare-Pages-Projekten unverändert der Production Branch.
+* **Freigabe-Workflow nach Abnahme:** Übernahme von `migration-supabase` → `main` erfolgt erst nach separater Freigabe per lokalem Ein-Klick-Skript `live-update-main.bat` (sicherer Fast-Forward ohne Branch-Wechsel, lokal via `.gitignore` ausgeschlossen).
 
-1. **Cloudflare Pages (zuerst einrichten, vor der DNS-Umstellung!):**
-   * Neues Pages-Projekt für die öffentliche Website anlegen (Repo `sportschuetzen-muhen/sportschuetzen`, Production Branch `main`, Build Command `bash scripts/build-website.sh`, Build Output Directory `_site_website`).
-   * Custom Domains beim neuen Website-Projekt hinterlegen: `sportschuetzen-muhen.ch` und `www.sportschuetzen-muhen.ch` (mit Weiterleitung `www` ↔ Apex konfigurieren).
-   * Beim bestehenden Pages-Projekt (`sps-b55.pages.dev`) Custom Domain `app.sportschuetzen-muhen.ch` hinzufügen.
-2. **Infomaniak DNS-Verwaltung (mit E-Mail-Schutz-Warnung!):**
-   * **KRITISCHE WARNUNG:** Die bestehenden `MX`-Einträge (`mta-gw.infomaniak.ch`, Prio 5) sowie alle `TXT`-Einträge (**SPF, DKIM, DMARC**) **dürfen keinesfalls verändert oder gelöscht werden**, da sonst der gesamte Vereins-E-Mail-Verkehr (`info@sportschuetzen-muhen.ch`), `send-email` und der Bank-Mail-Ingest ausfallen!
-   * Exakte Anleitung für die DNS-Records angeben:
-     * `www` (`CNAME`): bisher `sportschutzenmuhen.clubdesk.com` ersetzen durch das von Cloudflare Pages angezeigte `*.pages.dev`-Ziel des Website-Projekts.
-     * `app` (`CNAME`): neu anlegen auf `sps-b55.pages.dev`.
-     * Apex `sportschuetzen-muhen.ch` (bisher `A 84.16.66.164`): je nach gewünschtem DNS-Setup bei Infomaniak (Web-Weiterleitung auf `https://www.sportschuetzen-muhen.ch` oder `ALIAS`/Cloudflare-DNS-Targets gemäss Cloudflare-Pages-Assistent) sauber Schritt für Schritt erklären.
+| Cloudflare-Pages-Projekt | Repo & Root Directory | Production Branch | Preview-Branch | Build Command | Output Directory | Produktive Custom Domains *(nach Freigabe)* |
+|---|---|---|---|---|---|---|
+| **1. Website** *(neu)* | `sportschuetzen-muhen/sportschuetzen`, `/` | `main` *(unverändert)* | `migration-supabase` | `bash scripts/build-website.sh` | `_site_website` | `sportschuetzen-muhen.ch`, `www.sportschuetzen-muhen.ch` |
+| **2. App & Vorstand** *(bestehend `sps-b55.pages.dev`)* | `sportschuetzen-muhen/sportschuetzen`, `/` | `main` *(unverändert)* | `migration-supabase` | `bash scripts/build-site.sh` | `_site` | `app.sportschuetzen-muhen.ch` *(+ bestehendes `rangliste.sportschuetzen-muhen.ch`)* |
+| **3. Festkasse** *(neu)* | `sportschuetzen-muhen/sportschuetzen`, `/` | `main` *(unverändert)* | `migration-supabase` | `bash scripts/build-kasse.sh` | `_site_kasse` | `kasse.sportschuetzen-muhen.ch` |
+
+#### Cloudflare Pages Functions im gemeinsamen Root (`/`)
+Da alle drei Projekte dasselbe Repository mit Root Directory `/` nutzen, liegen die Pages Functions im Repo-Root `/functions/`:
+* **`functions/_middleware.js`:** Host-exakter 301-Redirect ausschliesslich für `www.sportschuetzen-muhen.ch` → `https://sportschuetzen-muhen.ch` (inkl. Pfad & Query-String). Alle anderen Hosts (`sportschuetzen-muhen.ch`, `app.*`, `kasse.*`, `*.pages.dev`) passieren unverändert über `context.next()`; `_headers` bleibt für statische Assets wirksam. Zusätzlich wird bei Cloudflare-DNS-Zone eine explizite Redirect Rule `(http.host eq "www.sportschuetzen-muhen.ch")` eingerichtet.
+* **`functions/d/[code].js`:** Strikt auf die Produktiv-Host-Allowlist (`rangliste.sportschuetzen-muhen.ch`, `sps-b55.pages.dev`, `*.sps-b55.pages.dev`) begrenzt (**ohne** `localhost` / `127.0.0.1`!). Auf `sportschuetzen-muhen.ch`, `app.sportschuetzen-muhen.ch` und `kasse.sportschuetzen-muhen.ch` antwortet `/d/<code>` mit HTTP `404`.
+
+---
+
+### 5.3 Authentifizierungs-, Berechtigungs- & Sicherheitsmatrix
+
+| Bereich | Domain / Pfad | Authentifizierung | Serverseitige Durchsetzung | Browser-Isolation / Hinweise |
+|---|---|---|---|---|
+| **Öffentliche Website** | `sportschuetzen-muhen.ch/` | Kein Login erforderlich | Spaltengenaue `anon`-RLS-Policies | Keine Auth-Tokens |
+| **Interner Mitgliederbereich** | `sportschuetzen-muhen.ch/intern.html` | Eigenständiger nativer Supabase-Login (E-Mail + Passwort, 2FA-TOTP, 6-stelliger Code-Reset) | GoTrue-JWT + `sync_member_auth_session` + RLS + Signed Storage URLs | Isolierter `localStorage`; `Cache-Control: no-store`; kein URL-Token (`SEC-027`) |
+| **Schützen-App (PWA)** | `app.sportschuetzen-muhen.ch/` | Bestehende Supabase-Authentifizierung | GoTrue-JWT + RLS + `TRUSTED_REDIRECT_ORIGINS` | Isolierter `localStorage`; OneSignal Scope `/` |
+| **Vorstandsportal** | `app.sportschuetzen-muhen.ch/vorstand/` | Bestehende Supabase-Authentifizierung + Rollenprüfung + 2FA (`aal2`) | RBAC (`<modul>.view` / `<modul>.manage`), `admin_profiles.is_active`, RLS & Edge Functions | `Cache-Control: no-store`; URL gewährt niemals Rechte |
+| **Festkasse (Offline-POS & ePOS)** | `kasse.sportschuetzen-muhen.ch/` | Offline-Betrieb ohne Supabase-Login; lokal PBKDF2-SHA256 Kassen-Admin-PIN | Read-Only `anon`-Sortiment-Sync (`events`, `event_items`), keine DB-Schreibrechte | Isolierte Origin (`FestkasseDB` IndexedDB + eigener SW `festkasse-v22`) |
+| **Kassen-LAN-Druck-Gateway** | `kasse.sportschuetzen-muhen.ch/` → `pos-print` | Optionaler nativer GoTrue-Login (`fetch` in Kassen-Einstellungen) | `pos-print` prüft GoTrue-JWT, `admin_profiles.is_active` & RBAC (`anlaesse.view`/`manage` bzw. `member_festkasse_enabled`) | **SSRF-Schutz:** `LAN_PRINTER_IP_REGEX` (`192.168.68.200–209`, Ports `9100/443/8008`) prüft ausschliesslich Drucker-Zieladresse auf CT 117 (keine Client-IP-Prüfung!) |
+
+**Verbindliche Sicherheitsregeln:**
+* Keine Access- oder Refresh-Tokens in URL-Parametern; kein `localStorage`-Transfer zwischen Origins; keine `service_role`-Keys im Frontend; Kassen-Admin-PIN unabhängig von Supabase-Auth; URL dient niemals als Berechtigungsnachweis.
+* **`kasse/_headers` CSP:** Minimal-CSP für die Kasse mit einzeln aufgeführten Bondrucker-IPs (`https://192.168.68.200` bis `https://192.168.68.209` in `connect-src`, ohne IP-Bereichsnotation) sowie `/sw.js` mit `Cache-Control: no-cache`.
+
+---
+
+### 5.4 Festkasse: Offline-Architektur, GoTrue-Refresh & bekannte Restrisiken
+
+* **Erhalt der Offline-Architektur:** `kasse/db.js` (`FestkasseDB` v1), `kasse/abschluss.js` und `kasse/kellner.js` bleiben unverändert. Offline-Verkauf, Barzahlung, Kassenbewegungen, Z-Abschlüsse und direkter ePOS-Druck funktionieren ohne Internet und ohne Supabase-Login. Nach Wiederherstellung der Verbindung entstehen keine doppelten Buchungen (kein automatischer Server-Order-Sync aktiv; ein allfälliger Server-Order-Sync mit Idempotency-Keys und serverseitiger Preisprüfung ist ein separates Folgepaket).
+* **GoTrue-Refresh (`kasse/epos-print.js`):**
+  * Parallele Aufrufe innerhalb eines Tabs werden über `_activeRefreshPromise`, tabübergreifende Aufrufe über die Web Locks API (`navigator.locks.request('sm_kasse_gotrue_refresh', ...)`) mit Double-Check aus `localStorage` synchronisiert (atomare Speicherung des rotierten `refresh_token`).
+  * Bei `navigator.onLine === false`, Netzwerkfehlern oder HTTP `5xx` bleibt das gespeicherte `refresh_token` erhalten; nur bei GoTrue `400`/`401` (`invalid_grant`) wird die abgelaufene Sitzung verworfen.
+  * **Einschränkung ohne Web Locks:** Wenn `navigator.locks` im Browser nicht verfügbar ist, wird im Einstellungs-Modal eine klare Warnung angezeigt und der Betrieb ist verbindlich auf **ein einziges Kassenfenster** beschränkt (kein unsicherer `localStorage`-Lease-Fallback; parallele Refresh-Token-Rotation über mehrere Tabs kann in solchen Browsern nicht zuverlässig verhindert werden).
+* **Bekanntes Restrisiko – TWINT-Reserve-Button & Z-Abschluss:**
+  * Online-TWINT (`launchTamaroTwint`) erfordert Internet (`navigator.onLine`) und verbucht erst nach RaiseNow-EPMS-Bestätigung (`succeeded`/`paid`).
+  * Der manuelle Reserve-Button (`confirmTwintPayment()` in `kasse.js`/`kellner.js` für gedruckte QR-Schilder) kann technisch auch **offline** betätigt werden und speichert – genau wie RaiseNow-bestätigte Zahlungen – als `paymentMethod: 'twint'`.
+  * **Der Z-Abschluss kann diese beiden Fälle im aktuellen Datenmodell nicht automatisch unterscheiden.** Bis zur technischen Trennung (`twint_verified` vs. `twint_manual`) in einem separaten Folgepaket müssen alle TWINT-Einnahmen im Z-Bericht (`Umsatz TWINT`) zwingend **manuell gegen das RaiseNow-/TWINT-Portal abgeglichen** werden. Eine offline erfasste, nicht bestätigte TWINT-Zahlung darf organisatorisch niemals als bezahlt abgeschlossen werden.
+
+---
+
+### 5.5 Schritt-für-Schritt-Anleitung für manuelle Dashboard-Schritte
+
+1. **Cloudflare Pages (zuerst einrichten & auf Preview testen, Production Branch `main` belassen):**
+   * **Projekt 1 (Website):** Cloudflare Dashboard → *Workers & Pages* → *Create* → *Pages* → Repo `sportschuetzen-muhen/sportschuetzen` → Production Branch `main`, Build Command `bash scripts/build-website.sh`, Build Output Directory `_site_website`, Root Directory `/`.
+   * **Projekt 2 (App & Vorstand):** Bestehendes Projekt (`sps-b55.pages.dev`) prüfen: Production Branch `main`, Build Command `bash scripts/build-site.sh`, Output Directory `_site`, Root Directory `/`.
+   * **Projekt 3 (Festkasse):** Neues Pages-Projekt aus Repo `sportschuetzen-muhen/sportschuetzen` → Production Branch `main`, Build Command `bash scripts/build-kasse.sh`, Build Output Directory `_site_kasse`, Root Directory `/`.
+   * **Custom Domains (erst nach Preview-Test & `main`-Release):**
+     * Projekt 1 (Website): `sportschuetzen-muhen.ch` + `www.sportschuetzen-muhen.ch`.
+     * Projekt 2 (App & Vorstand): `app.sportschuetzen-muhen.ch` hinzufügen (`rangliste.sportschuetzen-muhen.ch` beibehalten).
+     * Projekt 3 (Festkasse): `kasse.sportschuetzen-muhen.ch`.
+   * **Cloudflare `www`-301-Redirect (bei Cloudflare-DNS-Zone):** *Rules → Redirect Rules → Create rule* → Custom filter `(http.host eq "www.sportschuetzen-muhen.ch")` → Dynamic `concat("https://sportschuetzen-muhen.ch", http.request.uri.path)`, Status `301`, *Preserve query string = AN*. (Zusätzlich greift `functions/_middleware.js` als Pages-Fallback.)
+
+2. **Infomaniak DNS-Verwaltung (erst bei Go-Live, NACH Anlage der 3 Pages-Projekte):**
+   * **KRITISCHE E-MAIL-WARNUNG:** Bestehende **`MX`-Einträge (`mta-gw.infomaniak.ch`)** sowie alle **`TXT`-Einträge (SPF, DKIM, DMARC)** **niemals verändern oder löschen**, da sonst `info@sportschuetzen-muhen.ch`, `send-email` und `process-bank-mails` ausfallen!
+   * `app` (`CNAME`): neu anlegen auf `sps-b55.pages.dev`.
+   * `kasse` (`CNAME`): neu anlegen auf die `*.pages.dev`-Zieladresse von Projekt 3 (Festkasse).
+   * `www` (`CNAME`): bisheriges ClubDesk-Ziel ersetzen durch die `*.pages.dev`-Zieladresse von Projekt 1 (Website).
+   * Apex `sportschuetzen-muhen.ch`: gemäss Cloudflare-Pages-Assistent / DNS-Setup (CNAME-Flattening/ALIAS bzw. Cloudflare-Nameserver unter vollständigem Übertrag aller MX/TXT/SPF/DKIM/DMARC-Records) umstellen.
+
 3. **OneSignal Dashboard:**
-   * Site-URL / Origin auf `https://app.sportschuetzen-muhen.ch` anpassen (inkl. Hinweis, dass bestehende Push-Abonnements von `sps-b55.pages.dev` ggf. neu bestätigt werden müssen).
+   * Site-URL / Origin auf `https://app.sportschuetzen-muhen.ch` umstellen (bestehende Abonnements von `sps-b55.pages.dev` müssen einmalig neu bestätigt werden).
+
 4. **Cloudflare Worker (`v1-vorstand-api`):**
-   * Die aktualisierte `WORKER/v1-vorstand.js` über das Cloudflare Dashboard deployen.
+   * Aktualisierte `WORKER/v1-vorstand.js` (inkl. `https://app.sportschuetzen-muhen.ch` in `ALLOWED_ARCHIVE_FILE_ORIGINS`) über das Cloudflare Dashboard deployen.
+
+5. **Erst nach bestandenem Live-Test (Migration 164 auf CT 117 einspielen):**
+   ```powershell
+   Get-Content -Raw 'supabase/migrations/164_domain_go_live_urls.sql' | ssh root@192.168.68.117 'docker exec -i supabase-db psql -U postgres -d postgres'
+   ```
 
 ---
 
-### 5.4 Verifikations-Checkliste nach der DNS-Umschaltung
+### 5.6 Vollständige Abnahme- & Testcheckliste (vor Go-Live zwingend)
 
-- [ ] **HTTPS / TLS:** `https://sportschuetzen-muhen.ch`, `https://www.sportschuetzen-muhen.ch` und `https://app.sportschuetzen-muhen.ch` laden mit gültigem Zertifikat ohne Browser-Warnung.
-- [ ] **Security-Header:** HTTP-Response-Header auf `sportschuetzen-muhen.ch` und `app.sportschuetzen-muhen.ch/vorstand/` enthalten `Content-Security-Policy`, `Strict-Transport-Security` und `Cache-Control: no-store` auf `/vorstand/*`.
-- [ ] **Website-Inhalte:** Startseite inkl. Hero-Bild (`assets/hero-schiessstand.jpg`), Berichte (5 Berichte aus Supabase), Termine, Galerie, Resultate (`resultate.html`), Vermietung (`schuetzenhaus_vermietung.html`) und `sitemap.xml` laden ohne 404 und ohne Konsolen-/CSP-Fehler.
-- [ ] **App, Portal, Kasse & Auth/SSO:** `https://app.sportschuetzen-muhen.ch/`, `/vorstand/`, `/kasse/` sowie Login/Logout & Absprung über `https://sportschuetzen-muhen.ch/intern.html` funktionieren inklusive Passwort-Reset-/Magic-Link-Redirect.
-- [ ] **E-Mail-Infrastruktur:** Eingehende Mails an `info@sportschuetzen-muhen.ch` und ausgehende System-Mails (`send-email`, Vermietungs-Links inkl. `storno_feedback.html` & `logo_url`) funktionieren unverändert fehlerfrei.
+#### A. Deployment, DNS & `www`-Redirect (echter Live-Test)
+- [ ] Alle drei Domains (`sportschuetzen-muhen.ch`, `app.sportschuetzen-muhen.ch`, `kasse.sportschuetzen-muhen.ch`) über DNS + gültiges HTTPS-Zertifikat erreichbar.
+- [ ] **Echter Deployment-Test `www`-Redirect:** `https://www.sportschuetzen-muhen.ch/resultate.html?test=1` liefert HTTP `301` auf `https://sportschuetzen-muhen.ch/resultate.html?test=1`; `https://sportschuetzen-muhen.ch/` liefert direkt HTTP `200` (kein Loop).
+- [ ] Host-Trennung `/d/<code>`: `https://rangliste.sportschuetzen-muhen.ch/d/<test>` funktioniert; auf `app.*`, `kasse.*` und `sportschuetzen-muhen.ch` liefert `/d/<test>` HTTP `404`.
+- [ ] Security-Header (`CSP`, `HSTS`, `no-store` auf `/vorstand/*` und `/intern(.html)`, `no-cache` auf `kasse/sw.js`) aktiv; `test-twint.html` liefert `404`.
+- [ ] E-Mail-Infrastruktur (`info@sportschuetzen-muhen.ch` Ein-/Ausgang, MX/SPF/DKIM/DMARC unverändert) intakt.
+
+#### B. Website (`sportschuetzen-muhen.ch`) & App/Vorstand (`app.sportschuetzen-muhen.ch`)
+- [ ] Öffentliche Seiten (Startseite inkl. Hero & Berichte, Termine, Galerie, Resultate, Vermietung, Merkblatt, Datenschutz, `sitemap.xml`, `robots.txt`) ohne 404 und ohne Konsolen-/CSP-Fehler.
+- [ ] `/intern.html`: Login (E-Mail + Passwort), Passwort-Reset / Erst-Anmeldung per 6-stelligem Code, 2FA-TOTP (Vorstandskonto), Abmelden, Links zu `app.sportschuetzen-muhen.ch` und `kasse.sportschuetzen-muhen.ch`.
+- [ ] `app.sportschuetzen-muhen.ch`: Mitglieder- & Vorstands-Login (inkl. 2FA), RBAC-Rollenprüfung, iFrames (`app_jm`, `app_gruppe`, `app_mannschaft`), alle Vorstandsmodule, E-Mail- und Push-Links ohne ungewollte Alt-Domain-Weiterleitungen.
+- [ ] **OneSignal:** Site-Origin umgestellt, Push-Neuzustimmung & Test-Push auf `app.sportschuetzen-muhen.ch` erfolgreich.
+
+#### C. Festkasse (`kasse.sportschuetzen-muhen.ch`) – Offline, LAN-Druck, TWINT & Multi-Tab-Auth
+- [ ] **Origin-Wechsel (IndexedDB & Bestandsschutz):** Auf bestehenden iPads offenen Z-Abschluss unter `sps-b55.pages.dev/kasse/` zuerst abschliessen & sichern; danach `https://kasse.sportschuetzen-muhen.ch/` als PWA installieren, Sortiment syncen, Kassen-Admin-PIN setzen; bei Folge-Updates innerhalb `kasse.sportschuetzen-muhen.ch` bleiben alle IndexedDB-Daten erhalten.
+- [ ] **Offline-Start & -Verkauf:** Im Flugmodus starten (ohne Login), Artikel/Warenkorb/Barverkauf/Kassenbewegung/Z-Abschluss durchführen; nach Reconnect keine doppelten Buchungen.
+- [ ] **TWINT (Online + separater Offline-Reserve-Test):** Online-TWINT über RaiseNow erfolgreich; im Flugmodus erscheint Hinweis statt QR-Code; Verhalten des manuellen Reserve-Buttons im Offline-Modus separat getestet und organisatorische Abgleichsregel mit RaiseNow-/TWINT-Portal abgenommen.
+- [ ] **LAN-Direktdruck auf echtem Kassen-iPad:** Browserberechtigung «Lokales Netzwerk» (Local Network Access) einmal **verweigert** (klare Fehlermeldung) und einmal **erteilt** getestet; Drucker-HTTPS-Zertifikat (Vereins-Root-CA), CORS-Verhalten und `connect-src` ohne Fehler; echter Bon-Druck **nach frischer PWA-Installation UND nach vollständigem iPad-Neustart** erfolgreich.
+- [ ] **GoTrue-Refresh & Multi-Tab (7 Pflichtfälle):**
+  1. Zwei parallele Druckaufträge innerhalb eines Tabs bei ablaufendem Token → genau 1 Refresh.
+  2. Zwei gleichzeitig aktive Tabs mit abgelaufenem Access-Token → `navigator.locks` verhindert Doppel-Rotation, beide Drucke erfolgreich.
+  3. Abgelaufener Access-Token → automatischer Refresh & `pos-print` erfolgreich.
+  4. Rotation des Refresh-Tokens → neues `refresh_token` atomar gespeichert & bei Folge-Refresh genutzt.
+  5. Kurzer WLAN-Ausfall → Session/`refresh_token` bleibt gespeichert, Offline-Barverkauf läuft weiter.
+  6. Wiederaufnahme nach Netzwerkunterbruch → `pos-print` refresht & druckt ohne Neuanmeldung.
+  7. Abmelden (`🚪 Abmelden`) → Session serverseitig & lokal gelöscht, **IndexedDB-Kassenbestände & Z-Abschlüsse bleiben vollständig erhalten**.
+- [ ] **Service Worker (3 getrennte Scopes):** `sportschuetzen-muhen.ch` (`sw.js` v19), `app.sportschuetzen-muhen.ch` (`OneSignalSDKWorker.js`) und `kasse.sportschuetzen-muhen.ch` (`sw.js` v22) sauber registriert und aktualisierbar.
+
+#### D. Sicherheit
+- [ ] Keine Access-/Refresh-Tokens in URLs (`?auth_session=` verworfen), keine Cross-Origin-Session-Leaks (`localStorage` isoliert).
+- [ ] Direkte Aufrufe geschützter URLs (`/vorstand/`, `/intern.html`, Edge Functions) gewähren ohne gültigen JWT/Rolle keinen Zugriff.
+- [ ] Keine Secrets im Frontend oder Repository; `ADDITIONAL_REDIRECT_URLS`, `ALLOWED_ARCHIVE_FILE_ORIGINS`, `ALLOWED_PUSH_MAIN_HOSTS` und `ALLOWED_DOC_SHARE_HOSTS` (ohne `localhost`) verifiziert.
+
 

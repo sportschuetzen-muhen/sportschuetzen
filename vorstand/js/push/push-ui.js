@@ -221,10 +221,10 @@ const PushUI = {
                 <input type="text" id="push-input-url" class="form-control form-control-sm" placeholder="https://... oder leer lassen" oninput="PushUI.updatePreview()" ${!canWrite ? 'disabled' : ''}>
                 <button class="btn btn-outline-secondary btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown">Schnell-Link</button>
                 <ul class="dropdown-dropdown dropdown-menu dropdown-menu-end">
-                  <li><a class="dropdown-item small" href="javascript:void(0)" onclick="PushUI.setQuickUrl('https://sps-b55.pages.dev/')">🏠 Web-App Startseite</a></li>
-                  <li><a class="dropdown-item small" href="javascript:void(0)" onclick="PushUI.setQuickUrl('https://sps-b55.pages.dev/?tab=umfragen')">🗓️ Anlässe &amp; Umfragen</a></li>
-                  <li><a class="dropdown-item small" href="javascript:void(0)" onclick="PushUI.setQuickUrl('https://sps-b55.pages.dev/app/app_jm.html')">🏅 Jahresmeisterschaft KK</a></li>
-                  <li><a class="dropdown-item small" href="javascript:void(0)" onclick="PushUI.setQuickUrl('https://sps-b55.pages.dev/app/upload.html')">📸 Standblatt einreichen</a></li>
+                  <li><a class="dropdown-item small" href="javascript:void(0)" onclick="PushUI.setQuickUrl('https://app.sportschuetzen-muhen.ch/')">🏠 Web-App Startseite</a></li>
+                  <li><a class="dropdown-item small" href="javascript:void(0)" onclick="PushUI.setQuickUrl('https://app.sportschuetzen-muhen.ch/?tab=umfragen')">🗓️ Anlässe &amp; Umfragen</a></li>
+                  <li><a class="dropdown-item small" href="javascript:void(0)" onclick="PushUI.setQuickUrl('https://app.sportschuetzen-muhen.ch/app/app_jm.html')">🏅 Jahresmeisterschaft KK</a></li>
+                  <li><a class="dropdown-item small" href="javascript:void(0)" onclick="PushUI.setQuickUrl('https://app.sportschuetzen-muhen.ch/app/upload.html')">📸 Standblatt einreichen</a></li>
                 </ul>
               </div>
             </div>

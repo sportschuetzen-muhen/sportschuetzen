@@ -8,6 +8,19 @@ const SUPABASE_URL = "https://supabase-muhen.danfamily.uk";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg5ODI0MTM4LCJleHAiOjE5NDc1MDQxMzh9.N6UO60NvNYVRcYc4gcDzwNGp676PNM5SkqGcbayzY3M";
 const CODE_RE = /^[A-Za-z0-9_-]{12,32}$/;
 
+// Strikte Produktiv-Host-Allowlist (keine lokalen Dev-Hosts wie localhost/127.0.0.1!)
+const ALLOWED_DOC_SHARE_HOSTS = new Set([
+  "rangliste.sportschuetzen-muhen.ch",
+  "sps-b55.pages.dev",
+]);
+
+function isAllowedDocShareHost(hostname) {
+  const host = String(hostname || "").toLowerCase();
+  if (ALLOWED_DOC_SHARE_HOSTS.has(host)) return true;
+  if (/^[a-z0-9-]+\.sps-b55\.pages\.dev$/i.test(host)) return true;
+  return false;
+}
+
 function renderErrorHtml(status, title, message) {
   const html = `<!DOCTYPE html>
 <html lang="de">
@@ -46,6 +59,22 @@ function renderErrorHtml(status, title, message) {
 }
 
 export async function onRequest(context) {
+  let reqHost = "";
+  try {
+    reqHost = new URL(context.request.url).hostname;
+  } catch (_) {
+    reqHost = "";
+  }
+  if (!isAllowedDocShareHost(reqHost)) {
+    return new Response("Not Found", {
+      status: 404,
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
   const method = (context.request.method || "GET").toUpperCase();
   if (method !== "GET" && method !== "HEAD") {
     return new Response("Method Not Allowed", {

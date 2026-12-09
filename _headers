@@ -11,3 +11,12 @@
 
 /sportschuetzen-website/frontend/intern.html
   Cache-Control: no-store, max-age=0
+
+/sportschuetzen-website/frontend/intern
+  Cache-Control: no-store, max-age=0
+
+/intern.html
+  Cache-Control: no-store, max-age=0
+
+/intern
+  Cache-Control: no-store, max-age=0

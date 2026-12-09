@@ -72,11 +72,31 @@
             }
         }
 
+        async _needsMfaElevation() {
+            if (!this._supabase?.auth?.mfa?.getAuthenticatorAssuranceLevel) return false;
+            try {
+                const { data, error } = await this._supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+                return Boolean(!error && data && data.nextLevel === 'aal2' && data.currentLevel !== 'aal2');
+            } catch (_) {
+                return false;
+            }
+        }
+
+        async refreshSession() {
+            await this._checkSupabaseSession();
+        }
+
         async _checkSupabaseSession() {
             if (!this._supabase) return;
             try {
                 const { data, error } = await this._supabase.auth.getSession();
                 if (!error && data?.session?.user) {
+                    if (await this._needsMfaElevation()) {
+                        this._hasVerifiedJwt = false;
+                        this._session = null;
+                        this._notify();
+                        return;
+                    }
                     this._hasVerifiedJwt = true;
                     await this._syncFromSupabaseUser(data.session.user);
                 } else {
@@ -90,6 +110,12 @@
 
         async _syncFromSupabaseUser(user) {
             try {
+                if (await this._needsMfaElevation()) {
+                    this._hasVerifiedJwt = false;
+                    this._session = null;
+                    this._notify();
+                    return;
+                }
                 let authedUser = null;
                 const { data: syncRes } = await this._supabase.rpc('sync_member_auth_session');
                 if (syncRes && syncRes.success) {
@@ -212,19 +238,32 @@
         }
 
         /**
-         * Löst die Basis-URLs für die drei Frontends (Website, Web-App, Vorstandsportal) dynamisch auf.
+         * Löst die Basis-URLs für die Frontends (Website, Web-App, Vorstandsportal, Festkasse) dynamisch auf.
          */
         getAppUrls() {
             const loc = window.location;
-            const hostname = loc.hostname;
-            let root = '';
+            const hostname = (loc.hostname || '').toLowerCase();
 
+            if (hostname === 'sportschuetzen-muhen.ch' || hostname.endsWith('.sportschuetzen-muhen.ch')) {
+                return {
+                    root: 'https://app.sportschuetzen-muhen.ch/',
+                    webApp: 'https://app.sportschuetzen-muhen.ch/index.html',
+                    portal: 'https://app.sportschuetzen-muhen.ch/vorstand/index.html',
+                    kasse: 'https://kasse.sportschuetzen-muhen.ch/',
+                    website: 'https://sportschuetzen-muhen.ch/index.html',
+                    intern: 'https://sportschuetzen-muhen.ch/intern.html'
+                };
+            }
+
+            let root = '';
             if (hostname === 'localhost' || hostname === '127.0.0.1') {
                 const path = loc.pathname;
                 if (path.includes('/sportschuetzen-website/frontend/')) {
                     root = loc.origin + path.replace(/\/sportschuetzen-website\/frontend\/.*$/, '/');
                 } else if (path.includes('/vorstand/')) {
                     root = loc.origin + path.replace(/\/vorstand\/.*$/, '/');
+                } else if (path.includes('/kasse/')) {
+                    root = loc.origin + path.replace(/\/kasse\/.*$/, '/');
                 } else {
                     root = loc.origin + path.replace(/\/[^/]*$/, '/');
                 }
@@ -233,8 +272,6 @@
             } else if (hostname.includes('github.io')) {
                 const match = loc.pathname.match(/^(\/[^/]+\/)/);
                 root = loc.origin + (match ? match[1] : '/');
-            } else if (hostname.includes('sportschuetzen-muhen.ch')) {
-                root = 'https://sportschuetzen-muhen.ch/';
             } else {
                 root = loc.origin + '/';
             }
@@ -245,22 +282,28 @@
                 root: root,
                 webApp: root + 'index.html',
                 portal: root + 'vorstand/index.html',
+                kasse: root + 'kasse/',
                 website: root + 'sportschuetzen-website/frontend/index.html',
                 intern: root + 'sportschuetzen-website/frontend/intern.html'
             };
         }
 
         /**
-         * Generiert die Ziel-URL zur Schützen-Web-App mit automatischem Rücksprung.
+         * Generiert die Ziel-URL für das Login (Cross-Origin direkt intern.html, Same-Origin Schützen-App).
          */
         getLoginUrl(returnTarget) {
-            const currentFullUrl = returnTarget 
+            const urls = this.getAppUrls();
+            try {
+                if (new URL(urls.intern).origin !== new URL(urls.webApp).origin) {
+                    return urls.intern;
+                }
+            } catch (_) {}
+
+            const currentFullUrl = returnTarget
                 ? (returnTarget.startsWith('http') ? returnTarget : `${window.location.origin}${window.location.pathname.replace(/[^/]+$/, '')}${returnTarget.replace(/^\//, '')}`)
                 : window.location.href;
 
-            const urls = this.getAppUrls();
             const webAppBase = urls.webApp;
-
             const sep = webAppBase.includes('?') ? '&' : '?';
             return `${webAppBase}${sep}redirect=${encodeURIComponent(currentFullUrl)}`;
         }

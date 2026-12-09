@@ -367,21 +367,116 @@
     <!-- Hauptbereich -->
     <main class="intern-container">
         <div class="container">
-            <!-- STATE 1: Nicht angemeldet (Prompt) -->
-            <div id="mb-logged-out" class="glass-card" style="text-align: center; max-width: 720px; margin: 2rem auto; padding: 4rem 2rem; border: 1px solid rgba(220, 38, 38, 0.2); box-shadow: 0 15px 35px rgba(15, 60, 92, 0.08);">
-                <div style="font-size: 3.5rem; margin-bottom: 1rem; line-height: 1;">🔐</div>
-                <h2 style="font-size: 1.8rem; margin-bottom: 0.75rem; color: var(--primary-color);">Zugang nur für Vereinsmitglieder</h2>
-                <p style="font-size: 1.05rem; color: var(--text-light); max-width: 560px; margin: 0 auto 2rem; line-height: 1.6;">
-                    Du bist Mitglied der Sportschützen Muhen? Melde dich bequem über unser zentrales Schützen-Login an. Nach der Bestätigung stehen dir alle Vereinsdokumente, Protokolle und Alben sofort zur Verfügung.
-                </p>
-                <div style="display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap;">
-                    <button id="btn-mb-login" class="btn btn-primary" style="padding: 0.85rem 2.2rem; font-size: 1.05rem; border-radius: 30px; font-weight: 700; display: inline-flex; align-items: center; gap: 0.6rem; box-shadow: 0 4px 15px rgba(220, 38, 38, 0.25);">
-                        <span>👉</span> <span>In der Schützen-App anmelden</span>
+            <!-- STATE 1: Nicht angemeldet (Nativer Supabase-Login inkl. 2FA & Code-Reset) -->
+            <div id="mb-logged-out" class="glass-card" style="max-width: 520px; margin: 2rem auto; padding: 2.5rem 2rem; border: 1px solid rgba(15, 60, 92, 0.14); box-shadow: 0 15px 35px rgba(15, 60, 92, 0.08);">
+                <div style="text-align: center; margin-bottom: 1.5rem;">
+                    <div style="font-size: 3rem; margin-bottom: 0.75rem; line-height: 1;">🔐</div>
+                    <h2 style="font-size: 1.6rem; margin-bottom: 0.5rem; color: var(--primary-color);">Mitglieder-Anmeldung</h2>
+                    <p id="pin-login-status" style="font-size: 0.96rem; color: var(--text-light); margin: 0 auto; line-height: 1.55;">
+                        Melde dich mit deiner bei den Sportschützen Muhen hinterlegten E-Mail-Adresse und deinem Passwort an.
+                    </p>
+                </div>
+
+                <!-- Schritt 1: E-Mail + Passwort -->
+                <form id="intern-login-step-main" novalidate style="display: flex; flex-direction: column; gap: 1rem;">
+                    <div>
+                        <label for="intern-login-email" style="display: block; font-size: 0.88rem; font-weight: 600; color: var(--primary-color); margin-bottom: 0.35rem;">E-Mail-Adresse</label>
+                        <input id="intern-login-email" type="email" autocomplete="username" inputmode="email" required placeholder="vorname.nachname@beispiel.ch" style="width: 100%; padding: 0.75rem 0.9rem; border-radius: 10px; border: 1px solid rgba(15, 60, 92, 0.22); font-size: 1rem; font-family: inherit; box-sizing: border-box;">
+                    </div>
+                    <div>
+                        <label for="intern-login-password" style="display: block; font-size: 0.88rem; font-weight: 600; color: var(--primary-color); margin-bottom: 0.35rem;">Passwort</label>
+                        <input id="intern-login-password" type="password" autocomplete="current-password" required placeholder="Dein Passwort" style="width: 100%; padding: 0.75rem 0.9rem; border-radius: 10px; border: 1px solid rgba(15, 60, 92, 0.22); font-size: 1rem; font-family: inherit; box-sizing: border-box;">
+                    </div>
+                    <div id="intern-login-error" role="alert" aria-live="polite" style="display: none; background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; border-radius: 10px; padding: 0.75rem 0.9rem; font-size: 0.88rem; line-height: 1.45;"></div>
+                    <button id="btn-mb-login" type="submit" class="btn btn-primary" style="padding: 0.85rem 1.5rem; font-size: 1rem; border-radius: 30px; font-weight: 700; width: 100%;">
+                        🔐 Anmelden
                     </button>
-                </div>
-                <div style="margin-top: 1.75rem; font-size: 0.88rem; color: var(--text-muted); display: flex; align-items: center; justify-content: center; gap: 0.5rem;">
-                    <span>💡</span> <span>Du wirst kurz zur Web-App geleitet und nach Bestätigung automatisch wieder hierher zurückgeführt.</span>
-                </div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.25rem; font-size: 0.86rem;">
+                        <button id="btn-intern-forgot" type="button" style="background: none; border: none; color: var(--primary-color); text-decoration: underline; cursor: pointer; padding: 0; font-family: inherit; font-weight: 600;">
+                            Passwort festlegen / vergessen?
+                        </button>
+                        <a id="link-intern-webapp-help" href="https://app.sportschuetzen-muhen.ch/" style="color: var(--text-muted); text-decoration: none;">
+                            🎯 Zur Schützen-App
+                        </a>
+                    </div>
+                </form>
+
+                <!-- Schritt 2: 2FA Authenticator (TOTP) -->
+                <form id="intern-login-step-mfa" novalidate style="display: none; flex-direction: column; gap: 1rem;">
+                    <div style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px; padding: 0.85rem 1rem; font-size: 0.9rem; color: #1e3a8a; line-height: 1.5;">
+                        <strong>🛡️ Zweifaktor-Bestätigung (2FA):</strong> Bitte gib den aktuellen 6-stelligen Code aus deiner Authenticator-App ein.
+                    </div>
+                    <div>
+                        <label for="intern-mfa-code" style="display: block; font-size: 0.88rem; font-weight: 600; color: var(--primary-color); margin-bottom: 0.35rem;">6-stelliger Authenticator-Code</label>
+                        <input id="intern-mfa-code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000" style="width: 100%; padding: 0.8rem; border-radius: 10px; border: 1px solid rgba(15, 60, 92, 0.22); font-size: 1.35rem; text-align: center; letter-spacing: 0.28em; font-family: monospace; box-sizing: border-box;">
+                    </div>
+                    <div id="intern-mfa-error" role="alert" aria-live="polite" style="display: none; background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; border-radius: 10px; padding: 0.75rem 0.9rem; font-size: 0.88rem;"></div>
+                    <button id="btn-intern-mfa-verify" type="submit" class="btn btn-primary" style="padding: 0.85rem 1.5rem; font-size: 1rem; border-radius: 30px; font-weight: 700; width: 100%;">
+                        🔐 Code bestätigen &amp; weiter
+                    </button>
+                    <button id="btn-intern-mfa-cancel" type="button" class="btn btn-outline" style="padding: 0.65rem 1.2rem; font-size: 0.9rem; border-radius: 30px; width: 100%;">
+                        ← Zurück zur Anmeldung
+                    </button>
+                </form>
+
+                <!-- Schritt 3a: Passwort festlegen / vergessen - E-Mail eingeben -->
+                <form id="intern-login-step-otp-email" novalidate style="display: none; flex-direction: column; gap: 1rem;">
+                    <div style="background: #f8fafc; border: 1px solid rgba(15, 60, 92, 0.14); border-radius: 10px; padding: 0.85rem 1rem; font-size: 0.9rem; color: var(--text-light); line-height: 1.5;">
+                        Gib deine im Verein hinterlegte E-Mail-Adresse ein. Wir senden dir einen <strong>6-stelligen Bestätigungscode</strong> zum Festlegen deines Passworts.
+                    </div>
+                    <div>
+                        <label for="intern-otp-email" style="display: block; font-size: 0.88rem; font-weight: 600; color: var(--primary-color); margin-bottom: 0.35rem;">E-Mail-Adresse</label>
+                        <input id="intern-otp-email" type="email" autocomplete="email" inputmode="email" required placeholder="vorname.nachname@beispiel.ch" style="width: 100%; padding: 0.75rem 0.9rem; border-radius: 10px; border: 1px solid rgba(15, 60, 92, 0.22); font-size: 1rem; font-family: inherit; box-sizing: border-box;">
+                    </div>
+                    <div id="intern-otp-email-error" role="alert" aria-live="polite" style="display: none; background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; border-radius: 10px; padding: 0.75rem 0.9rem; font-size: 0.88rem;"></div>
+                    <button id="btn-intern-otp-send" type="submit" class="btn btn-primary" style="padding: 0.85rem 1.5rem; font-size: 1rem; border-radius: 30px; font-weight: 700; width: 100%;">
+                        ✉️ Bestätigungscode senden
+                    </button>
+                    <button id="btn-intern-otp-back1" type="button" class="btn btn-outline" style="padding: 0.65rem 1.2rem; font-size: 0.9rem; border-radius: 30px; width: 100%;">
+                        ← Zurück zur Anmeldung
+                    </button>
+                </form>
+
+                <!-- Schritt 3b: 6-stelligen Code prüfen -->
+                <form id="intern-login-step-otp-verify" novalidate style="display: none; flex-direction: column; gap: 1rem;">
+                    <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px; padding: 0.85rem 1rem; font-size: 0.88rem; color: #166534; line-height: 1.5;">
+                        Falls <strong id="intern-otp-sent-email"></strong> bei uns hinterlegt ist, haben wir dir einen <strong>6-stelligen Code</strong> von <strong>info@sportschuetzen-muhen.ch</strong> gesendet (bitte auch Spam-Ordner prüfen).
+                    </div>
+                    <div>
+                        <label for="intern-otp-code" style="display: block; font-size: 0.88rem; font-weight: 600; color: var(--primary-color); margin-bottom: 0.35rem;">6-stelliger Bestätigungscode</label>
+                        <input id="intern-otp-code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000" style="width: 100%; padding: 0.8rem; border-radius: 10px; border: 1px solid rgba(15, 60, 92, 0.22); font-size: 1.35rem; text-align: center; letter-spacing: 0.28em; font-family: monospace; box-sizing: border-box;">
+                    </div>
+                    <div id="intern-otp-verify-error" role="alert" aria-live="polite" style="display: none; background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; border-radius: 10px; padding: 0.75rem 0.9rem; font-size: 0.88rem;"></div>
+                    <div id="intern-otp-resend-status" aria-live="polite" style="display: none; background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; border-radius: 10px; padding: 0.7rem 0.9rem; font-size: 0.84rem;"></div>
+                    <button id="btn-intern-otp-verify" type="submit" class="btn btn-primary" style="padding: 0.85rem 1.5rem; font-size: 1rem; border-radius: 30px; font-weight: 700; width: 100%;">
+                        ➡️ Code prüfen &amp; Passwort festlegen
+                    </button>
+                    <button id="btn-intern-otp-resend" type="button" class="btn btn-outline" style="padding: 0.65rem 1.2rem; font-size: 0.9rem; border-radius: 30px; width: 100%;">
+                        🔄 Code nochmals senden
+                    </button>
+                    <button id="btn-intern-otp-back2" type="button" style="background: none; border: none; color: var(--text-muted); text-decoration: underline; cursor: pointer; font-size: 0.86rem; font-family: inherit;">
+                        ← Andere E-Mail-Adresse verwenden
+                    </button>
+                </form>
+
+                <!-- Schritt 3c: Neues Passwort festlegen -->
+                <form id="intern-login-step-set-password" novalidate style="display: none; flex-direction: column; gap: 1rem;">
+                    <div id="intern-set-pw-hint" style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px; padding: 0.85rem 1rem; font-size: 0.88rem; color: #1e3a8a; line-height: 1.5;">
+                        Lege jetzt dein neues Passwort fest (mindestens 8 Zeichen, für Vorstand/Admin mindestens 12 Zeichen).
+                    </div>
+                    <div>
+                        <label for="intern-new-password" style="display: block; font-size: 0.88rem; font-weight: 600; color: var(--primary-color); margin-bottom: 0.35rem;">Neues Passwort</label>
+                        <input id="intern-new-password" type="password" autocomplete="new-password" required placeholder="Mindestens 8 Zeichen" style="width: 100%; padding: 0.75rem 0.9rem; border-radius: 10px; border: 1px solid rgba(15, 60, 92, 0.22); font-size: 1rem; font-family: inherit; box-sizing: border-box;">
+                    </div>
+                    <div>
+                        <label for="intern-confirm-password" style="display: block; font-size: 0.88rem; font-weight: 600; color: var(--primary-color); margin-bottom: 0.35rem;">Passwort wiederholen</label>
+                        <input id="intern-confirm-password" type="password" autocomplete="new-password" required placeholder="Passwort nochmals eingeben" style="width: 100%; padding: 0.75rem 0.9rem; border-radius: 10px; border: 1px solid rgba(15, 60, 92, 0.22); font-size: 1rem; font-family: inherit; box-sizing: border-box;">
+                    </div>
+                    <div id="intern-set-pw-error" role="alert" aria-live="polite" style="display: none; background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; border-radius: 10px; padding: 0.75rem 0.9rem; font-size: 0.88rem;"></div>
+                    <button id="btn-intern-set-pw" type="submit" class="btn btn-primary" style="padding: 0.85rem 1.5rem; font-size: 1rem; border-radius: 30px; font-weight: 700; width: 100%;">
+                        ✅ Passwort speichern &amp; anmelden
+                    </button>
+                </form>
             </div>
 
             <!-- STATE 2: Angemeldet (Voller Zugriff) -->
@@ -396,7 +491,7 @@
                         </h3>
                     </div>
                     <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
-                        <a href="https://sps-b55.pages.dev/" target="_blank" class="btn btn-primary" style="padding: 0.5rem 1.2rem; font-size: 0.9rem; border-radius: 20px; text-decoration: none;">
+                        <a id="link-btn-webapp" href="https://app.sportschuetzen-muhen.ch/" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="padding: 0.5rem 1.2rem; font-size: 0.9rem; border-radius: 20px; text-decoration: none;">
                             🎯 Zur Schützen-App
                         </a>
                         <button id="btn-mb-logout" class="btn btn-outline" style="padding: 0.5rem 1rem; font-size: 0.9rem; border-radius: 20px;">
@@ -411,7 +506,7 @@
                     <button class="gallery-filter-btn" id="tab-btn-schichten" data-tab="schichten" style="display: none;">📅 Helfer- &amp; Schichtplan</button>
                     <button class="gallery-filter-btn" data-tab="fotos">📷 Vereinsfotos (Immich)</button>
                     <button class="gallery-filter-btn" id="tab-btn-vorstand" data-tab="vorstand" style="display: none; border-color: var(--accent-color); color: var(--accent-color); font-weight: 700;">📂 Vorstandsdokumente</button>
-                    <a id="link-btn-kasse" href="/kasse/" target="_blank" rel="noopener noreferrer" class="gallery-filter-btn" style="display: none; text-decoration: none; border-color: #10b981; color: #047857; font-weight: 700; align-items: center; gap: 0.35rem;" onclick="this.href = (window.location.protocol === 'file:' ? '../../kasse/index.html' : '/kasse/');" title="Festkasse für Helfer im Festzelt & Schützenhaus öffnen">
+                    <a id="link-btn-kasse" href="https://kasse.sportschuetzen-muhen.ch/" target="_blank" rel="noopener noreferrer" class="gallery-filter-btn" style="display: none; text-decoration: none; border-color: #10b981; color: #047857; font-weight: 700; align-items: center; gap: 0.35rem;" title="Festkasse für Helfer im Festzelt & Schützenhaus öffnen">
                         🛒 Festkasse (POS) ↗
                     </a>
                 </div>
@@ -804,19 +899,377 @@
             const userNameEl = document.getElementById('mb-user-fullname');
             const userBadgeEl = document.getElementById('mb-user-badge');
             const tabVorstandBtn = document.getElementById('tab-btn-vorstand');
-            const btnLogin = document.getElementById('btn-mb-login');
             const btnLogout = document.getElementById('btn-mb-logout');
 
-            // Login Trigger -> Weiterleitung zum Web-App Login mit Rücksprung zu intern.html
-            if (btnLogin) {
-                btnLogin.addEventListener('click', () => {
-                    window.AuthSession.login('intern.html');
+            // Dynamische Ziel-URLs (3-Domain-Architektur) für Schützen-App & Festkasse setzen
+            const resolvedUrls = (window.AuthSession && typeof window.AuthSession.getAppUrls === 'function')
+                ? window.AuthSession.getAppUrls()
+                : { webApp: 'https://app.sportschuetzen-muhen.ch/index.html', kasse: 'https://kasse.sportschuetzen-muhen.ch/' };
+            const linkWebapp = document.getElementById('link-btn-webapp');
+            const linkWebappHelp = document.getElementById('link-intern-webapp-help');
+            const linkKasse = document.getElementById('link-btn-kasse');
+            if (linkWebapp) linkWebapp.href = resolvedUrls.webApp;
+            if (linkWebappHelp) linkWebappHelp.href = resolvedUrls.webApp;
+            if (linkKasse) {
+                linkKasse.href = window.location.protocol === 'file:' ? '../../kasse/index.html' : resolvedUrls.kasse;
+            }
+
+            // Nativer Cross-Origin Supabase-Login (E-Mail + Passwort, 2FA-TOTP & Code-Passwort-Reset)
+            const loginStepMain = document.getElementById('intern-login-step-main');
+            const loginStepMfa = document.getElementById('intern-login-step-mfa');
+            const loginStepOtpEmail = document.getElementById('intern-login-step-otp-email');
+            const loginStepOtpVerify = document.getElementById('intern-login-step-otp-verify');
+            const loginStepSetPw = document.getElementById('intern-login-step-set-password');
+            let internOtpEmail = '';
+            let internMfaAfterAction = null;
+            let internRequiredMinPwLen = 8;
+            let internResendTimer = null;
+            let internResendRemaining = 0;
+
+            function showInternLoginStep(stepName) {
+                const steps = {
+                    main: loginStepMain,
+                    mfa: loginStepMfa,
+                    otpEmail: loginStepOtpEmail,
+                    otpVerify: loginStepOtpVerify,
+                    setPw: loginStepSetPw
+                };
+                Object.entries(steps).forEach(([key, el]) => {
+                    if (el) el.style.display = key === stepName ? 'flex' : 'none';
+                });
+                ['intern-login-error', 'intern-mfa-error', 'intern-otp-email-error', 'intern-otp-verify-error', 'intern-set-pw-error'].forEach(id => {
+                    const errEl = document.getElementById(id);
+                    if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+                });
+            }
+
+            function maskInternEmail(email) {
+                const parts = String(email || '').split('@');
+                if (parts.length !== 2) return email;
+                const local = parts[0];
+                const maskedLocal = local.length <= 2 ? `${local[0] || '*'}*` : `${local.slice(0, 2)}${'*'.repeat(Math.min(6, local.length - 2))}`;
+                return `${maskedLocal}@${parts[1]}`;
+            }
+
+            function startInternResendCooldown(seconds = 60) {
+                if (internResendTimer) { clearInterval(internResendTimer); internResendTimer = null; }
+                internResendRemaining = Math.max(0, Number(seconds) || 60);
+                const btn = document.getElementById('btn-intern-otp-resend');
+                const sync = () => {
+                    if (!btn) return;
+                    if (internResendRemaining > 0) {
+                        btn.disabled = true;
+                        btn.textContent = `🔄 Code nochmals senden (${internResendRemaining}s)`;
+                    } else {
+                        btn.disabled = false;
+                        btn.textContent = '🔄 Code nochmals senden';
+                    }
+                };
+                sync();
+                if (internResendRemaining > 0) {
+                    internResendTimer = setInterval(() => {
+                        internResendRemaining -= 1;
+                        sync();
+                        if (internResendRemaining <= 0) {
+                            clearInterval(internResendTimer);
+                            internResendTimer = null;
+                        }
+                    }, 1000);
+                }
+            }
+
+            async function needsInternMfaElevation(supa) {
+                if (!supa?.auth?.mfa?.getAuthenticatorAssuranceLevel) return false;
+                try {
+                    const { data, error } = await supa.auth.mfa.getAuthenticatorAssuranceLevel();
+                    return Boolean(!error && data && data.nextLevel === 'aal2' && data.currentLevel !== 'aal2');
+                } catch (_) {
+                    return false;
+                }
+            }
+
+            function showInternError(id, msg) {
+                const el = document.getElementById(id);
+                if (el) { el.textContent = msg; el.style.display = 'block'; }
+            }
+
+            function formatInternAuthError(err, minLen = 8) {
+                const raw = String(err?.message || '').toLowerCase();
+                if (raw.includes('invalid login credentials')) return 'E-Mail-Adresse oder Passwort ist ungültig.';
+                if (raw.includes('over_email_send_rate_limit') || raw.includes('rate limit')) return 'Zu viele E-Mail-Anfragen. Bitte warte kurz und versuche es erneut.';
+                if (raw.includes('weak') || raw.includes('password should be at least')) return `Das Passwort muss mindestens ${minLen} Zeichen lang sein.`;
+                return err?.message || 'Anmeldung fehlgeschlagen. Bitte überprüfe deine Eingaben.';
+            }
+
+            if (loginStepMain) {
+                loginStepMain.addEventListener('submit', async (e) => {
+                    e.preventDefault();
+                    const email = (document.getElementById('intern-login-email')?.value || '').trim().toLowerCase();
+                    const password = document.getElementById('intern-login-password')?.value || '';
+                    const btn = document.getElementById('btn-mb-login');
+
+                    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password) {
+                        showInternError('intern-login-error', 'Bitte gib deine E-Mail-Adresse und dein Passwort ein.');
+                        return;
+                    }
+
+                    const errBox = document.getElementById('intern-login-error');
+                    if (errBox) errBox.style.display = 'none';
+                    if (btn) { btn.disabled = true; btn.textContent = 'Prüfe Anmeldung...'; }
+
+                    try {
+                        const supa = getSupabase();
+                        if (!supa?.auth) throw new Error('Anmeldedienst momentan nicht erreichbar. Bitte versuche es erneut.');
+
+                        const { data: authData, error: authErr } = await supa.auth.signInWithPassword({ email, password });
+                        if (authErr || !authData?.user) throw new Error(formatInternAuthError(authErr));
+
+                        const { data: syncRes, error: syncErr } = await supa.rpc('sync_member_auth_session');
+                        if (syncErr || !syncRes?.success) {
+                            try { await supa.auth.signOut(); } catch (_) {}
+                            throw new Error('Für diese E-Mail-Adresse ist kein aktives Vereinsprofil hinterlegt. Bitte wende dich an den Vorstand.');
+                        }
+
+                        internRequiredMinPwLen = syncRes.is_board ? 12 : 8;
+                        if (await needsInternMfaElevation(supa)) {
+                            internMfaAfterAction = password.length < internRequiredMinPwLen
+                                ? { type: 'set_password', minLen: internRequiredMinPwLen }
+                                : { type: 'complete_login' };
+                            showInternLoginStep('mfa');
+                            document.getElementById('intern-mfa-code')?.focus();
+                            return;
+                        }
+
+                        if (password.length < internRequiredMinPwLen) {
+                            const hintEl = document.getElementById('intern-set-pw-hint');
+                            if (hintEl) {
+                                hintEl.textContent = syncRes.is_board
+                                    ? 'Aus Sicherheitsgründen benötigen Vorstands- und Admin-Konten ein Passwort mit mindestens 12 Zeichen. Bitte lege jetzt ein neues Passwort fest.'
+                                    : 'Aus Sicherheitsgründen benötigt dein Konto ein Passwort mit mindestens 8 Zeichen. Bitte lege jetzt ein neues Passwort fest.';
+                            }
+                            showInternLoginStep('setPw');
+                            document.getElementById('intern-new-password')?.focus();
+                            return;
+                        }
+
+                        if (window.AuthSession?.refreshSession) await window.AuthSession.refreshSession();
+                    } catch (err) {
+                        showInternError('intern-login-error', err.message || 'Anmeldung fehlgeschlagen.');
+                    } finally {
+                        if (btn) { btn.disabled = false; btn.textContent = '🔐 Anmelden'; }
+                    }
+                });
+            }
+
+            if (loginStepMfa) {
+                loginStepMfa.addEventListener('submit', async (e) => {
+                    e.preventDefault();
+                    const code = (document.getElementById('intern-mfa-code')?.value || '').replace(/\s+/g, '');
+                    const btn = document.getElementById('btn-intern-mfa-verify');
+                    if (!/^[0-9]{6}$/.test(code)) {
+                        showInternError('intern-mfa-error', 'Bitte gib den 6-stelligen Zifferncode aus deiner Authenticator-App ein.');
+                        return;
+                    }
+                    if (btn) { btn.disabled = true; btn.textContent = 'Prüfe Code...'; }
+                    try {
+                        const supa = getSupabase();
+                        if (!supa?.auth?.mfa) throw new Error('2FA-Dienst momentan nicht verfügbar.');
+                        const { data: factorsData, error: listErr } = await supa.auth.mfa.listFactors();
+                        if (listErr) throw listErr;
+                        const verifiedTotp = (factorsData?.totp || []).find(f => f.status === 'verified');
+                        if (!verifiedTotp?.id) throw new Error('Kein aktiver Authenticator-Faktor gefunden. Bitte melde dich erneut an.');
+
+                        const { error: verifyErr } = await supa.auth.mfa.challengeAndVerify({ factorId: verifiedTotp.id, code });
+                        if (verifyErr) throw verifyErr;
+
+                        const after = internMfaAfterAction;
+                        internMfaAfterAction = null;
+                        if (after?.type === 'set_password') {
+                            internRequiredMinPwLen = after.minLen || 8;
+                            showInternLoginStep('setPw');
+                            document.getElementById('intern-new-password')?.focus();
+                            return;
+                        }
+                        if (window.AuthSession?.refreshSession) await window.AuthSession.refreshSession();
+                    } catch (_) {
+                        showInternError('intern-mfa-error', 'Ungültiger Code oder abgelaufene Prüfung. Bitte prüfe deine Authenticator-App.');
+                        const input = document.getElementById('intern-mfa-code');
+                        if (input) { input.value = ''; input.focus(); }
+                    } finally {
+                        if (btn) { btn.disabled = false; btn.textContent = '🔐 Code bestätigen & weiter'; }
+                    }
+                });
+            }
+
+            document.getElementById('btn-intern-mfa-cancel')?.addEventListener('click', async () => {
+                internMfaAfterAction = null;
+                try { await getSupabase()?.auth?.signOut(); } catch (_) {}
+                showInternLoginStep('main');
+            });
+
+            document.getElementById('btn-intern-forgot')?.addEventListener('click', () => {
+                const prefill = (document.getElementById('intern-login-email')?.value || '').trim();
+                const otpEmailInput = document.getElementById('intern-otp-email');
+                if (otpEmailInput && prefill) otpEmailInput.value = prefill;
+                showInternLoginStep('otpEmail');
+                otpEmailInput?.focus();
+            });
+
+            document.getElementById('btn-intern-otp-back1')?.addEventListener('click', () => showInternLoginStep('main'));
+            document.getElementById('btn-intern-otp-back2')?.addEventListener('click', () => showInternLoginStep('otpEmail'));
+
+            async function sendInternOtp(email) {
+                const supa = getSupabase();
+                if (!supa?.auth) throw new Error('Supabase-Verbindung steht momentan nicht zur Verfügung.');
+                const { error: otpErr } = await supa.auth.signInWithOtp({
+                    email,
+                    options: {
+                        emailRedirectTo: window.location.href.split('#')[0],
+                        shouldCreateUser: true
+                    }
+                });
+                if (otpErr) {
+                    const msg = String(otpErr.message || '').toLowerCase();
+                    if (msg.includes('over_email_send_rate_limit') || msg.includes('rate limit')) {
+                        throw new Error(formatInternAuthError(otpErr));
+                    }
+                }
+            }
+
+            if (loginStepOtpEmail) {
+                loginStepOtpEmail.addEventListener('submit', async (e) => {
+                    e.preventDefault();
+                    const email = (document.getElementById('intern-otp-email')?.value || '').trim().toLowerCase();
+                    const btn = document.getElementById('btn-intern-otp-send');
+                    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                        showInternError('intern-otp-email-error', 'Bitte gib eine gültige E-Mail-Adresse ein.');
+                        return;
+                    }
+                    if (btn) { btn.disabled = true; btn.textContent = 'Sende Code...'; }
+                    try {
+                        internOtpEmail = email;
+                        await sendInternOtp(email);
+                        const sentEl = document.getElementById('intern-otp-sent-email');
+                        if (sentEl) sentEl.textContent = maskInternEmail(email);
+                        const resendStatus = document.getElementById('intern-otp-resend-status');
+                        if (resendStatus) resendStatus.style.display = 'none';
+                        showInternLoginStep('otpVerify');
+                        startInternResendCooldown(60);
+                        const codeInput = document.getElementById('intern-otp-code');
+                        if (codeInput) { codeInput.value = ''; codeInput.focus(); }
+                    } catch (err) {
+                        showInternError('intern-otp-email-error', err.message || 'Fehler beim Versenden des Bestätigungscodes.');
+                    } finally {
+                        if (btn) { btn.disabled = false; btn.textContent = '✉️ Bestätigungscode senden'; }
+                    }
+                });
+            }
+
+            document.getElementById('btn-intern-otp-resend')?.addEventListener('click', async () => {
+                if (internResendRemaining > 0 || !internOtpEmail) return;
+                const btn = document.getElementById('btn-intern-otp-resend');
+                const statusDiv = document.getElementById('intern-otp-resend-status');
+                if (btn) { btn.disabled = true; btn.textContent = 'Sende neuen Code...'; }
+                try {
+                    await sendInternOtp(internOtpEmail);
+                    if (statusDiv) {
+                        statusDiv.textContent = 'Neuer Code wurde angefordert (Absender: info@sportschuetzen-muhen.ch – bitte auch Spam-Ordner prüfen).';
+                        statusDiv.style.display = 'block';
+                    }
+                    startInternResendCooldown(60);
+                } catch (err) {
+                    showInternError('intern-otp-verify-error', err.message || 'Fehler beim erneuten Versenden des Codes.');
+                    if (btn && internResendRemaining <= 0) { btn.disabled = false; btn.textContent = '🔄 Code nochmals senden'; }
+                }
+            });
+
+            if (loginStepOtpVerify) {
+                loginStepOtpVerify.addEventListener('submit', async (e) => {
+                    e.preventDefault();
+                    const code = (document.getElementById('intern-otp-code')?.value || '').trim();
+                    const btn = document.getElementById('btn-intern-otp-verify');
+                    if (!code || code.length < 6) {
+                        showInternError('intern-otp-verify-error', 'Bitte gib den 6-stelligen Bestätigungscode aus der E-Mail ein.');
+                        return;
+                    }
+                    if (btn) { btn.disabled = true; btn.textContent = 'Prüfe Code...'; }
+                    try {
+                        const supa = getSupabase();
+                        if (!supa?.auth) throw new Error('Supabase Auth nicht verfügbar.');
+                        const { data: authData, error: authErr } = await supa.auth.verifyOtp({
+                            email: internOtpEmail,
+                            token: code,
+                            type: 'email'
+                        });
+                        if (authErr || !authData?.user) throw authErr || new Error('Code ungültig.');
+
+                        const { data: syncRes, error: syncErr } = await supa.rpc('sync_member_auth_session');
+                        if (syncErr || !syncRes?.success) {
+                            try { await supa.auth.signOut(); } catch (_) {}
+                            throw new Error('Kein aktives Vereinsprofil für diese E-Mail-Adresse gefunden.');
+                        }
+
+                        internRequiredMinPwLen = syncRes.is_board ? 12 : 8;
+                        const hintEl = document.getElementById('intern-set-pw-hint');
+                        if (hintEl) {
+                            hintEl.textContent = syncRes.is_board
+                                ? 'Lege jetzt dein neues Passwort fest (Vorstand/Admin: mindestens 12 Zeichen).'
+                                : 'Lege jetzt dein neues Passwort fest (mindestens 8 Zeichen).';
+                        }
+
+                        if (await needsInternMfaElevation(supa)) {
+                            internMfaAfterAction = { type: 'set_password', minLen: internRequiredMinPwLen };
+                            showInternLoginStep('mfa');
+                            document.getElementById('intern-mfa-code')?.focus();
+                            return;
+                        }
+
+                        showInternLoginStep('setPw');
+                        document.getElementById('intern-new-password')?.focus();
+                    } catch (err) {
+                        const msg = String(err?.message || '').includes('Token has expired')
+                            ? 'Der Code ist abgelaufen. Bitte fordere einen neuen an.'
+                            : (err?.message || 'Ungültiger Bestätigungscode. Bitte überprüfe den 6-stelligen Code.');
+                        showInternError('intern-otp-verify-error', msg);
+                    } finally {
+                        if (btn) { btn.disabled = false; btn.textContent = '➡️ Code prüfen & Passwort festlegen'; }
+                    }
+                });
+            }
+
+            if (loginStepSetPw) {
+                loginStepSetPw.addEventListener('submit', async (e) => {
+                    e.preventDefault();
+                    const pw1 = document.getElementById('intern-new-password')?.value || '';
+                    const pw2 = document.getElementById('intern-confirm-password')?.value || '';
+                    const btn = document.getElementById('btn-intern-set-pw');
+                    if (pw1.length < internRequiredMinPwLen) {
+                        showInternError('intern-set-pw-error', `Das Passwort muss mindestens ${internRequiredMinPwLen} Zeichen lang sein.`);
+                        return;
+                    }
+                    if (pw1 !== pw2) {
+                        showInternError('intern-set-pw-error', 'Die beiden Passwörter stimmen nicht überein.');
+                        return;
+                    }
+                    if (btn) { btn.disabled = true; btn.textContent = 'Speichere Passwort...'; }
+                    try {
+                        const supa = getSupabase();
+                        if (!supa?.auth) throw new Error('Supabase Auth nicht verfügbar.');
+                        const { error: updateErr } = await supa.auth.updateUser({ password: pw1 });
+                        if (updateErr) throw new Error(formatInternAuthError(updateErr, internRequiredMinPwLen));
+                        if (window.AuthSession?.refreshSession) await window.AuthSession.refreshSession();
+                    } catch (err) {
+                        showInternError('intern-set-pw-error', err.message || 'Das Passwort konnte nicht gespeichert werden.');
+                    } finally {
+                        if (btn) { btn.disabled = false; btn.textContent = '✅ Passwort speichern & anmelden'; }
+                    }
                 });
             }
 
             // Logout Trigger
             if (btnLogout) {
                 btnLogout.addEventListener('click', () => {
+                    showInternLoginStep('main');
                     if (window.AuthSession) {
                         window.AuthSession.logout();
                     }

@@ -10,6 +10,9 @@ function getFestkasseUrl() {
     if (window.location.protocol === 'file:') {
         return '../kasse/index.html';
     }
+    if (typeof window.getAppUrls === 'function') {
+        return window.getAppUrls().kasse;
+    }
     return '/kasse/';
 }
 
