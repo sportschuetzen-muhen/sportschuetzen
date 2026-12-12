@@ -110,7 +110,7 @@ OneSignalDeferred.push(async function (OneSignal) {
     function isTrustedAppOrigin(origin) {
         if (!origin || origin === 'null') return false;
         if (TRUSTED_APP_ORIGINS.has(origin)) return true;
-        if (/^https:\/\/[a-z0-9-]+\.sps-b55\.pages\.dev$/i.test(origin)) return true;
+        if (/^https:\/\/(migration-supabase|[0-9a-f]{8})\.sps-b55\.pages\.dev$/i.test(origin)) return true;
         if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/i.test(origin)) return true;
         return false;
     }
@@ -502,7 +502,8 @@ OneSignalDeferred.push(async function (OneSignal) {
 
 </div>
 
-<script src="app.js?v=30" defer></script>
+<script src="sportschuetzen-website/frontend/js/app-urls.js?v=20261212_1" defer></script>
+<script src="app.js?v=31" defer></script>
 
 <!-- Participant Modal -->
 <dialog id="participant-modal" class="app-dialog" aria-labelledby="modal-event-title" closedby="any">

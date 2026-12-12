@@ -306,7 +306,7 @@
             "https://sps-b55.pages.dev",
             "https://sportschuetzen-muhen.github.io"
         ].includes(origin)) return true;
-        if (/^https:\/\/[a-z0-9-]+\.sps-b55\.pages\.dev$/i.test(origin)) return true;
+        if (/^https:\/\/(migration-supabase|[0-9a-f]{8})\.sps-b55\.pages\.dev$/i.test(origin)) return true;
         if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/i.test(origin)) return true;
         return false;
     }
