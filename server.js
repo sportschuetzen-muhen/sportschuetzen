@@ -40,6 +40,7 @@ const server = http.createServer((req, res) => {
         const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
         let decodedPath = decodeURIComponent(parsedUrl.pathname);
         if (decodedPath === '/') decodedPath = '/vorstand/index.html';
+        if (decodedPath === '/kasse/app-urls.js') decodedPath = '/sportschuetzen-website/frontend/js/app-urls.js';
 
         let safePath = path.normalize(path.join(BASE_DIR, decodedPath));
         if (!safePath.startsWith(BASE_DIR)) {

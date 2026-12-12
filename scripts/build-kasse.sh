@@ -5,6 +5,7 @@ rm -rf _site_kasse
 mkdir -p _site_kasse/icons
 
 cp -r kasse/. _site_kasse/
+cp sportschuetzen-website/frontend/js/app-urls.js _site_kasse/app-urls.js
 cp apple-touch-icon.png _site_kasse/apple-touch-icon.png
 cp icons/icon-192.png icons/icon-512.png _site_kasse/icons/
 

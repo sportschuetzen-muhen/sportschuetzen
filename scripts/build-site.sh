@@ -16,6 +16,7 @@ cp -r icons app sportschuetzen-website vorstand kasse _site/
 rm -f _site/kasse/test-twint.html
 rm -f _site/kasse/_headers
 mkdir -p _site/kasse/icons
+cp sportschuetzen-website/frontend/js/app-urls.js _site/kasse/app-urls.js
 cp apple-touch-icon.png _site/kasse/apple-touch-icon.png
 cp icons/icon-192.png icons/icon-512.png _site/kasse/icons/
 rm -rf _site/sportschuetzen-website/frontend/docs

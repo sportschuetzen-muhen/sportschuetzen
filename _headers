@@ -20,3 +20,6 @@
 
 /intern
   Cache-Control: no-store, max-age=0
+
+/sw.js
+  Cache-Control: no-cache
