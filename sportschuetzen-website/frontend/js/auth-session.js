@@ -255,6 +255,17 @@
                 };
             }
 
+            if (hostname === 'sportschuetzen-website.pages.dev' || hostname.endsWith('.sportschuetzen-website.pages.dev')) {
+                return {
+                    root: 'https://sps-b55.pages.dev/',
+                    webApp: 'https://sps-b55.pages.dev/index.html',
+                    portal: 'https://sps-b55.pages.dev/vorstand/index.html',
+                    kasse: 'https://sps-b55.pages.dev/kasse/',
+                    website: loc.origin + '/index.html',
+                    intern: loc.origin + '/intern.html'
+                };
+            }
+
             let root = '';
             if (hostname === 'localhost' || hostname === '127.0.0.1') {
                 const path = loc.pathname;
