@@ -238,64 +238,22 @@
         }
 
         /**
-         * Löst die Basis-URLs für die Frontends (Website, Web-App, Vorstandsportal, Festkasse) dynamisch auf.
+         * Löst die Basis-URLs für die Frontends (Website, Web-App, Vorstandsportal, Festkasse) zentral auf.
          */
         getAppUrls() {
-            const loc = window.location;
-            const hostname = (loc.hostname || '').toLowerCase();
-
-            if (hostname === 'sportschuetzen-muhen.ch' || hostname.endsWith('.sportschuetzen-muhen.ch')) {
-                return {
-                    root: 'https://app.sportschuetzen-muhen.ch/',
-                    webApp: 'https://app.sportschuetzen-muhen.ch/index.html',
-                    portal: 'https://app.sportschuetzen-muhen.ch/vorstand/index.html',
-                    kasse: 'https://kasse.sportschuetzen-muhen.ch/',
-                    website: 'https://sportschuetzen-muhen.ch/index.html',
-                    intern: 'https://sportschuetzen-muhen.ch/intern.html'
-                };
+            if (window.AppUrls && typeof window.AppUrls.getAppUrls === 'function') {
+                return window.AppUrls.getAppUrls();
             }
-
-            if (hostname === 'sportschuetzen-website.pages.dev' || hostname.endsWith('.sportschuetzen-website.pages.dev')) {
-                return {
-                    root: 'https://sps-b55.pages.dev/',
-                    webApp: 'https://sps-b55.pages.dev/index.html',
-                    portal: 'https://sps-b55.pages.dev/vorstand/index.html',
-                    kasse: 'https://sps-b55.pages.dev/kasse/',
-                    website: loc.origin + '/index.html',
-                    intern: loc.origin + '/intern.html'
-                };
-            }
-
-            let root = '';
-            if (hostname === 'localhost' || hostname === '127.0.0.1') {
-                const path = loc.pathname;
-                if (path.includes('/sportschuetzen-website/frontend/')) {
-                    root = loc.origin + path.replace(/\/sportschuetzen-website\/frontend\/.*$/, '/');
-                } else if (path.includes('/vorstand/')) {
-                    root = loc.origin + path.replace(/\/vorstand\/.*$/, '/');
-                } else if (path.includes('/kasse/')) {
-                    root = loc.origin + path.replace(/\/kasse\/.*$/, '/');
-                } else {
-                    root = loc.origin + path.replace(/\/[^/]*$/, '/');
-                }
-            } else if (hostname.includes('pages.dev')) {
-                root = loc.origin + '/';
-            } else if (hostname.includes('github.io')) {
-                const match = loc.pathname.match(/^(\/[^/]+\/)/);
-                root = loc.origin + (match ? match[1] : '/');
-            } else {
-                root = loc.origin + '/';
-            }
-
-            if (!root.endsWith('/')) root += '/';
-
             return {
-                root: root,
-                webApp: root + 'index.html',
-                portal: root + 'vorstand/index.html',
-                kasse: root + 'kasse/',
-                website: root + 'sportschuetzen-website/frontend/index.html',
-                intern: root + 'sportschuetzen-website/frontend/intern.html'
+                root: 'https://app.sportschuetzen-muhen.ch/',
+                webApp: 'https://app.sportschuetzen-muhen.ch/index.html',
+                portal: 'https://app.sportschuetzen-muhen.ch/vorstand/index.html',
+                kasse: 'https://kasse.sportschuetzen-muhen.ch/',
+                websiteBase: 'https://sportschuetzen-muhen.ch/',
+                website: 'https://sportschuetzen-muhen.ch/index.html',
+                intern: 'https://sportschuetzen-muhen.ch/intern.html',
+                vereinGalerie: 'https://sportschuetzen-muhen.ch/verein.html#galerie',
+                resultate: 'https://sportschuetzen-muhen.ch/resultate.html'
             };
         }
 

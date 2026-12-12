@@ -79,13 +79,13 @@ window.MemberShifts = (function () {
     }
 
     function getKasseUrl() {
-        if (window.location.protocol === 'file:') {
-            return '../../kasse/index.html';
+        if (window.AppUrls && typeof window.AppUrls.getAppUrls === 'function') {
+            return window.AppUrls.getAppUrls().kasse;
         }
         if (window.AuthSession && typeof window.AuthSession.getAppUrls === 'function') {
             return window.AuthSession.getAppUrls().kasse;
         }
-        return '/kasse/';
+        return 'https://kasse.sportschuetzen-muhen.ch/';
     }
 
     function isFestkasseEnabled() {

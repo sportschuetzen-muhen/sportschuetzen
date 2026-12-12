@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sportschuetzen-cache-v20';
+const CACHE_NAME = 'sportschuetzen-cache-v21';
 
 const STATIC_ASSETS = [
     './',
@@ -10,6 +10,7 @@ const STATIC_ASSETS = [
     './merkblatt_mieter.html',
     './datenschutz.html',
     './css/style.css',
+    './js/app-urls.js',
     './js/auth-session.js',
     './js/components.js',
     './js/main.js',

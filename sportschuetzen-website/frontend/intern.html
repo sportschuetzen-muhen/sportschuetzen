@@ -807,7 +807,7 @@
                                 <h3 style="margin-bottom: 0.25rem;">📂 Vertrauliches Vorstandsarchiv &amp; Vorstandsportal</h3>
                                 <p style="color: var(--text-muted); font-size: 0.95rem; margin: 0;">Direktzugriff auf über 820 interne Sitzungsprotokolle (ab 1973), Verträge, Bauakten, Versicherungen und Schiessbetrieb.</p>
                             </div>
-                            <a href="vorstand/index.html" class="btn btn-primary" style="font-size: 0.9rem; padding: 0.6rem 1.4rem; border-radius: 20px; text-decoration: none;">
+                            <a id="link-btn-vorstand-portal" href="https://app.sportschuetzen-muhen.ch/vorstand/index.html" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="font-size: 0.9rem; padding: 0.6rem 1.4rem; border-radius: 20px; text-decoration: none;">
                                 👑 Zum Vorstandsportal &amp; KI-Archivar wechseln
                             </a>
                         </div>
@@ -841,7 +841,7 @@
                                         Im Vorstandsportal unter <strong>«Archiv &amp; KI-Wissen»</strong> kannst du neue Protokolle direkt hochladen, OCR-Volltexte im Split-Screen bearbeiten und dem KI-Archivar komplexe Fragen zu Beschlüssen und Verträgen stellen.
                                     </p>
                                 </div>
-                                <a href="vorstand/index.html" class="btn btn-outline" style="font-size: 0.88rem; text-align: center; text-decoration: none; border-radius: 12px;">
+                                <a id="link-btn-vorstand-archiv" href="https://app.sportschuetzen-muhen.ch/vorstand/index.html#archiv" target="_blank" rel="noopener noreferrer" class="btn btn-outline" style="font-size: 0.88rem; text-align: center; text-decoration: none; border-radius: 12px;">
                                     📂 Archiv-Verwaltung im Vorstandsportal öffnen
                                 </a>
                             </div>
@@ -887,6 +887,7 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js" integrity="sha384-2zrRDgDHSYB/GN3nFW3fsZXoxEhKIr3N2h63Tc6DEOB9JJdFIu8xMJT2Cph/gBil" crossorigin="anonymous" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js" integrity="sha384-eEu5CTj3qGvu9PdJuS+YlkNi7d2XxQROAFYOr59zgObtlcux1ae1Il3u7jvdCSWu" crossorigin="anonymous" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js" integrity="sha384-OTofQ0MEeiSgh62havBcemCIK0gqj809wX6UA0uPISNMRnR6NZyCdGzX3SbLrgwL" crossorigin="anonymous" referrerpolicy="no-referrer" defer></script>
+    <script src="js/app-urls.js" defer></script>
     <script src="js/auth-session.js" defer></script>
     <script src="js/member-shifts.js" defer></script>
     <script src="js/components.js" defer></script>
@@ -901,18 +902,26 @@
             const tabVorstandBtn = document.getElementById('tab-btn-vorstand');
             const btnLogout = document.getElementById('btn-mb-logout');
 
-            // Dynamische Ziel-URLs (3-Domain-Architektur) für Schützen-App & Festkasse setzen
-            const resolvedUrls = (window.AuthSession && typeof window.AuthSession.getAppUrls === 'function')
-                ? window.AuthSession.getAppUrls()
-                : { webApp: 'https://app.sportschuetzen-muhen.ch/index.html', kasse: 'https://kasse.sportschuetzen-muhen.ch/' };
+            // Dynamische Ziel-URLs (3-Domain-Architektur) für Schützen-App, Vorstandsportal & Festkasse setzen
+            const resolvedUrls = (window.AppUrls && typeof window.AppUrls.getAppUrls === 'function')
+                ? window.AppUrls.getAppUrls()
+                : ((window.AuthSession && typeof window.AuthSession.getAppUrls === 'function')
+                    ? window.AuthSession.getAppUrls()
+                    : {
+                        webApp: 'https://app.sportschuetzen-muhen.ch/index.html',
+                        portal: 'https://app.sportschuetzen-muhen.ch/vorstand/index.html',
+                        kasse: 'https://kasse.sportschuetzen-muhen.ch/'
+                    });
             const linkWebapp = document.getElementById('link-btn-webapp');
             const linkWebappHelp = document.getElementById('link-intern-webapp-help');
             const linkKasse = document.getElementById('link-btn-kasse');
+            const linkVorstandPortal = document.getElementById('link-btn-vorstand-portal');
+            const linkVorstandArchiv = document.getElementById('link-btn-vorstand-archiv');
             if (linkWebapp) linkWebapp.href = resolvedUrls.webApp;
             if (linkWebappHelp) linkWebappHelp.href = resolvedUrls.webApp;
-            if (linkKasse) {
-                linkKasse.href = window.location.protocol === 'file:' ? '../../kasse/index.html' : resolvedUrls.kasse;
-            }
+            if (linkKasse) linkKasse.href = resolvedUrls.kasse;
+            if (linkVorstandPortal) linkVorstandPortal.href = resolvedUrls.portal;
+            if (linkVorstandArchiv) linkVorstandArchiv.href = `${resolvedUrls.portal}#archiv`;
 
             // Nativer Cross-Origin Supabase-Login (E-Mail + Passwort, 2FA-TOTP & Code-Passwort-Reset)
             const loginStepMain = document.getElementById('intern-login-step-main');

@@ -259,13 +259,15 @@ class SiteHeader extends HTMLElement {
                 const displayName = user.vorname || (user.name ? user.name.split(' ')[0] : 'Mitglied');
                 const isVorstand = window.AuthSession.isVorstand();
                 const roleText = isVorstand ? 'Vorstand' : 'Mitglied';
-                const urls = (window.AuthSession && typeof window.AuthSession.getAppUrls === 'function')
-                    ? window.AuthSession.getAppUrls()
-                    : {
-                        intern: 'intern.html',
-                        webApp: (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') ? '../../index.html' : '/index.html',
-                        portal: (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') ? '../../vorstand/index.html' : '/vorstand/index.html'
-                    };
+                const urls = (window.AppUrls && typeof window.AppUrls.getAppUrls === 'function')
+                    ? window.AppUrls.getAppUrls()
+                    : ((window.AuthSession && typeof window.AuthSession.getAppUrls === 'function')
+                        ? window.AuthSession.getAppUrls()
+                        : {
+                            intern: 'intern.html',
+                            webApp: 'https://app.sportschuetzen-muhen.ch/index.html',
+                            portal: 'https://app.sportschuetzen-muhen.ch/vorstand/index.html'
+                        });
 
                 badge.innerHTML = `
                     <div class="nav-user-menu" id="nav-user-menu" style="position: relative;">
