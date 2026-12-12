@@ -1772,8 +1772,10 @@ const KasseModule = (function () {
     const boardWarn = document.getElementById('setting-board-jwt-warning');
     const record = await getAdminPinRecord();
 
-    const showBoardTransitionWarning = hasActiveBoardJwtInLocalStorage()
-      && (window.location.hostname || '').toLowerCase() !== 'kasse.sportschuetzen-muhen.ch';
+    const isDedicatedKasse = (window.AppUrls && typeof window.AppUrls.isDedicatedKasseHost === 'function')
+      ? window.AppUrls.isDedicatedKasseHost()
+      : (window.location.hostname || '').toLowerCase() === 'kasse.sportschuetzen-muhen.ch';
+    const showBoardTransitionWarning = hasActiveBoardJwtInLocalStorage() && !isDedicatedKasse;
 
     if (setupBanner) setupBanner.style.display = record ? 'none' : 'block';
     if (boardWarn) boardWarn.style.display = showBoardTransitionWarning ? 'block' : 'none';
@@ -1796,6 +1798,15 @@ const KasseModule = (function () {
   function openSettingsModalInternal() {
     const modal = document.getElementById('settings-modal');
     if (!modal) return;
+
+    // Dynamische Rückkehr-Links (3-Domain-Architektur / Pages-Previews) setzen
+    const resolvedUrls = (window.AppUrls && typeof window.AppUrls.getAppUrls === 'function')
+      ? window.AppUrls.getAppUrls()
+      : { portal: 'https://app.sportschuetzen-muhen.ch/vorstand/index.html', intern: 'https://sportschuetzen-muhen.ch/intern.html' };
+    const portalLink = document.getElementById('kasse-link-portal');
+    const internLink = document.getElementById('kasse-link-intern');
+    if (portalLink && resolvedUrls.portal) portalLink.href = resolvedUrls.portal;
+    if (internLink && resolvedUrls.intern) internLink.href = resolvedUrls.intern;
 
     // Felder vorbefüllen
     const ipInput = document.getElementById('setting-printer-ip');

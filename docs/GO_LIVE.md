@@ -87,6 +87,7 @@ Nicht veröffentlicht werden dadurch: `supabase/`, `docs/`, `scripts/`, `tools/`
 * **Keine 4. Domain:** `vorstand.sportschuetzen-muhen.ch` wird **nicht** eingeführt; das Vorstandsportal bleibt unter `https://app.sportschuetzen-muhen.ch/vorstand/`.
 * **Gemeinsames Backend (CT 117):** PostgreSQL, GoTrue Auth, Row Level Security, Storage und Edge Functions unter `https://supabase-muhen.danfamily.uk`.
 * **Übergangs-Fallback:** `sps-b55.pages.dev` bleibt während der Umstellungsphase als Übergangsmöglichkeit erhalten.
+* **Zentraler URL-Resolver (`sportschuetzen-website/frontend/js/app-urls.js`):** Alle Frontends (Website, `/intern.html`, Schützen-App, Vorstandsportal und Festkasse – für die Kasse über `build-kasse.sh`/`build-site.sh` als `app-urls.js` kopiert) beziehen Ziel-URLs und Origin-/Redirect-Prüfungen aus dieser einen Quelle. Auf Produktionsdomains, den drei Cloudflare-Pages-Projekten (Apex, explizit erlaubter Branch-Alias `migration-supabase`, 8-stelliger Hex-Deployment-Hash) und `localhost` bleiben alle Seitenwechsel konsistent; beliebige Fremd-Subdomains und opake `"null"`-Origins werden strikt abgelehnt. Im Vorstandsportal öffnen Hash-Deep-Links (`#vermietung`, `#archiv` etc.) ausschliesslich explizit freigegebene Modul-IDs nach geladener RBAC-Berechtigungsmatrix (`ALLOWED_DEEP_LINK_VIEWS`), und bei Cross-Origin-Festkassenbetrieb ersetzt eine Direktstart-Karte das durch `X-Frame-Options: SAMEORIGIN`/`CSP` blockierte iFrame (mit PIN-geschütztem Rückkehr-Link in den Kassen-Einstellungen).
 
 ---
 
@@ -169,7 +170,7 @@ Da alle drei Projekte dasselbe Repository mit Root Directory `/` nutzen, liegen 
 
 #### Noch offen – Schritt 4: Live-Abnahme & Migration 164 auf CT 117 (erst ganz am Schluss!)
 - [ ] **Live-Test gemäss Abschnitt 5.6:** Alle drei Domains, HTTPS-Zertifikate, `www`-301-Redirect, `/d/<code>`-Host-Isolation (`404` auf `app`/`kasse`/Website), Security-Header, Login/2FA und Kassen-iPad-Druck prüfen.
-- [ ] **Erst nach bestandenem Live-Test & ausdrücklicher Freigabe:** Migration `164_domain_go_live_urls.sql` auf CT 117 einspielen:
+- [ ] **Erst nach bestandenem Live-Test & ausdrücklicher Freigabe:** Migration `164_domain_go_live_urls.sql` auf CT 117 einspielen (sowie bei Bedarf die historische ClubDesk-Ranglisten-URL `/resultate/aktuelles_Jahr/jahresmeisterschaft` in `public.document_templates` im Modul «Dokumenten-Vorlagen» auf `https://sportschuetzen-muhen.ch/resultate.html` aktualisieren):
   ```powershell
   Get-Content -Raw 'supabase/migrations/164_domain_go_live_urls.sql' | ssh root@192.168.68.117 'docker exec -i supabase-db psql -U postgres -d postgres'
   ```
@@ -204,7 +205,7 @@ Da alle drei Projekte dasselbe Repository mit Root Directory `/` nutzen, liegen 
   5. Kurzer WLAN-Ausfall → Session/`refresh_token` bleibt gespeichert, Offline-Barverkauf läuft weiter.
   6. Wiederaufnahme nach Netzwerkunterbruch → `pos-print` refresht & druckt ohne Neuanmeldung.
   7. Abmelden (`🚪 Abmelden`) → Session serverseitig & lokal gelöscht, **IndexedDB-Kassenbestände & Z-Abschlüsse bleiben vollständig erhalten**.
-- [ ] **Service Worker (3 getrennte Scopes):** `sportschuetzen-muhen.ch` (`sw.js` v19), `app.sportschuetzen-muhen.ch` (`OneSignalSDKWorker.js`) und `kasse.sportschuetzen-muhen.ch` (`sw.js` v22) sauber registriert und aktualisierbar.
+- [ ] **Service Worker (3 getrennte Scopes):** `sportschuetzen-muhen.ch` (`sw.js` v21, `/sw.js` mit `Cache-Control: no-cache`), `app.sportschuetzen-muhen.ch` (`OneSignalSDKWorker.js`) und `kasse.sportschuetzen-muhen.ch` (`sw.js` v23, `/sw.js` mit `Cache-Control: no-cache`) sauber registriert und aktualisierbar.
 
 #### D. Sicherheit
 - [ ] Keine Access-/Refresh-Tokens in URLs (`?auth_session=` verworfen), keine Cross-Origin-Session-Leaks (`localStorage` isoliert).

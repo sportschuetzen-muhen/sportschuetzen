@@ -562,6 +562,23 @@
             <strong>Hinweis zu den Schutzgrenzen:</strong> Diese PIN wird lokal auf diesem Gerät (PBKDF2-SHA256 in IndexedDB) geprüft und schützt vor versehentlichen oder spontanen Änderungen an der Kassen-Oberfläche (z. B. TWINT-Link oder Z-Abschluss). Sie bietet jedoch keinen Schutz vor physischem Zugriff mit Browser-DevTools oder Website-Daten-Reset und ersetzt weder die iPadOS-Gerätesperre noch den geführten Zugriff.
           </div>
         </div>
+        <!-- ABSCHNITT 9: RÜCKKEHR ZUM VEREINSPORTAL (PIN-GESCHÜTZT) -->
+        <div style="background: rgba(15, 23, 42, 0.6); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+          <div style="font-size: 13px; font-weight: 700; color: #38bdf8; margin-bottom: 6px;">
+            🔗 Vereinsportal &amp; Rückkehr:
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <a id="kasse-link-portal" href="https://app.sportschuetzen-muhen.ch/vorstand/index.html" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="flex: 1; text-align: center; text-decoration: none; padding: 7px 10px; font-size: 12px; font-weight: 700;">
+              👑 Vorstandsportal öffnen ↗
+            </a>
+            <a id="kasse-link-intern" href="https://sportschuetzen-muhen.ch/intern.html" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="flex: 1; text-align: center; text-decoration: none; padding: 7px 10px; font-size: 12px; font-weight: 700;">
+              🔐 Mitgliederbereich ↗
+            </a>
+          </div>
+          <div style="font-size: 11px; color: var(--text-muted); margin-top: 6px; line-height: 1.4;">
+            Öffnet das Portal in einem eigenen Tab ohne Token-Übergabe – lokale Kassenbestände und Z-Abschlüsse bleiben vollständig erhalten.
+          </div>
+        </div>
       </div>
 
       <div class="modal-footer" style="justify-content: space-between;">
@@ -699,6 +716,7 @@
   <div id="global-toast" class="toast-box"></div>
 
   <!-- SCRIPTS -->
+  <script src="app-urls.js"></script>
   <script src="qrcode.min.js"></script>
   <script src="db.js"></script>
   <script src="epos-print.js"></script>

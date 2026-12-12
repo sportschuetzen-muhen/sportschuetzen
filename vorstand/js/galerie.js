@@ -37,6 +37,12 @@ async function initGalerieManager() {
     const container = document.getElementById('galerie-container');
     if (!container) return;
 
+    const galUrls = (window.AppUrls && typeof window.AppUrls.getAppUrls === 'function')
+        ? window.AppUrls.getAppUrls()
+        : (typeof window.getAppUrls === 'function' ? window.getAppUrls() : {});
+    const galWebsiteGalerieUrl = galUrls.vereinGalerie || 'https://sportschuetzen-muhen.ch/verein.html#galerie';
+    const galInternUrl = galUrls.intern || 'https://sportschuetzen-muhen.ch/intern.html';
+
     container.innerHTML = `
         <div class="row g-3">
             <!-- STATUS KARTE -->
@@ -159,7 +165,7 @@ async function initGalerieManager() {
                     </div>
                     <div class="card-body p-3">
                         <p class="small text-muted mb-3">
-                            Hier synchronisierst du Alben mit 1 Klick direkt aus Immich für die Homepage (<a href="../sportschuetzen-website/frontend/verein.html#galerie" target="_blank">verein.html</a>) oder den geschützten Mitgliederbereich (<a href="../sportschuetzen-website/frontend/intern.html" target="_blank">intern.html</a>).
+                            Hier synchronisierst du Alben mit 1 Klick direkt aus Immich für die Homepage (<a href="${galWebsiteGalerieUrl}" target="_blank" rel="noopener noreferrer">verein.html</a>) oder den geschützten Mitgliederbereich (<a href="${galInternUrl}" target="_blank" rel="noopener noreferrer">intern.html</a>).
                         </p>
 
                         <!-- FORMULAR ZUR ALBUM-SYNCHRONISATION (1-KLICK) -->
@@ -238,10 +244,10 @@ async function initGalerieManager() {
                         </div>
 
                         <div class="d-grid gap-2">
-                            <a href="../sportschuetzen-website/frontend/intern.html" target="_blank" class="btn btn-outline-secondary btn-sm">
+                            <a href="${galInternUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-secondary btn-sm">
                                 🔐 Geschützten Mitgliederbereich öffnen ↗
                             </a>
-                            <a href="../sportschuetzen-website/frontend/verein.html#galerie" target="_blank" class="btn btn-outline-secondary btn-sm">
+                            <a href="${galWebsiteGalerieUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-secondary btn-sm">
                                 🖼️ Homepage-Galerie öffnen ↗
                             </a>
                         </div>
@@ -1042,7 +1048,7 @@ function ensureGalerieModals() {
                             <div class="fs-1 text-primary">🔄</div>
                             <div class="small">
                                 <strong>Der Foto-Kreislauf bei den Sportschützen Muhen:</strong><br>
-                                Vereinsmitglieder laden Schnappschüsse via <a href="../sportschuetzen-website/frontend/intern.html" target="_blank">intern.html</a> hoch. Diese landen automatisch im zentralen Sammelalbum <strong>«Mitglieder-Uploads»</strong> auf unserem Immich-Server (CT 116). Der rote Pendenzen-Badge signalisiert dir offene Uploads.
+                                Vereinsmitglieder laden Schnappschüsse via <a href="${((window.AppUrls && typeof window.AppUrls.getAppUrls === 'function') ? window.AppUrls.getAppUrls().intern : (typeof window.getAppUrls === 'function' ? window.getAppUrls().intern : 'https://sportschuetzen-muhen.ch/intern.html'))}" target="_blank" rel="noopener noreferrer">intern.html</a> hoch. Diese landen automatisch im zentralen Sammelalbum <strong>«Mitglieder-Uploads»</strong> auf unserem Immich-Server (CT 116). Der rote Pendenzen-Badge signalisiert dir offene Uploads.
                             </div>
                         </div>
 

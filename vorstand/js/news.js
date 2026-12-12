@@ -1285,7 +1285,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (sentences.length > 0) {
                 fbText += `${sentences.slice(0, 4).join(' ')}\n\n`;
             }
-            fbText += `👉 Den vollständigen Bericht und Ranglisten findet ihr auf unserer Webseite:\nhttps://www.sportschuetzen-muhen.ch`;
+            fbText += `👉 Den vollständigen Bericht und Ranglisten findet ihr auf unserer Webseite:\nhttps://sportschuetzen-muhen.ch`;
 
             const igCaptionEl = document.getElementById('news-ig-caption');
             const fbPostEl = document.getElementById('news-fb-post');

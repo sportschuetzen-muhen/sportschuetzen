@@ -1720,7 +1720,7 @@
                         </div>
                         <div>${renderedBodyHtml}</div>
                         <div class="mt-4 pt-3 border-top small text-muted">
-                            Sportschützen Muhen · Schiessanlage Rüteli · 5037 Muhen · <a href="https://www.sportschuetzen-muhen.ch" target="_blank">www.sportschuetzen-muhen.ch</a>
+                            Sportschützen Muhen · Schiessanlage Rüteli · 5037 Muhen · <a href="https://sportschuetzen-muhen.ch" target="_blank" rel="noopener noreferrer">sportschuetzen-muhen.ch</a>
                         </div>
                     </div>
                 </div>

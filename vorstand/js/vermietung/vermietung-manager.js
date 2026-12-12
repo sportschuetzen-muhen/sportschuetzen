@@ -446,7 +446,7 @@ async function sendRentalWorkflowEmail(action, d, settings) {
   const mieterOrt = d.city || d.wohnort || d.ort || '';
   const mieterAdresse = mieterStrasse ? `${mieterStrasse}, ${mieterPlz} ${mieterOrt}`.trim() : `${mieterPlz} ${mieterOrt}`.trim();
   const bemerkung = d.kommentar || d.inquiry_note || d.notes || '–';
-  const cockpitUrl = 'https://sportschuetzen-muhen.ch/vorstand/#vermietung';
+  const cockpitUrl = 'https://app.sportschuetzen-muhen.ch/vorstand/#vermietung';
 
   const placeholderMap = {
     // Mieter (klar benannt)

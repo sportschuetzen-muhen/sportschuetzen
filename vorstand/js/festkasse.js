@@ -7,13 +7,13 @@
 let currentCertConfig = null;
 
 function getFestkasseUrl() {
-    if (window.location.protocol === 'file:') {
-        return '../kasse/index.html';
+    if (window.AppUrls && typeof window.AppUrls.getAppUrls === 'function') {
+        return window.AppUrls.getAppUrls().kasse;
     }
     if (typeof window.getAppUrls === 'function') {
         return window.getAppUrls().kasse;
     }
-    return '/kasse/';
+    return 'https://kasse.sportschuetzen-muhen.ch/';
 }
 
 function getFestkasseClient() {
@@ -622,19 +622,50 @@ function renderFestkasseView() {
 
         <!-- SCHNELLSTART & VORSCHAU CONTAINER -->
         <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
-            <div class="card-header bg-white py-3 px-4 border-bottom d-flex justify-content-between align-items-center">
+            <div class="card-header bg-white py-3 px-4 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
                 <div class="fw-bold text-dark">
-                    <i class="fas fa-desktop me-2 text-primary"></i>Kassen-Arbeitsplatz & Vorschau
+                    <i class="fas fa-desktop me-2 text-primary"></i>Kassen-Arbeitsplatz
                 </div>
                 <div>
                     <a href="${kasseUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-semibold">
-                        <i class="fas fa-up-right-and-down-left-from-center me-1"></i>Vollbild öffnen
+                        <i class="fas fa-up-right-and-down-left-from-center me-1"></i>In neuem Tab öffnen
                     </a>
                 </div>
             </div>
-            <div class="card-body p-0" style="background: #0b1120; height: 620px; position: relative;">
-                <iframe src="${kasseUrl}" style="width: 100%; height: 100%; border: none;" title="Festkasse Vorschau"></iframe>
-            </div>
+            ${(() => {
+                const isCrossOrigin = (window.AppUrls && typeof window.AppUrls.isCrossOriginUrl === 'function')
+                    ? window.AppUrls.isCrossOriginUrl(kasseUrl)
+                    : (new URL(kasseUrl, window.location.href).origin !== window.location.origin);
+                if (!isCrossOrigin) {
+                    return `<div class="card-body p-0" style="background: #0b1120; height: 620px; position: relative;">
+                        <iframe src="${kasseUrl}" style="width: 100%; height: 100%; border: none;" title="Festkasse Vorschau"></iframe>
+                    </div>`;
+                }
+                const safeKasseUrl = typeof escapeHtml === 'function' ? escapeHtml(kasseUrl) : kasseUrl;
+                return `<div class="card-body p-4 text-center" style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); color: #f8fafc;">
+                    <div class="mx-auto" style="max-width: 560px;">
+                        <div style="font-size: 2.6rem; line-height: 1; margin-bottom: 0.75rem;">🛒</div>
+                        <h5 class="fw-bold text-white mb-2">Eigenständige Kassen-App (isolierte Origin)</h5>
+                        <p class="small mb-3" style="color: #cbd5e1; line-height: 1.55;">
+                            Die Festkasse läuft aus Sicherheits- und Offline-Gründen (eigene IndexedDB, eigener Service Worker &amp; strenge CSP / <code>X-Frame-Options: SAMEORIGIN</code>) auf einer separaten Domain und wird daher direkt im eigenen Tab geöffnet.
+                            Deine Vorstandsportal-Sitzung bleibt in diesem Tab unverändert aktiv – es werden keine Auth-Tokens über die URL übergeben.
+                        </p>
+                        <div class="d-inline-block px-3 py-1.5 rounded-3 mb-3 font-monospace small" style="background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(148, 163, 184, 0.25); color: #38bdf8;">
+                            ${safeKasseUrl}
+                        </div>
+                        <div class="d-flex justify-content-center gap-2 flex-wrap">
+                            <a href="${kasseUrl}" target="_blank" rel="noopener noreferrer"
+                               class="btn btn-success fw-bold rounded-pill px-4 py-2 shadow-sm"
+                               style="background: linear-gradient(135deg, #10b981, #059669); border: none;">
+                                <i class="fas fa-external-link-alt me-2"></i>Festkasse jetzt direkt starten ↗
+                            </a>
+                        </div>
+                        <div class="mt-3" style="font-size: 0.78rem; color: #94a3b8;">
+                            💡 Rückkehr ins Vorstandsportal: einfach zurück in diesen Tab wechseln oder in den PIN-geschützten Kassen-Einstellungen («⚙️ Drucker») auf «👑 Vorstandsportal» tippen.
+                        </div>
+                    </div>
+                </div>`;
+            })()}
         </div>
     `;
 

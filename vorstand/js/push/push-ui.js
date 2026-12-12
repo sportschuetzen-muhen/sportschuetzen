@@ -148,6 +148,9 @@ const PushUI = {
   renderComposeTab(target) {
     const canWrite = typeof window.hasWriteAccess === 'function' ? window.hasWriteAccess('push') : true;
     const isSimulated = !this.state.settings.restApiKey;
+    const pushBase = (window.AppUrls && typeof window.AppUrls.getPushAppBase === 'function')
+      ? window.AppUrls.getPushAppBase()
+      : 'https://app.sportschuetzen-muhen.ch/';
 
     target.innerHTML = `
       ${isSimulated ? `
@@ -221,10 +224,13 @@ const PushUI = {
                 <input type="text" id="push-input-url" class="form-control form-control-sm" placeholder="https://... oder leer lassen" oninput="PushUI.updatePreview()" ${!canWrite ? 'disabled' : ''}>
                 <button class="btn btn-outline-secondary btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown">Schnell-Link</button>
                 <ul class="dropdown-dropdown dropdown-menu dropdown-menu-end">
-                  <li><a class="dropdown-item small" href="javascript:void(0)" onclick="PushUI.setQuickUrl('https://app.sportschuetzen-muhen.ch/')">🏠 Web-App Startseite</a></li>
-                  <li><a class="dropdown-item small" href="javascript:void(0)" onclick="PushUI.setQuickUrl('https://app.sportschuetzen-muhen.ch/?tab=umfragen')">🗓️ Anlässe &amp; Umfragen</a></li>
-                  <li><a class="dropdown-item small" href="javascript:void(0)" onclick="PushUI.setQuickUrl('https://app.sportschuetzen-muhen.ch/app/app_jm.html')">🏅 Jahresmeisterschaft KK</a></li>
-                  <li><a class="dropdown-item small" href="javascript:void(0)" onclick="PushUI.setQuickUrl('https://app.sportschuetzen-muhen.ch/app/upload.html')">📸 Standblatt einreichen</a></li>
+                  <li><a class="dropdown-item small" href="javascript:void(0)" onclick="PushUI.setQuickUrl('${pushBase}')">🏠 Web-App Startseite</a></li>
+                  <li><a class="dropdown-item small" href="javascript:void(0)" onclick="PushUI.setQuickUrl('${pushBase}?tab=umfragen')">🗓️ Anlässe &amp; Umfragen</a></li>
+                  <li><a class="dropdown-item small" href="javascript:void(0)" onclick="PushUI.setQuickUrl('${pushBase}app/app_jm.html')">🏅 Jahresmeisterschaft KK</a></li>
+                  <li><a class="dropdown-item small" href="javascript:void(0)" onclick="PushUI.setQuickUrl('${pushBase}app/upload.html')">📸 Standblatt einreichen</a></li>
+                  <li><hr class="dropdown-divider"></li>
+                  <li><a class="dropdown-item small" href="javascript:void(0)" onclick="PushUI.setQuickUrl('https://sportschuetzen-muhen.ch/resultate.html')">🏆 Resultate (Website)</a></li>
+                  <li><a class="dropdown-item small" href="javascript:void(0)" onclick="PushUI.setQuickUrl('https://sportschuetzen-muhen.ch/intern.html')">🔐 Mitgliederbereich &amp; Archiv</a></li>
                 </ul>
               </div>
             </div>

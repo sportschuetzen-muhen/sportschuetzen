@@ -614,56 +614,45 @@ window.onload = () => {
 };
 
 // =========================================================
-//  APP ROUTING & ENVIRONMENT RESOLVER
+//  APP ROUTING & ENVIRONMENT RESOLVER (delegiert an AppUrls)
 // =========================================================
 function getAppUrls() {
-    const loc = window.location;
-    const hostname = (loc.hostname || '').toLowerCase();
-
-    if (hostname === 'sportschuetzen-muhen.ch' || hostname.endsWith('.sportschuetzen-muhen.ch')) {
-        return {
-            root: 'https://app.sportschuetzen-muhen.ch/',
-            webApp: 'https://app.sportschuetzen-muhen.ch/index.html',
-            portal: 'https://app.sportschuetzen-muhen.ch/vorstand/index.html',
-            kasse: 'https://kasse.sportschuetzen-muhen.ch/',
-            website: 'https://sportschuetzen-muhen.ch/index.html',
-            intern: 'https://sportschuetzen-muhen.ch/intern.html'
-        };
+    if (window.AppUrls && typeof window.AppUrls.getAppUrls === 'function') {
+        return window.AppUrls.getAppUrls();
     }
-
-    let root = '';
-    if (hostname === 'localhost' || hostname === '127.0.0.1') {
-        const path = loc.pathname;
-        if (path.includes('/sportschuetzen-website/frontend/')) {
-            root = loc.origin + path.replace(/\/sportschuetzen-website\/frontend\/.*$/, '/');
-        } else if (path.includes('/vorstand/')) {
-            root = loc.origin + path.replace(/\/vorstand\/.*$/, '/');
-        } else if (path.includes('/kasse/')) {
-            root = loc.origin + path.replace(/\/kasse\/.*$/, '/');
-        } else {
-            root = loc.origin + path.replace(/\/[^/]*$/, '/');
-        }
-    } else if (hostname.includes('pages.dev')) {
-        root = loc.origin + '/';
-    } else if (hostname.includes('github.io')) {
-        const match = loc.pathname.match(/^(\/[^/]+\/)/);
-        root = loc.origin + (match ? match[1] : '/');
-    } else {
-        root = loc.origin + '/';
-    }
-
-    if (!root.endsWith('/')) root += '/';
-
     return {
-        root: root,
-        webApp: root + 'index.html',
-        portal: root + 'vorstand/index.html',
-        kasse: root + 'kasse/',
-        website: root + 'sportschuetzen-website/frontend/index.html',
-        intern: root + 'sportschuetzen-website/frontend/intern.html'
+        root: 'https://app.sportschuetzen-muhen.ch/',
+        webApp: 'https://app.sportschuetzen-muhen.ch/index.html',
+        portal: 'https://app.sportschuetzen-muhen.ch/vorstand/index.html',
+        kasse: 'https://kasse.sportschuetzen-muhen.ch/',
+        websiteBase: 'https://sportschuetzen-muhen.ch/',
+        website: 'https://sportschuetzen-muhen.ch/index.html',
+        intern: 'https://sportschuetzen-muhen.ch/intern.html',
+        vereinGalerie: 'https://sportschuetzen-muhen.ch/verein.html#galerie',
+        resultate: 'https://sportschuetzen-muhen.ch/resultate.html'
     };
 }
 window.getAppUrls = getAppUrls;
+
+// Explizite Allowlist für Hash-Deep-Links ins Vorstandsportal (keine beliebigen Modulnamen!)
+const ALLOWED_DEEP_LINK_VIEWS = new Set([
+    'dashboard', 'anlaesse', 'archiv', 'buchhaltung', 'dokument-vorlagen',
+    'endschiessen', 'festkasse', 'galerie', 'gv-dossier', 'inventar',
+    'jahresbeitrag', 'jahresmeisterschaft', 'logins', 'mail', 'manager',
+    'meeting-recorder', 'mitglieder', 'news', 'push', 'rechnungen',
+    'resultate', 'schichtplaner', 'system-mails', 'termine', 'umfragen',
+    'vermietung'
+]);
+
+function resolvePortalDeepLinkView(rawHash) {
+    const hash = String(rawHash || '').trim();
+    if (!hash || hash === '#') return null;
+    // Supabase Auth Hashes (#access_token=..., type=recovery, etc.) strikt ignorieren
+    if (hash.includes('=') || hash.includes('&') || hash.includes('/')) return null;
+    const candidate = hash.replace(/^#/, '').trim().toLowerCase();
+    return ALLOWED_DEEP_LINK_VIEWS.has(candidate) ? candidate : null;
+}
+window.resolvePortalDeepLinkView = resolvePortalDeepLinkView;
 
 function showApp() {
     document.getElementById('login-screen').style.display = 'none';
@@ -677,10 +666,14 @@ function showApp() {
         if (pWebapp) pWebapp.href = appUrls.webApp;
         const pWebsite = document.getElementById('portal-link-website');
         if (pWebsite) pWebsite.href = appUrls.website;
+        const pIntern = document.getElementById('portal-link-intern');
+        if (pIntern) pIntern.href = appUrls.intern;
         const mWebapp = document.getElementById('mobile-link-webapp');
         if (mWebapp) mWebapp.href = appUrls.webApp;
         const mWebsite = document.getElementById('mobile-link-website');
         if (mWebsite) mWebsite.href = appUrls.website;
+        const mIntern = document.getElementById('mobile-link-intern');
+        if (mIntern) mIntern.href = appUrls.intern;
     } catch (urlEx) {
         console.warn("App-Urls Initialisierung Hinweis:", urlEx);
     }
@@ -749,9 +742,20 @@ function showApp() {
         }
     });
 
-    // Berechtigungsmatrix live laden und gesteuerte Elemente einblenden
+    // Berechtigungsmatrix live laden, gesteuerte Elemente einblenden und sicheren Hash-Deep-Link anwenden
+    const applyDeepLinkIfAllowed = () => {
+        const deepView = resolvePortalDeepLinkView(window.location.hash);
+        if (!deepView || deepView === 'dashboard') return;
+        if (window.Perms && !window.Perms.canAccessView(deepView)) return;
+        navTo(deepView);
+    };
     if (window.Perms) {
-        window.Perms.refresh().then(() => window.Perms.applyToDom());
+        window.Perms.refresh().then(() => {
+            window.Perms.applyToDom();
+            applyDeepLinkIfAllowed();
+        });
+    } else {
+        applyDeepLinkIfAllowed();
     }
 
     // 1. Letzten Login ausgeben

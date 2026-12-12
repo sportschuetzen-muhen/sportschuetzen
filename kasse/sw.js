@@ -4,9 +4,10 @@
  * WebKit / Safari Härtung: Verhindert "response served by service worker has redirections"
  */
 
-const CACHE_NAME = 'festkasse-v22';
+const CACHE_NAME = 'festkasse-v23';
 const ASSETS_TO_CACHE = [
   './index.html',
+  './app-urls.js',
   './kasse.css',
   './kasse.js',
   './epos-print.js',
