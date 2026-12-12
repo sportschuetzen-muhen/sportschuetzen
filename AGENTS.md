@@ -98,6 +98,10 @@ Für sämtliche bestehende und neu implementierte Module im Vorstands- und Verei
   2. Kurz zu prüfen, ob der Mailversand über `info@sportschuetzen-muhen.ch` im Vorstandsportal (Mail → Versandprotokoll) aktiv ist und sauber im Posteingang landet.
   3. Sobald der Benutzer die Erledigung bestätigt, diesen Abschnitt 11 aus `AGENTS.md` wieder entfernen (und die zugehörige Antigravity-Automation deaktivieren/löschen).
 
+## 12. Zentrales Cross-Domain-Routing (`AppUrls` – 3-Domain-Architektur)
+- **Kein Hardcoding von Cross-Domain- oder Monolith-Pfaden:** Sämtliche Navigations-, Button-, Dropdown-, Modul- und Rückkehr-Links zwischen Website (`sportschuetzen-muhen.ch`), Mitgliederbereich (`/intern.html`), Schützen-App (`app.sportschuetzen-muhen.ch`), Vorstandsportal (`/vorstand/`) und Festkasse (`kasse.sportschuetzen-muhen.ch`) müssen zwingend zentral über `window.AppUrls.getAppUrls()` (`sportschuetzen-website/frontend/js/app-urls.js`) aufgelöst werden.
+- **Keine duplizierten Resolver & restriktive Allowlists:** Es dürfen keine zweiten URL-Resolver oder pauschale Subdomain-Wildcards eingeführt werden. Origin-/Redirect-Prüfungen laufen ausschliesslich über `window.AppUrls.isTrustedRedirectUrl()`, Portal-Hash-Deep-Links ausschliesslich über `ALLOWED_DEEP_LINK_VIEWS` in `vorstand/js/main.js`. (Ausnahme: Ausgehende E-Mails und Push-Mitteilungen verwenden bewusst feste kanonische Produktiv-URLs.)
+
 
 
 
