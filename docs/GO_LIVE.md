@@ -73,8 +73,8 @@ Nicht veröffentlicht werden dadurch: `supabase/`, `docs/`, `scripts/`, `tools/`
 
 ## 5. Endgültige 3-Domain-Architektur (Variante A)
 
-> **Status:** Auf Branch `migration-supabase` vorbereitet (Preview-Tests & DNS-/HTTPS-Abnahme erforderlich).
-> **Sperrvermerk:** `main` bleibt als produktiver Branch unverändert. Die Datenbank-Migration `supabase/migrations/164_domain_go_live_urls.sql` ist im Repository vorbereitet, darf aber **erst auf CT 117 eingespielt werden**, nachdem alle drei Domains per DNS + HTTPS erreichbar sind und die vollständige Abnahme bestanden wurde.
+> **Status:** Code, Build-Skripte und alle drei Cloudflare-Pages-Projekte (`sportschuetzen-website`, `sps`, `sportschuetzen-kasse`) sind eingerichtet und auf `main` (`c6ff2e6`) grün deployed. Der Entwicklungs-Workflow `migration-supabase` (Preview) → `live-update-main.bat` → `main` (Production) ist aktiv.
+> **Offene To-Dos bis zum Domain-Go-Live:** Schritte 1–4 in **Abschnitt 5.5** (Custom Domains, Infomaniak DNS, OneSignal/Worker sowie abschliessender Live-Test & Migration 164). Die Datenbank-Migration `supabase/migrations/164_domain_go_live_urls.sql` ist im Repository vorbereitet, darf aber **erst auf CT 117 eingespielt werden**, nachdem alle drei Domains per DNS + HTTPS erreichbar sind und die vollständige Abnahme bestanden wurde.
 
 ### 5.1 Verbindliche Ziel-Architektur (exakt 3 Domains – kein separates Vorstands-Subdomain-Projekt)
 
@@ -141,35 +141,38 @@ Da alle drei Projekte dasselbe Repository mit Root Directory `/` nutzen, liegen 
 
 ---
 
-### 5.5 Schritt-für-Schritt-Anleitung für manuelle Dashboard-Schritte
+### 5.5 Offene To-Dos bis zum Domain-Go-Live (Schritte 1–4)
 
-1. **Cloudflare Pages (zuerst einrichten & auf Preview testen, Production Branch `main` belassen):**
-   * **Projekt 1 (Website):** Cloudflare Dashboard → *Workers & Pages* → *Create* → *Pages* → Repo `sportschuetzen-muhen/sportschuetzen` → Production Branch `main`, Build Command `bash scripts/build-website.sh`, Build Output Directory `_site_website`, Root Directory `/`.
-   * **Projekt 2 (App & Vorstand):** Bestehendes Projekt (`sps-b55.pages.dev`) prüfen: Production Branch `main`, Build Command `bash scripts/build-site.sh`, Output Directory `_site`, Root Directory `/`.
-   * **Projekt 3 (Festkasse):** Neues Pages-Projekt aus Repo `sportschuetzen-muhen/sportschuetzen` → Production Branch `main`, Build Command `bash scripts/build-kasse.sh`, Build Output Directory `_site_kasse`, Root Directory `/`.
-   * **Custom Domains (erst nach Preview-Test & `main`-Release):**
-     * Projekt 1 (Website): `sportschuetzen-muhen.ch` + `www.sportschuetzen-muhen.ch`.
-     * Projekt 2 (App & Vorstand): `app.sportschuetzen-muhen.ch` hinzufügen (`rangliste.sportschuetzen-muhen.ch` beibehalten).
-     * Projekt 3 (Festkasse): `kasse.sportschuetzen-muhen.ch`.
-   * **Cloudflare `www`-301-Redirect (bei Cloudflare-DNS-Zone):** *Rules → Redirect Rules → Create rule* → Custom filter `(http.host eq "www.sportschuetzen-muhen.ch")` → Dynamic `concat("https://sportschuetzen-muhen.ch", http.request.uri.path)`, Status `301`, *Preserve query string = AN*. (Zusätzlich greift `functions/_middleware.js` als Pages-Fallback.)
+#### Bereits erledigt (Stand 12.12.2026)
+- [x] **Cloudflare Pages Projekte angelegt:** `sportschuetzen-website` (`_site_website`) und `sportschuetzen-kasse` (`_site_kasse`) sind zusätzlich zu `sps` (`_site`) eingerichtet und auf `main` (`c6ff2e6`) grün deployed.
+- [x] **Ein-Klick-Release getestet:** `live-update-main.bat` funktioniert; du kannst auf `migration-supabase` entwickeln/testen und jederzeit per Doppelklick `main` nachziehen.
 
-2. **Infomaniak DNS-Verwaltung (erst bei Go-Live, NACH Anlage der 3 Pages-Projekte):**
-   * **KRITISCHE E-MAIL-WARNUNG:** Bestehende **`MX`-Einträge (`mta-gw.infomaniak.ch`)** sowie alle **`TXT`-Einträge (SPF, DKIM, DMARC)** **niemals verändern oder löschen**, da sonst `info@sportschuetzen-muhen.ch`, `send-email` und `process-bank-mails` ausfallen!
-   * `app` (`CNAME`): neu anlegen auf `sps-b55.pages.dev`.
-   * `kasse` (`CNAME`): neu anlegen auf die `*.pages.dev`-Zieladresse von Projekt 3 (Festkasse).
-   * `www` (`CNAME`): bisheriges ClubDesk-Ziel ersetzen durch die `*.pages.dev`-Zieladresse von Projekt 1 (Website).
-   * Apex `sportschuetzen-muhen.ch`: gemäss Cloudflare-Pages-Assistent / DNS-Setup (CNAME-Flattening/ALIAS bzw. Cloudflare-Nameserver unter vollständigem Übertrag aller MX/TXT/SPF/DKIM/DMARC-Records) umstellen.
+#### Noch offen – Vorab-To-Do (einmalig)
+- [ ] **In Cloudflare Pages Projekt `sps` den Production Branch umstellen:** Unter *Settings → Builds & deployments → Branch control → Production branch* einmalig von `migration-supabase` auf **`main`** wechseln, damit künftige Updates über `live-update-main.bat` alle drei Projekte synchron aktualisieren.
 
-3. **OneSignal Dashboard:**
-   * Site-URL / Origin auf `https://app.sportschuetzen-muhen.ch` umstellen (bestehende Abonnements von `sps-b55.pages.dev` müssen einmalig neu bestätigt werden).
+#### Noch offen – Schritt 1: Custom Domains in Cloudflare Pages hinterlegen (vor DNS!)
+- [ ] **`sportschuetzen-website`** → *Custom domains*: `sportschuetzen-muhen.ch` und `www.sportschuetzen-muhen.ch` hinzufügen.
+- [ ] **`sps`** → *Custom domains*: `app.sportschuetzen-muhen.ch` hinzufügen (`rangliste.sportschuetzen-muhen.ch` bleibt unverändert bestehen).
+- [ ] **`sportschuetzen-kasse`** → *Custom domains*: `kasse.sportschuetzen-muhen.ch` hinzufügen.
+- [ ] **Cloudflare `www`-301-Redirect (falls Cloudflare-DNS-Zone aktiv):** *Rules → Redirect Rules → Create rule* → Custom filter `(http.host eq "www.sportschuetzen-muhen.ch")` → Dynamic `concat("https://sportschuetzen-muhen.ch", http.request.uri.path)`, Status `301`, *Preserve query string = AN*. (Zusätzlich greift `functions/_middleware.js` als Pages-Fallback.)
 
-4. **Cloudflare Worker (`v1-vorstand-api`):**
-   * Aktualisierte `WORKER/v1-vorstand.js` (inkl. `https://app.sportschuetzen-muhen.ch` in `ALLOWED_ARCHIVE_FILE_ORIGINS`) über das Cloudflare Dashboard deployen.
+#### Noch offen – Schritt 2: Infomaniak DNS umstellen (erst NACH Schritt 1!)
+- [ ] **KRITISCHE E-MAIL-WARNUNG BEACHTEN:** Bestehende **`MX`-Einträge (`mta-gw.infomaniak.ch`)** sowie alle **`TXT`-Einträge (SPF, DKIM, DMARC)** **niemals verändern oder löschen**, da sonst `info@sportschuetzen-muhen.ch`, `send-email` und `process-bank-mails` ausfallen!
+- [ ] `app` (`CNAME`): neu anlegen auf `sps-b55.pages.dev`.
+- [ ] `kasse` (`CNAME`): neu anlegen auf `sportschuetzen-kasse.pages.dev`.
+- [ ] `www` (`CNAME`): bisheriges ClubDesk-Ziel ersetzen durch `sportschuetzen-website.pages.dev`.
+- [ ] Apex `sportschuetzen-muhen.ch`: gemäss Anzeige im Cloudflare-Custom-Domain-Assistenten umstellen (CNAME-Flattening/ALIAS bzw. Cloudflare-Nameserver unter vollständigem Übertrag aller MX/TXT/SPF/DKIM/DMARC-Records).
 
-5. **Erst nach bestandenem Live-Test (Migration 164 auf CT 117 einspielen):**
-   ```powershell
-   Get-Content -Raw 'supabase/migrations/164_domain_go_live_urls.sql' | ssh root@192.168.68.117 'docker exec -i supabase-db psql -U postgres -d postgres'
-   ```
+#### Noch offen – Schritt 3: OneSignal & Cloudflare Worker (`v1-vorstand-api`)
+- [ ] **OneSignal Dashboard:** Site-URL / Origin auf `https://app.sportschuetzen-muhen.ch` umstellen (bestehende Abonnements von `sps-b55.pages.dev` müssen einmalig neu bestätigt werden).
+- [ ] **Cloudflare Worker (`v1-vorstand-api`):** Aktualisierte `WORKER/v1-vorstand.js` (inkl. `https://app.sportschuetzen-muhen.ch` in `ALLOWED_ARCHIVE_FILE_ORIGINS`) über das Cloudflare Dashboard deployen.
+
+#### Noch offen – Schritt 4: Live-Abnahme & Migration 164 auf CT 117 (erst ganz am Schluss!)
+- [ ] **Live-Test gemäss Abschnitt 5.6:** Alle drei Domains, HTTPS-Zertifikate, `www`-301-Redirect, `/d/<code>`-Host-Isolation (`404` auf `app`/`kasse`/Website), Security-Header, Login/2FA und Kassen-iPad-Druck prüfen.
+- [ ] **Erst nach bestandenem Live-Test & ausdrücklicher Freigabe:** Migration `164_domain_go_live_urls.sql` auf CT 117 einspielen:
+  ```powershell
+  Get-Content -Raw 'supabase/migrations/164_domain_go_live_urls.sql' | ssh root@192.168.68.117 'docker exec -i supabase-db psql -U postgres -d postgres'
+  ```
 
 ---
 
