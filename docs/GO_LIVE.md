@@ -73,8 +73,8 @@ Nicht veröffentlicht werden dadurch: `supabase/`, `docs/`, `scripts/`, `tools/`
 
 ## 5. Endgültige 3-Domain-Architektur (Variante A)
 
-> **Status:** Code, Build-Skripte und alle drei Cloudflare-Pages-Projekte (`sportschuetzen-website`, `sps`, `sportschuetzen-kasse`) sind eingerichtet und auf `main` (`c6ff2e6`) grün deployed. Der Entwicklungs-Workflow `migration-supabase` (Preview) → `live-update-main.bat` → `main` (Production) ist aktiv.
-> **Offene To-Dos bis zum Domain-Go-Live:** Schritte 1–4 in **Abschnitt 5.5** (Custom Domains, Infomaniak DNS, OneSignal/Worker sowie abschliessender Live-Test & Migration 164). Die Datenbank-Migration `supabase/migrations/164_domain_go_live_urls.sql` ist im Repository vorbereitet, darf aber **erst auf CT 117 eingespielt werden**, nachdem alle drei Domains per DNS + HTTPS erreichbar sind und die vollständige Abnahme bestanden wurde.
+> **Status (Stand 13.12.2026):** Code, zentraler URL-Resolver (`app-urls.js`), Build-Skripte und alle drei Cloudflare-Pages-Projekte (`sportschuetzen-website`, `sps`, `sportschuetzen-kasse`) sind auf Production Branch `main` (`761fc56`) grün deployed. Die Cloudflare-DNS-Zone `sportschuetzen-muhen.ch` (Free Plan) ist inklusive 1:1-Abgleich aller 17 Infomaniak-Records (`MX`, `SPF`, `DKIM` `20261115._domainkey`, `_dmarc`, `5× SRV`, `rangliste`) vollständig vorbereitet.
+> **Offene To-Dos bis zum Domain-Go-Live:** Schritte 1–4 in **Abschnitt 5.5** – als nächster Schritt steht der **Nameserver-Wechsel bei Infomaniak** aus, danach Custom Domains in Cloudflare Pages, OneSignal/Worker sowie abschliessender Live-Test & Migration 164. Die Datenbank-Migration `supabase/migrations/164_domain_go_live_urls.sql` ist im Repository vorbereitet, darf aber **erst auf CT 117 eingespielt werden**, nachdem alle drei Domains per DNS + HTTPS erreichbar sind und die vollständige Abnahme bestanden wurde.
 
 ### 5.1 Verbindliche Ziel-Architektur (exakt 3 Domains – kein separates Vorstands-Subdomain-Projekt)
 
@@ -144,25 +144,24 @@ Da alle drei Projekte dasselbe Repository mit Root Directory `/` nutzen, liegen 
 
 ### 5.5 Offene To-Dos bis zum Domain-Go-Live (Schritte 1–4)
 
-#### Bereits erledigt (Stand 12.12.2026)
-- [x] **Cloudflare Pages Projekte angelegt:** `sportschuetzen-website` (`_site_website`) und `sportschuetzen-kasse` (`_site_kasse`) sind zusätzlich zu `sps` (`_site`) eingerichtet und auf `main` (`c6ff2e6`) grün deployed.
-- [x] **Ein-Klick-Release getestet:** `live-update-main.bat` funktioniert; du kannst auf `migration-supabase` entwickeln/testen und jederzeit per Doppelklick `main` nachziehen.
+#### Bereits erledigt (Stand 13.12.2026)
+- [x] **Cloudflare Pages Projekte & Branch-Steuerung:** Alle drei Projekte (`sportschuetzen-website` → `_site_website`, `sps` → `_site`, `sportschuetzen-kasse` → `_site_kasse`) stehen auf Production Branch **`main`** (Previews auf `migration-supabase`) und sind auf Stand `761fc56` grün deployed.
+- [x] **Zentrales Cross-Domain-Routing & Ein-Klick-Release:** `sportschuetzen-website/frontend/js/app-urls.js`, restriktive Origin-/Redirect- und Deep-Link-Allowlists, Festkasse-Direktstart + PIN-geschützte Rückkehr-Links, Cache-Buster & SW-Updates (`v21`/`v23`, `/sw.js` `no-cache`) sind umgesetzt und per `live-update-main.bat` auf `main` übernommen.
+- [x] **Cloudflare-DNS-Zone `sportschuetzen-muhen.ch` vorbereitet (Free Plan):** Alle **17 produktiven DNS-Einträge** 1:1 mit der Infomaniak-DNS-Zone abgeglichen und gespeichert:
+  * E-Mail-Schutz (`DNS only`): `MX` (`mta-gw.infomaniak.ch`), `TXT` SPF (`v=spf1 include:spf.infomaniak.ch -all`), `TXT` DKIM (`20261115._domainkey`), `TXT` DMARC (`_dmarc`), `5× SRV` (`_imap`, `_imaps`, `_pop3`, `_pop3s`, `_submission`), `autoconfig` & `autodiscover`.
+  * Bestehendes `rangliste` (`CNAME` → `sps-b55.pages.dev`, `Proxied`) sowie Übergangs-Records `A`, `AAAA` und `www` (`DNS only`, damit ClubDesk bis zur Umschaltung ohne SSL-Konflikt weiterläuft).
 
-#### Noch offen – Vorab-To-Do (einmalig)
-- [ ] **In Cloudflare Pages Projekt `sps` den Production Branch umstellen:** Unter *Settings → Builds & deployments → Branch control → Production branch* einmalig von `migration-supabase` auf **`main`** wechseln, damit künftige Updates über `live-update-main.bat` alle drei Projekte synchron aktualisieren.
+#### Noch offen – Schritt 1: Nameserver-Wechsel bei Infomaniak *(aktuell ausstehend)*
+- [ ] **Bei Infomaniak (`manager.infomaniak.com` → Domains → `sportschuetzen-muhen.ch` → *DNS-Server*):** Die beiden bisherigen Infomaniak-Nameserver (`ns11.infomaniak.ch`, `ns12.infomaniak.ch`) durch die zwei von Cloudflare zugewiesenen Nameserver (`*.ns.cloudflare.com`) ersetzen und speichern. *(Domain-Registrierung, Abrechnung und E-Mail-Postfächer bleiben zu 100 % bei Infomaniak.)*
+- [ ] **Aktivierung abwarten:** Prüfen, bis Cloudflare den Status von `sportschuetzen-muhen.ch` auf **Active** setzt (i. d. R. 5–30 Min., Bestätigung per Mail).
+- [ ] **Kurzcheck E-Mail nach Aktivierung:** Prüfen, dass Ein- und Ausgang über `info@sportschuetzen-muhen.ch` weiterhin fehlerfrei funktionieren (`MX`/`SPF`/`DKIM`/`DMARC` aktiv über Cloudflare DNS).
 
-#### Noch offen – Schritt 1: Custom Domains in Cloudflare Pages hinterlegen (vor DNS!)
-- [ ] **`sportschuetzen-website`** → *Custom domains*: `sportschuetzen-muhen.ch` und `www.sportschuetzen-muhen.ch` hinzufügen.
+#### Noch offen – Schritt 2: Custom Domains in Cloudflare Pages & `www`-301-Redirect *(erst NACH Schritt 1 = Zone Active!)*
+- [ ] **Alte Übergangs-Records bereinigen:** In Cloudflare *DNS → Records* die bisherigen ClubDesk-/Infomaniak-Weiterleitungs-Records (`A` `84.16.66.164`, `AAAA` `2001:1600:...`, `CNAME` `www` → `clubdesk.com`, optional die zwei Infomaniak-Weiterleitungs-TXTs `t|www...` / `p|https`) entfernen, sobald die Pages Custom Domains sie ersetzen. **KRITISCH: `MX`, `SPF`, `DKIM` (`20261115._domainkey`), `_dmarc`, `SRV`, `autoconfig`, `autodiscover` und `rangliste` niemals verändern oder löschen!**
+- [ ] **`sportschuetzen-website`** → *Custom domains*: `sportschuetzen-muhen.ch` und `www.sportschuetzen-muhen.ch` hinzufügen (Cloudflare legt CNAME/CNAME-Flattening automatisch an).
 - [ ] **`sps`** → *Custom domains*: `app.sportschuetzen-muhen.ch` hinzufügen (`rangliste.sportschuetzen-muhen.ch` bleibt unverändert bestehen).
 - [ ] **`sportschuetzen-kasse`** → *Custom domains*: `kasse.sportschuetzen-muhen.ch` hinzufügen.
-- [ ] **Cloudflare `www`-301-Redirect (falls Cloudflare-DNS-Zone aktiv):** *Rules → Redirect Rules → Create rule* → Custom filter `(http.host eq "www.sportschuetzen-muhen.ch")` → Dynamic `concat("https://sportschuetzen-muhen.ch", http.request.uri.path)`, Status `301`, *Preserve query string = AN*. (Zusätzlich greift `functions/_middleware.js` als Pages-Fallback.)
-
-#### Noch offen – Schritt 2: Infomaniak DNS umstellen (erst NACH Schritt 1!)
-- [ ] **KRITISCHE E-MAIL-WARNUNG BEACHTEN:** Bestehende **`MX`-Einträge (`mta-gw.infomaniak.ch`)** sowie alle **`TXT`-Einträge (SPF, DKIM, DMARC)** **niemals verändern oder löschen**, da sonst `info@sportschuetzen-muhen.ch`, `send-email` und `process-bank-mails` ausfallen!
-- [ ] `app` (`CNAME`): neu anlegen auf `sps-b55.pages.dev`.
-- [ ] `kasse` (`CNAME`): neu anlegen auf `sportschuetzen-kasse.pages.dev`.
-- [ ] `www` (`CNAME`): bisheriges ClubDesk-Ziel ersetzen durch `sportschuetzen-website.pages.dev`.
-- [ ] Apex `sportschuetzen-muhen.ch`: gemäss Anzeige im Cloudflare-Custom-Domain-Assistenten umstellen (CNAME-Flattening/ALIAS bzw. Cloudflare-Nameserver unter vollständigem Übertrag aller MX/TXT/SPF/DKIM/DMARC-Records).
+- [ ] **Cloudflare `www`-301-Redirect einrichten:** *Rules → Redirect Rules → Create rule* → Custom filter `(http.host eq "www.sportschuetzen-muhen.ch")` → Dynamic `concat("https://sportschuetzen-muhen.ch", http.request.uri.path)`, Status `301`, *Preserve query string = AN*. (Zusätzlich greift `functions/_middleware.js` als Pages-Fallback.)
 
 #### Noch offen – Schritt 3: OneSignal & Cloudflare Worker (`v1-vorstand-api`)
 - [ ] **OneSignal Dashboard:** Site-URL / Origin auf `https://app.sportschuetzen-muhen.ch` umstellen (bestehende Abonnements von `sps-b55.pages.dev` müssen einmalig neu bestätigt werden).
