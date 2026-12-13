@@ -164,8 +164,8 @@ Da alle drei Projekte dasselbe Repository mit Root Directory `/` nutzen, liegen 
 - [ ] **Cloudflare `www`-301-Redirect einrichten:** *Rules → Redirect Rules → Create rule* → Custom filter `(http.host eq "www.sportschuetzen-muhen.ch")` → Dynamic `concat("https://sportschuetzen-muhen.ch", http.request.uri.path)`, Status `301`, *Preserve query string = AN*. (Zusätzlich greift `functions/_middleware.js` als Pages-Fallback.)
 
 #### Noch offen – Schritt 3: OneSignal & Cloudflare Worker (`v1-vorstand-api`)
-- [ ] **OneSignal Dashboard:** Site-URL / Origin auf `https://app.sportschuetzen-muhen.ch` umstellen (bestehende Abonnements von `sps-b55.pages.dev` müssen einmalig neu bestätigt werden).
-- [ ] **Cloudflare Worker (`v1-vorstand-api`):** Aktualisierte `WORKER/v1-vorstand.js` (inkl. `https://app.sportschuetzen-muhen.ch` in `ALLOWED_ARCHIVE_FILE_ORIGINS`) über das Cloudflare Dashboard deployen.
+- [ ] **OneSignal Dashboard – bewusst ZURÜCKGESTELLT (Stand 13.12.2026):** Site-URL / Origin der OneSignal-App `Muhen` (App-ID `1a084ef4-4d8e-4be1-9df5-115f6168cdb4`, ca. 25 Web-Push-Abonnenten) ist noch `sps-b55.pages.dev`. Bis zur Umstellung auf `https://app.sportschuetzen-muhen.ch` (*Settings → Web → Site URL*) funktioniert Web-Push auf der neuen Domain **nicht**; danach müssen alle Abonnenten Push einmalig neu bestätigen. Die zwei weiteren OneSignal-Apps (`dev.app`, `Sportschuetzen_Muhen`) werden vom Portal nicht verwendet. Die Umstellung ist vor der endgültigen Abschaltung von `sps-b55.pages.dev` nachzuholen.
+- [x] **Cloudflare Worker (`v1-vorstand-api`):** Aktualisierte `WORKER/v1-vorstand.js` (inkl. `https://app.sportschuetzen-muhen.ch` in `ALLOWED_ARCHIVE_FILE_ORIGINS`) am 13.12.2026 über das Cloudflare Dashboard deployt.
 
 #### Noch offen – Schritt 4: Live-Abnahme & Migration 164 auf CT 117 (erst ganz am Schluss!)
 - [ ] **Live-Test gemäss Abschnitt 5.6:** Alle drei Domains, HTTPS-Zertifikate, `www`-301-Redirect, `/d/<code>`-Host-Isolation (`404` auf `app`/`kasse`/Website), Security-Header, Login/2FA und Kassen-iPad-Druck prüfen.
@@ -189,7 +189,7 @@ Da alle drei Projekte dasselbe Repository mit Root Directory `/` nutzen, liegen 
 - [ ] Öffentliche Seiten (Startseite inkl. Hero & Berichte, Termine, Galerie, Resultate, Vermietung, Merkblatt, Datenschutz, `sitemap.xml`, `robots.txt`) ohne 404 und ohne Konsolen-/CSP-Fehler.
 - [ ] `/intern.html`: Login (E-Mail + Passwort), Passwort-Reset / Erst-Anmeldung per 6-stelligem Code, 2FA-TOTP (Vorstandskonto), Abmelden, Links zu `app.sportschuetzen-muhen.ch` und `kasse.sportschuetzen-muhen.ch`.
 - [ ] `app.sportschuetzen-muhen.ch`: Mitglieder- & Vorstands-Login (inkl. 2FA), RBAC-Rollenprüfung, iFrames (`app_jm`, `app_gruppe`, `app_mannschaft`), alle Vorstandsmodule, E-Mail- und Push-Links ohne ungewollte Alt-Domain-Weiterleitungen.
-- [ ] **OneSignal:** Site-Origin umgestellt, Push-Neuzustimmung & Test-Push auf `app.sportschuetzen-muhen.ch` erfolgreich.
+- [ ] **OneSignal (offen / zurückgestellt):** Site-Origin umgestellt, Push-Neuzustimmung & Test-Push auf `app.sportschuetzen-muhen.ch` erfolgreich – bis dahin Push nur über `sps-b55.pages.dev`.
 
 #### C. Festkasse (`kasse.sportschuetzen-muhen.ch`) – Offline, LAN-Druck, TWINT & Multi-Tab-Auth
 - [ ] **Origin-Wechsel (IndexedDB & Bestandsschutz):** Auf bestehenden iPads offenen Z-Abschluss unter `sps-b55.pages.dev/kasse/` zuerst abschliessen & sichern; danach `https://kasse.sportschuetzen-muhen.ch/` als PWA installieren, Sortiment syncen, Kassen-Admin-PIN setzen; bei Folge-Updates innerhalb `kasse.sportschuetzen-muhen.ch` bleiben alle IndexedDB-Daten erhalten.
