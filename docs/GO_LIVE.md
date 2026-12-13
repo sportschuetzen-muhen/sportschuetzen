@@ -151,7 +151,7 @@ Da alle drei Projekte dasselbe Repository mit Root Directory `/` nutzen, liegen 
   * E-Mail-Schutz (`DNS only`): `MX` (`mta-gw.infomaniak.ch`), `TXT` SPF (`v=spf1 include:spf.infomaniak.ch -all`), `TXT` DKIM (`20261115._domainkey`), `TXT` DMARC (`_dmarc`), `5× SRV` (`_imap`, `_imaps`, `_pop3`, `_pop3s`, `_submission`), `autoconfig` & `autodiscover`.
   * Bestehendes `rangliste` (`CNAME` → `sps-b55.pages.dev`, `Proxied`) sowie Übergangs-Records `A`, `AAAA` und `www` (`DNS only`, damit ClubDesk bis zur Umschaltung ohne SSL-Konflikt weiterläuft).
 
-#### Noch offen – Schritt 1: Nameserver-Wechsel bei Infomaniak *(aktuell ausstehend)*
+#### Noch offen – Schritt 1: Nameserver-Wechsel bei Infomaniak *(erledigt 13.12.2026: Cloudflare Active, DNSSEC-DS 2371 aktiv)*
 - [ ] **Bei Infomaniak (`manager.infomaniak.com` → Domains → `sportschuetzen-muhen.ch` → *DNS-Server*):** Die beiden bisherigen Infomaniak-Nameserver (`ns11.infomaniak.ch`, `ns12.infomaniak.ch`) durch die zwei von Cloudflare zugewiesenen Nameserver (`*.ns.cloudflare.com`) ersetzen und speichern. *(Domain-Registrierung, Abrechnung und E-Mail-Postfächer bleiben zu 100 % bei Infomaniak.)*
 - [ ] **Aktivierung abwarten:** Prüfen, bis Cloudflare den Status von `sportschuetzen-muhen.ch` auf **Active** setzt (i. d. R. 5–30 Min., Bestätigung per Mail).
 - [ ] **Kurzcheck E-Mail nach Aktivierung:** Prüfen, dass Ein- und Ausgang über `info@sportschuetzen-muhen.ch` weiterhin fehlerfrei funktionieren (`MX`/`SPF`/`DKIM`/`DMARC` aktiv über Cloudflare DNS).
@@ -182,7 +182,7 @@ Da alle drei Projekte dasselbe Repository mit Root Directory `/` nutzen, liegen 
 - [ ] Alle drei Domains (`sportschuetzen-muhen.ch`, `app.sportschuetzen-muhen.ch`, `kasse.sportschuetzen-muhen.ch`) über DNS + gültiges HTTPS-Zertifikat erreichbar.
 - [ ] **Echter Deployment-Test `www`-Redirect:** `https://www.sportschuetzen-muhen.ch/resultate.html?test=1` liefert HTTP `301` auf `https://sportschuetzen-muhen.ch/resultate.html?test=1`; `https://sportschuetzen-muhen.ch/` liefert direkt HTTP `200` (kein Loop).
 - [ ] Host-Trennung `/d/<code>`: `https://rangliste.sportschuetzen-muhen.ch/d/<test>` funktioniert; auf `app.*`, `kasse.*` und `sportschuetzen-muhen.ch` liefert `/d/<test>` HTTP `404`.
-- [ ] Security-Header (`CSP`, `HSTS`, `no-store` auf `/vorstand/*` und `/intern(.html)`, `no-cache` auf `kasse/sw.js`) aktiv; `test-twint.html` liefert `404`.
+- [ ] Security-Header (`CSP`, `HSTS`, `no-store` auf `/vorstand/*` und `/intern(.html)`, `no-cache` auf `kasse/sw.js`) aktiv; `test-twint.html` liefert `404`. **Vorgemerkt (Stand 13.12.2026, bewusst nicht umgesetzt):** Die Datei wird in keinem Build-Artefakt veröffentlicht (Antwort `200` = Startseite). Cloudflare Pages liefert mangels `404.html` für unbekannte Pfade auf Website, `app.` und `kasse.` die `index.html` mit Status `200` (Soft-404). Mögliche spätere Lösung: schlichte `404.html` (`noindex`) in `_site_website`, `_site` und `_site_kasse` ausliefern (Service-Worker-Fallback vorher prüfen).
 - [ ] E-Mail-Infrastruktur (`info@sportschuetzen-muhen.ch` Ein-/Ausgang, MX/SPF/DKIM/DMARC unverändert) intakt.
 
 #### B. Website (`sportschuetzen-muhen.ch`) & App/Vorstand (`app.sportschuetzen-muhen.ch`)
