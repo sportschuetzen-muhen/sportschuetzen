@@ -169,7 +169,7 @@ Da alle drei Projekte dasselbe Repository mit Root Directory `/` nutzen, liegen 
 
 #### Noch offen – Schritt 4: Live-Abnahme & Migration 164 auf CT 117 (erst ganz am Schluss!)
 - [ ] **Live-Test gemäss Abschnitt 5.6:** Alle drei Domains, HTTPS-Zertifikate, `www`-301-Redirect, `/d/<code>`-Host-Isolation (`404` auf `app`/`kasse`/Website), Security-Header, Login/2FA und Kassen-iPad-Druck prüfen.
-- [ ] **Erst nach bestandenem Live-Test & ausdrücklicher Freigabe:** Migration `164_domain_go_live_urls.sql` auf CT 117 einspielen (sowie bei Bedarf die historische ClubDesk-Ranglisten-URL `/resultate/aktuelles_Jahr/jahresmeisterschaft` in `public.document_templates` im Modul «Dokumenten-Vorlagen» auf `https://sportschuetzen-muhen.ch/resultate.html` aktualisieren):
+- [x] **Migration 164 am 15.12.2026 auf CT 117 eingespielt (`feedback_base_url` und `logo_url` auf die neuen Domains, beide URLs liefern `200`).** Urspr\u00fcnglicher Hinweis: **Erst nach bestandenem Live-Test & ausdrücklicher Freigabe:** Migration `164_domain_go_live_urls.sql` auf CT 117 einspielen (sowie bei Bedarf die historische ClubDesk-Ranglisten-URL `/resultate/aktuelles_Jahr/jahresmeisterschaft` in `public.document_templates` im Modul «Dokumenten-Vorlagen» auf `https://sportschuetzen-muhen.ch/resultate.html` aktualisieren):
   ```powershell
   Get-Content -Raw 'supabase/migrations/164_domain_go_live_urls.sql' | ssh root@192.168.68.117 'docker exec -i supabase-db psql -U postgres -d postgres'
   ```
