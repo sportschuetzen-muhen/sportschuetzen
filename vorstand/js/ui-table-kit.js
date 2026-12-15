@@ -2114,6 +2114,7 @@
           okBtn.classList.add('btn-primary', 'text-white');
         }
 
+        const escAttr = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         const hasFields = Array.isArray(options.fields) && options.fields.length > 0;
         let formHtml = `<div class="mb-2 text-secondary" style="font-size: 0.92rem; line-height: 1.5;">${message}</div>`;
 
@@ -2125,37 +2126,60 @@
             const fVal = (f.defaultValue !== undefined && f.defaultValue !== null) ? String(f.defaultValue) : '';
             const fPlace = f.placeholder || '';
             const fLabel = f.label ? `<label for="${fieldId}" class="form-label small fw-semibold text-dark mb-1">${f.label}</label>` : '';
-            const dlHtml = Array.isArray(f.datalist) ? `
-              <datalist id="${fieldId}_dl">
-                ${f.datalist.map(opt => {
-                  const val = typeof opt === 'object' ? (opt.value !== undefined ? opt.value : '') : opt;
-                  const lbl = typeof opt === 'object' ? (opt.label || '') : '';
-                  return `<option value="${String(val).replace(/"/g, '&quot;')}">${lbl ? String(lbl).replace(/"/g, '&quot;') : ''}</option>`;
-                }).join('')}
-              </datalist>` : '';
-            const listAttr = Array.isArray(f.datalist) ? `list="${fieldId}_dl"` : (f.list ? `list="${f.list}"` : '');
-            formHtml += `
-              <div>
-                ${fLabel}
-                <input type="${fType}" id="${fieldId}" data-field-name="${f.name || `field_${idx}`}" 
-                       ${listAttr}
-                       class="form-control form-control-sm ui-prompt-input" 
-                       value="${fVal.replace(/"/g, '&quot;')}" placeholder="${fPlace.replace(/"/g, '&quot;')}" 
-                       style="border-radius: 6px;">
-                ${dlHtml}
-              </div>`;
+            if (fType === 'textarea') {
+              const rows = parseInt(f.rows, 10) || 3;
+              formHtml += `
+                <div>
+                  ${fLabel}
+                  <textarea id="${fieldId}" data-field-name="${escAttr(f.name || `field_${idx}`)}"
+                            rows="${rows}"
+                            class="form-control form-control-sm ui-prompt-input"
+                            placeholder="${escAttr(fPlace)}"
+                            style="border-radius: 6px;">${escAttr(fVal)}</textarea>
+                </div>`;
+            } else {
+              const dlHtml = Array.isArray(f.datalist) ? `
+                <datalist id="${fieldId}_dl">
+                  ${f.datalist.map(opt => {
+                    const val = typeof opt === 'object' ? (opt.value !== undefined ? opt.value : '') : opt;
+                    const lbl = typeof opt === 'object' ? (opt.label || '') : '';
+                    return `<option value="${escAttr(val)}">${lbl ? escAttr(lbl) : ''}</option>`;
+                  }).join('')}
+                </datalist>` : '';
+              const listAttr = Array.isArray(f.datalist) ? `list="${fieldId}_dl"` : (f.list ? `list="${escAttr(f.list)}"` : '');
+              formHtml += `
+                <div>
+                  ${fLabel}
+                  <input type="${escAttr(fType)}" id="${fieldId}" data-field-name="${escAttr(f.name || `field_${idx}`)}" 
+                         ${listAttr}
+                         class="form-control form-control-sm ui-prompt-input" 
+                         value="${escAttr(fVal)}" placeholder="${escAttr(fPlace)}" 
+                         style="border-radius: 6px;">
+                  ${dlHtml}
+                </div>`;
+            }
           });
           formHtml += `</div>`;
         } else {
           const defVal = (options.defaultValue !== undefined && options.defaultValue !== null) ? String(options.defaultValue) : (options.value || '');
           const placeholder = options.placeholder || '';
           const inputType = options.inputType || (options.type === 'number' ? 'number' : 'text');
-          formHtml += `
-            <div class="mt-2">
-              <input type="${inputType}" id="uiPromptSingleInput" class="form-control form-control-sm ui-prompt-input" 
-                     value="${defVal.replace(/"/g, '&quot;')}" placeholder="${placeholder.replace(/"/g, '&quot;')}" 
-                     style="border-radius: 6px;">
-            </div>`;
+          if (inputType === 'textarea') {
+            const rows = parseInt(options.rows, 10) || 3;
+            formHtml += `
+              <div class="mt-2">
+                <textarea id="uiPromptSingleInput" rows="${rows}" class="form-control form-control-sm ui-prompt-input"
+                          placeholder="${escAttr(placeholder)}"
+                          style="border-radius: 6px;">${escAttr(defVal)}</textarea>
+              </div>`;
+          } else {
+            formHtml += `
+              <div class="mt-2">
+                <input type="${escAttr(inputType)}" id="uiPromptSingleInput" class="form-control form-control-sm ui-prompt-input" 
+                       value="${escAttr(defVal)}" placeholder="${escAttr(placeholder)}" 
+                       style="border-radius: 6px;">
+              </div>`;
+          }
         }
         formHtml += `<div id="uiPromptError" class="text-danger small mt-2 fw-semibold" style="display: none;"></div>`;
         bodyEl.innerHTML = formHtml;
@@ -2255,7 +2279,7 @@
         }
 
         function onInputKeydown(e) {
-          if (e.key === 'Enter') {
+          if (e.key === 'Enter' && (e.target.tagName !== 'TEXTAREA' || e.ctrlKey || e.metaKey)) {
             e.preventDefault();
             onOk();
           } else if (e.key === 'Escape') {

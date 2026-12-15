@@ -118,6 +118,7 @@
       'vm_storno_alarm': 'Mail: Dringend Storno-Rückmeldung (Intern)',
       'vm_anfrage': 'Mail: Bestätigung Vorab-Terminanfrage',
       'vm_anfrage_intern': 'Mail: Vorab-Terminanfrage (Intern)',
+      'vm_anfrage_freigabe': 'Mail: Terminanfrage bestätigt & Mietvertrag',
       'vm_info_wirtschaft': 'Mail: Info Wirtschaft (Intern)',
       'vm_bank_report': 'Mail: Rapport Bank-Mail-Eingang (Intern)',
       'freier_brief': 'Freier Vorstandsbrief'
@@ -252,7 +253,7 @@
         '{mieter_strasse}', '{mieter_plz}', '{mieter_ort}', '{mieter_adresse}',
         '{vermieter_name}', '{vermieter_vorname}', '{vermieter_nachname}', '{vermieter_telefon}', '{vermieter_email}',
         '{wirtschaft_name}', '{wirtschaft_phone}', '{wirtschaft_email}',
-        '{vertragsnr}', '{mietdatum}', '{festbeginn}', '{mietbetrag}', '{bemerkung}', '{storno_grund}', '{cockpit_url}', '{feedback_url}',
+        '{vertragsnr}', '{anfragenr}', '{freigabe_hinweis}', '{mietdatum}', '{festbeginn}', '{mietbetrag}', '{bemerkung}', '{storno_grund}', '{cockpit_url}', '{feedback_url}',
         '{zahlungsfrist_tage}', '{mietobjekt}', '{gebuehr_holz}', '{gebuehr_abfallsack}', '{gebuehr_reinigung}', '{gebuehr_storno}', '{gebuehr_glas}', '{gebuehr_teller}'
       ];
     } else if (isMietvertragPdf) {
@@ -872,6 +873,7 @@
       festbeginn: '13:00 Uhr',
       vertragsnr: 'V-2026-0102',
       buchungsnummer: 'V-2026-0102',
+      anfragenr: 'A-2026-0102',
       mietbetrag: '300.00',
       kaution: '0.00',
       bemerkung: 'Geburtstagsfest mit ca. 30 Gästen',
@@ -911,6 +913,16 @@
       renderedSubject = renderedSubject.replace(rx, v);
       renderedBody = renderedBody.replace(rx, v);
     });
+
+    const sampleHintHtml = '<div class="club-banner-callout" style="background-color: #eff6ff; border-left: 4px solid #3b82f6; border-radius: 6px; padding: 12px 16px; margin: 16px 0; font-size: 13.5px; line-height: 1.55; color: #1e3a8a;"><strong>Hinweis zu deiner Anfrage:</strong><br>Da am Vormittag noch ein kurzes Vereins-Training stattfindet, ist der Zugang ab 13:30 Uhr möglich.</div>';
+    if (/<[a-z][\s\S]*>/i.test(renderedBody)) {
+      renderedBody = renderedBody
+        .replace(/<p[^>]*>\s*\{{1,2}freigabe_hinweis\}{1,2}\s*<\/p>/gi, () => sampleHintHtml)
+        .replace(/\{{1,2}freigabe_hinweis\}{1,2}/gi, () => sampleHintHtml);
+    } else {
+      renderedBody = renderedBody.replace(/\{{1,2}freigabe_hinweis\}{1,2}/gi, 'Hinweis zu deiner Anfrage:\nDa am Vormittag noch ein kurzes Vereins-Training stattfindet, ist der Zugang ab 13:30 Uhr möglich.');
+    }
+    renderedSubject = renderedSubject.replace(/\{{1,2}freigabe_hinweis\}{1,2}/gi, '').trim();
 
     let finalBodyHtml = '';
     if (/<[a-z][\s\S]*>/i.test(renderedBody)) {

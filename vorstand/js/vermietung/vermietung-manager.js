@@ -68,9 +68,10 @@ function openVermietungModal(rowOrId) {
           <button class="btn btn-xs btn-outline-secondary" style="font-size:0.75rem; font-weight:600;" onclick="copyReservationDetails('${d.id || d.row}')">
             <i class="far fa-copy me-1"></i>Details kopieren
           </button>
-          <button class="btn btn-xs btn-outline-success" style="font-size:0.75rem; font-weight:600;" onclick="vmGenerateRentalContractPdf('${d.vertragsnr || d.id}')">
-            <i class="fas fa-file-pdf me-1"></i>PDF QR-Vertrag
-          </button>
+          ${!istStorniert && !(d.status === 'inquiry' || d.status === '00') ? `
+            <button class="btn btn-xs btn-outline-success" style="font-size:0.75rem; font-weight:600;" onclick="vmGenerateRentalContractPdf('${d.vertragsnr || d.id}')">
+              <i class="fas fa-file-pdf me-1"></i>PDF QR-Vertrag
+            </button>` : ''}
           ${d.contract_file_url ? `
             <a href="${escapeHtml(d.contract_file_url)}" target="_blank" class="btn btn-xs btn-outline-primary" style="font-size:0.75rem; font-weight:600;">
               <i class="fas fa-external-link-alt me-1"></i>PDF öffnen
@@ -189,6 +190,7 @@ const RENTAL_BANNER_CONFIG = {
   vm_vertrag: { color: '#0f3c5c', title: 'Mietvertrag & QR-Rechnung' },
   vm_anfrage: { color: '#d97706', title: 'Bestätigung Terminanfrage' },
   vm_anfrage_intern: { color: '#d97706', title: 'Neue Vorab-Terminanfrage' },
+  vm_anfrage_freigabe: { color: '#0f3c5c', title: 'Terminanfrage bestätigt – Mietvertrag' },
   vm_mahnung: { color: '#c53030', title: 'Zahlungserinnerung' },
   vm_bestaetigung: { color: '#22543d', title: 'Zahlungseingang bestätigt' },
   vm_schluessel: { color: '#2b6cb0', title: 'Schlüsselübergabe & Hinweise' },
@@ -383,7 +385,7 @@ async function sendRentalWorkflowEmail(action, d, settings) {
   // 1. Zuweisung des Aktionscodes zur Template-ID
   const actionToTplCode = {
     'vertrag_mail': 'vm_vertrag',
-    'anfrage_annehmen': 'vm_vertrag',
+    'anfrage_annehmen': 'vm_anfrage_freigabe',
     'anfrage': 'vm_anfrage',
     'mahnung': 'vm_mahnung',
     'bestaetigen': 'vm_bestaetigung',
@@ -478,6 +480,7 @@ async function sendRentalWorkflowEmail(action, d, settings) {
     'festbeginn': d.festbeginn || '14:00 Uhr',
     'vertragsnr': bookingNr,
     'buchungsnummer': bookingNr,
+    'anfragenr': d.previous_booking_number || d.vertragsnr || bookingNr,
     'mietbetrag': amountStr,
     'kaution': '0.00',
     'zahlungsfrist_tage': String(settings?.payment_due_days || 14),
@@ -527,6 +530,21 @@ async function sendRentalWorkflowEmail(action, d, settings) {
     }
   });
   renderedSubject = renderedSubject.replace(/[\r\n]+/g, ' ').trim();
+
+  // Optionaler Freigabe-Hinweis (nur bei anfrage_annehmen / vm_anfrage_freigabe, ohne doppeltes HTML-Escaping)
+  const rawHint = String(d.freigabe_hinweis || '').trim();
+  if (isHtmlTemplate) {
+    const hintHtml = rawHint
+      ? `<div class="club-banner-callout" style="background-color: #eff6ff; border-left: 4px solid #3b82f6; border-radius: 6px; padding: 12px 16px; margin: 16px 0; font-size: 13.5px; line-height: 1.55; color: #1e3a8a;"><strong>Hinweis zu deiner Anfrage:</strong><br>${esc(rawHint).replace(/\r?\n/g, '<br>')}</div>`
+      : '';
+    renderedBody = renderedBody
+      .replace(/<p[^>]*>\s*\{{1,2}freigabe_hinweis\}{1,2}\s*<\/p>/gi, () => hintHtml)
+      .replace(/\{{1,2}freigabe_hinweis\}{1,2}/gi, () => hintHtml);
+  } else {
+    const hintText = rawHint ? `Hinweis zu deiner Anfrage:\n${rawHint}` : '';
+    renderedBody = renderedBody.replace(/\{{1,2}freigabe_hinweis\}{1,2}/gi, () => hintText);
+  }
+  renderedSubject = renderedSubject.replace(/\{{1,2}freigabe_hinweis\}{1,2}/gi, '').replace(/[\r\n]+/g, ' ').trim();
 
   // Body in HTML-Inhalt umwandeln: Falls HTML-Vorlage, direkt verwenden; sonst Absätze einmalig escapen
   let bodyContentHtml = '';
@@ -640,6 +658,7 @@ async function vermietungAktion(action, idOrRow) {
   if (!d) return;
 
   // Schutz vor versehentlichem Doppelversand:
+  let freigabeHinweis = '';
   if (action === 'mahnung') {
     let warnung = "Mahnung an " + d.email + " senden?";
     let isWarning = false;
@@ -731,8 +750,28 @@ async function vermietungAktion(action, idOrRow) {
       if (!ok) return;
     } else if (!confirm(msg)) return;
   } else if (action === 'anfrage_annehmen') {
-    const msg = `Vorab-Anfrage ${d.vertragsnr} verbindlich annehmen?\n\nDadurch wird die Buchung aktiviert, der Google Kalender blockiert, das Mietvertrags-PDF (QR) erzeugt, die Proforma-Rechnung angelegt und der Vertrag an ${d.email} versandt.`;
-    if (window.UIConfirmKit) {
+    const targetVnrPreview = String(d.vertragsnr || '').replace(/^A-/i, 'V-');
+    const msg = `Vorab-Anfrage <strong>${escapeHtml(d.vertragsnr)}</strong> verbindlich annehmen?<br><br>Die Anfrage wird intern in Vertrag <strong>${escapeHtml(targetVnrPreview)}</strong> umgewandelt, der Google Kalender blockiert, das Mietvertrags-PDF (QR) erzeugt, die Proforma-Rechnung angelegt und die Zusage an <strong>${escapeHtml(d.email)}</strong> versandt.`;
+    if (window.UIConfirmKit && typeof window.UIConfirmKit.prompt === 'function') {
+      const promptRes = await UIConfirmKit.prompt({
+        title: "Terminanfrage annehmen",
+        message: msg,
+        confirmText: "Annehmen & Vertrag senden",
+        type: "primary",
+        required: false,
+        fields: [
+          {
+            name: "freigabe_hinweis",
+            type: "textarea",
+            rows: 3,
+            label: "Optionaler Hinweis für den Mieter (z. B. zur Prüfung oder Übergabe)",
+            placeholder: "Leer lassen, falls kein individueller Zusatzhinweis nötig ist..."
+          }
+        ]
+      });
+      if (promptRes === null) return;
+      freigabeHinweis = String(promptRes.freigabe_hinweis || '').trim();
+    } else if (window.UIConfirmKit) {
       const ok = await UIConfirmKit.confirm({
         title: "Terminanfrage annehmen",
         message: msg,
@@ -740,7 +779,7 @@ async function vermietungAktion(action, idOrRow) {
         type: "primary"
       });
       if (!ok) return;
-    } else if (!confirm(msg)) return;
+    } else if (!confirm(`Vorab-Anfrage ${d.vertragsnr} verbindlich annehmen?`)) return;
   }
 
   const modalFooter = document.getElementById('vermietung-modal-footer');
@@ -758,10 +797,28 @@ async function vermietungAktion(action, idOrRow) {
     let statusLogNewStatus = null;
 
     if (action === 'anfrage_annehmen') {
-      updatePayload.is_inquiry = false;
-      updatePayload.status = 'contract_sent';
-      updatePayload.datum_vertrag = todayIso;
-      statusLogNewStatus = 'contract_sent';
+      const actorName = (window.currentUser && (window.currentUser.display_name || window.currentUser.email)) || 'Vorstand';
+      const { data: approveRes, error: approveErr } = await supa.rpc('approve_rental_inquiry', {
+        p_rental_id: d.id,
+        p_note: freigabeHinweis || null,
+        p_actor: actorName
+      });
+      if (approveErr) throw approveErr;
+      if (!approveRes?.success || !approveRes?.booking_number) {
+        throw new Error(approveRes?.error || 'Umwandlung der Vorab-Anfrage fehlgeschlagen.');
+      }
+
+      // Lokales Datensatz-Objekt sofort auf neue V-Vertragsnummer aktualisieren,
+      // damit RechnungsCore, PDF/QR-Generator, Kalender und Mail durchgängig V-... verwenden.
+      d.previous_booking_number = approveRes.previous_booking_number || d.vertragsnr;
+      d.booking_number = approveRes.booking_number;
+      d.vertragsnr = approveRes.booking_number;
+      d.is_inquiry = false;
+      d.status = 'contract_sent';
+      d.datum_vertrag = todayIso;
+      d.contract_file_url = '';
+      d.contract_storage_path = '';
+      d.freigabe_hinweis = freigabeHinweis;
     } else if (action === 'mahnung') {
       updatePayload.status = 'reminded';
       updatePayload.datum_mahnung = todayIso;
@@ -900,7 +957,10 @@ async function vermietungAktion(action, idOrRow) {
     const modalInstance = bootstrap.Modal.getInstance(modalElem);
     if (modalInstance) modalInstance.hide();
 
-    showToast(`✅ Aktion «${action}» erfolgreich ausgeführt!${mailWarnMsg}`);
+    const toastMsg = (action === 'anfrage_annehmen' && d.previous_booking_number && d.previous_booking_number !== d.vertragsnr)
+      ? `✅ Anfrage ${d.previous_booking_number} in Vertrag ${d.vertragsnr} umgewandelt und versandt!${mailWarnMsg}`
+      : `✅ Aktion «${action}» erfolgreich ausgeführt!${mailWarnMsg}`;
+    showToast(toastMsg);
     await loadVermietungData(true);
 
   } catch (e) {
