@@ -494,6 +494,7 @@ class SiteFooter extends HTMLElement {
                         <h4>Standort & Kontakt</h4>
                         <p><a href="https://maps.google.com/?q=Sportschützen+Muhen+Rütelistrasse+Muhen" target="_blank" rel="noopener noreferrer" style="color: var(--accent-color); font-weight: 600;">📍 Schützenhaus Muhen<br>Rütelistrasse, 5037 Muhen</a></p>
                         <p style="margin-top: 0.5rem;"><a href="mailto:info@sportschuetzen-muhen.ch" style="color: var(--text-muted); font-size: 0.9rem;">info@sportschuetzen-muhen.ch</a></p>
+                        <p style="margin-top: 0.5rem;"><a href="https://gemeinde-schweiz.ch/kanton-aargau/muhen/" target="_blank" rel="noopener noreferrer" style="color: var(--text-muted); font-size: 0.88rem;">🏛️ Unser Verein auf der Gemeinde-Infoseite Muhen</a></p>
                     </div>
                     <div class="footer-social">
                         <h4>Social Media</h4>
