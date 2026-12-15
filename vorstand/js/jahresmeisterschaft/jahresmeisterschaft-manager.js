@@ -56,7 +56,7 @@ async function saveJahresmeisterschaftData() {
 
         // 4. Strukturierte Schützenliste für Website und App aktualisieren
         if (typeof syncJMShootersToSupabase === 'function') {
-            await syncJMShootersToSupabase(sb, jmCurrentJahr, jmRawGrid);
+            await syncJMShootersToSupabase(sb, jmCurrentJahr, jmRawGrid, juniorList);
         }
 
         showSuccess("Erfolgreich in Supabase gespeichert!");
@@ -130,17 +130,18 @@ async function runJMAction(functionName, actionLabel) {
             // Snapshot mit Status-Spalte und Badges erstellen
             const archivedGrid = createArchivedGridWithStatus(jmRawGrid);
 
+            const juniorArchiveList = Object.keys(jmJuniorExclusions).filter(k => jmJuniorExclusions[k] === true);
             await sb.from('jm_seasons').upsert({
                 jahr: archivJahr,
                 title: `Jahresmeisterschaft ${archivJahr}`,
                 raw_grid: archivedGrid,
-                junior_exclusions: Object.keys(jmJuniorExclusions).filter(k => jmJuniorExclusions[k] === true),
+                junior_exclusions: juniorArchiveList,
                 is_archived: true,
                 updated_at: new Date().toISOString()
             }, { onConflict: 'jahr' });
 
             if (typeof syncJMShootersToSupabase === 'function') {
-                await syncJMShootersToSupabase(sb, archivJahr, archivedGrid);
+                await syncJMShootersToSupabase(sb, archivJahr, archivedGrid, juniorArchiveList);
             }
 
             showSuccess(`Saison ${archivJahr} wurde erfolgreich archiviert (inkl. Auf- und Absteiger-Badges)!`);
@@ -197,17 +198,18 @@ async function runJMAction(functionName, actionLabel) {
                 if (archivJahr) {
                     showLoadingOverlay(`Archiviere Saison ${archivJahr} in Supabase...`);
                     const archivedGrid = createArchivedGridWithStatus(jmRawGrid);
+                    const juniorArchiveList = Object.keys(jmJuniorExclusions).filter(k => jmJuniorExclusions[k] === true);
                     await sb.from('jm_seasons').upsert({
                         jahr: archivJahr,
                         title: `Jahresmeisterschaft ${archivJahr}`,
                         raw_grid: archivedGrid,
-                        junior_exclusions: Object.keys(jmJuniorExclusions).filter(k => jmJuniorExclusions[k] === true),
+                        junior_exclusions: juniorArchiveList,
                         is_archived: true,
                         updated_at: new Date().toISOString()
                     }, { onConflict: 'jahr' });
 
                     if (typeof syncJMShootersToSupabase === 'function') {
-                        await syncJMShootersToSupabase(sb, archivJahr, archivedGrid);
+                        await syncJMShootersToSupabase(sb, archivJahr, archivedGrid, juniorArchiveList);
                     }
                 } else {
                     const okSkip = await UIConfirmKit.confirm({
@@ -244,7 +246,7 @@ async function runJMAction(functionName, actionLabel) {
 
             jmRawGrid = newGrid;
             if (typeof syncJMShootersToSupabase === 'function') {
-                await syncJMShootersToSupabase(sb, 'current', newGrid);
+                await syncJMShootersToSupabase(sb, 'current', newGrid, []);
             }
 
             showSuccess("Neues Jahr erfolgreich gestartet! Liga 1 und 2 wurden mit Auf- und Abstieg aktualisiert.");
@@ -594,19 +596,20 @@ async function addNewAuswaertigesSchiessen() {
         }
 
         // Direkt nach Supabase speichern
+        const juniorAddList = Object.keys(jmJuniorExclusions).filter(k => jmJuniorExclusions[k] === true);
         const { error: errSb } = await sb
             .from('jm_seasons')
             .upsert({
                 jahr: jmCurrentJahr,
                 raw_grid: jmRawGrid,
-                junior_exclusions: Object.keys(jmJuniorExclusions).filter(k => jmJuniorExclusions[k] === true),
+                junior_exclusions: juniorAddList,
                 updated_at: new Date().toISOString()
             }, { onConflict: 'jahr' });
 
         if (errSb) throw errSb;
 
         if (typeof syncJMShootersToSupabase === 'function') {
-            await syncJMShootersToSupabase(sb, jmCurrentJahr, jmRawGrid);
+            await syncJMShootersToSupabase(sb, jmCurrentJahr, jmRawGrid, juniorAddList);
         }
 
         showSuccess(`Auswärtsschießen '${name.trim()}' erfolgreich erstellt!`);
@@ -672,7 +675,7 @@ async function deleteAuswaertigesSchiessen(colIndex) {
         if (errSb) throw errSb;
 
         if (typeof syncJMShootersToSupabase === 'function') {
-            await syncJMShootersToSupabase(sb, jmCurrentJahr || 'current', jmRawGrid);
+            await syncJMShootersToSupabase(sb, jmCurrentJahr || 'current', jmRawGrid, juniorList);
         }
 
         showSuccess(`Auswärtsschießen «${compName}» wurde erfolgreich gelöscht.`);

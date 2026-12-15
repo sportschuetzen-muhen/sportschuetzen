@@ -239,13 +239,49 @@ function loadAllData(selectedYear) {
     loadEndschiessen(selectedYear);
 }
 
+function isJuniorCompExcluded(compName, exclusions) {
+    const nameNorm = String(compName || '').trim().toLowerCase();
+    if (!nameNorm || nameNorm === 'leer') return true;
+    const list = (Array.isArray(exclusions) ? exclusions : [])
+        .map(x => String(x || '').trim().toLowerCase())
+        .filter(Boolean);
+    if (list.includes(nameNorm)) return true;
+    if (nameNorm.startsWith('mannschaft')) {
+        return list.includes('mannschaft') || list.includes('mannschaftsschießen') || list.includes('mannschaftsschiessen');
+    }
+    return false;
+}
+
+function evaluateJuniorShooter(shooter) {
+    const exclusions = shooter?.details?.junior_exclusions || [];
+    const rawSchiessen = Array.isArray(shooter?.schiessen) ? shooter.schiessen : [];
+    const juniorSchiessen = rawSchiessen.filter(s => s && s.name && !isJuniorCompExcluded(s.name, exclusions));
+    const activeCount = juniorSchiessen.length;
+    const juniorMaxPercent = activeCount > 1 ? (activeCount - 1) * 100 : activeCount * 100;
+    const validPcts = juniorSchiessen
+        .map(s => Math.round((Number(s.prozent) || 0) * 100) / 100)
+        .filter(p => p > 0);
+    const juniorStreich = (activeCount > 1 && validPcts.length >= activeCount)
+        ? Math.round(Math.min(...validPcts) * 100) / 100
+        : 0;
+    const sumPct = validPcts.reduce((acc, v) => acc + v, 0);
+    const juniorTotal = Math.max(0, Math.round((sumPct - juniorStreich) * 100) / 100);
+    return {
+        ...shooter,
+        total: juniorTotal,
+        streichresultat_prz: juniorStreich,
+        schiessen: juniorSchiessen,
+        _juniorMaxPercent: juniorMaxPercent
+    };
+}
+
 // === TAB 1: JAHRESMEISTERSCHAFT ===
 async function loadJahresmeisterschaft(yearParam) {
     const jmYear = (yearParam === "aktuell" || yearParam === "current") ? "current" : yearParam;
     const API_URL = `${SUPABASE_REST_URL}/jm_shooters?select=id,jahr,name,liga,rang,total,streichresultat_prz,status,is_junior,details&jahr=eq.${encodeURIComponent(jmYear)}&order=liga.asc,rang.asc`;
     const fmt = v => isFinite(v) ? Number(v).toFixed(2) : "0.00";
     const arr = v => Array.isArray(v) ? v : [];
-    const cacheKey = `res_cache_jm_${yearParam}`;
+    const cacheKey = `res_cache_jm_v2_${yearParam}`;
 
     fetchWithSWRCache(
         API_URL,
@@ -254,12 +290,13 @@ async function loadJahresmeisterschaft(yearParam) {
             let liga1 = [];
             let liga2 = [];
             let junioren = [];
+            let parsedList = [];
             if (data && (data.liga1 || data.liga2)) {
                 liga1 = data.liga1 || [];
                 liga2 = (data.liga2 || []).filter(s => (Number(s.total) || 0) > 0);
                 junioren = (data.junioren || []).filter(s => (Number(s.total) || 0) > 0);
             } else if (Array.isArray(data)) {
-                const parsedList = data.map(s => ({
+                parsedList = data.map(s => ({
                     ...s,
                     schiessen: s.details?.schiessen || [],
                     mannschaft: s.details?.mannschaft || [],
@@ -276,21 +313,34 @@ async function loadJahresmeisterschaft(yearParam) {
                     .map((s, idx) => ({ ...s, rang: idx + 1, status: idx < 2 ? 'aufstieg' : 'neutral' }));
 
                 junioren = parsedList
-                    .filter(s => s.is_junior && (Number(s.total) || 0) > 0)
+                    .filter(s => s.is_junior)
+                    .map(evaluateJuniorShooter)
+                    .filter(s => (Number(s.total) || 0) > 0)
                     .sort((a, b) => (Number(b.total) || 0) - (Number(a.total) || 0))
                     .map((s, idx) => ({ ...s, rang: idx + 1, status: 'neutral' }));
             }
             const allShooters = [...liga1, ...liga2];
-            const maxPercent = allShooters[0]?.details?.max_total_prz || 800;
+            const refShooter = allShooters[0] || parsedList[0];
+            const ligaActiveCount = arr(refShooter?.schiessen).filter(c => c && c.name && c.name.toLowerCase() !== 'leer').length;
+            const ligaMaxPercent = Number(refShooter?.details?.max_total_prz) || (ligaActiveCount > 1 ? (ligaActiveCount - 1) * 100 : (ligaActiveCount * 100 || 800));
+            const refJrEval = refShooter ? evaluateJuniorShooter(refShooter) : null;
+            const juniorMaxPercent = (junioren[0]?._juniorMaxPercent !== undefined)
+                ? junioren[0]._juniorMaxPercent
+                : (refJrEval ? refJrEval._juniorMaxPercent : (Number(refShooter?.details?.junior_max_total_prz) || ligaMaxPercent));
 
-            renderLiga(1, liga1, 'tbody-liga1', fmt, arr, maxPercent);
-            renderLiga(2, liga2, 'tbody-liga2', fmt, arr, maxPercent);
-            renderLiga("u21", junioren, 'tbody-u21', fmt, arr, maxPercent);
+            renderLiga(1, liga1, 'tbody-liga1', fmt, arr, ligaMaxPercent);
+            renderLiga(2, liga2, 'tbody-liga2', fmt, arr, ligaMaxPercent);
+            renderLiga("u21", junioren, 'tbody-u21', fmt, arr, juniorMaxPercent);
 
             // Spaltenkopf mit dynamischem Maximum aktualisieren
-            document.querySelectorAll('#table-liga1 .col-total, #table-liga2 .col-total, #table-u21 .col-total').forEach(el => {
+            document.querySelectorAll('#table-liga1 .col-total, #table-liga2 .col-total').forEach(el => {
                 if (el.tagName.toLowerCase() === 'th') {
-                    el.innerHTML = `Total <span class="max-badge" style="font-size:0.75rem; font-weight:normal; opacity:0.85;">(max. ${maxPercent}%)</span>`;
+                    el.innerHTML = `Total <span class="max-badge" style="font-size:0.75rem; font-weight:normal; opacity:0.85;">(max. ${ligaMaxPercent}%)</span>`;
+                }
+            });
+            document.querySelectorAll('#table-u21 .col-total').forEach(el => {
+                if (el.tagName.toLowerCase() === 'th') {
+                    el.innerHTML = `Total <span class="max-badge" style="font-size:0.75rem; font-weight:normal; opacity:0.85;">(max. ${juniorMaxPercent}%)</span>`;
                 }
             });
         },
@@ -380,7 +430,7 @@ function renderLiga(ligaNr, listData, tbodyId, fmt, arr, maxPercent) {
                                 </ul>
                                 <div class="detail-box-footer" style="border-top: 1px solid #e2e8f0; margin-top: 8px; padding-top: 6px; font-weight: 700; display: flex; justify-content: space-between; font-size: 0.85rem;">
                                     <span>Gesamttotal:</span>
-                                    <span style="color: var(--primary-color);">${fmt(t.total)} % <small style="font-weight: normal; opacity: 0.75;">(max. ${maxPercent || 800}%)</small></span>
+                                    <span style="color: var(--primary-color);">${fmt(t.total)} % <small style="font-weight: normal; opacity: 0.75;">(max. ${maxPercent ?? 800}%)</small></span>
                                 </div>
                             </div>
                             <!-- Mannschaft -->

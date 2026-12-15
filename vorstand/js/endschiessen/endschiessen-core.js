@@ -602,7 +602,7 @@ async function syncEndschiessenToJM() {
     // Strukturierte Schützenliste (public.jm_shooters) für Website und App aktualisieren
     if (typeof syncJMShootersToSupabase === 'function') {
         try {
-            await syncJMShootersToSupabase(client, jmSeason.jahr, grid);
+            await syncJMShootersToSupabase(client, jmSeason.jahr, grid, jmSeason.junior_exclusions || []);
         } catch (shootersErr) {
             console.warn("⚠️ syncJMShootersToSupabase Warnung:", shootersErr);
         }

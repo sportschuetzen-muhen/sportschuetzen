@@ -2864,7 +2864,7 @@ async function jmCommitImport() {
 
         // 4. Strukturierte Ranglisten synchronisieren (public.jm_shooters)
         if (typeof syncJMShootersToSupabase === 'function') {
-            await syncJMShootersToSupabase(sb, jmCurrentJahr, grid);
+            await syncJMShootersToSupabase(sb, jmCurrentJahr, grid, juniorList);
         }
 
         // 5. Bei Auswärtsschiessen: Hochgeladene Rangliste / Snip mit sauberem Titel in Supabase Storage sichern

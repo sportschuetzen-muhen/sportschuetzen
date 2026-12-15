@@ -1023,7 +1023,7 @@ async function jmImportStandblatt(logId) {
 
         // 6. Strukturierte Ranglisten synchronisieren (public.jm_shooters)
         if (typeof syncJMShootersToSupabase === 'function') {
-            await syncJMShootersToSupabase(sb, jmCurrentJahr || 'current', grid);
+            await syncJMShootersToSupabase(sb, jmCurrentJahr || 'current', grid, juniorList);
         }
 
         // 7. Status in contest_ocr_logs auf 'imported' setzen

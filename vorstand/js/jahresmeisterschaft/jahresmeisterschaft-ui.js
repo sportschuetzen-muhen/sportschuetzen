@@ -738,7 +738,7 @@ function getJuniorCategories(grid, hasStatusCol) {
 
     for (let c = firstCompCol; c < colTotal; c++) {
         const cat = getCompCategory(c, hasStatusCol, grid);
-        if (cat && !seen.has(cat)) {
+        if (cat && cat.toLowerCase() !== 'leer' && !seen.has(cat)) {
             seen.add(cat);
             categories.push(cat);
         }
@@ -866,7 +866,12 @@ function renderJuniorenTabContent() {
     }
     const juniors = [];
     const totalCol = hasStatusCol ? 19 : 18;
-    const firstCompCol = hasStatusCol ? 7 : 6;
+    const rawStart = hasStatusCol ? 34 : 33;
+    const rawEnd = hasStatusCol ? 40 : 39;
+    const seasonJrMeta = (typeof jmEvaluateJuniorForGridRow === 'function')
+        ? jmEvaluateJuniorForGridRow(grid, -1, hasStatusCol, jmJuniorExclusions)
+        : { maxPercent: 800 };
+    const juniorMaxPercent = seasonJrMeta.maxPercent;
 
     for (let r = 5; r < grid.length; r++) {
         if (r === 13 || r === 14) continue; // Excluded rows
@@ -883,20 +888,9 @@ function renderJuniorenTabContent() {
         }
         if (jg <= 0 || (currentYear - jg) > 21) continue;
 
-        // Calculate virtual total
-        let rawTotal = parseFloat(String(grid[r][totalCol] || '').replace(/%/g, '').trim()) || 0;
-        let virtualTotal = rawTotal;
-
-        // Subtraktions-Spalten dynamisch von firstCompCol bis vor totalCol
-        for (let c = firstCompCol; c < totalCol; c++) {
-            const cat = getCompCategory(c, hasStatusCol, grid);
-            if (!cat) continue;
-
-            if (isCategoryExcluded(grid, cat, hasStatusCol)) {
-                const colPct = getColumnPercentage(grid, r, c, hasStatusCol);
-                virtualTotal -= colPct;
-            }
-        }
+        const jrEval = (typeof jmEvaluateJuniorForGridRow === 'function')
+            ? jmEvaluateJuniorForGridRow(grid, r, hasStatusCol, jmJuniorExclusions)
+            : { total: parseFloat(String(grid[r][totalCol] || '').replace(/%/g, '').trim()) || 0, streich: 0 };
 
         juniors.push({
             rowIndex: r,
@@ -904,7 +898,8 @@ function renderJuniorenTabContent() {
             nachname,
             jahrgang: jg,
             originalRow: grid[r],
-            virtualTotal: Math.max(0, virtualTotal)
+            virtualTotal: jrEval.total,
+            juniorStreich: jrEval.streich
         });
     }
 
@@ -924,7 +919,7 @@ function renderJuniorenTabContent() {
                             <th style="width: 60px;">Rang</th>
                             <th style="width: 200px;">Schütze</th>
                             <th style="width: 80px;" class="text-center">Jahrgang</th>
-                            <th style="width: 100px;" class="text-center">Virtuelles Total</th>
+                            <th style="width: 130px;" class="text-center">Virtuelles Total<div class="small fw-normal text-muted" style="font-size: 0.75rem;">(max. ${juniorMaxPercent}%)</div></th>
                             ${visibleShooterCols.map((c, colIndex) => {
                                 const bgStyle = (colIndex % 2 === 1) ? 'background-color: #eef2f6;' : '';
                                 return `<th style="width: 90px; min-width: 90px; max-width: 90px; ${bgStyle}" class="text-center text-truncate" title="${escapeHtml(grid[2][c] || '')}">${escapeHtml(grid[2][c] || ('Spalte '+(c+1)))}</th>`;
@@ -938,6 +933,7 @@ function renderJuniorenTabContent() {
         tableHtml += `<tr><td colspan="${4 + visibleShooterCols.length}" class="text-center py-4 text-muted">Keine Junioren (U21) registriert oder aktiv.</td></tr>`;
     } else {
         juniors.forEach((jr, idx) => {
+            let jrStreichMarked = false;
             tableHtml += `
                 <tr>
                     <td class="fw-bold text-center">${idx + 1}</td>
@@ -955,27 +951,41 @@ function renderJuniorenTabContent() {
                         
                         const cat = getCompCategory(c, hasStatusCol, grid);
                         const isExcluded = cat && isCategoryExcluded(grid, cat, hasStatusCol);
-                        const cellStyle = isExcluded ? 'text-decoration: line-through; opacity: 0.5;' : '';
+                        const isRawMannschaft = (c >= rawStart && c <= rawEnd);
+                        const isSingleAuswaertig = (c >= limitIndex);
+
+                        let pct = 0;
+                        let pctStr = '';
+                        if (!isTotal && val !== '' && val !== '-' && !isSingleAuswaertig) {
+                            pct = getColumnPercentage(grid, jr.rowIndex, c, hasStatusCol);
+                            pctStr = pct > 0 ? (Math.round(pct * 100) / 100).toFixed(2) + '%' : '';
+                        }
+
+                        let isJrStreich = false;
+                        if (!isExcluded && !isTotal && !isSingleAuswaertig && !isRawMannschaft && !jrStreichMarked && pct > 0 && jr.juniorStreich > 0 && Math.abs(pct - jr.juniorStreich) < 0.05) {
+                            isJrStreich = true;
+                            jrStreichMarked = true;
+                        }
+
+                        const cellStyle = (isExcluded || isJrStreich) ? 'text-decoration: line-through; opacity: 0.55;' : '';
+                        const cellTitle = isJrStreich ? ` title="Haupt-Streichresultat Junioren (-${jr.juniorStreich.toFixed(2)}%)"` : '';
                         const tdBg = isTotal ? 'background-color: #e2e6ea;' : bgStyle;
 
                         let displayVal = escapeHtml(val);
-                        const isSingleAuswaertig = (c >= limitIndex);
                         if (!isTotal && val !== '' && val !== '-' && !isSingleAuswaertig) {
-                            const pct = getColumnPercentage(grid, jr.rowIndex, c, hasStatusCol);
-                            const pctStr = pct > 0 ? (Math.round(pct * 100) / 100).toFixed(2) + '%' : '';
                             if (jmViewMode === 'percent' && pctStr) {
-                                displayVal = `<span class="fw-bold text-primary">${pctStr}</span>`;
+                                displayVal = `<span class="fw-bold ${isJrStreich ? 'text-danger' : 'text-primary'}">${pctStr}</span>`;
                             } else if (jmViewMode === 'both' && pctStr) {
                                 displayVal = `
                                     <div class="d-flex flex-column align-items-center">
                                         <span>${escapeHtml(val)}</span>
-                                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-1 py-0 mt-1" style="font-size: 10px; font-weight: 600;">${pctStr}</span>
+                                        <span class="badge ${isJrStreich ? 'bg-warning-subtle text-danger border border-warning' : 'bg-primary-subtle text-primary border border-primary-subtle'} px-1 py-0 mt-1" style="font-size: 10px; font-weight: 600;">${isJrStreich ? '<i class="fas fa-strikethrough me-1"></i>' : ''}${pctStr}</span>
                                     </div>
                                 `;
                             }
                         }
 
-                        return `<td class="text-center" style="width: 90px; min-width: 90px; max-width: 90px; ${tdBg}; ${cellStyle}">${displayVal}</td>`;
+                        return `<td class="text-center" style="width: 90px; min-width: 90px; max-width: 90px; ${tdBg}; ${cellStyle}"${cellTitle}>${displayVal}</td>`;
                     }).join('')}
                 </tr>
             `;
@@ -1435,7 +1445,10 @@ function buildMatrixJuniorenTable(title, grid, canWrite, hasStatusCol, statusCol
         currentYear = parseInt(jmCurrentJahr) || currentYear;
     }
     const juniorRows = [];
-    const firstCompCol = hasStatusCol ? 7 : 6;
+    const seasonJrMeta = (typeof jmEvaluateJuniorForGridRow === 'function')
+        ? jmEvaluateJuniorForGridRow(grid, -1, hasStatusCol, jmJuniorExclusions)
+        : { maxPercent: 800 };
+    const juniorMaxPercent = seasonJrMeta.maxPercent;
 
     for (let r = 5; r < grid.length; r++) {
         if (r === 13 || r === 14) continue;
@@ -1452,17 +1465,9 @@ function buildMatrixJuniorenTable(title, grid, canWrite, hasStatusCol, statusCol
         }
         if (jg <= 0 || (currentYear - jg) > 21) continue;
 
-        let rawTotal = parseFloat(String(grid[r][colTotal] || '').replace(/%/g, '').trim()) || 0;
-        let virtualTotal = rawTotal;
-
-        for (let c = firstCompCol; c < colTotal; c++) {
-            const cat = getCompCategory(c, hasStatusCol, grid);
-            if (!cat) continue;
-            if (isCategoryExcluded(grid, cat, hasStatusCol)) {
-                const colPct = getColumnPercentage(grid, r, c, hasStatusCol);
-                virtualTotal -= colPct;
-            }
-        }
+        const jrEval = (typeof jmEvaluateJuniorForGridRow === 'function')
+            ? jmEvaluateJuniorForGridRow(grid, r, hasStatusCol, jmJuniorExclusions)
+            : { total: parseFloat(String(grid[r][colTotal] || '').replace(/%/g, '').trim()) || 0, streich: 0 };
 
         juniorRows.push({
             rowIndex: r,
@@ -1470,7 +1475,8 @@ function buildMatrixJuniorenTable(title, grid, canWrite, hasStatusCol, statusCol
             vorname,
             nachname,
             jahrgang: jg,
-            virtualTotal: Math.max(0, virtualTotal)
+            virtualTotal: jrEval.total,
+            juniorStreich: jrEval.streich
         });
     }
 
@@ -1496,7 +1502,7 @@ function buildMatrixJuniorenTable(title, grid, canWrite, hasStatusCol, statusCol
             const r = s.rowIndex;
             const vorname = s.vorname;
             const nachname = s.nachname;
-            const shooterStreich = parseFloat(String(s.rowData[colStreich] || '0').replace(',', '.')) || 0;
+            const shooterStreich = Number(s.juniorStreich) || 0;
             let streichMarked = false;
 
             const mRounds = [];
@@ -1541,9 +1547,9 @@ function buildMatrixJuniorenTable(title, grid, canWrite, hasStatusCol, statusCol
                     }
 
                     if (isStreichCol) {
-                        const streichText = val !== '' && parseFloat(val) > 0 ? (escapeHtml(val) + ' %') : '–';
+                        const streichText = shooterStreich > 0 ? (shooterStreich.toFixed(2) + ' %') : '–';
                         return `<td style="min-width: 90px; padding: 4px 6px; background-color: #fff3cd;">
-                            <input type="text" class="form-control form-control-sm fw-bold text-center text-danger border-warning px-1 py-1" style="width: 100%; min-width: 62px; background-color: #fff3cd; font-size: 0.9rem;" readonly value="${streichText}" title="Haupt-Streichresultat">
+                            <input type="text" class="form-control form-control-sm fw-bold text-center text-danger border-warning px-1 py-1" style="width: 100%; min-width: 62px; background-color: #fff3cd; font-size: 0.9rem;" readonly value="${streichText}" title="Haupt-Streichresultat Junioren">
                         </td>`;
                     }
 
@@ -1577,8 +1583,11 @@ function buildMatrixJuniorenTable(title, grid, canWrite, hasStatusCol, statusCol
                         }
                     }
 
+                    const cat = getCompCategory(c, hasStatusCol, grid);
+                    const isExcluded = cat && isCategoryExcluded(grid, cat, hasStatusCol);
+
                     let isStreich = false;
-                    if (!isRawMannschaft && !streichMarked && pct > 0 && shooterStreich > 0 && Math.abs(pct - shooterStreich) < 0.05) {
+                    if (!isExcluded && !isRawMannschaft && !streichMarked && pct > 0 && shooterStreich > 0 && Math.abs(pct - shooterStreich) < 0.05) {
                         isStreich = true;
                         streichMarked = true;
                     }
@@ -1686,7 +1695,7 @@ function buildMatrixJuniorenTable(title, grid, canWrite, hasStatusCol, statusCol
                                 const bgStyle = (colIndex % 2 === 1) ? 'background-color: #eef2f6;' : '';
 
                                 if (c === colTotal) {
-                                    return `<th style="min-width: 96px; padding: 6px 4px; background-color: #198754; color: #fff;" class="text-center align-middle" title="Virtuelles Total in %">Total %</th>`;
+                                    return `<th style="min-width: 96px; padding: 6px 4px; background-color: #198754; color: #fff;" class="text-center align-middle" title="Virtuelles Total in % (max. ${juniorMaxPercent}%)">Total %<div class="small fw-normal opacity-75" style="font-size: 0.7rem;">(max. ${juniorMaxPercent}%)</div></th>`;
                                 }
                                 if (c === colStreich) {
                                     return `<th style="min-width: 90px; padding: 6px 4px; background-color: #fff3cd; color: #856404;" class="text-center align-middle" title="Haupt-Streichresultat">Streich %</th>`;
@@ -1840,7 +1849,7 @@ function jmExportMatrixExcel() {
 
     const wb = XLSX.utils.book_new();
 
-    function createMatrixSheet(title, rows, isJunioren = false) {
+    function createMatrixSheet(title, rows, isJunioren = false, juniorMaxPercent = null) {
         const aoa = [];
         
         // Zeile 1: Gruppentitel
@@ -1866,7 +1875,7 @@ function jmExportMatrixExcel() {
             let titleStr = grid[2][c] || ('Spalte ' + (c + 1));
             const maxPts = grid[3][c] ? ` (${grid[3][c]})` : '';
             if (c === colTotal) {
-                headerRow2.push(isJunioren ? 'Virtuelles Total %' : 'Total %');
+                headerRow2.push(isJunioren ? `Virtuelles Total %${juniorMaxPercent !== null ? ` (max. ${juniorMaxPercent}%)` : ''}` : 'Total %');
             } else if (c === colStreich) {
                 headerRow2.push('Streich %');
             } else if (c >= rawStart && c <= rawEnd) {
@@ -1908,8 +1917,12 @@ function jmExportMatrixExcel() {
                         rowData.push(!isNaN(num) ? num : val);
                     }
                 } else if (c === colStreich) {
-                    const num = parseFloat(String(val).replace(/%/g, '').replace(',', '.'));
-                    rowData.push(!isNaN(num) && num > 0 ? num : '');
+                    if (isJunioren) {
+                        rowData.push(s.juniorStreich > 0 ? Number(s.juniorStreich.toFixed(2)) : '');
+                    } else {
+                        const num = parseFloat(String(val).replace(/%/g, '').replace(',', '.'));
+                        rowData.push(!isNaN(num) && num > 0 ? num : '');
+                    }
                 } else {
                     const num = parseFloat(String(val).replace(',', '.'));
                     rowData.push(!isNaN(num) ? num : val);
@@ -1976,7 +1989,10 @@ function jmExportMatrixExcel() {
         currentYear = parseInt(jmCurrentJahr) || currentYear;
     }
     const juniorRows = [];
-    const firstCompCol = hasStatusCol ? 7 : 6;
+    const seasonJrMetaExport = (typeof jmEvaluateJuniorForGridRow === 'function')
+        ? jmEvaluateJuniorForGridRow(grid, -1, hasStatusCol, jmJuniorExclusions)
+        : { maxPercent: 800 };
+    const juniorMaxPercentExport = seasonJrMetaExport.maxPercent;
 
     for (let r = 5; r < grid.length; r++) {
         if (r === 13 || r === 14) continue;
@@ -1993,23 +2009,16 @@ function jmExportMatrixExcel() {
         }
         if (jg <= 0 || (currentYear - jg) > 21) continue;
 
-        let rawTotal = parseFloat(String(grid[r][colTotal] || '').replace(/%/g, '').trim()) || 0;
-        let virtualTotal = rawTotal;
-
-        for (let c = firstCompCol; c < colTotal; c++) {
-            const cat = getCompCategory(c, hasStatusCol, grid);
-            if (!cat) continue;
-            if (isCategoryExcluded(grid, cat, hasStatusCol)) {
-                const colPct = getColumnPercentage(grid, r, c, hasStatusCol);
-                virtualTotal -= colPct;
-            }
-        }
+        const jrEval = (typeof jmEvaluateJuniorForGridRow === 'function')
+            ? jmEvaluateJuniorForGridRow(grid, r, hasStatusCol, jmJuniorExclusions)
+            : { total: parseFloat(String(grid[r][colTotal] || '').replace(/%/g, '').trim()) || 0, streich: 0 };
 
         juniorRows.push({
             vorname,
             nachname,
             jahrgang: jg,
-            virtualTotal: Math.max(0, virtualTotal),
+            virtualTotal: jrEval.total,
+            juniorStreich: jrEval.streich,
             rowData: grid[r]
         });
     }
@@ -2017,7 +2026,7 @@ function jmExportMatrixExcel() {
 
     const ws1 = createMatrixSheet("Liga 1", shooterRows1, false);
     const ws2 = createMatrixSheet("Liga 2", shooterRows2, false);
-    const wsJun = createMatrixSheet("Junioren U21", juniorRows, true);
+    const wsJun = createMatrixSheet("Junioren U21", juniorRows, true, juniorMaxPercentExport);
 
     XLSX.utils.book_append_sheet(wb, ws1, "Liga 1");
     XLSX.utils.book_append_sheet(wb, ws2, "Liga 2");
