@@ -354,9 +354,10 @@ function jbCalculateLiveTotal(m, settings) {
       const posBetrag = (customBetrag !== null && customBetrag !== undefined && !isNaN(Number(customBetrag))) 
         ? Number(customBetrag) 
         : Number(f.betrag || 0);
-      const posKonto = (customKonto && String(customKonto).trim() !== '')
+      const rawPosKonto = (customKonto && String(customKonto).trim() !== '')
         ? String(customKonto).trim()
         : (f.konto_haben || f.konto || getFeeAccount(key));
+      const posKonto = String(rawPosKonto || '').split('|')[0].trim();
 
       if (posBetrag !== 0) {
         positions.push({

@@ -2,6 +2,10 @@
 // ============================================================
 // TAB 2: ACCESS-STYLE SCHNELLERFASSUNG RENDER
 // ============================================================
+function jbNormalizeKontoCode(rawVal) {
+  return String(rawVal || '').split('|')[0].trim();
+}
+
 function jbGetDefaultAccountForExtra(key, fallback) {
   const g = (window._jbGebuehren || []).find(x => {
     const k = String(x.key || '').trim().toUpperCase();
@@ -374,7 +378,7 @@ async function jbEntrySelectMember(pn) {
         active: isActive,
         text: matchedPos ? (matchedPos.beschreibung || matchedPos.name) : (f.bezeichnung_frontend || f.bezeichnungfrontend || f.bezeichnung || f.ui_feld || key),
         betrag: matchedPos ? Number(matchedPos.betrag || 0) : Number(f.betrag || 0),
-        konto: matchedPos ? (matchedPos.konto || f.konto_haben || f.konto || '8500') : (f.konto_haben || f.konto || '8500'),
+        konto: jbNormalizeKontoCode(matchedPos ? (matchedPos.konto || f.konto_haben || f.konto || '8500') : (f.konto_haben || f.konto || '8500')),
         unlocked: false
       };
 
@@ -1236,7 +1240,7 @@ async function jbSaveSingleMemberDirect(pnClean) {
 
   // Positionen ersetzen
   const newPos = (calc.positions || []).map((p, idx) => {
-    const resolvedKonto = p.konto || (typeof window.jbResolveAccountForPosition === 'function' ? window.jbResolveAccountForPosition(p.key, p.name) : '');
+    const resolvedKonto = jbNormalizeKontoCode(p.konto || (typeof window.jbResolveAccountForPosition === 'function' ? window.jbResolveAccountForPosition(p.key, p.name) : ''));
     if (!resolvedKonto) {
       throw new Error(`Fehlendes Buchungskonto für Position "${p.name || p.key || idx + 1}". Bitte im Tab «Gebühren» ergänzen.`);
     }
@@ -1250,7 +1254,7 @@ async function jbSaveSingleMemberDirect(pnClean) {
       betrag: Number(p.betrag || 0),
       typ: p.typ || 'Debit',
       source_field: p.key || '',
-      konto: String(resolvedKonto).trim(),
+      konto: resolvedKonto,
       last_upd: new Date().toISOString()
     };
   });
@@ -1763,7 +1767,7 @@ async function jbSaveAllBulkLocalChanges() {
         if (hdrErr) throw new Error(`Fehler bei Header ${pn}: ${hdrErr.message}`);
 
         const newPos = calc.positions.map((p, idx) => {
-          const resolvedKonto = p.konto || (typeof window.jbResolveAccountForPosition === 'function' ? window.jbResolveAccountForPosition(p.key, p.name) : '');
+          const resolvedKonto = jbNormalizeKontoCode(p.konto || (typeof window.jbResolveAccountForPosition === 'function' ? window.jbResolveAccountForPosition(p.key, p.name) : ''));
           if (!resolvedKonto) {
             throw new Error(`Fehlendes Buchungskonto für Position "${p.name || p.key || idx + 1}" (${pn}). Bitte im Tab «Gebühren» ergänzen.`);
           }
@@ -1777,7 +1781,7 @@ async function jbSaveAllBulkLocalChanges() {
             betrag: Number(p.betrag || 0),
             typ: p.typ || 'Debit',
             source_field: p.key || '',
-            konto: String(resolvedKonto).trim(),
+            konto: resolvedKonto,
             last_upd: new Date().toISOString()
           };
         });
@@ -1988,6 +1992,7 @@ function jbRenderVariableZusatzHTML(m, state) {
           if (state.z2_konto) kontoVal = state.z2_konto;
           if (state.z2_unlocked) isUnlocked = true;
         }
+        kontoVal = jbNormalizeKontoCode(kontoVal);
 
         return `
           <div class="p-2 bg-light rounded-2 border mb-2" id="extra_row_${key}_${m.PersonNumber}">
@@ -2019,6 +2024,7 @@ function jbRenderVariableZusatzHTML(m, state) {
                          placeholder="Konto..."
                          value="${(window.jbEscHtml || (s => String(s ?? '')))(kontoVal)}" 
                          ${isUnlocked ? '' : 'readonly style="background-color: #e9ecef;"'}
+                         oninput="if (this.value.includes('|')) jbUpdateExtraState('${key}', 'konto', this.value, '${m.PersonNumber}')"
                          onchange="jbUpdateExtraState('${key}', 'konto', this.value, '${m.PersonNumber}')"
                          title="${jbGetAccountTitle(kontoVal)}">
                   <button class="btn btn-outline-secondary" type="button" 
@@ -2042,6 +2048,15 @@ window.jbUpdateExtraState = function(key, field, val, pn) {
   if (!jbCheckEntryEditable(pnClean)) return;
   key = String(key || '').trim().toUpperCase();
 
+  if (field === 'konto') {
+    val = jbNormalizeKontoCode(val);
+    const kontoInputEl = document.getElementById(`extra_konto_${key}_${pnClean}`);
+    if (kontoInputEl) {
+      kontoInputEl.value = val;
+      kontoInputEl.title = jbGetAccountTitle(val);
+    }
+  }
+
   if (!_jbParticipationsState.extras) _jbParticipationsState.extras = {};
   if (!_jbParticipationsState.extras[key]) {
     const f = (window._jbGebuehren || []).find(x => String(x.key || '').trim().toUpperCase() === key);
@@ -2050,7 +2065,7 @@ window.jbUpdateExtraState = function(key, field, val, pn) {
       active: false,
       text: f ? (f.bezeichnung_frontend || f.bezeichnungfrontend || f.bezeichnung || f.ui_feld || key) : key,
       betrag: f ? Number(f.betrag || 0) : 0,
-      konto: f ? (f.konto_haben || f.konto || '8500') : '8500',
+      konto: f ? jbNormalizeKontoCode(f.konto_haben || f.konto || '8500') : '8500',
       unlocked: false
     };
   }

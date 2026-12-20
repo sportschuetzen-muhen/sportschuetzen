@@ -1150,7 +1150,10 @@ async function jbSaveGebuehrFromModal() {
   const betrag = (ui_typ === 'amount' && rawBetrag === '') ? 0 : parseFloat(rawBetrag);
 
   const kontoInput = document.getElementById('g_konto');
-  const konto = (kontoInput?.value || '').trim();
+  const konto = String(kontoInput?.value || '').split('|')[0].trim();
+  if (kontoInput && kontoInput.value !== konto) {
+    kontoInput.value = konto;
+  }
 
   const kontobezeichnung = (document.getElementById('g_kontobezeichnung')?.value || '').trim();
 

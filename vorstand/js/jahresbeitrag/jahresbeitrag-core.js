@@ -373,7 +373,7 @@ async function jbSyncOpenDraftInvoice(supa, invoiceObjOrId, { totalAmount, posit
 
   const headTotal = Number(Number(totalAmount || 0).toFixed(2));
   const normalizedPositions = (positions || []).map((p, idx) => {
-    const kontoVal = String(p.konto || '').trim();
+    const kontoVal = String(p.konto || '').split('|')[0].trim();
     if (!kontoVal) {
       throw new Error(`Fehlendes Ertrags-/Buchungskonto bei Position "${p.description || p.beschreibung || p.name || idx + 1}". Bitte in den Gebühren ergänzen.`);
     }
