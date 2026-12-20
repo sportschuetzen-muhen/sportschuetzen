@@ -319,7 +319,7 @@ window.rnOpenPaymentModal = function(invoiceId, amount) {
 
               <div class="mb-3">
                 <label class="form-label fw-bold small text-muted">Gutschriftsbetrag (CHF)</label>
-                <input type="number" step="0.05" class="form-control fw-bold font-monospace text-success fs-5 bg-light" id="rnp-amount" value="${absAmt.toFixed(2)}" readonly required>
+                <input type="number" step="0.01" class="form-control fw-bold font-monospace text-success fs-5 bg-light" id="rnp-amount" value="${absAmt.toFixed(2)}" readonly required>
               </div>
 
               <div class="mb-3">
@@ -420,7 +420,7 @@ window.rnOpenPaymentModal = function(invoiceId, amount) {
 
             <div class="mb-3">
               <label class="form-label fw-bold small text-muted">Zahlungsbetrag (CHF)</label>
-              <input type="number" step="0.05" class="form-control fw-bold font-monospace text-primary fs-5" id="rnp-amount" value="${Number(amount || 0).toFixed(2)}" required min="0.05">
+              <input type="number" step="0.01" class="form-control fw-bold font-monospace text-primary fs-5" id="rnp-amount" value="${Number(amount || 0).toFixed(2)}" required min="0.01">
               <div class="form-text text-muted small">Unterstützt Voll- und Teilzahlungen.</div>
             </div>
 
@@ -2727,8 +2727,13 @@ window.rnOpenCreateModal = async function(btnEl) {
     }
   }
 
-  if (typeof rnInitializeTemplates === 'function') {
+  if (typeof window.rnEnsureTemplatesLoaded === 'function') {
+    loadTasks.push(window.rnEnsureTemplatesLoaded().catch(e => console.warn("Templates load error:", e)));
+  } else if (typeof rnInitializeTemplates === 'function') {
     rnInitializeTemplates();
+  }
+  if (typeof window.rnEnsureKontenrahmen === 'function') {
+    loadTasks.push(window.rnEnsureKontenrahmen().catch(e => console.warn("Kontenrahmen load error:", e)));
   }
 
   if (loadTasks.length > 0) {
@@ -2994,7 +2999,7 @@ window.rnOpenCreateModal = async function(btnEl) {
                   </tfoot>
                 </table>
               </div>
-              ${typeof getRnKontenDatalistHtml === 'function' ? getRnKontenDatalistHtml() : ''}
+              ${typeof getRnKontenDatalistHtml === 'function' ? getRnKontenDatalistHtml('rnc-konten-datalist') : ''}
             </div>
 
             <!-- Submit -->
@@ -3191,10 +3196,10 @@ function rncRecalculateTotal() {
 }
 window.rncRecalculateTotal = rncRecalculateTotal;
 
-function getRnKontenDatalistHtml() {
+function getRnKontenDatalistHtml(datalistId = 'rn-konten-datalist') {
   const list = Array.isArray(window._bhKontenrahmen) ? window._bhKontenrahmen : [];
   const options = list.map(k => `<option value="${escapeHtml(k.konto)} | ${escapeHtml(k.bezeichnung)}">`).join('');
-  return `<datalist id="rn-konten-datalist">${options}</datalist>`;
+  return `<datalist id="${escapeHtml(datalistId)}">${options}</datalist>`;
 }
 window.getRnKontenDatalistHtml = getRnKontenDatalistHtml;
 
@@ -3218,7 +3223,7 @@ function rncAddPositionRow(desc = "", unitPrice = "", qty = 1, konto = "") {
     <td class="tk-col-unitprice">
       <div class="input-group input-group-sm">
         <span class="input-group-text bg-light text-muted px-1.5 py-0" style="font-size: 11px; min-width: 32px; justify-content: center;">CHF</span>
-        <input type="number" step="0.05" class="form-control form-control-sm text-end rnc-pos-unitprice rn-no-spin" required value="${unitPrice}" placeholder="0.00" oninput="rncRecalculateRowTotal('${tr.id}')">
+        <input type="number" step="0.01" min="0" class="form-control form-control-sm text-end rnc-pos-unitprice rn-no-spin" required value="${unitPrice}" placeholder="0.00" oninput="rncRecalculateRowTotal('${tr.id}')">
       </div>
     </td>
     <td class="tk-col-amt">
@@ -3228,7 +3233,7 @@ function rncAddPositionRow(desc = "", unitPrice = "", qty = 1, konto = "") {
       </div>
     </td>
     <td class="tk-col-konto">
-      <input type="text" class="form-control form-control-sm font-monospace rnc-pos-konto" list="rn-konten-datalist" value="${escapeHtml(konto || '')}" placeholder="Konto...">
+      <input type="text" class="form-control form-control-sm font-monospace rnc-pos-konto" list="rnc-konten-datalist" value="${escapeHtml(konto || '')}" placeholder="Konto...">
     </td>
     <td class="text-center tk-col-action">
       <button type="button" class="btn btn-xs btn-outline-danger" onclick="rncRemovePositionRow('${tr.id}')">
@@ -3594,6 +3599,17 @@ window.rnOpenEditModal = async function(invoiceId) {
         amount: inv.total_amount || 0
       }];
     }
+
+    const editPreload = [];
+    if (typeof window.rnEnsureTemplatesLoaded === 'function') {
+      editPreload.push(window.rnEnsureTemplatesLoaded().catch(e => console.warn("Templates load error:", e)));
+    }
+    if (typeof window.rnEnsureKontenrahmen === 'function') {
+      editPreload.push(window.rnEnsureKontenrahmen().catch(e => console.warn("Kontenrahmen load error:", e)));
+    }
+    if (editPreload.length > 0) {
+      await Promise.all(editPreload);
+    }
   } catch (err) {
     console.warn("⚠️ Fehler beim Laden der Rechnungsdetails:", err);
     hideLoadingOverlay();
@@ -3832,7 +3848,7 @@ window.rnOpenEditModal = async function(invoiceId) {
                   </tfoot>
                 </table>
               </div>
-              ${typeof getRnKontenDatalistHtml === 'function' ? getRnKontenDatalistHtml() : ''}
+              ${typeof getRnKontenDatalistHtml === 'function' ? getRnKontenDatalistHtml('rne-konten-datalist') : ''}
             </div>
 
             <!-- Submit -->
@@ -3883,7 +3899,7 @@ window.rnOpenEditModal = async function(invoiceId) {
       <td class="tk-col-unitprice">
         <div class="input-group input-group-sm">
           <span class="input-group-text bg-light text-muted px-1.5 py-0" style="font-size: 11px; min-width: 32px; justify-content: center;">CHF</span>
-          <input type="number" class="form-control form-control-sm text-end rne-pos-unitprice rn-no-spin" required step="0.05" min="0" value="${unitPrice}" oninput="rneRecalculateRowTotal('${tr.id}')">
+          <input type="number" class="form-control form-control-sm text-end rne-pos-unitprice rn-no-spin" required step="0.01" min="0" value="${unitPrice}" oninput="rneRecalculateRowTotal('${tr.id}')">
         </div>
       </td>
       <td class="tk-col-amt">
@@ -3893,7 +3909,7 @@ window.rnOpenEditModal = async function(invoiceId) {
         </div>
       </td>
       <td class="tk-col-konto">
-        <input type="text" class="form-control form-control-sm font-monospace rne-pos-konto" list="rn-konten-datalist" value="${escapeHtml(konto || '')}" placeholder="Konto...">
+        <input type="text" class="form-control form-control-sm font-monospace rne-pos-konto" list="rne-konten-datalist" value="${escapeHtml(konto || '')}" placeholder="Konto...">
       </td>
       <td class="text-center tk-col-action">
         <button type="button" class="btn btn-xs btn-outline-danger" onclick="rneRemovePositionRow('${tr.id}')">

@@ -162,9 +162,9 @@ function mapTemplateFromSupabase(r) {
     id: r.id,
     category: r.category || 'Allgemein',
     desc: r.description || '',
-    price: Number(r.price || 0),
-    habenkonto: r.habenkonto || '3000',
-    konto: r.habenkonto || '3000'
+    price: (r.price !== null && r.price !== undefined && r.price !== '') ? Number(r.price) : 0,
+    habenkonto: r.habenkonto || '',
+    konto: r.habenkonto || ''
   };
 }
 
@@ -282,6 +282,7 @@ window.loadInvoiceTemplatesData = async function() {
       .order('description', { ascending: true });
     if (error) throw error;
     window._invoiceTemplates = (data || []).map(mapTemplateFromSupabase);
+    window._invoiceTemplatesLoaded = true;
     return window._invoiceTemplates;
   } catch (e) {
     console.error('❌ Supabase Vorlagen-Abfrage fehlgeschlagen:', e);
@@ -290,6 +291,55 @@ window.loadInvoiceTemplatesData = async function() {
     }
     return window._invoiceTemplates || [];
   }
+};
+
+// Asynchrones Sicherstellen, dass Standard-Vorlagen geladen sind
+window.rnEnsureTemplatesLoaded = async function(force = false) {
+  if (!force && window._invoiceTemplatesLoaded && Array.isArray(window._invoiceTemplates)) {
+    return window._invoiceTemplates;
+  }
+  return await window.loadInvoiceTemplatesData();
+};
+
+// Asynchrones Sicherstellen, dass der Kontenrahmen (accounting_accounts) vorliegt
+window.rnEnsureKontenrahmen = async function(force = false) {
+  if (!force && Array.isArray(window._bhKontenrahmen) && window._bhKontenrahmen.length > 0) {
+    return window._bhKontenrahmen;
+  }
+  if (!force) {
+    try {
+      const cached = localStorage.getItem('bh_kontenrahmen');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          window._bhKontenrahmen = parsed;
+          return parsed;
+        }
+      }
+    } catch (_) {}
+  }
+
+  const supa = getRechnungenSupabaseClient();
+  if (!supa) {
+    return window._bhKontenrahmen || [];
+  }
+  try {
+    const { data, error } = await supa
+      .from('accounting_accounts')
+      .select('konto, bezeichnung, klasse, hauptgruppe, gruppe, untergruppe, soll_haben, sort_order')
+      .order('sort_order', { ascending: true })
+      .order('konto', { ascending: true });
+    if (error) throw error;
+    if (Array.isArray(data)) {
+      window._bhKontenrahmen = data;
+      try {
+        localStorage.setItem('bh_kontenrahmen', JSON.stringify(data));
+      } catch (_) {}
+    }
+  } catch (e) {
+    console.warn('⚠️ Kontenrahmen konnte für Rechnungen nicht geladen werden:', e);
+  }
+  return window._bhKontenrahmen || [];
 };
 
 // API Endpoint to fetch layout configuration (Supabase Single Source of Truth)
@@ -381,7 +431,8 @@ window.loadRechnungenData = async function(silent = false, forceReload = false) 
         supa.from('invoice_payments').select('invoice_id, amount'),
         loadInvoiceTemplatesData(),
         loadInvoiceLayoutsData(),
-        loadInvoiceContactsData()
+        loadInvoiceContactsData(),
+        window.rnEnsureKontenrahmen()
       ]);
 
       if (!invRes.error && Array.isArray(invRes.data)) {
@@ -477,26 +528,10 @@ window.rnGetInvoicePositions = async function(invoiceId) {
   return [];
 };
 
-// Standard-Vorlagen initialisieren (nur In-Memory-Fallback falls DB noch leer)
+// Vorlagen-Array initialisieren (Single Source of Truth: public.invoice_templates, keine Fake-IDs)
 function rnInitializeTemplates() {
-  if (!Array.isArray(window._invoiceTemplates) || window._invoiceTemplates.length === 0) {
-    window._invoiceTemplates = [
-      { id: 1, category: 'Vermietung', desc: 'Miete Schützenhaus Muhen', price: 150 },
-      { id: 2, category: 'Vermietung', desc: 'Miete Schützenhaus (Einheimische)', price: 120 },
-      { id: 3, category: 'Vermietung', desc: 'Reinigungspauschale Schützenhaus', price: 50 },
-      { id: 4, category: 'Konsumationen', desc: 'Wein', price: '' },
-      { id: 5, category: 'Konsumationen', desc: 'Bier gross', price: '' },
-      { id: 6, category: 'Konsumationen', desc: 'Bier klein', price: '' },
-      { id: 7, category: 'Konsumationen', desc: 'Most', price: '' },
-      { id: 8, category: 'Konsumationen', desc: 'Süssgetränke 0.5 l', price: '' },
-      { id: 9, category: 'Konsumationen', desc: 'Mineralwasser 0.5 l', price: '' },
-      { id: 10, category: 'Konsumationen', desc: 'Kaffee', price: '' },
-      { id: 11, category: 'Konsumationen', desc: 'Uschi Künzli Stundenaufwand', price: '' },
-      { id: 12, category: 'Konsumationen', desc: 'Hans-Rudolf Künzli Stundenaufwand', price: '' },
-      { id: 13, category: 'Schulsport', desc: 'Munition 10m', price: '' },
-      { id: 14, category: 'Schulsport', desc: 'Munition 50m', price: '' },
-      { id: 15, category: 'Schulsport', desc: 'Miete Schiessjacken', price: '' }
-    ];
+  if (!Array.isArray(window._invoiceTemplates)) {
+    window._invoiceTemplates = [];
   }
 }
 window.rnInitializeTemplates = rnInitializeTemplates;

@@ -121,6 +121,16 @@ window.rnEnsureCustomStyles = function() {
   document.head.appendChild(style);
 };
 
+// Sicheres Einfügen einer Standard-Position per Template-ID (kein Inline-String-Escaping)
+window.rnInsertTemplatePosition = function(actionFuncName, templateId) {
+  const templates = Array.isArray(window._invoiceTemplates) ? window._invoiceTemplates : [];
+  const t = templates.find(x => String(x.id) === String(templateId));
+  if (!t || typeof window[actionFuncName] !== 'function') return;
+  const priceVal = Number(t.price || 0) > 0 ? Number(t.price).toFixed(2) : '';
+  const kontoVal = t.habenkonto || t.konto || '';
+  window[actionFuncName](t.desc || '', priceVal, 1, kontoVal);
+};
+
 // Dropdown-Auswahl für Standard-Positionen generieren
 window.rnGetDropdownMenuHtml = function(actionFuncName) {
   if (typeof rnInitializeTemplates === 'function') {
@@ -140,7 +150,8 @@ window.rnGetDropdownMenuHtml = function(actionFuncName) {
   });
   
   let html = '';
-  const cats = Object.keys(grouped).sort();
+  const cats = Object.keys(grouped).sort((a, b) => a.localeCompare(b, 'de-CH'));
+  const safeAction = escapeJs(String(actionFuncName || ''));
   cats.forEach((cat, idx) => {
     if (idx > 0) html += '<li><hr class="dropdown-divider my-1"></li>';
     
@@ -150,13 +161,16 @@ window.rnGetDropdownMenuHtml = function(actionFuncName) {
     else if (cat === 'Konsumationen') { catIcon = 'fa-wine-glass'; catColor = 'text-success'; }
     else if (cat === 'Schulsport') { catIcon = 'fa-bullseye'; catColor = 'text-danger'; }
     
-    html += `<li><h6 class="dropdown-header ${catColor} fw-bold py-1 mb-0" style="font-size:11.5px;"><i class="fas ${catIcon} me-1"></i> ${cat}</h6></li>`;
-    grouped[cat].forEach(t => {
-      const priceLabel = t.price ? ` (CHF ${Number(t.price).toFixed(2)})` : ' (Preis manuell)';
-      const escapedDesc = String(t.desc).replace(/'/g, "\\'");
+    html += `<li><h6 class="dropdown-header ${catColor} fw-bold py-1 mb-0" style="font-size:11.5px;"><i class="fas ${catIcon} me-1"></i> ${escapeHtml(cat)}</h6></li>`;
+    const sortedItems = [...grouped[cat]].sort((a, b) => (a.desc || '').localeCompare(b.desc || '', 'de-CH'));
+    sortedItems.forEach(t => {
+      const priceNum = Number(t.price || 0);
+      const priceLabel = priceNum > 0
+        ? ` (${window.UIFormatKit && typeof window.UIFormatKit.formatCurrency === 'function' ? window.UIFormatKit.formatCurrency(priceNum) : `CHF ${priceNum.toFixed(2)}`})`
+        : ' (Preis manuell)';
       const kontoVal = t.habenkonto || t.konto || '';
-      const escapedKonto = String(kontoVal).replace(/'/g, "\\'");
-      html += `<li><a class="dropdown-item d-flex justify-content-between align-items-center py-1.5 px-3" href="#" onclick="${actionFuncName}('${escapedDesc}', '${t.price || ''}', 1, '${escapedKonto}'); return false;"><span>${escapeHtml(t.desc)}${priceLabel}</span>${kontoVal ? `<span class="badge bg-light text-primary font-monospace ms-2 border" style="font-size:11px;">${escapeHtml(kontoVal)}</span>` : ''}</a></li>`;
+      const safeId = escapeJs(String(t.id || ''));
+      html += `<li><a class="dropdown-item d-flex justify-content-between align-items-center py-1.5 px-3" href="#" onclick="rnInsertTemplatePosition('${safeAction}', '${safeId}'); return false;"><span>${escapeHtml(t.desc)}${escapeHtml(priceLabel)}</span>${kontoVal ? `<span class="badge bg-light text-primary font-monospace ms-2 border" style="font-size:11px;">${escapeHtml(kontoVal)}</span>` : ''}</a></li>`;
     });
   });
   
