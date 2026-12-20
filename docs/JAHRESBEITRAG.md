@@ -186,8 +186,10 @@ Die Beitragsberechnung erfolgt nach einer deterministischen Kaskade aus Mitglied
 - **Buchhalterischer Gegenbeleg:** Das System generiert automatisch je Wettkampf-Gegenkonto (Gruppierung in `calculate_member_contributions` nach `konto_haben`) eine Gegenposition **`KOSTENUEBERNAHME_JUGEND`** (*«Kostenübernahme Verein (Nachwuchsförderung)»*) in Höhe der dort summierten Wettkampfgebühren.
 - **Transparenz:** Auf der Beitragsrechnung des Nachwuchsschützen sowie in der Beitragsmatrix sind alle geschossenen Stiche einzeln als Soll aufgeführt und durch die Vereinssubvention auf Saldo CHF 0.00 ausgeglichen (effektiver Rechnungsbetrag entspricht dem reinen Grundbeitrag `JB007` bzw. `JB006`). In der Buchhaltung (`RechnungsCore`) wird jedes betroffene Wettkampf- bzw. Ertragskonto exakt auf Null entlastet.
 
-### 5.9 Floor-Regel
+### 5.9 Floor-Regel & Negative Salden (Gutschriften)
 - Rechnungsbetrag wird auf mindestens CHF 0.00 begrenzt, ausser bei Hausmeister-Gutschriften (`RA002`), wo negative Auszahlungsbeträge für Unterhaltsentschädigungen zulässig sind.
+- Negative Jahresbeiträge (`Math.abs(gesamt) >= 0.01`, `gesamt < 0`) werden genau wie positive Beiträge über den `RechnungsCore` als Gutschrifts-Entwurf (`JB-XX-XXXX`) bereitgestellt; das generierte PDF und die Versand-Mail verzichten dabei auf einen Schweizer QR-Zahlteil und weisen das Guthaben zugunsten des Mitglieds aus.
+- Der Ausgleich erfolgt im Portal wahlweise über **Auszahlung Bank** (Splitbuchung der Jahrespositionen gegen Passivkonto `2040` + automatische Anlage eines pendenten `ZA-YYYY-XXX`-Zahlungsauftrags `2040 → 1020` in `accounting_payment_orders` für `pain.001`/CAMT-Abgleich), **Auszahlung Bar** (`1000`) oder **Vortrag ins Folgejahr** (`2040`).
 
 ---
 

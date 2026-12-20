@@ -174,7 +174,97 @@ window.rnCancelInvoicePrompt = async function(invoiceId) {
   }
 };
 
-// ZAHLUNGS ERFASSUNGS MODAL WITH SYNC CHOICE
+// Hilfsfunktion: Zahlungsauftrag (pain.001) für Gutschriften anlegen (delegiert an jbCreateCreditPaymentOrder)
+window.rnCreateCreditPaymentOrder = async function(supa, opts = {}) {
+  if (typeof window.jbCreateCreditPaymentOrder === 'function') {
+    return await window.jbCreateCreditPaymentOrder(supa, opts);
+  }
+  if (!supa) throw new Error('Supabase Client nicht verfügbar.');
+  const year = Number(opts.year || new Date().getFullYear());
+  const datum = opts.datum || new Date().toISOString().split('T')[0];
+  const amountAbs = Number(Number(opts.amountAbs || 0).toFixed(2));
+  if (!amountAbs || amountAbs <= 0) throw new Error('Ungültiger Betrag für den Zahlungsauftrag.');
+
+  const cleanIban = String(opts.iban || '').replace(/\s+/g, '').toUpperCase();
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(cleanIban)) {
+    throw new Error('Bitte gib eine gültige Empfänger-IBAN für den Zahlungsauftrag ein (z. B. CH93 0076 2011 6238 5295 7).');
+  }
+
+  let orderNr = '';
+  if (typeof window.bhResolveSafePaymentOrderNr === 'function') {
+    orderNr = await window.bhResolveSafePaymentOrderNr(year, '', supa);
+  } else {
+    let maxSeq = 0;
+    const regex = new RegExp(`^ZA-${year}-(\\d+)$`, 'i');
+    const trackNr = (nr) => {
+      const m = String(nr || '').trim().toUpperCase().match(regex);
+      if (m) {
+        const num = parseInt(m[1], 10);
+        if (!isNaN(num) && num > maxSeq) maxSeq = num;
+      }
+    };
+    (window._bhPaymentOrders || []).forEach(po => trackNr(po.order_nr));
+    const { data: existingOrders, error: seqErr } = await supa
+      .from('accounting_payment_orders')
+      .select('order_nr')
+      .ilike('order_nr', `ZA-${year}-%`);
+    if (seqErr) throw new Error(`Fehler beim Ermitteln der Zahlungsauftrags-Nummer: ${seqErr.message}`);
+    (existingOrders || []).forEach(row => trackNr(row.order_nr));
+    orderNr = `ZA-${year}-${String(maxSeq + 1).padStart(3, '0')}`;
+  }
+
+  const m = opts.member || {};
+  const addr = opts.recipientAddress || {};
+  const memberPn = String(m.PersonNumber || m.person_number || addr.person_number || opts.personNumber || '').trim();
+  const isExt = /^EXT/i.test(memberPn);
+  const recipientName = String(
+    opts.recipientName ||
+    [m.FirstName || m.first_name || addr.vorname, m.LastName || m.last_name || addr.nachname].filter(Boolean).join(' ') ||
+    addr.name || addr.firma || 'Vereinsmitglied'
+  ).trim();
+  const beschreibung = String(opts.beschreibung || `Auszahlung Gutschrift ${opts.invoiceId || year}`).trim();
+
+  const orderPayload = {
+    order_nr: orderNr,
+    jahr: year,
+    datum: datum,
+    execution_date: datum,
+    member_pn: (!isExt && memberPn) ? memberPn : null,
+    recipient_name: recipientName,
+    recipient_street: String(m.Street || m.street || addr.strasse || addr.street || '').trim(),
+    recipient_zip: String(m.PostCode || m.post_code || addr.plz || addr.zip || '').trim(),
+    recipient_city: String(m.City || m.city || addr.ort || addr.city || '').trim(),
+    recipient_iban: cleanIban,
+    betrag: amountAbs,
+    konto_soll: '2040',
+    konto_haben: '1020',
+    beschreibung: beschreibung,
+    positions: [{ text: beschreibung, soll: '2040', haben: '1020', betrag: amountAbs }],
+    status: 'pendent',
+    exported_at: null
+  };
+
+  const { data: poData, error: poErr } = await supa
+    .from('accounting_payment_orders')
+    .insert(orderPayload)
+    .select()
+    .single();
+  if (poErr) throw new Error(`Zahlungsauftrag konnte nicht gespeichert werden: ${poErr.message}`);
+
+  window._bhPaymentOrders = window._bhPaymentOrders || [];
+  window._bhPaymentOrders.unshift(poData);
+  return poData;
+};
+
+window.rnOnCreditMethodChange = function() {
+  const method = document.getElementById('rnp-methode')?.value || '';
+  const ibanBox = document.getElementById('rnp-iban-box');
+  const carryoverHint = document.getElementById('rnp-carryover-hint');
+  if (ibanBox) ibanBox.classList.toggle('d-none', method !== 'bank_order');
+  if (carryoverHint) carryoverHint.classList.toggle('d-none', method !== 'carryover_2040');
+};
+
+// ZAHLUNGS ERFASSUNGS MODAL WITH SYNC CHOICE (inkl. Gutschrifts-Ausgleich bei negativem Saldo)
 window.rnOpenPaymentModal = function(invoiceId, amount) {
   let modalEl = document.getElementById('rnModalPayment');
   if (!modalEl) {
@@ -186,6 +276,119 @@ window.rnOpenPaymentModal = function(invoiceId, amount) {
     document.body.appendChild(modalEl);
   }
 
+  const inv = (window._invoices || []).find(i => String(i.id) === String(invoiceId)) || null;
+  const isCredit = Number(amount || 0) < 0 || Number(inv?.total_amount || 0) < 0;
+
+  if (isCredit) {
+    const absAmt = Math.abs(Number(amount !== undefined && amount !== null && Number(amount) !== 0 ? amount : (inv?.open_amount ?? inv?.total_amount ?? 0)));
+    const pn = String(inv?.PersonNumber || inv?.person_number || '').trim();
+    const isMember = Boolean(pn) && !/^EXT/i.test(pn);
+    const fmtIban = (v) => (window.UIFormatKit && typeof window.UIFormatKit.formatIban === 'function')
+      ? window.UIFormatKit.formatIban(v)
+      : String(v || '').trim();
+    const cachedMember = isMember ? (window._mglData || []).find(m => String(m.PersonNumber || m.person_number || '').trim() === pn) : null;
+    const cachedIban = cachedMember ? (cachedMember.iban || cachedMember.IBAN || '') : '';
+
+    modalEl.innerHTML = `
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 rounded-4 shadow">
+          <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4">
+            <h5 class="modal-title fw-bold"><i class="fas fa-hand-holding-usd me-2"></i>Gutschrift ausgleichen</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body p-4">
+            <form id="rn-payment-form" onsubmit="rnSavePayment(event, '${invoiceId}')">
+              <input type="hidden" id="rnp-is-credit" value="1">
+              <div class="alert alert-light border shadow-xs p-3 rounded-3 mb-4 d-flex justify-content-between align-items-center">
+                <div>
+                  <span class="text-muted small">Guthaben zugunsten Empfänger:</span>
+                  <h5 class="fw-bold mb-0 text-dark">Gutschrift ${escapeHtml(invoiceId)}</h5>
+                </div>
+                <h3 class="fw-extrabold mb-0 text-success font-monospace">${fmtChf(absAmt)}</h3>
+              </div>
+
+              <div class="mb-3">
+                <label class="form-label fw-bold small text-muted">Gutschriftsbetrag (CHF)</label>
+                <input type="number" step="0.05" class="form-control fw-bold font-monospace text-success fs-5 bg-light" id="rnp-amount" value="${absAmt.toFixed(2)}" readonly required>
+              </div>
+
+              <div class="mb-3">
+                <label class="form-label fw-bold small text-muted">Ausgleichsdatum</label>
+                <input type="date" class="form-control" id="rnp-datum" required value="${new Date().toISOString().split('T')[0]}">
+              </div>
+
+              <div class="mb-3">
+                <label class="form-label fw-bold small text-muted">Art des Ausgleichs</label>
+                <select class="form-select" id="rnp-methode" required onchange="rnOnCreditMethodChange()">
+                  <option value="bank_order" selected>Auszahlung Bank (Zahlungsauftrag in Buchhaltung erzeugen)</option>
+                  <option value="bar_payout">Auszahlung Bar (Kassa 1000)</option>
+                  <option value="carryover_2040">Guthaben ins Folgejahr vortragen (Konto 2040)</option>
+                </select>
+              </div>
+
+              <div id="rnp-iban-box" class="mb-3 p-3 rounded-3 bg-light border">
+                <label class="form-label fw-bold small text-muted">Empfänger-IBAN für Zahlungsauftrag (pain.001) *</label>
+                <input type="text" class="form-control font-monospace" id="rnp-iban" value="${escapeHtml(cachedIban ? fmtIban(cachedIban) : '')}" placeholder="CH00 0000 0000 0000 0000 0" oninput="this.dataset.userEdited='1'">
+                ${isMember ? `
+                <div class="form-check mt-2">
+                  <input class="form-check-input" type="checkbox" id="rnp-save-iban" checked>
+                  <label class="form-check-label small text-muted" for="rnp-save-iban">IBAN auch im Mitgliederstamm speichern</label>
+                </div>` : ''}
+                <div class="form-text small text-muted mt-1">
+                  Verbucht alle Positionen gegen Passivkonto <code>2040</code> und legt unter <strong>Buchhaltung → Zahlungsaufträge</strong> einen pendenten Auftrag (<code>2040</code> → <code>1020</code>) an. Beim CAMT-Abgleich saldiert <code>2040</code> auf CHF 0.00.
+                </div>
+              </div>
+
+              <div id="rnp-carryover-hint" class="alert alert-info py-2 px-3 small d-none mb-3">
+                <i class="fas fa-info-circle me-1"></i>Alle Positionen werden im aktuellen Jahr gegen Passivkonto <code>2040</code> (Guthaben Mitglieder / Überzahlungen) verbucht. Der Saldo bleibt als Verbindlichkeit fürs Folgejahr stehen.
+              </div>
+
+              <div class="mb-3">
+                <label class="form-label fw-bold small text-muted">Beleg / Referenz (optional)</label>
+                <input type="text" class="form-control fw-bold" id="rnp-beleg" placeholder="Wird bei Zahlungsauftrag automatisch (ZA-YYYY-XXX) vergeben">
+              </div>
+
+              <div class="mb-4 bg-light p-3 rounded-3 border">
+                <div class="form-check form-switch">
+                  <input class="form-check-input" type="checkbox" id="rnp-sync-bookkeeping" checked>
+                  <label class="form-check-label fw-bold small text-dark" for="rnp-sync-bookkeeping">
+                    In Buchhaltung verbuchen (inkl. Zahlungsauftrag bei Bank)
+                  </label>
+                </div>
+                <div class="form-text text-muted small mt-1">
+                  <strong>Option EIN (Standard):</strong> Verbucht die Split-Positionen im Journal und erzeugt bei Bankauszahlung automatisch den pendenten Zahlungsauftrag.<br>
+                  <span class="text-danger"><strong>Option AUS:</strong> Setzt nur den Status im Rechnungs- und Beitragsmodul auf bezahlt/ausgeglichen.</span>
+                </div>
+              </div>
+
+              <div class="d-grid">
+                <button type="submit" class="btn btn-primary py-2.5 fw-bold rounded-3 shadow-sm" id="rnp-submit-btn">
+                  <i class="fas fa-check-circle me-1"></i> Gutschrift ausgleichen
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+    modal.show();
+
+    if (isMember && !cachedIban) {
+      const supa = (typeof getRechnungenSupabaseClient === 'function') ? getRechnungenSupabaseClient() : window.supabaseClient;
+      const ibanEl = document.getElementById('rnp-iban');
+      if (supa && ibanEl) {
+        supa.from('members').select('iban').eq('person_number', pn).maybeSingle().then(({ data }) => {
+          if (data?.iban && ibanEl.dataset.userEdited !== '1') {
+            ibanEl.value = fmtIban(data.iban);
+          }
+        }).catch(() => {});
+      }
+    }
+    return;
+  }
+
   modalEl.innerHTML = `
     <div class="modal-dialog modal-dialog-centered">
       <div class="modal-content border-0 rounded-4 shadow">
@@ -195,6 +398,7 @@ window.rnOpenPaymentModal = function(invoiceId, amount) {
         </div>
         <div class="modal-body p-4">
           <form id="rn-payment-form" onsubmit="rnSavePayment(event, '${invoiceId}')">
+            <input type="hidden" id="rnp-is-credit" value="0">
             
             <div class="alert alert-light border shadow-xs p-3 rounded-3 mb-4 d-flex justify-content-between align-items-center">
               <div>
@@ -264,6 +468,7 @@ window.rnSavePayment = async function(event, invoiceId) {
   event.preventDefault();
   if (!(await window.rnEnsureWriteAccess('Zahlungen zu verbuchen'))) return;
 
+  const isCredit = document.getElementById('rnp-is-credit')?.value === '1';
   const syncBookkeeping = document.getElementById('rnp-sync-bookkeeping')?.checked ?? true;
   const datum = document.getElementById('rnp-datum').value;
   const methode = document.getElementById('rnp-methode').value;
@@ -272,6 +477,208 @@ window.rnSavePayment = async function(event, invoiceId) {
 
   if (payAmt <= 0) {
     await window.rnUiAlert('Ungültiger Betrag', 'Bitte gib einen gültigen Betrag grösser als CHF 0.00 ein.', 'warning');
+    return;
+  }
+
+  if (isCredit) {
+    const runCreditSettlement = async () => {
+      const supa = (typeof getRechnungenSupabaseClient === 'function') ? getRechnungenSupabaseClient() : window.supabaseClient;
+      if (!supa) throw new Error('Supabase Client nicht verfügbar.');
+
+      const inv = (window._invoices || []).find(i => String(i.id) === String(invoiceId)) || null;
+      const bookingYear = Number(inv?.year || new Date(datum).getFullYear() || new Date().getFullYear());
+      const nowIso = new Date().toISOString();
+      const pn = String(inv?.PersonNumber || inv?.person_number || '').trim();
+      const isMember = Boolean(pn) && !/^EXT/i.test(pn);
+      const member = isMember ? (window._mglData || []).find(m => String(m.PersonNumber || m.person_number || '').trim() === pn) : null;
+      const recName = inv?.name || inv?.recipient_name || (member ? `${member.FirstName || ''} ${member.LastName || ''}`.trim() : pn || invoiceId);
+
+      let settlementKonto = '2040';
+      let storedMethod = 'Vortrag Folgejahr (2040)';
+      let journalTyp = 'Umbuchung';
+      let docRef = beleg || `GUT-${invoiceId}`;
+      let createdOrder = null;
+
+      if (methode === 'bank_order' && syncBookkeeping) {
+        const rawIban = document.getElementById('rnp-iban')?.value || '';
+        const cleanIban = String(rawIban).replace(/\s+/g, '').toUpperCase();
+        if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(cleanIban)) {
+          throw new Error('Bitte gib eine gültige Empfänger-IBAN für den Zahlungsauftrag ein (z. B. CH93 0076 2011 6238 5295 7).');
+        }
+        createdOrder = await window.rnCreateCreditPaymentOrder(supa, {
+          year: bookingYear,
+          datum: datum,
+          member: member,
+          recipientName: recName,
+          recipientAddress: inv?.recipient_address || {},
+          personNumber: isMember ? pn : null,
+          iban: cleanIban,
+          amountAbs: payAmt,
+          invoiceId: invoiceId,
+          beschreibung: `Auszahlung Gutschrift ${inv?.type || 'Rechnung'} ${bookingYear} (${invoiceId})`
+        });
+
+        if (isMember && document.getElementById('rnp-save-iban')?.checked) {
+          const { error: ibanErr } = await supa.from('members').update({ iban: cleanIban }).eq('person_number', pn);
+          if (ibanErr) {
+            console.warn('IBAN konnte nicht im Mitgliederstamm gespeichert werden:', ibanErr.message);
+          } else if (member) {
+            member.iban = cleanIban;
+          }
+        }
+        docRef = beleg || createdOrder.order_nr;
+      }
+
+      if (methode === 'bank_order') {
+        settlementKonto = '2040';
+        storedMethod = 'Zahlungsauftrag (2040→1020)';
+        journalTyp = 'Umbuchung';
+      } else if (methode === 'bar_payout') {
+        settlementKonto = '1000';
+        storedMethod = 'Auszahlung Bar';
+        journalTyp = 'Kassa';
+        docRef = beleg || `AUS-${invoiceId}`;
+      }
+
+      if (syncBookkeeping) {
+        const { data: invPositions, error: posErr } = await supa
+          .from('invoice_positions')
+          .select('*')
+          .eq('invoice_id', invoiceId)
+          .order('position_nr', { ascending: true });
+        if (posErr) throw new Error(`Rechnungspositionen konnten nicht geladen werden: ${posErr.message}`);
+
+        const journalRows = [];
+        (invPositions || []).forEach(p => {
+          const amt = Number(p.amount ?? p.unit_price ?? 0);
+          if (Math.abs(amt) < 0.01) return;
+          const posKonto = String(p.konto || '3410').split('|')[0].trim();
+          const desc = p.description || 'Position';
+          if (amt > 0) {
+            journalRows.push({
+              jahr: bookingYear,
+              datum: datum,
+              beleg_nr: docRef,
+              beschreibung: `Gutschrift ${invoiceId}: ${recName} (${desc})`,
+              konto_soll: settlementKonto,
+              konto_haben: posKonto,
+              betrag: Math.round(amt * 100) / 100,
+              typ: journalTyp,
+              buchungstyp: (typeof getBuchungstyp === 'function') ? getBuchungstyp(settlementKonto, posKonto) : 'UMBUCHUNG',
+              created_at: nowIso
+            });
+          } else {
+            journalRows.push({
+              jahr: bookingYear,
+              datum: datum,
+              beleg_nr: docRef,
+              beschreibung: `${desc}: ${recName}`,
+              konto_soll: posKonto,
+              konto_haben: settlementKonto,
+              betrag: Math.round(Math.abs(amt) * 100) / 100,
+              typ: journalTyp,
+              buchungstyp: (typeof getBuchungstyp === 'function') ? getBuchungstyp(posKonto, settlementKonto) : 'UMBUCHUNG',
+              created_at: nowIso
+            });
+          }
+        });
+
+        if (journalRows.length === 0) {
+          journalRows.push({
+            jahr: bookingYear,
+            datum: datum,
+            beleg_nr: docRef,
+            beschreibung: `Gutschrift ${invoiceId}: ${recName}`,
+            konto_soll: '3410',
+            konto_haben: settlementKonto,
+            betrag: Math.round(payAmt * 100) / 100,
+            typ: journalTyp,
+            buchungstyp: (typeof getBuchungstyp === 'function') ? getBuchungstyp('3410', settlementKonto) : 'UMBUCHUNG',
+            created_at: nowIso
+          });
+        }
+
+        const { error: journalErr } = await supa.from('accounting_journal').insert(journalRows);
+        if (journalErr) throw new Error(`FiBu-Journalbuchung für Gutschrift fehlgeschlagen: ${journalErr.message}`);
+      }
+
+      const { error: invErr } = await supa.from('invoices').update({
+        status: 'bezahlt',
+        open_amount: 0,
+        payment_date: datum,
+        payment_method: storedMethod,
+        document_ref: docRef,
+        updated_at: nowIso
+      }).eq('id', invoiceId);
+      if (invErr) throw new Error(`Rechnungsstatus konnte nicht aktualisiert werden: ${invErr.message}`);
+
+      if (String(inv?.type || '').toLowerCase() === 'jahresbeitrag') {
+        const hdrUpdate = {
+          status: 'bezahlt',
+          payment_date: datum,
+          payment_method: storedMethod,
+          document_ref: docRef,
+          updated_at: nowIso
+        };
+        const { data: hdrRows, error: hdrErr } = await supa
+          .from('contributions_header')
+          .update(hdrUpdate)
+          .eq('invoice_id', invoiceId)
+          .select('id');
+        if (hdrErr) throw new Error(`Beitragsstatus konnte nicht aktualisiert werden: ${hdrErr.message}`);
+        if ((!hdrRows || hdrRows.length === 0) && inv?.source_id) {
+          const { error: fbErr } = await supa.from('contributions_header').update(hdrUpdate).eq('id', inv.source_id);
+          if (fbErr) throw new Error(`Beitragsstatus (${inv.source_id}) konnte nicht aktualisiert werden: ${fbErr.message}`);
+        }
+        if (typeof window.jbInvalidateCache === 'function') {
+          window.jbInvalidateCache({ refreshInvoices: true });
+        }
+      }
+
+      if (inv) {
+        inv.status = 'bezahlt';
+        inv.open_amount = 0;
+        inv.payment_date = datum;
+        inv.payment_method = storedMethod;
+        inv.document_ref = docRef;
+        window.renderRechnungen();
+      }
+
+      const modalEl = document.getElementById('rnModalPayment');
+      if (modalEl) {
+        const modal = bootstrap.Modal.getInstance(modalEl);
+        if (modal) modal.hide();
+      }
+
+      if (createdOrder) {
+        showSuccess(`✅ Gutschrift ${invoiceId} ausgeglichen & Zahlungsauftrag ${createdOrder.order_nr} (CHF ${payAmt.toFixed(2)}) unter Buchhaltung → Zahlungsaufträge angelegt!`);
+      } else {
+        showSuccess(`✅ Gutschrift ${invoiceId} über CHF ${payAmt.toFixed(2)} erfolgreich verbucht (${storedMethod}).`);
+      }
+
+      if (window.RechnungsCore && typeof window.RechnungsCore.renderPdf === 'function') {
+        window.RechnungsCore.renderPdf(invoiceId, { forceRecreate: true }).catch(pdfErr => {
+          console.warn(`⚠️ [PDF] Hintergrund-Neugenerierung nach Gutschriftsausgleich für ${invoiceId}:`, pdfErr);
+        });
+      }
+    };
+
+    try {
+      if (window.UIButtonKit) {
+        await UIButtonKit.withLoading('#rnp-submit-btn', runCreditSettlement);
+      } else {
+        await runCreditSettlement();
+      }
+    } catch (err) {
+      console.error('❌ Fehler beim Ausgleich der Gutschrift:', err);
+      await window.rnUiAlert('Fehler beim Gutschriftsausgleich', escapeHtml(err.message || String(err)), 'danger');
+    }
+
+    setTimeout(async () => {
+      if (typeof loadRechnungenData === 'function') {
+        await loadRechnungenData(true, true);
+      }
+    }, 200);
     return;
   }
 

@@ -187,7 +187,7 @@ function renderOverviewTab(canEdit, years) {
   const berechnetCount = _jbData.filter(r => jbGetEffectiveStatus(r) === 'berechnet').length;
   const uncreatedCount = _jbData.filter(r => {
     const hasInv = r.invoiceId && String(r.invoiceId).trim().length > 0;
-    return !hasInv && Number(r.Gesamt || 0) > 0;
+    return !hasInv && Math.abs(Number(r.Gesamt || 0)) >= 0.01;
   }).length;
 
   const yearOptions = years.map(y =>
@@ -401,7 +401,7 @@ function jbEnsureOverviewModals() {
       <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 rounded-4 shadow-lg overflow-hidden position-relative">
           <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4" style="cursor: grab; user-select: none;">
-            <h5 class="modal-title fw-bold mb-0">
+            <h5 class="modal-title fw-bold mb-0" id="jbZahlungModalTitle">
               <i class="fas fa-credit-card me-2"></i>Zahlung erfassen
             </h5>
             <div class="d-flex align-items-center gap-2">
@@ -413,6 +413,8 @@ function jbEnsureOverviewModals() {
           </div>
           <div class="modal-body p-4">
             <input type="hidden" id="jbZahlungId">
+            <input type="hidden" id="jbZahlungAmountRaw" value="0">
+            <input type="hidden" id="jbZahlungIsCredit" value="0">
             <div class="card border-0 bg-light p-3 rounded-3 mb-3">
               <div class="d-flex justify-content-between align-items-center">
                 <div>
@@ -420,24 +422,38 @@ function jbEnsureOverviewModals() {
                   <div class="fw-bold fs-6 text-dark" id="jbZahlungName"></div>
                 </div>
                 <div class="text-end">
-                  <span class="text-muted small d-block">Fälliger Betrag</span>
+                  <span class="text-muted small d-block" id="jbZahlungBetragLabel">Fälliger Betrag</span>
                   <div class="fs-4 fw-extrabold text-danger" id="jbZahlungBetrag"></div>
                 </div>
               </div>
             </div>
             <div class="mb-3">
-              <label class="form-label fw-semibold small text-secondary">Bezahlt am *</label>
+              <label class="form-label fw-semibold small text-secondary" id="jbZahlungDatumLabel">Bezahlt am *</label>
               <input type="date" class="form-control" id="jbZahlungDatum" required>
             </div>
             <div class="mb-3">
-              <label class="form-label fw-semibold small text-secondary">Zahlungsmethode</label>
-              <select class="form-select" id="jbZahlungMethode">
+              <label class="form-label fw-semibold small text-secondary" id="jbZahlungMethodeLabel">Zahlungsmethode</label>
+              <select class="form-select" id="jbZahlungMethode" onchange="jbOnZahlungMethodeChange()">
                 <option value="Überweisung">Überweisung (Bank)</option>
                 <option value="Bar">Barzahlung</option>
                 <option value="TWINT">TWINT</option>
                 <option value="E-Banking">E-Banking</option>
                 <option value="Dauerauftrag">Dauerauftrag</option>
               </select>
+            </div>
+            <div id="jbZahlungIbanBox" class="mb-3 p-3 rounded-3 bg-light border d-none">
+              <label class="form-label fw-semibold small text-secondary">Empfänger-IBAN für Zahlungsauftrag (pain.001) *</label>
+              <input type="text" class="form-control font-monospace" id="jbZahlungIban" placeholder="CH00 0000 0000 0000 0000 0">
+              <div class="form-check mt-2">
+                <input class="form-check-input" type="checkbox" id="jbZahlungSaveIban" checked>
+                <label class="form-check-label small text-muted" for="jbZahlungSaveIban">IBAN auch im Mitgliederstamm speichern</label>
+              </div>
+              <div class="form-text small text-muted mt-1">
+                Verbucht alle Beitragspositionen periodengerecht gegen Konto <code>2040</code> und legt unter <strong>Buchhaltung → Zahlungsaufträge</strong> einen pendenten Auftrag (<code>2040</code> → <code>1020</code>) an. Beim CAMT-Abgleich saldiert <code>2040</code> automatisch auf CHF 0.00.
+              </div>
+            </div>
+            <div id="jbZahlungCarryoverHint" class="alert alert-info py-2 px-3 small d-none mb-3">
+              <i class="fas fa-info-circle me-1"></i>Alle Beitragspositionen werden im aktuellen Jahr gegen Passivkonto <code>2040</code> (Guthaben Mitglieder / Überzahlungen) verbucht. Der Saldo bleibt als Verbindlichkeit fürs Folgejahr stehen.
             </div>
             <div class="mb-2">
               <label class="form-label fw-semibold small text-secondary">Belegnummer / Referenz</label>
@@ -599,33 +615,33 @@ function jbRenderRows(data) {
             <i class="fas fa-edit"></i>
           </button>
 
-          <!-- 1. IN RECHNUNGSMODUL ÜBERTRAGEN (NUR WENN NOCH NICHT ÜBERTRAGEN & GESAMT > 0) -->
-          ${(!r.invoiceId && Number(r.Gesamt || 0) > 0) ? `
+          <!-- 1. IN RECHNUNGSMODUL ÜBERTRAGEN (NUR WENN NOCH NICHT ÜBERTRAGEN & BETRAG != 0) -->
+          ${(!r.invoiceId && Math.abs(Number(r.Gesamt || 0)) >= 0.01) ? `
           <button class="btn btn-xs btn-outline-primary btn-sm py-1 px-2.5 rounded-2 d-flex align-items-center justify-content-center"
                   onclick="jbTransferSingleInvoice('${r.id}', '${r.PersonNumber}')"
                   id="btn-transfer-${r.id}"
-                  title="In Rechnungsmodul übertragen (Rechnungsentwurf erstellen)" style="min-width: 32px;">
+                  title="${Number(r.Gesamt || 0) < 0 ? 'Gutschrift in Rechnungsmodul übertragen (Entwurf erstellen)' : 'In Rechnungsmodul übertragen (Rechnungsentwurf erstellen)'}" style="min-width: 32px;">
             <i class="fas fa-file-export"></i>
           </button>` : ''}
 
-          <!-- 2. PDF RECHNUNG -->
+          <!-- 2. PDF RECHNUNG / GUTSCHRIFT -->
           ${r.pdf_url ? `
             <a href="#" onclick="jbOpenInvoicePdfSafe('${escapeJs(r.pdf_url)}', event)" class="btn btn-xs btn-outline-danger btn-sm py-1 px-2.5 rounded-2 d-flex align-items-center justify-content-center"
-               title="PDF-Rechnung öffnen" style="min-width: 32px;">
+               title="${Number(r.Gesamt || 0) < 0 ? 'Gutschrifts-PDF öffnen' : 'PDF-Rechnung öffnen'}" style="min-width: 32px;">
               <i class="fas fa-file-pdf"></i>
-            </a>` : (Number(r.Gesamt || 0) > 0 ? `
+            </a>` : (Math.abs(Number(r.Gesamt || 0)) >= 0.01 ? `
             <button class="btn btn-xs btn-outline-secondary btn-sm py-1 px-2.5 rounded-2 d-flex align-items-center justify-content-center"
                     onclick="jbGenerateInvoicePdfRemote('${r.id}', '${r.PersonNumber}')"
                     id="btn-pdf-${r.id}"
-                    title="PDF-Rechnung generieren" style="min-width: 32px;">
+                    title="${Number(r.Gesamt || 0) < 0 ? 'Gutschrifts-PDF generieren' : 'PDF-Rechnung generieren'}" style="min-width: 32px;">
               <i class="fas fa-file-invoice"></i>
             </button>` : '')}
 
-          <!-- 3. ZAHLUNG ERFASSEN -->
+          <!-- 3. ZAHLUNG ERFASSEN / GUTSCHRIFT AUSGLEICHEN -->
           ${isOffen ? `
             <button class="btn btn-xs btn-success btn-sm py-1 px-2.5 rounded-2 d-flex align-items-center justify-content-center"
                     onclick="jbOpenZahlung('${r.id}', '${safeName}', ${r.Gesamt})"
-                    title="Zahlung erfassen" style="min-width: 32px;">
+                    title="${Number(r.Gesamt || 0) < 0 ? 'Gutschrift ausgleichen' : 'Zahlung erfassen'}" style="min-width: 32px;">
               <i class="fas fa-check"></i>
             </button>` : ''}
         </div>
@@ -889,17 +905,17 @@ function jbRenderModalContent(header, pos, m, name) {
         </div>
       </div>
     ` : `
-      <div class="alert alert-warning d-flex align-items-center justify-content-between p-3 rounded-3 mb-3 shadow-sm border-warning-subtle">
+      <div class="alert ${Number(header.Gesamt || 0) < 0 ? 'alert-info border-info-subtle' : 'alert-warning border-warning-subtle'} d-flex align-items-center justify-content-between p-3 rounded-3 mb-3 shadow-sm">
         <div class="d-flex align-items-center">
-          <i class="fas fa-exclamation-circle text-warning fs-3 me-3"></i>
+          <i class="fas ${Number(header.Gesamt || 0) < 0 ? 'fa-hand-holding-usd text-info' : 'fa-exclamation-circle text-warning'} fs-3 me-3"></i>
           <div>
-            <div class="fw-bold text-dark">Zahlung noch ausstehend</div>
-            <div class="small text-muted">Offener Betrag: ${fmtChf(header.Gesamt)}</div>
+            <div class="fw-bold text-dark">${Number(header.Gesamt || 0) < 0 ? 'Gutschrift noch nicht ausgeglichen' : 'Zahlung noch ausstehend'}</div>
+            <div class="small text-muted">${Number(header.Gesamt || 0) < 0 ? `Offenes Guthaben: ${fmtChf(Math.abs(header.Gesamt))}` : `Offener Betrag: ${fmtChf(header.Gesamt)}`}</div>
           </div>
         </div>
-        ${(canEdit && Number(header.Gesamt || 0) > 0) ? `
-          <button id="jbModalPayBtn" class="btn btn-sm btn-success fw-bold px-3 shadow-sm" onclick="jbOpenZahlungFromModal('${header.id}', '${safeJsName}', ${header.Gesamt})">
-            <i class="fas fa-check me-1"></i> Zahlung jetzt verbuchen
+        ${(canEdit && Math.abs(Number(header.Gesamt || 0)) >= 0.01) ? `
+          <button id="jbModalPayBtn" class="btn btn-sm ${Number(header.Gesamt || 0) < 0 ? 'btn-primary' : 'btn-success'} fw-bold px-3 shadow-sm" onclick="jbOpenZahlungFromModal('${header.id}', '${safeJsName}', ${header.Gesamt})">
+            <i class="fas fa-check me-1"></i> ${Number(header.Gesamt || 0) < 0 ? 'Gutschrift jetzt ausgleichen' : 'Zahlung jetzt verbuchen'}
           </button>
         ` : ''}
       </div>
@@ -914,14 +930,14 @@ function jbRenderModalContent(header, pos, m, name) {
         <div class="d-flex gap-2">
           ${header.pdf_url ? `
             <a href="#" onclick="jbOpenInvoicePdfSafe('${escapeJs(header.pdf_url)}', event)" class="btn btn-sm btn-outline-danger shadow-sm fw-semibold">
-              <i class="fas fa-file-pdf me-1"></i> PDF-Rechnung öffnen
+              <i class="fas fa-file-pdf me-1"></i> ${Number(header.Gesamt || 0) < 0 ? 'Gutschrifts-PDF öffnen' : 'PDF-Rechnung öffnen'}
             </a>
-          ` : ((canEdit && Number(header.Gesamt || 0) > 0) ? `
+          ` : ((canEdit && Math.abs(Number(header.Gesamt || 0)) >= 0.01) ? `
             <button id="jbModalPdfBtn" class="btn btn-sm btn-outline-secondary shadow-sm fw-semibold" onclick="jbGenerateInvoicePdfRemote('${header.id}', '${header.PersonNumber}')">
-              <i class="fas fa-file-invoice me-1"></i> PDF generieren
+              <i class="fas fa-file-invoice me-1"></i> ${Number(header.Gesamt || 0) < 0 ? 'Gutschrifts-PDF generieren' : 'PDF generieren'}
             </button>
           ` : '')}
-          ${(canEdit && m.PrimaryEmail && Number(header.Gesamt || 0) > 0 && !isPaid) ? `
+          ${(canEdit && m.PrimaryEmail && Math.abs(Number(header.Gesamt || 0)) >= 0.01 && !isPaid) ? `
             <button id="jbModalMailBtn" class="btn btn-sm ${(header.mail_status === 'versendet' || header.mail_status === 'gesendet') ? 'btn-success text-white' : 'btn-outline-primary'} shadow-sm fw-semibold"
                     onclick="jbSendInvoiceEmailRemote('${header.id}', '${header.PersonNumber}', '${typeof escapeJs === 'function' ? escapeJs(m.PrimaryEmail) : m.PrimaryEmail}')">
               <i class="fas ${(header.mail_status === 'versendet' || header.mail_status === 'gesendet') ? 'fa-envelope-open-text' : 'fa-paper-plane'} me-1"></i>
@@ -974,12 +990,194 @@ window.jbSwitchToSchnellerfassung = function(pn) {
   }
 };
 
+window.jbCreateCreditPaymentOrder = async function(supa, opts = {}) {
+  if (!supa) throw new Error('Supabase Client nicht verfügbar.');
+  const year = Number(opts.year || new Date().getFullYear());
+  const datum = opts.datum || new Date().toISOString().split('T')[0];
+  const amountAbs = Number(Number(opts.amountAbs || 0).toFixed(2));
+  if (!amountAbs || amountAbs <= 0) {
+    throw new Error('Ungültiger Betrag für den Zahlungsauftrag.');
+  }
+
+  const cleanIban = String(opts.iban || '').replace(/\s+/g, '').toUpperCase();
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(cleanIban)) {
+    throw new Error('Bitte gib eine gültige Empfänger-IBAN für den Zahlungsauftrag ein (z. B. CH93 0076 2011 6238 5295 7).');
+  }
+
+  let orderNr = '';
+  if (typeof window.bhResolveSafePaymentOrderNr === 'function') {
+    orderNr = await window.bhResolveSafePaymentOrderNr(year, '', supa);
+  } else {
+    let maxSeq = 0;
+    const regex = new RegExp(`^ZA-${year}-(\\d+)$`, 'i');
+    const trackNr = (nr) => {
+      const match = String(nr || '').trim().toUpperCase().match(regex);
+      if (match) {
+        const num = parseInt(match[1], 10);
+        if (!isNaN(num) && num > maxSeq) maxSeq = num;
+      }
+    };
+    (window._bhPaymentOrders || []).forEach(po => trackNr(po.order_nr));
+    const { data: existingOrders, error: seqErr } = await supa
+      .from('accounting_payment_orders')
+      .select('order_nr')
+      .ilike('order_nr', `ZA-${year}-%`);
+    if (seqErr) throw new Error(`Fehler beim Ermitteln der Zahlungsauftrags-Nummer: ${seqErr.message}`);
+    (existingOrders || []).forEach(row => trackNr(row.order_nr));
+    orderNr = `ZA-${year}-${String(maxSeq + 1).padStart(3, '0')}`;
+  }
+
+  const m = opts.member || {};
+  const addr = opts.recipientAddress || {};
+  const memberPn = String(m.PersonNumber || m.person_number || addr.person_number || opts.personNumber || '').trim();
+  const isExt = /^EXT/i.test(memberPn);
+  const recipientName = String(
+    opts.recipientName ||
+    [m.FirstName || m.first_name || addr.vorname, m.LastName || m.last_name || addr.nachname].filter(Boolean).join(' ') ||
+    addr.name || addr.firma || 'Vereinsmitglied'
+  ).trim();
+  const street = String(m.Street || m.street || addr.strasse || addr.street || '').trim();
+  const zip = String(m.PostCode || m.post_code || addr.plz || addr.zip || '').trim();
+  const city = String(m.City || m.city || addr.ort || addr.city || '').trim();
+  const beschreibung = String(opts.beschreibung || `Auszahlung Gutschrift ${opts.invoiceId || year}`).trim();
+
+  const orderPayload = {
+    order_nr: orderNr,
+    jahr: year,
+    datum: datum,
+    execution_date: datum,
+    member_pn: (!isExt && memberPn) ? memberPn : null,
+    recipient_name: recipientName,
+    recipient_street: street,
+    recipient_zip: zip,
+    recipient_city: city,
+    recipient_iban: cleanIban,
+    betrag: amountAbs,
+    konto_soll: '2040',
+    konto_haben: '1020',
+    beschreibung: beschreibung,
+    positions: [{ text: beschreibung, soll: '2040', haben: '1020', betrag: amountAbs }],
+    status: 'pendent',
+    exported_at: null
+  };
+
+  const { data: poData, error: poErr } = await supa
+    .from('accounting_payment_orders')
+    .insert(orderPayload)
+    .select()
+    .single();
+  if (poErr) throw new Error(`Zahlungsauftrag konnte nicht gespeichert werden: ${poErr.message}`);
+
+  window._bhPaymentOrders = window._bhPaymentOrders || [];
+  window._bhPaymentOrders.unshift(poData);
+  return poData;
+};
+
+function jbOnZahlungMethodeChange() {
+  const isCredit = document.getElementById('jbZahlungIsCredit')?.value === '1';
+  const method = document.getElementById('jbZahlungMethode')?.value || '';
+  const ibanBox = document.getElementById('jbZahlungIbanBox');
+  const carryoverHint = document.getElementById('jbZahlungCarryoverHint');
+  if (ibanBox) ibanBox.classList.toggle('d-none', !(isCredit && method === 'bank_order'));
+  if (carryoverHint) carryoverHint.classList.toggle('d-none', !(isCredit && method === 'carryover_2040'));
+}
+window.jbOnZahlungMethodeChange = jbOnZahlungMethodeChange;
+
 function jbOpenZahlung(id, name, betrag) {
-  document.getElementById('jbZahlungId').value    = id;
-  document.getElementById('jbZahlungName').textContent  = name;
-  document.getElementById('jbZahlungBetrag').textContent = fmtChf(betrag);
-  document.getElementById('jbZahlungDatum').value  = new Date().toISOString().split('T')[0];
-  document.getElementById('jbZahlungBeleg').value  = '';
+  const numBetrag = Number(betrag || 0);
+  const isCredit = numBetrag < 0;
+  document.getElementById('jbZahlungId').value = id;
+  document.getElementById('jbZahlungName').textContent = name;
+  document.getElementById('jbZahlungDatum').value = new Date().toISOString().split('T')[0];
+  document.getElementById('jbZahlungBeleg').value = '';
+
+  const rawEl = document.getElementById('jbZahlungAmountRaw');
+  const isCreditEl = document.getElementById('jbZahlungIsCredit');
+  const titleEl = document.getElementById('jbZahlungModalTitle');
+  const betragLabelEl = document.getElementById('jbZahlungBetragLabel');
+  const betragEl = document.getElementById('jbZahlungBetrag');
+  const datumLabelEl = document.getElementById('jbZahlungDatumLabel');
+  const methodLabelEl = document.getElementById('jbZahlungMethodeLabel');
+  const methodEl = document.getElementById('jbZahlungMethode');
+  const saveBtn = document.getElementById('jbZahlungSaveBtn');
+  const ibanInput = document.getElementById('jbZahlungIban');
+  const saveIbanChk = document.getElementById('jbZahlungSaveIban');
+
+  if (rawEl) rawEl.value = String(numBetrag);
+  if (isCreditEl) isCreditEl.value = isCredit ? '1' : '0';
+
+  if (isCredit) {
+    if (titleEl) titleEl.innerHTML = '<i class="fas fa-hand-holding-usd me-2"></i>Gutschrift ausgleichen';
+    if (betragLabelEl) betragLabelEl.textContent = 'Guthaben zugunsten Mitglied';
+    if (betragEl) {
+      betragEl.textContent = fmtChf(Math.abs(numBetrag));
+      betragEl.className = 'fs-4 fw-extrabold text-success';
+    }
+    if (datumLabelEl) datumLabelEl.textContent = 'Ausgleichsdatum *';
+    if (methodLabelEl) methodLabelEl.textContent = 'Art des Ausgleichs';
+    if (methodEl) {
+      methodEl.innerHTML = `
+        <option value="bank_order" selected>Auszahlung Bank (Zahlungsauftrag erzeugen)</option>
+        <option value="bar_payout">Auszahlung Bar (Kassa 1000)</option>
+        <option value="carryover_2040">Guthaben ins Folgejahr vortragen (Konto 2040)</option>
+      `;
+    }
+    if (saveBtn) {
+      saveBtn.innerHTML = '<i class="fas fa-check me-1"></i> Gutschrift ausgleichen';
+      saveBtn.className = 'btn btn-primary fw-bold px-4 shadow-sm';
+    }
+    if (saveIbanChk) saveIbanChk.checked = true;
+    if (ibanInput) {
+      ibanInput.value = '';
+      ibanInput.dataset.userEdited = '0';
+      ibanInput.oninput = () => { ibanInput.dataset.userEdited = '1'; };
+    }
+
+    const r = (_jbData || []).find(x => String(x.id) === String(id));
+    const pn = r ? String(r.PersonNumber || '').trim() : '';
+    const m = pn && _jbMemberMap ? (_jbMemberMap[pn] || null) : null;
+    const cachedIban = m ? (m.iban || m.IBAN || '') : '';
+    const fmtIban = (v) => (window.UIFormatKit && typeof window.UIFormatKit.formatIban === 'function')
+      ? window.UIFormatKit.formatIban(v)
+      : String(v || '').trim();
+    if (cachedIban && ibanInput) {
+      ibanInput.value = fmtIban(cachedIban);
+    } else if (pn && ibanInput) {
+      const supa = (typeof getJahresbeitragSupabaseClient === 'function') ? getJahresbeitragSupabaseClient() : null;
+      if (supa) {
+        supa.from('members').select('iban').eq('person_number', pn).maybeSingle().then(({ data }) => {
+          if (data?.iban && ibanInput.dataset.userEdited !== '1') {
+            ibanInput.value = fmtIban(data.iban);
+          }
+        }).catch(() => {});
+      }
+    }
+  } else {
+    if (titleEl) titleEl.innerHTML = '<i class="fas fa-credit-card me-2"></i>Zahlung erfassen';
+    if (betragLabelEl) betragLabelEl.textContent = 'Fälliger Betrag';
+    if (betragEl) {
+      betragEl.textContent = fmtChf(numBetrag);
+      betragEl.className = 'fs-4 fw-extrabold text-danger';
+    }
+    if (datumLabelEl) datumLabelEl.textContent = 'Bezahlt am *';
+    if (methodLabelEl) methodLabelEl.textContent = 'Zahlungsmethode';
+    if (methodEl) {
+      methodEl.innerHTML = `
+        <option value="Überweisung">Überweisung (Bank)</option>
+        <option value="Bar">Barzahlung</option>
+        <option value="TWINT">TWINT</option>
+        <option value="E-Banking">E-Banking</option>
+        <option value="Dauerauftrag">Dauerauftrag</option>
+      `;
+    }
+    if (saveBtn) {
+      saveBtn.innerHTML = '<i class="fas fa-check me-1"></i> Zahlung speichern';
+      saveBtn.className = 'btn btn-success fw-bold px-4 shadow-sm';
+    }
+  }
+
+  jbOnZahlungMethodeChange();
+
   const modalEl = document.getElementById('jbModalZahlung');
   bootstrap.Modal.getOrCreateInstance(modalEl).show();
 
@@ -995,6 +1193,7 @@ async function jbSaveZahlung() {
   const datum  = document.getElementById('jbZahlungDatum').value;
   const methode= document.getElementById('jbZahlungMethode').value;
   const beleg  = document.getElementById('jbZahlungBeleg').value;
+  const isCredit = document.getElementById('jbZahlungIsCredit')?.value === '1';
 
   if (!datum) {
     if (window.UIConfirmKit) {
@@ -1010,10 +1209,156 @@ async function jbSaveZahlung() {
   const runSave = async () => {
     const r = _jbData.find(x => String(x.id) === String(id));
     if (!r) throw new Error('Beitragseintrag wurde nicht gefunden.');
-    const docRef = String(beleg || '').trim() || `PAY-${r.invoiceId || id}`;
 
     const supa = (typeof getJahresbeitragSupabaseClient === 'function') ? getJahresbeitragSupabaseClient() : null;
     if (!supa) throw new Error('Supabase Client nicht verfügbar.');
+
+    if (isCredit || Number(r.Gesamt || 0) < 0) {
+      const absBetrag = Math.abs(Number(r.Gesamt || 0));
+      const member = _jbMemberMap ? _jbMemberMap[String(r.PersonNumber)] : null;
+      const memberName = member?.FirstName ? `${member.FirstName} ${member.LastName}` : String(r.PersonNumber || '');
+      const bookingYear = Number(r.year || _jbYear || new Date().getFullYear());
+      const nowIso = new Date().toISOString();
+
+      let settlementKonto = '2040';
+      let storedMethod = 'Vortrag Folgejahr (2040)';
+      let journalTyp = 'Umbuchung';
+      let docRef = String(beleg || '').trim() || `GUT-${r.invoiceId || id}`;
+      let createdOrder = null;
+
+      if (methode === 'bank_order') {
+        const rawIban = document.getElementById('jbZahlungIban')?.value || '';
+        const cleanIban = String(rawIban).replace(/\s+/g, '').toUpperCase();
+        if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(cleanIban)) {
+          throw new Error('Bitte gib eine gültige Empfänger-IBAN für den Zahlungsauftrag ein (z. B. CH93 0076 2011 6238 5295 7).');
+        }
+        createdOrder = await window.jbCreateCreditPaymentOrder(supa, {
+          year: bookingYear,
+          datum: datum,
+          member: member,
+          recipientName: memberName,
+          personNumber: r.PersonNumber,
+          iban: cleanIban,
+          amountAbs: absBetrag,
+          invoiceId: r.invoiceId || id,
+          beschreibung: `Auszahlung Gutschrift Jahresbeitrag ${bookingYear} (${r.invoiceId || r.PersonNumber})`
+        });
+
+        if (document.getElementById('jbZahlungSaveIban')?.checked && r.PersonNumber) {
+          const { error: ibanErr } = await supa
+            .from('members')
+            .update({ iban: cleanIban })
+            .eq('person_number', String(r.PersonNumber).trim());
+          if (ibanErr) {
+            console.warn('IBAN konnte nicht im Mitgliederstamm gespeichert werden:', ibanErr.message);
+          } else if (member) {
+            member.iban = cleanIban;
+          }
+        }
+
+        settlementKonto = '2040';
+        storedMethod = 'Zahlungsauftrag (2040→1020)';
+        journalTyp = 'Umbuchung';
+        docRef = String(beleg || '').trim() || createdOrder.order_nr;
+      } else if (methode === 'bar_payout') {
+        settlementKonto = '1000';
+        storedMethod = 'Auszahlung Bar';
+        journalTyp = 'Kassa';
+        docRef = String(beleg || '').trim() || `AUS-${r.invoiceId || id}`;
+      }
+
+      // Splitbuchung im Finanzjournal (alle Positionen des Beitragsjahrs gegen settlementKonto)
+      if (typeof window.jbGetSplitBookings === 'function') {
+        const splits = window.jbGetSplitBookings({
+          headerId: id,
+          member: member,
+          paidAmount: Number(r.Gesamt),
+          bookingDate: datum,
+          belegNr: docRef,
+          bankAccount: settlementKonto,
+          year: bookingYear
+        });
+        if (splits && splits.length > 0) {
+          const rowsToInsert = splits.map(s => {
+            const row = {
+              jahr: bookingYear,
+              datum: datum,
+              beleg_nr: docRef,
+              beschreibung: s.beschreibung,
+              konto_soll: String(s.konto_soll).trim(),
+              konto_haben: String(s.konto_haben).trim(),
+              betrag: Math.abs(Number(s.betrag || 0)),
+              typ: journalTyp,
+              buchungstyp: s.buchungstyp || ((typeof getBuchungstyp === 'function') ? getBuchungstyp(s.konto_soll, s.konto_haben) : 'UMBUCHUNG'),
+              created_at: nowIso
+            };
+            if (typeof s.id === 'number') row.id = s.id;
+            return row;
+          });
+          const { error: journalErr } = await supa.from('accounting_journal').insert(rowsToInsert);
+          if (journalErr) {
+            throw new Error(`FiBu-Journalbuchung für Gutschrift fehlgeschlagen: ${journalErr.message}`);
+          }
+        }
+      }
+
+      const { error: hdrPayErr } = await supa.from('contributions_header').update({
+        status: 'bezahlt',
+        payment_date: datum,
+        payment_method: storedMethod,
+        document_ref: docRef,
+        updated_at: nowIso
+      }).eq('id', id);
+      if (hdrPayErr) {
+        throw new Error(`Fehler beim Aktualisieren des Beitragsstatus: ${hdrPayErr.message}`);
+      }
+
+      if (r.invoiceId) {
+        const { error: invErr } = await supa.from('invoices').update({
+          status: 'bezahlt',
+          open_amount: 0,
+          payment_date: datum,
+          payment_method: storedMethod,
+          document_ref: docRef,
+          updated_at: nowIso
+        }).eq('id', r.invoiceId);
+        if (invErr) {
+          throw new Error(`Beitrag ausgeglichen, aber Rechnungsstatus (${r.invoiceId}) konnte nicht aktualisiert werden: ${invErr.message}`);
+        }
+        const invCached = (window._invoices || window._jbAllInvoices || []).find(i => String(i.id).trim() === String(r.invoiceId).trim());
+        if (invCached) {
+          invCached.status = 'bezahlt';
+          invCached.open_amount = 0;
+          invCached.payment_date = datum;
+          invCached.payment_method = storedMethod;
+          invCached.document_ref = docRef;
+        }
+      }
+
+      jbCleanupModals('jbModalZahlung');
+
+      const header = _jbData.find(x => String(x.id) === String(id));
+      if (header) {
+        header.status = 'bezahlt';
+        header.payment_date = datum;
+        header.payment_method = storedMethod;
+        header.document_ref = docRef;
+      }
+      if (typeof showToast === 'function') {
+        if (createdOrder) {
+          showToast(`✅ Gutschrift ausgeglichen & Zahlungsauftrag ${createdOrder.order_nr} (CHF ${absBetrag.toFixed(2)}) in Buchhaltung angelegt!`, 'success');
+        } else {
+          showToast(`✅ Gutschrift über CHF ${absBetrag.toFixed(2)} erfolgreich verbucht (${storedMethod})!`, 'success');
+        }
+      }
+      await loadJahresbeitragData(true, true);
+      if (typeof renderJahresbeitragView === 'function') {
+        renderJahresbeitragView();
+      }
+      return;
+    }
+
+    const docRef = String(beleg || '').trim() || `PAY-${r.invoiceId || id}`;
 
     // 1. Zahlung in RechnungsCore erfassen (ohne automatische FiBu-Buchung, da nachfolgend exakt nach Konten gesplittet gebucht wird)
     const linkedInv = r.invoiceId
@@ -1582,22 +1927,30 @@ async function jbSendInvoiceEmailRemote(rId, pn, email) {
     const ggHtml = (ggSupp && ggSupp.hasCredits) ? ggSupp.htmlBlock : '';
     const ggText = (ggSupp && ggSupp.hasCredits) ? `\n\n${ggSupp.textBlock}\n` : '';
     const billingYear = r.year || _jbYear || new Date().getFullYear();
+    const isCreditNote = totalBetrag < 0;
+    const absBetrag = Math.abs(totalBetrag);
 
-    const bodyHtml = `<p>Guten Tag ${esc(name)},</p><p>anbei senden wir dir die Rechnung für den Jahresbeitrag ${billingYear} mit der Rechnungsnummer <strong>${esc(invoiceId)}</strong> über CHF ${totalBetrag.toFixed(2)} inkl. beiliegender QR-Rechnung.</p>${ggHtml}<p>Vielen Dank für deine wertvolle Unterstützung als Mitglied!</p><p>Freundliche Grüsse<br><strong>Sportschützen Muhen</strong><br>${esc(senderDisplayName)}<br>${esc(senderRole)}</p>`;
+    const bodyHtml = isCreditNote
+      ? `<p>Guten Tag ${esc(name)},</p><p>anbei senden wir dir die Abrechnung / Gutschrift für den Jahresbeitrag ${billingYear} mit der Belegnummer <strong>${esc(invoiceId)}</strong> über ein Guthaben von <strong>CHF ${absBetrag.toFixed(2)} zu deinen Gunsten</strong>.</p><p>Es ist keine Einzahlung deinerseits nötig – die Auszahlung oder Verrechnung mit dem Folgejahr erfolgt durch den Kassier.</p>${ggHtml}<p>Vielen Dank für dein wertvolles Engagement im Verein!</p><p>Freundliche Grüsse<br><strong>Sportschützen Muhen</strong><br>${esc(senderDisplayName)}<br>${esc(senderRole)}</p>`
+      : `<p>Guten Tag ${esc(name)},</p><p>anbei senden wir dir die Rechnung für den Jahresbeitrag ${billingYear} mit der Rechnungsnummer <strong>${esc(invoiceId)}</strong> über CHF ${totalBetrag.toFixed(2)} inkl. beiliegender QR-Rechnung.</p>${ggHtml}<p>Vielen Dank für deine wertvolle Unterstützung als Mitglied!</p><p>Freundliche Grüsse<br><strong>Sportschützen Muhen</strong><br>${esc(senderDisplayName)}<br>${esc(senderRole)}</p>`;
 
     const emailHtml = (typeof window.renderClubEmailHtml === 'function')
       ? window.renderClubEmailHtml({
-          title: `Rechnung Jahresbeitrag ${billingYear}`,
-          subtitle: 'Jahresbeitrag',
+          title: isCreditNote ? `Gutschrift Jahresbeitrag ${billingYear}` : `Rechnung Jahresbeitrag ${billingYear}`,
+          subtitle: isCreditNote ? 'Gutschrift' : 'Jahresbeitrag',
           contentHtml: bodyHtml
         })
       : bodyHtml;
 
     const mailRes = await window.sendMailViaEngine({
       to: email,
-      subject: `Rechnung Jahresbeitrag ${billingYear} – ${invoiceId} | Sportschützen Muhen`,
+      subject: isCreditNote
+        ? `Gutschrift Jahresbeitrag ${billingYear} – ${invoiceId} | Sportschützen Muhen`
+        : `Rechnung Jahresbeitrag ${billingYear} – ${invoiceId} | Sportschützen Muhen`,
       html: emailHtml,
-      text: `Guten Tag ${name},\n\nanbei die Rechnung für den Jahresbeitrag ${billingYear} (${invoiceId}).${ggText}\nVielen Dank für deine wertvolle Unterstützung als Mitglied!\n\nFreundliche Grüsse\nSportschützen Muhen\n${senderDisplayName}\n${senderRole}`,
+      text: isCreditNote
+        ? `Guten Tag ${name},\n\nanbei die Abrechnung / Gutschrift für den Jahresbeitrag ${billingYear} (${invoiceId}) über ein Guthaben von CHF ${absBetrag.toFixed(2)} zu deinen Gunsten.\nEs ist keine Einzahlung deinerseits nötig – die Auszahlung oder Verrechnung mit dem Folgejahr erfolgt durch den Kassier.${ggText}\nVielen Dank für dein wertvolles Engagement im Verein!\n\nFreundliche Grüsse\nSportschützen Muhen\n${senderDisplayName}\n${senderRole}`
+        : `Guten Tag ${name},\n\nanbei die Rechnung für den Jahresbeitrag ${billingYear} (${invoiceId}).${ggText}\nVielen Dank für deine wertvolle Unterstützung als Mitglied!\n\nFreundliche Grüsse\nSportschützen Muhen\n${senderDisplayName}\n${senderRole}`,
       senderName: sender?.name || 'Sportschützen Muhen',
       senderEmail: 'info@sportschuetzen-muhen.ch',
       attachments: attachments,
@@ -1677,10 +2030,10 @@ async function jbSendInvoiceEmailRemote(rId, pn, email) {
 
 // Batch-Bereitstellung aller Rechnungen für berechnete Jahresbeiträge im RechnungsCore
 window.jbRechnungenBereitstellenBatch = async function(silent = false) {
-  // 1. Finde alle berechneten Datensätze des aktuellen Jahres, die noch keine invoiceId haben und Gesamt > 0 sind
+  // 1. Finde alle berechneten Datensätze des aktuellen Jahres, die noch keine invoiceId haben und Gesamt != 0 sind
   const toProcess = (_jbData || []).filter(r => {
     const hasInvoice = r.invoiceId && String(r.invoiceId).trim().length > 0;
-    return !hasInvoice && Number(r.Gesamt || 0) > 0;
+    return !hasInvoice && Math.abs(Number(r.Gesamt || 0)) >= 0.01;
   });
 
   if (toProcess.length === 0) {
@@ -1792,10 +2145,10 @@ window.jbOpenSammelversandModal = async function() {
       await loadRechnungenData(true, true);
     }
 
-    // Pre-Flight: Prüfe, ob es berechnete Mitglieder (Betrag > 0) ohne Rechnungsentwurf gibt
+    // Pre-Flight: Prüfe, ob es berechnete Mitglieder (Betrag != 0) ohne Rechnungsentwurf gibt
     const uncreated = (_jbData || []).filter(r => {
       const hasInvoice = r.invoiceId && String(r.invoiceId).trim().length > 0;
-      return !hasInvoice && Number(r.Gesamt || 0) > 0;
+      return !hasInvoice && Math.abs(Number(r.Gesamt || 0)) >= 0.01;
     });
 
     if (uncreated.length > 0) {

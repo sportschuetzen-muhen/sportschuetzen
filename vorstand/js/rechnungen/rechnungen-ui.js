@@ -578,9 +578,12 @@ window.rnRenderTable = function() {
       statusBadge = '<span class="badge bg-secondary px-2.5 py-1.5 rounded-pill" style="font-size:12.5px;">Offen</span>';
     }
 
-    // Frist prüfen (für überfällig)
+    // Frist prüfen (für überfällig) bzw. Gutschrift kennzeichnen
+    const isCreditNote = Number(item.total_amount || 0) < 0;
     let extraBadge = '';
-    if (!isPaid && !isCancelled) {
+    if (isCreditNote && !isCancelled) {
+      extraBadge = `<span class="badge bg-info-subtle text-info border border-info-subtle ms-1" style="font-size:11px;" title="Gutschrift zugunsten Empfänger">Gutschrift</span>`;
+    } else if (!isPaid && !isCancelled) {
       const overdueDays = rnGetOverdueDays(item, now);
       if (overdueDays > 0 && mStufe === 0) {
         extraBadge = `<span class="badge bg-danger ms-1" style="font-size:11px;" title="Überfällig seit ${overdueDays} Tagen"><i class="fas fa-clock me-0.5"></i>Fällig (${overdueDays}d)</span>`;
@@ -684,14 +687,15 @@ window.rnRenderTable = function() {
                 ${(!isPaid && !isCancelled) ? `
                   <li>
                     <a class="dropdown-item py-2 write-protected" href="#" onclick="rnOpenPaymentModal('${safeIdJs}', ${restAmount}); return false;">
-                      <i class="fas fa-coins text-success me-2 fa-fw"></i>Zahlung erfassen...
+                      <i class="fas ${isCreditNote ? 'fa-hand-holding-usd text-primary' : 'fa-coins text-success'} me-2 fa-fw"></i>${isCreditNote ? 'Gutschrift ausgleichen...' : 'Zahlung erfassen...'}
                     </a>
                   </li>
+                  ${!isCreditNote ? `
                   <li>
                     <a class="dropdown-item py-2 write-protected" href="#" onclick="rnOpenMahnungModal('${safeIdJs}', '${escapeJs(item.name)}'); return false;">
                       <i class="fas fa-exclamation-triangle text-warning me-2 fa-fw"></i>Mahnung verwalten...
                     </a>
-                  </li>
+                  </li>` : ''}
                 ` : ''}
                 ${!isCancelled ? `
                   <li><hr class="dropdown-divider my-1"></li>
@@ -1005,8 +1009,8 @@ window.rnOpenDetailsModal = async function(invoiceId) {
               </button>
             ` : ''}
             ${(!invIsPaid && !invIsCancelled) ? `
-              <button class="btn btn-sm btn-success write-protected" onclick="rnTransitionFromDetails(() => rnOpenPaymentModal('${safeInvIdJs}', ${invRestAmount}))">
-                <i class="fas fa-coins me-1.5"></i>Zahlung erfassen
+              <button class="btn btn-sm ${Number(inv.total_amount || 0) < 0 ? 'btn-primary' : 'btn-success'} write-protected" onclick="rnTransitionFromDetails(() => rnOpenPaymentModal('${safeInvIdJs}', ${invRestAmount}))">
+                <i class="fas ${Number(inv.total_amount || 0) < 0 ? 'fa-hand-holding-usd' : 'fa-coins'} me-1.5"></i>${Number(inv.total_amount || 0) < 0 ? 'Gutschrift ausgleichen' : 'Zahlung erfassen'}
               </button>
             ` : ''}
             ${invCanEdit ? `

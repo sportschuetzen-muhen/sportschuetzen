@@ -1043,6 +1043,9 @@ async function generateInvoicePdf(
     return y - row.rowHeight;
   };
 
+  const isCreditNote = totalAmount < 0;
+  const hasQrPage = totalAmount > 0;
+
   // Hilfsfunktion: Summenzeile, Zahlungsfrist & Grussformel (Referenz-Design)
   const drawTotalsAndFooter = (p: any, y: number) => {
     p.drawLine({
@@ -1053,12 +1056,12 @@ async function generateInvoicePdf(
     });
 
     // "Total" bündig links (wie Pos-Spalte)
-    p.drawText("Total", { x: xPos, y: y - 3.5 * MM, size: 9.5, font: fontBold });
+    p.drawText(isCreditNote ? "Total Gutschrift (zu Ihren Gunsten)" : "Total", { x: xPos, y: y - 3.5 * MM, size: 9.5, font: fontBold });
 
     // Betrag exakt rechtsbündig unter Spalte Preis (CHF)
     const totalAmountStr = formatSwissChf(totalAmount);
     const totalW = fontBold.widthOfTextAtSize(totalAmountStr, 10);
-    p.drawText(totalAmountStr, { x: xTotalRight - totalW, y: y - 3.5 * MM, size: 10, font: fontBold });
+    p.drawText(totalAmountStr, { x: xTotalRight - totalW, y: y - 3.5 * MM, size: 10, font: fontBold, color: isCreditNote ? rgb(0.08, 0.5, 0.24) : rgb(0, 0, 0) });
 
     p.drawLine({
       start: { x: tblX, y: y - 6 * MM },
@@ -1069,12 +1072,41 @@ async function generateInvoicePdf(
 
     y -= 12 * MM;
 
+    // Bei Gutschriften: deutlicher Hinweis statt Einzahlungsaufforderung
+    if (isCreditNote) {
+      const creditBoxH = 12 * MM;
+      p.drawRectangle({
+        x: 20 * MM,
+        y: y - creditBoxH + 3.5 * MM,
+        width: 170 * MM,
+        height: creditBoxH,
+        color: rgb(0.93, 0.98, 0.95),
+        borderColor: rgb(0.2, 0.6, 0.35),
+        borderWidth: 0.6,
+      });
+      const creditMsg = `Guthaben von CHF ${formatSwissChf(Math.abs(totalAmount))} zu Ihren Gunsten – kein Zahlteil erforderlich. Die Auszahlung oder Verrechnung mit dem nächsten Jahresbeitrag erfolgt durch den Kassier.`;
+      const creditLines = wrapText(creditMsg, fontRegular, 8.6, 162 * MM);
+      creditLines.forEach((cl, cIdx) => {
+        p.drawText(sanitizeText(cl), {
+          x: 24 * MM,
+          y: y - 0.8 * MM - (cIdx * 4.0 * MM),
+          size: 8.6,
+          font: cIdx === 0 ? fontBold : fontRegular,
+          color: rgb(0.08, 0.42, 0.2),
+        });
+      });
+      y -= creditBoxH + 5 * MM;
+    }
+
     // Outro / Notiz mit vollständiger Variablen-Ersetzung und automatischem Umbruch
     const senderFullName = [sender.vorname, sender.nachname].filter(Boolean).join(" ") || CLUB_NAME;
     const senderRole = sender.funktion || sender.bereich || "Vorstand";
 
     const noticeDefault = "Bei allfälligen Fragen bitte bei mir melden.\nVielen Dank für das Vertrauen.";
-    const noticeRaw = (resolvedLayout.outro || resolvedLayout.notice || noticeDefault)
+    const noticeTemplate = isCreditNote
+      ? noticeDefault
+      : (resolvedLayout.outro || resolvedLayout.notice || noticeDefault);
+    const noticeRaw = noticeTemplate
       .replace(/{rechnungsnummer}/g, invoiceId)
       .replace(/{rechnungsjahr}/g, yearStr)
       .replace(/{anrede}/g, normRecipient.anrede || "")
@@ -1884,36 +1916,38 @@ async function generateInvoicePdf(
   }
 
   // ============================================================================
-  // FINALE SEITE: DEDIZIERTER SCHWEIZER QR-ZAHLTEIL (ES ALLEIN AUF SEITE)
+  // FINALE SEITE: DEDIZIERTER SCHWEIZER QR-ZAHLTEIL (NUR BEI BETRAG > 0)
   // ============================================================================
-  const qrPage = pdfDoc.addPage([A4_WIDTH, A4_HEIGHT]);
-  renderFollowUpHeader(qrPage);
+  if (hasQrPage) {
+    const qrPage = pdfDoc.addPage([A4_WIDTH, A4_HEIGHT]);
+    renderFollowUpHeader(qrPage);
 
-  // Belegbezugs-Kopf oberhalb des Zahlteils
-  qrPage.drawText(`Zahlteil & Beleg zu Rechnung: ${invoiceId}`, {
-    x: 20 * MM,
-    y: 258 * MM,
-    size: 11,
-    font: fontBold,
-    color: rgb(0.1, 0.15, 0.3),
-  });
+    // Belegbezugs-Kopf oberhalb des Zahlteils
+    qrPage.drawText(`Zahlteil & Beleg zu Rechnung: ${invoiceId}`, {
+      x: 20 * MM,
+      y: 258 * MM,
+      size: 11,
+      font: fontBold,
+      color: rgb(0.1, 0.15, 0.3),
+    });
 
-  const cpSummary = [normRecipient.anrede, normRecipient.vorname, normRecipient.nachname].filter(Boolean).join(" ").trim();
-  const recSummary = isCompany
-    ? (cpSummary && cpSummary.toLowerCase() !== normRecipient.firma!.toLowerCase()
-        ? `${normRecipient.firma} (${cpSummary})`
-        : normRecipient.firma!)
-    : (cpSummary || normRecipient.name || "Rechnungsempfänger");
-  qrPage.drawText(sanitizeWinAnsiText(`Rechnungsempfänger: ${recSummary}   |   Rechnungsbetrag: CHF ${formatSwissChf(totalAmount)}   |   Zahlbar bis: ${dueDateStr}`), {
-    x: 20 * MM,
-    y: 252 * MM,
-    size: 8.5,
-    font: fontRegular,
-    color: rgb(0.35, 0.35, 0.35),
-  });
+    const cpSummary = [normRecipient.anrede, normRecipient.vorname, normRecipient.nachname].filter(Boolean).join(" ").trim();
+    const recSummary = isCompany
+      ? (cpSummary && cpSummary.toLowerCase() !== normRecipient.firma!.toLowerCase()
+          ? `${normRecipient.firma} (${cpSummary})`
+          : normRecipient.firma!)
+      : (cpSummary || normRecipient.name || "Rechnungsempfänger");
+    qrPage.drawText(sanitizeWinAnsiText(`Rechnungsempfänger: ${recSummary}   |   Rechnungsbetrag: CHF ${formatSwissChf(totalAmount)}   |   Zahlbar bis: ${dueDateStr}`), {
+      x: 20 * MM,
+      y: 252 * MM,
+      size: 8.5,
+      font: fontRegular,
+      color: rgb(0.35, 0.35, 0.35),
+    });
 
-  // Schweizer QR-Zahlteil (SIX SPC 0200 1) auf den unteren 105 mm (kein Footer auf dieser Seite!)
-  drawSwissQrBillSection(qrPage, fontRegular, fontBold, invoiceId, totalAmount, normRecipient, yearStr, docType);
+    // Schweizer QR-Zahlteil (SIX SPC 0200 1) auf den unteren 105 mm (kein Footer auf dieser Seite!)
+    drawSwissQrBillSection(qrPage, fontRegular, fontBold, invoiceId, totalAmount, normRecipient, yearStr, docType);
+  }
 
   // ============================================================================
   // SEITENNUMMERIERUNG & FORTSETZUNGSHINWEISE
@@ -1922,7 +1956,7 @@ async function generateInvoicePdf(
   const allPages = pdfDoc.getPages();
   allPages.forEach((p, idx) => {
     const pageNum = idx + 1;
-    const isQrPage = (pageNum === totalPages);
+    const isQrPage = hasQrPage && (pageNum === totalPages);
 
     if (isQrPage) {
       // Auf der QR-Seite: Stempel leicht oberhalb der Trennlinie des ES bei 108.5 mm
@@ -1934,14 +1968,19 @@ async function generateInvoicePdf(
         color: rgb(0.45, 0.45, 0.45),
       });
     } else {
-      // Auf Inhaltsseiten: Fortsetzungshinweis und Seitenzahl bei Y = 17 mm
-      p.drawText("Fortsetzung mit QR-Zahlteil auf der nächsten Seite...", {
-        x: 20 * MM,
-        y: 17 * MM,
-        size: 7.5,
-        font: fontRegular,
-        color: rgb(0.45, 0.45, 0.45),
-      });
+      // Auf Inhaltsseiten: Fortsetzungshinweis nur wenn noch eine Seite folgt
+      if (pageNum < totalPages) {
+        const contLabel = (hasQrPage && pageNum === totalPages - 1)
+          ? "Fortsetzung mit QR-Zahlteil auf der nächsten Seite..."
+          : "Fortsetzung auf der nächsten Seite...";
+        p.drawText(contLabel, {
+          x: 20 * MM,
+          y: 17 * MM,
+          size: 7.5,
+          font: fontRegular,
+          color: rgb(0.45, 0.45, 0.45),
+        });
+      }
       p.drawText(`Seite ${pageNum} von ${totalPages}`, {
         x: 175 * MM,
         y: 17 * MM,
@@ -4691,11 +4730,11 @@ Deno.serve(async (req: Request) => {
       // Daten aus DB nachladen falls unvollständig
       let invRow: any = null;
       let positions = payload.positions || [];
-      if (!positions.length || !payload.totalAmount) {
+      if (!positions.length || payload.totalAmount === undefined || payload.totalAmount === null) {
         const { data: invData } = await supabase.from("invoices").select("*").eq("id", invId).single();
         if (invData) {
           invRow = invData;
-          if (!payload.totalAmount) payload.totalAmount = invData.total_amount;
+          if (payload.totalAmount === undefined || payload.totalAmount === null) payload.totalAmount = invData.total_amount;
           if (!payload.type) payload.type = invData.type;
         }
 
@@ -4707,7 +4746,7 @@ Deno.serve(async (req: Request) => {
         if (posData && posData.length > 0) positions = posData;
       }
 
-      const totalAmount = Number(payload.totalAmount || invRow?.total_amount || 0);
+      const totalAmount = Number(payload.totalAmount ?? invRow?.total_amount ?? 0);
       // Falls invRow noch nicht geladen ist, laden wir die Rechnung aus Supabase
       if (!invRow && supabase) {
         const { data: invData } = await supabase.from("invoices").select("*").eq("id", invId).maybeSingle();
