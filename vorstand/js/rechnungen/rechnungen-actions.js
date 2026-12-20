@@ -266,6 +266,16 @@ window.rnOnCreditMethodChange = function() {
 
 // ZAHLUNGS ERFASSUNGS MODAL WITH SYNC CHOICE (inkl. Gutschrifts-Ausgleich bei negativem Saldo)
 window.rnOpenPaymentModal = function(invoiceId, amount) {
+  const existingInv = (window._invoices || []).find(i => String(i.id) === String(invoiceId)) || null;
+  if (existingInv && String(existingInv.status || '').toLowerCase() === 'entwurf') {
+    window.rnUiAlert(
+      'Rechnung ist noch ein Entwurf',
+      'Bitte versende die Rechnung zuerst, bevor du eine Zahlung erfasst.',
+      'warning'
+    );
+    return;
+  }
+
   let modalEl = document.getElementById('rnModalPayment');
   if (!modalEl) {
     modalEl = document.createElement('div');
@@ -4514,14 +4524,32 @@ window.rnOpenMahnungModal = async function(invoiceId, name) {
     return;
   }
 
-  // Mahnungen für Vermietungen laufen ausschliesslich über das Vermietungsmodul
-  if (inv.source_module === 'vermietung' || String(inv.id || '').startsWith('VM-')) {
-    await window.rnUiAlert('Hinweis zu Vermietungen', 'Mahnungen für Vermietungen (Schützenstube) werden direkt im Modul «Vermietung» über den Vermietungs-Workflow gesteuert und nicht im Rechnungsmodul gemahnt.', 'info');
+  // Mahnungen für Vermietungs-Grundmieten (Proforma) laufen ausschliesslich über das Vermietungsmodul
+  if (String(inv.source_module || '').toLowerCase() === 'vermietung') {
+    await window.rnUiAlert('Hinweis zu Vermietungen', 'Mahnungen für Grundmieten (Mietverträge Schützenstube) werden direkt im Modul «Vermietung» gesteuert. Manuelle Zusatzrechnungen Wirtschaft/Vermietung können hier gemahnt werden.', 'info');
     return;
   }
 
-  if (String(inv.status || '').toLowerCase() === 'storniert') {
+  const mSt = String(inv.status || '').toLowerCase();
+  if (mSt === 'storniert') {
     await window.rnUiAlert('Rechnung storniert', `Stornierte Rechnungen (${escapeHtml(invoiceId)}) können nicht gemahnt werden.`, 'warning');
+    return;
+  }
+  if (mSt === 'entwurf' || (typeof window.rnIsInvoiceSent === 'function' && !window.rnIsInvoiceSent(inv))) {
+    await window.rnUiAlert('Rechnung ist noch ein Entwurf', `Die Rechnung <strong>${escapeHtml(invoiceId)}</strong> wurde noch nicht versendet. Bitte versende sie zuerst, bevor du eine Mahnung erstellst.`, 'warning');
+    return;
+  }
+  if (mSt === 'bezahlt') {
+    await window.rnUiAlert('Bereits bezahlt', `Die Rechnung <strong>${escapeHtml(invoiceId)}</strong> ist bereits vollständig bezahlt.`, 'info');
+    return;
+  }
+  if (Number(inv.total_amount || 0) <= 0) {
+    await window.rnUiAlert('Gutschrift nicht mahnbar', `Gutschriften (${escapeHtml(invoiceId)}) können nicht gemahnt werden.`, 'warning');
+    return;
+  }
+  const openAmtCheck = inv.open_amount !== undefined ? Number(inv.open_amount) : Number(inv.total_amount || 0);
+  if (openAmtCheck <= 0) {
+    await window.rnUiAlert('Kein offener Betrag', `Die Rechnung <strong>${escapeHtml(invoiceId)}</strong> weist keinen offenen Saldo mehr auf.`, 'info');
     return;
   }
 
@@ -5298,8 +5326,12 @@ window.rnGetDueDunningInvoices = function() {
 
   invoices.forEach(inv => {
     const st = String(inv.status || '').toLowerCase();
-    if (st === 'bezahlt' || st === 'storniert') return;
-    if (inv.source_module === 'vermietung' || String(inv.id || '').startsWith('VM-')) return; // Vermietung wird separat im Modul Vermietung gemahnt
+    if (st === 'bezahlt' || st === 'storniert' || st === 'entwurf') return;
+    if (typeof window.rnIsInvoiceSent === 'function' && !window.rnIsInvoiceSent(inv)) return;
+    if (Number(inv.total_amount || 0) <= 0) return; // Keine Gutschriften mahnen
+    const openAmt = inv.open_amount !== undefined ? Number(inv.open_amount) : Number(inv.total_amount || 0);
+    if (openAmt <= 0) return;
+    if (String(inv.source_module || '').toLowerCase() === 'vermietung') return; // Nur Grundmiete-Proforma sperren, nicht Zusatzrechnungen
 
     const curStufe = Number(inv.mahnstufe || 0) || (st === 'gemahnt' ? 1 : 0);
     const m = (window._mglData || []).find(x => String(x.PersonNumber) === String(inv.PersonNumber)) || {};
@@ -5307,17 +5339,22 @@ window.rnGetDueDunningInvoices = function() {
 
     const daysSinceCreated = rnGetDaysSince(inv.created_at);
     const daysSinceLastMahnung = rnGetDaysSince(inv.mahn_datum);
+    const overdueDays = typeof window.rnGetOverdueDays === 'function'
+      ? window.rnGetOverdueDays(inv)
+      : ((daysSinceCreated !== null && daysSinceCreated > 30) ? daysSinceCreated - 30 : 0);
 
     let isDue = false;
     let nextStufe = 1;
     let reason = '';
 
     if (curStufe === 0) {
-      // Stufe 1 fällig, wenn Rechnung älter als 30 Tage ist
-      if (daysSinceCreated !== null && daysSinceCreated >= 30) {
+      // Stufe 1 fällig, wenn Zahlungsziel (due_date) überschritten bzw. > 30 Tage ab Erstellung
+      if (overdueDays > 0) {
         isDue = true;
         nextStufe = 1;
-        reason = `Rechnung seit ${daysSinceCreated} Tagen unbezahlt (Frist 30 Tage überschritten)`;
+        reason = inv.due_date
+          ? `Zahlungsziel (${inv.due_date}) seit ${overdueDays} Tagen überschritten`
+          : `Rechnung seit ${daysSinceCreated} Tagen unbezahlt (Frist 30 Tage überschritten)`;
       }
     } else if (curStufe === 1) {
       // Stufe 2 fällig, wenn Erinnerung mindestens 14 Tage her ist
@@ -5347,7 +5384,7 @@ window.rnGetDueDunningInvoices = function() {
         reason: reason,
         nieMahnen: nieMahnen,
         email: recipient.email || '',
-        daysOverdue: curStufe === 0 ? (daysSinceCreated - 30) : (daysSinceLastMahnung - (curStufe === 1 ? 14 : 10))
+        daysOverdue: curStufe === 0 ? overdueDays : (daysSinceLastMahnung - (curStufe === 1 ? 14 : 10))
       });
     }
   });

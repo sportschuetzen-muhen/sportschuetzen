@@ -14,6 +14,8 @@ window._invoicesShowCancelled = false;
 const RECHNUNG_TYPES = [
   { value: 'Jahresbeitrag', label: 'Jahresbeitrag' },
   { value: 'Vermietung', label: 'Vermietung' },
+  { value: 'Materialverkauf', label: 'Materialverkauf' },
+  { value: 'Depot / Pfand', label: 'Depot / Pfand' },
   { value: 'Schulsport', label: 'Schulsport' },
   { value: 'Sponsoring', label: 'Sponsoring / Gönner' },
   { value: 'Sonstige', label: 'Sonstige / Diverse' }
@@ -530,18 +532,22 @@ window.rnChangeFilterStatus = function(val) {
     const isAct = btn.dataset.status === val;
     btn.classList.toggle('active', isAct);
     if (isAct) {
-      btn.classList.remove('btn-outline-secondary', 'btn-outline-danger', 'btn-outline-warning', 'btn-outline-success', 'btn-outline-dark');
-      if (val === 'offen') btn.classList.add('btn-danger', 'text-white');
+      btn.classList.remove('btn-outline-secondary', 'btn-outline-danger', 'btn-outline-warning', 'btn-outline-success', 'btn-outline-dark', 'btn-outline-info');
+      if (val === 'entwurf') btn.classList.add('btn-secondary', 'text-white');
+      else if (val === 'offen') btn.classList.add('btn-danger', 'text-white');
+      else if (val === 'teilbezahlt') btn.classList.add('btn-info', 'text-dark');
       else if (val === 'faellig') btn.classList.add('btn-warning', 'text-dark');
       else if (val === 'gemahnt') btn.classList.add('btn-warning', 'text-dark');
       else if (val === 'bezahlt') btn.classList.add('btn-success', 'text-white');
       else if (val === 'storniert') btn.classList.add('btn-dark', 'text-white');
       else btn.classList.add('btn-primary', 'text-white');
     } else {
-      btn.classList.remove('btn-primary', 'btn-danger', 'btn-warning', 'btn-success', 'btn-dark', 'text-white', 'text-dark');
-      if (btn.dataset.status === 'offen') btn.classList.add('btn-outline-danger');
-      else if (btn.dataset.status === 'faellig') btn.classList.add('btn-outline-warning');
-      else if (btn.dataset.status === 'gemahnt') btn.classList.add('btn-outline-warning');
+      btn.classList.remove('btn-primary', 'btn-secondary', 'btn-danger', 'btn-warning', 'btn-success', 'btn-dark', 'btn-info', 'text-white', 'text-dark');
+      if (btn.dataset.status === 'entwurf') btn.classList.add('btn-outline-secondary');
+      else if (btn.dataset.status === 'offen') btn.classList.add('btn-outline-danger');
+      else if (btn.dataset.status === 'teilbezahlt') btn.classList.add('btn-outline-info', 'text-dark');
+      else if (btn.dataset.status === 'faellig') btn.classList.add('btn-outline-warning', 'text-dark');
+      else if (btn.dataset.status === 'gemahnt') btn.classList.add('btn-outline-warning', 'text-dark');
       else if (btn.dataset.status === 'bezahlt') btn.classList.add('btn-outline-success');
       else if (btn.dataset.status === 'storniert') btn.classList.add('btn-outline-dark');
       else btn.classList.add('btn-outline-secondary');
@@ -551,7 +557,8 @@ window.rnChangeFilterStatus = function(val) {
   // Sync KPI Cards Active State
   document.querySelectorAll('.rn-kpi-clickable').forEach(card => {
     const cardStatus = card.dataset.kpiStatus;
-    card.classList.toggle('rn-kpi-active', cardStatus === val || (cardStatus === 'offen' && val === 'faellig'));
+    const isOpenGroup = val === 'offen' || val === 'faellig' || val === 'teilbezahlt' || val === 'gemahnt';
+    card.classList.toggle('rn-kpi-active', cardStatus === val || (cardStatus === 'offen' && isOpenGroup));
   });
 
   if (typeof rnRenderTable === 'function') {

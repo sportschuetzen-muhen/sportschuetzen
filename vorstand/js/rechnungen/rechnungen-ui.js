@@ -16,6 +16,18 @@ window.rnIsInvoiceSent = function(inv) {
   return ms === 'versendet' || ms === 'gesendet' || Boolean(inv.send_date);
 };
 
+// Einheitliche Entwurfs-Prüfung (strikt nach DB-Status 'entwurf')
+window.rnIsInvoiceDraft = function(inv) {
+  if (!inv) return false;
+  return String(inv.status || '').toLowerCase() === 'entwurf';
+};
+
+// Proforma-Mietvertrag erkennen (Grundmiete wird im Vermietungsmodul gemahnt)
+window.rnIsRentalProforma = function(inv) {
+  if (!inv) return false;
+  return String(inv.source_module || '').toLowerCase() === 'vermietung';
+};
+
 // Überfälligkeit in Tagen berechnen (primär über due_date, sonst > 30 Tage ab created_at)
 window.rnGetOverdueDays = function(inv, nowRef) {
   if (!inv) return 0;
@@ -220,26 +232,52 @@ window.renderActiveRechnungenTab = function() {
 };
 
 window.renderTabArchiv = function(content) {
-  // 1. Berechne KPIs (stornierte Rechnungen fliessen nicht in offene/aktive Summen ein)
+  // 1. Berechne KPIs nach Branchenstandard:
+  //    Stornierte & Entwürfe fliessen weder in «Offener Gesamtbetrag» noch in «Gesamte Fakturierung» ein.
+  //    Exakte Identität: Fakturiert = Offen (open_amount) + Eingenommen (inkl. Teilzahlungen).
   const allRaw = window._invoices || [];
   const cancelledInvoices = allRaw.filter(i => String(i.status || '').toLowerCase() === 'storniert');
   const cancelledCount = cancelledInvoices.length;
   const activeInvoices = allRaw.filter(i => String(i.status || '').toLowerCase() !== 'storniert');
   const totalCount = activeInvoices.length;
+  const allePillCount = window._invoicesShowCancelled ? (totalCount + cancelledCount) : totalCount;
 
-  const openInvoices = activeInvoices.filter(i => String(i.status || '').toLowerCase() !== 'bezahlt');
+  const draftInvoices = activeInvoices.filter(i => rnIsInvoiceDraft(i));
+  const draftCount = draftInvoices.length;
+  const draftSum = draftInvoices.reduce((s, i) => s + Number(i.total_amount || 0), 0);
+
+  const issuedInvoices = activeInvoices.filter(i => !rnIsInvoiceDraft(i));
+  const issuedCount = issuedInvoices.length;
+  const issuedTotalSum = issuedInvoices.reduce((s, i) => s + Number(i.total_amount || 0), 0);
+
+  const openInvoices = issuedInvoices.filter(i => String(i.status || '').toLowerCase() !== 'bezahlt');
   const openCount = openInvoices.length;
   const openSum = openInvoices.reduce((s, i) => s + Number(i.open_amount !== undefined ? i.open_amount : (i.total_amount || 0)), 0);
-  
-  const paidInvoices = activeInvoices.filter(i => String(i.status || '').toLowerCase() === 'bezahlt');
-  const paidCount = paidInvoices.length;
-  const paidSum = paidInvoices.reduce((s, i) => s + Number(i.total_amount || 0), 0);
-  const totalActiveSum = activeInvoices.reduce((s, i) => s + Number(i.total_amount || 0), 0);
 
-  // Überfällige Rechnungen (due_date überschritten bzw. > 30 Tage und unbezahlt)
+  const partialInvoices = openInvoices.filter(i => String(i.status || '').toLowerCase() === 'teilbezahlt');
+  const partialCount = partialInvoices.length;
+
+  const paidInvoices = issuedInvoices.filter(i => String(i.status || '').toLowerCase() === 'bezahlt');
+  const paidCount = paidInvoices.length;
+  const partialPaidSum = openInvoices.reduce((s, i) => {
+    const tot = Number(i.total_amount || 0);
+    const op = Number(i.open_amount !== undefined ? i.open_amount : tot);
+    return s + Math.max(0, tot - op);
+  }, 0);
+  const paidSum = paidInvoices.reduce((s, i) => s + Number(i.total_amount || 0), 0) + partialPaidSum;
+
+  // Überfällige Rechnungen (nur gestellte, positive offene Forderungen)
   const now = new Date();
-  const dueInvoices = openInvoices.filter(item => rnGetOverdueDays(item, now) > 0);
+  const dueInvoices = openInvoices.filter(item => {
+    const tot = Number(item.total_amount || 0);
+    const op = Number(item.open_amount !== undefined ? item.open_amount : tot);
+    return tot > 0 && op > 0 && rnGetOverdueDays(item, now) > 0;
+  });
   const dueCount = dueInvoices.length;
+
+  const dueDunningCount = (typeof window.rnGetDueDunningInvoices === 'function')
+    ? window.rnGetDueDunningInvoices().length
+    : dueCount;
 
   const dunningInvoices = openInvoices.filter(i => {
     const st = String(i.status || '').toLowerCase();
@@ -248,12 +286,15 @@ window.renderTabArchiv = function(content) {
   });
   const dunningCount = dunningInvoices.length;
 
+  const activeFilter = window._invoicesFilterStatus || 'alle';
+  const isOpenKpiActive = activeFilter === 'offen' || activeFilter === 'faellig' || activeFilter === 'teilbezahlt' || activeFilter === 'gemahnt';
+
   content.innerHTML = `
     <!-- KPI Header (Klickbar zum Schnellfiltern) -->
     <div class="row g-3 mb-4">
       <div class="col-md-4">
-        <div class="bh-metric-card danger shadow-sm rn-kpi-clickable ${window._invoicesFilterStatus === 'offen' || window._invoicesFilterStatus === 'faellig' ? 'rn-kpi-active' : ''}" 
-             data-kpi-status="offen" onclick="rnToggleFilterKpi('offen')" title="Klicken, um offene Rechnungen zu filtern">
+        <div class="bh-metric-card danger shadow-sm rn-kpi-clickable ${isOpenKpiActive ? 'rn-kpi-active' : ''}" 
+             data-kpi-status="offen" onclick="rnToggleFilterKpi('offen')" title="Klicken, um gestellte offene Rechnungen zu filtern">
           <div class="d-flex justify-content-between align-items-center">
             <div class="small text-muted fw-semibold">Offener Gesamtbetrag</div>
             <span class="badge bg-danger-subtle text-danger border border-danger-subtle small px-2 py-0.5 rounded-pill">
@@ -267,7 +308,7 @@ window.renderTabArchiv = function(content) {
         </div>
       </div>
       <div class="col-md-4">
-        <div class="bh-metric-card success shadow-sm rn-kpi-clickable ${window._invoicesFilterStatus === 'bezahlt' ? 'rn-kpi-active' : ''}" 
+        <div class="bh-metric-card success shadow-sm rn-kpi-clickable ${activeFilter === 'bezahlt' ? 'rn-kpi-active' : ''}" 
              data-kpi-status="bezahlt" onclick="rnToggleFilterKpi('bezahlt')" title="Klicken, um bezahlte Rechnungen zu filtern">
           <div class="d-flex justify-content-between align-items-center">
             <div class="small text-muted fw-semibold">Eingenommen (Bezahlt)</div>
@@ -276,11 +317,11 @@ window.renderTabArchiv = function(content) {
             </span>
           </div>
           <h2 class="fw-bold mt-1 mb-0 text-success">${fmtChf(paidSum)}</h2>
-          <div class="small text-muted mt-1">${paidCount} bezahlte Rechnungen</div>
+          <div class="small text-muted mt-1">${paidCount} bezahlte Rechnungen${partialCount > 0 ? ` + ${partialCount} teilbezahlt` : ''}</div>
         </div>
       </div>
       <div class="col-md-4">
-        <div class="bh-metric-card info shadow-sm rn-kpi-clickable ${window._invoicesFilterStatus === 'alle' ? 'rn-kpi-active' : ''}" 
+        <div class="bh-metric-card info shadow-sm rn-kpi-clickable ${activeFilter === 'alle' ? 'rn-kpi-active' : ''}" 
              data-kpi-status="alle" onclick="rnToggleFilterKpi('alle')" title="Klicken, um alle aktiven Rechnungen anzuzeigen">
           <div class="d-flex justify-content-between align-items-center">
             <div class="small text-muted fw-semibold">Gesamte Fakturierung</div>
@@ -288,8 +329,8 @@ window.renderTabArchiv = function(content) {
               <i class="fas fa-list me-1"></i>Alle
             </span>
           </div>
-          <h2 class="fw-bold mt-1 mb-0 text-dark">${fmtChf(totalActiveSum)}</h2>
-          <div class="small text-muted mt-1">${totalCount} aktive Rechnungen${cancelledCount > 0 ? ` (${cancelledCount} storniert)` : ''}</div>
+          <h2 class="fw-bold mt-1 mb-0 text-dark">${fmtChf(issuedTotalSum)}</h2>
+          <div class="small text-muted mt-1">${issuedCount} fakturierte Rechnungen${draftCount > 0 ? ` · ${draftCount} Entwürfe (${fmtChf(draftSum)})` : ''}</div>
         </div>
       </div>
     </div>
@@ -304,7 +345,7 @@ window.renderTabArchiv = function(content) {
             <i class="fas fa-file-excel me-1"></i> Excel Export
           </button>
           <button class="btn btn-sm btn-outline-warning fw-bold shadow-sm write-protected" onclick="rnOpenBatchMahnungModal()" title="Alle fälligen offenen Rechnungen prüfen und per Klick gesammelt mahnen">
-            <i class="fas fa-bullhorn me-1"></i> Fällige Mahnungen (${dueCount > 0 ? dueCount : 'Mahnlauf'})
+            <i class="fas fa-bullhorn me-1"></i> Fällige Mahnungen (${dueDunningCount > 0 ? dueDunningCount : 'Mahnlauf'})
           </button>
           <button class="btn btn-sm btn-primary fw-bold shadow-sm write-protected" onclick="rnOpenMassSendModal()" title="Mehrere Rechnungen gesammelt per E-Mail versenden">
             <i class="fas fa-paper-plane me-1"></i> Massenversand
@@ -317,23 +358,31 @@ window.renderTabArchiv = function(content) {
 
       <!-- Quick Filter Pills -->
       <div class="d-flex flex-wrap gap-1.5 mb-3 align-items-center" id="rn-filter-pills">
-        <button type="button" class="btn btn-xs rn-status-pill ${window._invoicesFilterStatus === 'alle' ? 'btn-primary text-white active' : 'btn-outline-secondary'}" data-status="alle" onclick="rnChangeFilterStatus('alle')">
-          Alle (${totalCount})
+        <button type="button" class="btn btn-xs rn-status-pill ${activeFilter === 'alle' ? 'btn-primary text-white active' : 'btn-outline-secondary'}" data-status="alle" onclick="rnChangeFilterStatus('alle')">
+          Alle (${allePillCount})
         </button>
-        <button type="button" class="btn btn-xs rn-status-pill ${window._invoicesFilterStatus === 'offen' ? 'btn-danger text-white active' : 'btn-outline-danger'}" data-status="offen" onclick="rnChangeFilterStatus('offen')">
+        <button type="button" class="btn btn-xs rn-status-pill ${activeFilter === 'entwurf' ? 'btn-secondary text-white active' : 'btn-outline-secondary'}" data-status="entwurf" onclick="rnChangeFilterStatus('entwurf')">
+          <i class="fas fa-file-signature me-1"></i>Entwurf (${draftCount})
+        </button>
+        <button type="button" class="btn btn-xs rn-status-pill ${activeFilter === 'offen' ? 'btn-danger text-white active' : 'btn-outline-danger'}" data-status="offen" onclick="rnChangeFilterStatus('offen')">
           <i class="fas fa-clock me-1"></i>Offen (${openCount})
         </button>
-        <button type="button" class="btn btn-xs rn-status-pill ${window._invoicesFilterStatus === 'faellig' ? 'btn-warning text-dark active' : 'btn-outline-warning text-dark'}" data-status="faellig" onclick="rnChangeFilterStatus('faellig')">
+        ${partialCount > 0 ? `
+          <button type="button" class="btn btn-xs rn-status-pill ${activeFilter === 'teilbezahlt' ? 'btn-info text-dark active' : 'btn-outline-info text-dark'}" data-status="teilbezahlt" onclick="rnChangeFilterStatus('teilbezahlt')">
+            <i class="fas fa-adjust me-1"></i>Teilbezahlt (${partialCount})
+          </button>
+        ` : ''}
+        <button type="button" class="btn btn-xs rn-status-pill ${activeFilter === 'faellig' ? 'btn-warning text-dark active' : 'btn-outline-warning text-dark'}" data-status="faellig" onclick="rnChangeFilterStatus('faellig')">
           <i class="fas fa-exclamation-circle me-1 text-danger"></i>Überfällig (${dueCount})
         </button>
-        <button type="button" class="btn btn-xs rn-status-pill ${window._invoicesFilterStatus === 'gemahnt' ? 'btn-warning text-dark active' : 'btn-outline-warning text-dark'}" data-status="gemahnt" onclick="rnChangeFilterStatus('gemahnt')">
+        <button type="button" class="btn btn-xs rn-status-pill ${activeFilter === 'gemahnt' ? 'btn-warning text-dark active' : 'btn-outline-warning text-dark'}" data-status="gemahnt" onclick="rnChangeFilterStatus('gemahnt')">
           <i class="fas fa-bullhorn me-1"></i>Gemahnt (${dunningCount})
         </button>
-        <button type="button" class="btn btn-xs rn-status-pill ${window._invoicesFilterStatus === 'bezahlt' ? 'btn-success text-white active' : 'btn-outline-success'}" data-status="bezahlt" onclick="rnChangeFilterStatus('bezahlt')">
+        <button type="button" class="btn btn-xs rn-status-pill ${activeFilter === 'bezahlt' ? 'btn-success text-white active' : 'btn-outline-success'}" data-status="bezahlt" onclick="rnChangeFilterStatus('bezahlt')">
           <i class="fas fa-check-circle me-1"></i>Bezahlt (${paidCount})
         </button>
         ${window._invoicesShowCancelled ? `
-          <button type="button" class="btn btn-xs rn-status-pill ${window._invoicesFilterStatus === 'storniert' ? 'btn-dark text-white active' : 'btn-outline-dark'}" data-status="storniert" onclick="rnChangeFilterStatus('storniert')">
+          <button type="button" class="btn btn-xs rn-status-pill ${activeFilter === 'storniert' ? 'btn-dark text-white active' : 'btn-outline-dark'}" data-status="storniert" onclick="rnChangeFilterStatus('storniert')">
             <i class="fas fa-ban me-1"></i>Storniert (${cancelledCount})
           </button>
         ` : ''}
@@ -358,12 +407,14 @@ window.renderTabArchiv = function(content) {
           <div class="input-group input-group-sm">
             <span class="input-group-text bg-light text-muted">Status</span>
             <select class="form-select" id="rn-filter-status" onchange="rnChangeFilterStatus(this.value)">
-              <option value="alle" ${window._invoicesFilterStatus === 'alle' ? 'selected' : ''}>Alle Status</option>
-              <option value="offen" ${window._invoicesFilterStatus === 'offen' ? 'selected' : ''}>Offen (alle unbezahlten)</option>
-              <option value="faellig" ${window._invoicesFilterStatus === 'faellig' ? 'selected' : ''}>Überfällig</option>
-              <option value="gemahnt" ${window._invoicesFilterStatus === 'gemahnt' ? 'selected' : ''}>Gemahnt (Stufe 1–3)</option>
-              <option value="bezahlt" ${window._invoicesFilterStatus === 'bezahlt' ? 'selected' : ''}>Bezahlt</option>
-              ${window._invoicesShowCancelled ? `<option value="storniert" ${window._invoicesFilterStatus === 'storniert' ? 'selected' : ''}>Storniert</option>` : ''}
+              <option value="alle" ${activeFilter === 'alle' ? 'selected' : ''}>Alle Status</option>
+              <option value="entwurf" ${activeFilter === 'entwurf' ? 'selected' : ''}>Entwurf (noch nicht versendet)</option>
+              <option value="offen" ${activeFilter === 'offen' ? 'selected' : ''}>Offen (gestellt, unbezahlt)</option>
+              <option value="teilbezahlt" ${activeFilter === 'teilbezahlt' ? 'selected' : ''}>Teilbezahlt</option>
+              <option value="faellig" ${activeFilter === 'faellig' ? 'selected' : ''}>Überfällig</option>
+              <option value="gemahnt" ${activeFilter === 'gemahnt' ? 'selected' : ''}>Gemahnt (Stufe 1–3)</option>
+              <option value="bezahlt" ${activeFilter === 'bezahlt' ? 'selected' : ''}>Bezahlt</option>
+              ${window._invoicesShowCancelled ? `<option value="storniert" ${activeFilter === 'storniert' ? 'selected' : ''}>Storniert</option>` : ''}
             </select>
           </div>
         </div>
@@ -457,6 +508,7 @@ window.rnRenderTable = function() {
     const st = String(i.status || '').toLowerCase();
     const isPaid = st === 'bezahlt';
     const isCancelled = st === 'storniert';
+    const isDraft = st === 'entwurf';
 
     // Standardmässig stornierte Rechnungen ausblenden (ausser explizit eingeblendet oder Status 'storniert' gewählt)
     if (isCancelled && !window._invoicesShowCancelled && window._invoicesFilterStatus !== 'storniert') {
@@ -471,17 +523,23 @@ window.rnRenderTable = function() {
       else if (st.includes('mahn') || st.includes('erinnerung')) mStufe = 1;
     }
 
-    // Frist prüfen (für überfällig)
-    const overdueDays = (!isPaid && !isCancelled) ? rnGetOverdueDays(i, now) : 0;
+    // Frist prüfen (für überfällig – nur gestellte, positive offene Forderungen)
+    const totAmt = Number(i.total_amount || 0);
+    const openAmt = Number(i.open_amount !== undefined ? i.open_amount : totAmt);
+    const overdueDays = (!isPaid && !isCancelled && !isDraft && totAmt > 0 && openAmt > 0) ? rnGetOverdueDays(i, now) : 0;
     const isOverdue = overdueDays > 0;
 
     let matchesStatus = true;
-    if (window._invoicesFilterStatus === 'offen') {
-      matchesStatus = !isPaid && !isCancelled;
+    if (window._invoicesFilterStatus === 'entwurf') {
+      matchesStatus = isDraft;
+    } else if (window._invoicesFilterStatus === 'offen') {
+      matchesStatus = !isPaid && !isCancelled && !isDraft;
+    } else if (window._invoicesFilterStatus === 'teilbezahlt') {
+      matchesStatus = st === 'teilbezahlt';
     } else if (window._invoicesFilterStatus === 'faellig') {
-      matchesStatus = !isPaid && !isCancelled && isOverdue;
+      matchesStatus = !isPaid && !isCancelled && !isDraft && isOverdue;
     } else if (window._invoicesFilterStatus === 'gemahnt') {
-      matchesStatus = !isPaid && !isCancelled && (st === 'gemahnt' || mStufe > 0 || st.includes('mahn') || st === '2' || st === '3');
+      matchesStatus = !isPaid && !isCancelled && !isDraft && (st === 'gemahnt' || mStufe > 0 || st.includes('mahn') || st === '2' || st === '3');
     } else if (window._invoicesFilterStatus === 'bezahlt') {
       matchesStatus = isPaid;
     } else if (window._invoicesFilterStatus === 'storniert') {
@@ -505,6 +563,10 @@ window.rnRenderTable = function() {
     if (col === 'total_amount' || col === 'year') {
       valA = Number(valA || 0);
       valB = Number(valB || 0);
+    } else if (col === 'status') {
+      const rank = { entwurf: 1, offen: 2, teilbezahlt: 3, gemahnt: 4, bezahlt: 5, storniert: 6 };
+      valA = rank[String(valA || '').toLowerCase()] || 99;
+      valB = rank[String(valB || '').toLowerCase()] || 99;
     } else if (col === 'created_at' || col === 'send_date') {
       const parseD = (dStr) => {
         if (!dStr) return 0;
@@ -541,11 +603,12 @@ window.rnRenderTable = function() {
     const st = String(item.status || '').toLowerCase();
     const isPaid = st === 'bezahlt';
     const isCancelled = st === 'storniert';
+    const isDraft = st === 'entwurf';
     const isSent = rnIsInvoiceSent(item);
     const hasPayments = Number(item.total_paid || 0) > 0;
     const restAmount = Number(item.open_amount !== undefined ? item.open_amount : (item.total_amount || 0));
     const canEdit = !isPaid && !isCancelled && !hasPayments && !isSent && item.type !== 'Jahresbeitrag';
-    const canDelete = !isPaid && !isCancelled && !hasPayments;
+    const canDelete = !isPaid && !isCancelled && !hasPayments && !isSent;
 
     let mStufe = Number(item.mahnstufe || 0);
     if (!mStufe) {
@@ -583,7 +646,7 @@ window.rnRenderTable = function() {
     let extraBadge = '';
     if (isCreditNote && !isCancelled) {
       extraBadge = `<span class="badge bg-info-subtle text-info border border-info-subtle ms-1" style="font-size:11px;" title="Gutschrift zugunsten Empfänger">Gutschrift</span>`;
-    } else if (!isPaid && !isCancelled) {
+    } else if (!isPaid && !isCancelled && !isDraft && restAmount > 0) {
       const overdueDays = rnGetOverdueDays(item, now);
       if (overdueDays > 0 && mStufe === 0) {
         extraBadge = `<span class="badge bg-danger ms-1" style="font-size:11px;" title="Überfällig seit ${overdueDays} Tagen"><i class="fas fa-clock me-0.5"></i>Fällig (${overdueDays}d)</span>`;
@@ -684,7 +747,7 @@ window.rnRenderTable = function() {
                     <i class="fas fa-eye text-primary me-2 fa-fw"></i>Details einsehen
                   </a>
                 </li>
-                ${(!isPaid && !isCancelled) ? `
+                ${(!isPaid && !isCancelled && !isDraft) ? `
                   <li>
                     <a class="dropdown-item py-2 write-protected" href="#" onclick="rnOpenPaymentModal('${safeIdJs}', ${restAmount}); return false;">
                       <i class="fas ${isCreditNote ? 'fa-hand-holding-usd text-primary' : 'fa-coins text-success'} me-2 fa-fw"></i>${isCreditNote ? 'Gutschrift ausgleichen...' : 'Zahlung erfassen...'}
@@ -875,11 +938,12 @@ window.rnOpenDetailsModal = async function(invoiceId) {
       const invSt = String(inv.status || '').toLowerCase();
       const invIsPaid = invSt === 'bezahlt';
       const invIsCancelled = invSt === 'storniert';
+      const invIsDraft = invSt === 'entwurf';
       const invIsSent = rnIsInvoiceSent(inv);
       const invHasPayments = Number(inv.total_paid || 0) > 0;
       const invRestAmount = Number(inv.open_amount !== undefined ? inv.open_amount : (inv.total_amount || 0));
       const invCanEdit = !invIsPaid && !invIsCancelled && !invHasPayments && !invIsSent && inv.type !== 'Jahresbeitrag';
-      const invCanDelete = !invIsPaid && !invIsCancelled && !invHasPayments;
+      const invCanDelete = !invIsPaid && !invIsCancelled && !invHasPayments && !invIsSent;
       const safeInvIdJs = escapeJs(inv.id);
       const safeInvNameJs = escapeJs(inv.name);
       const statusPillClass = invIsPaid ? 'bg-success' : (invIsCancelled ? 'bg-dark text-white' : (invSt === 'teilbezahlt' ? 'bg-info text-dark' : 'bg-warning text-dark'));
@@ -1008,7 +1072,7 @@ window.rnOpenDetailsModal = async function(invoiceId) {
                 <i class="fas fa-envelope me-1.5"></i>E-Mail senden
               </button>
             ` : ''}
-            ${(!invIsPaid && !invIsCancelled) ? `
+            ${(!invIsPaid && !invIsCancelled && !invIsDraft) ? `
               <button class="btn btn-sm ${Number(inv.total_amount || 0) < 0 ? 'btn-primary' : 'btn-success'} write-protected" onclick="rnTransitionFromDetails(() => rnOpenPaymentModal('${safeInvIdJs}', ${invRestAmount}))">
                 <i class="fas ${Number(inv.total_amount || 0) < 0 ? 'fa-hand-holding-usd' : 'fa-coins'} me-1.5"></i>${Number(inv.total_amount || 0) < 0 ? 'Gutschrift ausgleichen' : 'Zahlung erfassen'}
               </button>
@@ -1126,7 +1190,7 @@ window.rnExportRevisionDetailExcel = function() {
     const st = String(inv.status || '').toLowerCase();
     if (st === 'storniert') return false;
     if (reportStatus === 'offen') {
-      return st !== 'bezahlt' && (inv.open_amount === undefined || Number(inv.open_amount) > 0);
+      return st !== 'bezahlt' && st !== 'entwurf' && (inv.open_amount === undefined || Number(inv.open_amount) > 0);
     }
     if (reportStatus === 'bezahlt') {
       return st === 'bezahlt' || (Number(inv.total_paid || 0) > 0 && Number(inv.open_amount || 0) === 0);
@@ -1373,7 +1437,7 @@ window.renderTabRevision = function(content) {
   // Zähler für Status-Schalter
   const countOffen = catInvoices.filter(i => {
     const st = String(i.status || '').toLowerCase();
-    return st !== 'bezahlt' && st !== 'storniert' && (i.open_amount === undefined || Number(i.open_amount) > 0);
+    return st !== 'bezahlt' && st !== 'storniert' && st !== 'entwurf' && (i.open_amount === undefined || Number(i.open_amount) > 0);
   }).length;
 
   const countBezahlt = catInvoices.filter(i => {
@@ -1493,9 +1557,13 @@ window.renderTabRevision = function(content) {
     } else {
       rowsHtml = articleRows.map((r, idx) => {
         const st = String(r.status || '').toLowerCase();
-        const statusBadge = (st === 'bezahlt') 
+        const statusBadge = (st === 'bezahlt')
           ? '<span class="badge bg-success-subtle text-success border border-success-subtle">bezahlt</span>'
-          : '<span class="badge bg-warning-subtle text-dark border border-warning-subtle">offen</span>';
+          : (st === 'entwurf'
+            ? '<span class="badge bg-light text-dark border">entwurf</span>'
+            : (st === 'teilbezahlt'
+              ? '<span class="badge bg-info-subtle text-dark border border-info-subtle">teilbezahlt</span>'
+              : '<span class="badge bg-warning-subtle text-dark border border-warning-subtle">offen</span>'));
 
         return `
           <tr>
@@ -1569,7 +1637,7 @@ window.renderTabRevision = function(content) {
       if (st === 'storniert') return false;
 
       if (reportStatus === 'offen') {
-        return st !== 'bezahlt' && (inv.open_amount === undefined || Number(inv.open_amount) > 0);
+        return st !== 'bezahlt' && st !== 'entwurf' && (inv.open_amount === undefined || Number(inv.open_amount) > 0);
       }
       if (reportStatus === 'bezahlt') {
         return st === 'bezahlt' || (Number(inv.total_paid || 0) > 0 && Number(inv.open_amount || 0) === 0);
@@ -1661,6 +1729,10 @@ window.renderTabRevision = function(content) {
         let statusBadge = `<span class="badge bg-warning-subtle text-dark border border-warning-subtle">${escapeHtml(inv.status || 'offen')}</span>`;
         if (st === 'bezahlt') {
           statusBadge = `<span class="badge bg-success-subtle text-success border border-success-subtle">bezahlt</span>`;
+        } else if (st === 'entwurf') {
+          statusBadge = `<span class="badge bg-light text-dark border">entwurf</span>`;
+        } else if (st === 'teilbezahlt') {
+          statusBadge = `<span class="badge bg-info-subtle text-dark border border-info-subtle">teilbezahlt</span>`;
         } else if (st === 'gemahnt') {
           statusBadge = `<span class="badge bg-danger text-white">gemahnt (Stufe ${inv.mahnstufe || 1})</span>`;
         }
