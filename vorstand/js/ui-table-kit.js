@@ -1020,14 +1020,19 @@
             applyColWidth(th, colId, newWidth);
           };
 
+          let ended = false;
           const onPointerUp = () => {
+            if (ended) return;
+            ended = true;
             resizer.classList.remove('tk-is-dragging');
-            document.body.style.cursor = '';
-            document.body.style.userSelect = '';
+            resetBodyUserSelect();
             window.removeEventListener('pointermove', onPointerMove);
             window.removeEventListener('pointerup', onPointerUp);
+            window.removeEventListener('pointercancel', onPointerUp);
             window.removeEventListener('touchmove', onPointerMove);
             window.removeEventListener('touchend', onPointerUp);
+            window.removeEventListener('touchcancel', onPointerUp);
+            window.removeEventListener('blur', onPointerUp);
 
             saveAllWidths();
 
@@ -1039,8 +1044,11 @@
 
           window.addEventListener('pointermove', onPointerMove);
           window.addEventListener('pointerup', onPointerUp);
+          window.addEventListener('pointercancel', onPointerUp);
           window.addEventListener('touchmove', onPointerMove, { passive: false });
           window.addEventListener('touchend', onPointerUp);
+          window.addEventListener('touchcancel', onPointerUp);
+          window.addEventListener('blur', onPointerUp);
         };
 
         resizer.addEventListener('pointerdown', onPointerDown);
@@ -1455,6 +1463,16 @@
   // ===========================================================================
   // 8. MODAL DRAG & RESIZE STANDARD (UIModalKit)
   // ===========================================================================
+  // Zentrale Bereinigung von body user-select & Drag-/Resize-Cursorn
+  function resetBodyUserSelect() {
+    if (!document.body) return;
+    document.body.style.userSelect = '';
+    document.body.style.webkitUserSelect = '';
+    if (['col-resize', 'nwse-resize', 'grabbing'].includes(document.body.style.cursor)) {
+      document.body.style.cursor = '';
+    }
+  }
+
   function makeModalMovableAndResizable(modalEl, options = {}) {
     if (typeof modalEl === 'string') modalEl = document.querySelector(modalEl);
     if (!modalEl) return;
@@ -1570,15 +1588,22 @@
       }
 
       function onPointerUp() {
+        if (!isDragging) return;
         isDragging = false;
         header.style.cursor = 'grab';
-        document.body.style.userSelect = '';
+        resetBodyUserSelect();
         window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerUp);
+        window.removeEventListener('blur', onPointerUp);
+        modalEl.removeEventListener('hidden.bs.modal', onPointerUp);
       }
 
       window.addEventListener('pointermove', onPointerMove);
       window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerUp);
+      window.addEventListener('blur', onPointerUp);
+      modalEl.addEventListener('hidden.bs.modal', onPointerUp);
     });
 
     // Doppelklick auf Header = Maximieren / Wiederherstellen
@@ -1628,15 +1653,21 @@
         }
 
         function onResizeUp() {
+          if (!isResizing) return;
           isResizing = false;
-          document.body.style.userSelect = '';
-          document.body.style.cursor = '';
+          resetBodyUserSelect();
           window.removeEventListener('pointermove', onResizeMove);
           window.removeEventListener('pointerup', onResizeUp);
+          window.removeEventListener('pointercancel', onResizeUp);
+          window.removeEventListener('blur', onResizeUp);
+          modalEl.removeEventListener('hidden.bs.modal', onResizeUp);
         }
 
         window.addEventListener('pointermove', onResizeMove);
         window.addEventListener('pointerup', onResizeUp);
+        window.addEventListener('pointercancel', onResizeUp);
+        window.addEventListener('blur', onResizeUp);
+        modalEl.addEventListener('hidden.bs.modal', onResizeUp);
       });
     }
 
@@ -1691,6 +1722,7 @@
 
     // Beim Schliessen: Falls maximiert geschlossen wurde, auf Normalgrösse für das nächste Öffnen zurücksetzen
     modalEl.addEventListener('hidden.bs.modal', function() {
+      resetBodyUserSelect();
       if (isMaximized && maxBtn) {
         maxBtn.click();
       }
@@ -1705,6 +1737,7 @@
         makeModalMovableAndResizable(e.target);
       }
     });
+    document.addEventListener('hidden.bs.modal', resetBodyUserSelect);
   }
 
   // ===========================================================================
@@ -3230,7 +3263,8 @@
   window.bhCleanKontoDisplay = cleanKontoDisplay;
 
   window.UIModalKit = {
-    makeMovableAndResizable: makeModalMovableAndResizable
+    makeMovableAndResizable: makeModalMovableAndResizable,
+    resetBodyUserSelect: resetBodyUserSelect
   };
 
   window.UIConfirmKit = UIConfirmKit;

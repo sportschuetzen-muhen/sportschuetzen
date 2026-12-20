@@ -1073,11 +1073,38 @@ window.bhToggleJournalRow = function (id, isChecked, event) {
   window.bhUpdateJournalSelectionUI();
 };
 
+// Zentrale Prüfung, ob der Buchhaltungs-Journal-Tastatur-Handler das Event übernehmen darf
+window.bhShouldHandleJournalKeyDown = function (event) {
+  if (!event) return false;
+  const viewEl = document.getElementById('view-buchhaltung');
+  if (!viewEl || !viewEl.classList.contains('active')) return false;
+  if (window._bhActiveTab !== 'journal') return false;
+  if (document.querySelector('.modal.show')) return false;
+  if (event.isComposing || event.keyCode === 229) return false;
+
+  const isEditableTarget = (el) => {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.isContentEditable) return true;
+    if (typeof el.closest === 'function') {
+      if (el.closest('[contenteditable="true"], [contenteditable=""], .club-wysiwyg-content')) return true;
+      if (el.closest('input:not(.bh-journal-check), textarea, select')) return true;
+    }
+    return false;
+  };
+  if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) {
+    return false;
+  }
+
+  const t = event.target;
+  const isRoot = (t === document.body || t === document.documentElement || t === document || t === window);
+  const inModule = Boolean(t && t.nodeType === 1 && viewEl.contains(t));
+  return inModule || isRoot;
+};
+
 // Tastaturnavigation für das Kassabuch-Journal:
 // Pfeil Runter / Rauf, Shift + Pfeiltasten, Ctrl + Pfeiltasten, Leertaste, Strg+A, Escape
 window.bhHandleJournalKeyDown = function (event) {
-  // Eingaben in Textfeldern (z.B. der Suchleiste) nicht stören
-  if (event.target.closest('input:not(.bh-journal-check), textarea, select')) {
+  if (!window.bhShouldHandleJournalKeyDown(event)) {
     return;
   }
 
@@ -1202,7 +1229,7 @@ window.bhHandleJournalKeyDown = function (event) {
 if (!window._bhJournalKeydownListenerAttached) {
   window._bhJournalKeydownListenerAttached = true;
   window.addEventListener('keydown', function (event) {
-    if (window._bhActiveTab === 'journal') {
+    if (window.bhShouldHandleJournalKeyDown(event)) {
       window.bhHandleJournalKeyDown(event);
     }
   });

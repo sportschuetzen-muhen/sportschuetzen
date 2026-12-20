@@ -93,6 +93,9 @@
             }, options);
 
             this.savedRange = null;
+            this.isComposing = false;
+            this._destroyed = false;
+            this._onSelectionChange = null;
             this.init();
         }
 
@@ -103,6 +106,10 @@
             if (this.targetEl._clubWysiwygInstance) {
                 this.targetEl._clubWysiwygInstance.destroy();
             }
+
+            this._destroyed = false;
+            this.isComposing = false;
+            this.savedRange = null;
 
             this.wrapper = document.createElement('div');
             this.wrapper.className = 'club-wysiwyg-wrapper border rounded-3 overflow-hidden shadow-sm bg-white mb-2';
@@ -123,6 +130,8 @@
             this.editor.style.lineHeight = '1.6';
             this.editor.style.fontSize = '14px';
             this.editor.style.color = '#1e293b';
+            this.editor.style.userSelect = 'text';
+            this.editor.style.webkitUserSelect = 'text';
 
             // Initiale Inhalte setzen
             let initialHtml = '';
@@ -339,6 +348,52 @@
                 }
             });
 
+            // IME-Komposition verfolgen (z. B. Umlaute/Akzente/Eingabemethoden)
+            this.editor.addEventListener('compositionstart', () => {
+                this.isComposing = true;
+            });
+            this.editor.addEventListener('compositionend', () => {
+                this.isComposing = false;
+            });
+
+            // Tastatur-Isolation: Navigations- und Editiertasten gegen globale Modul-Listener abschirmen
+            // (ohne pauschales preventDefault, damit natives Editing & IME vollständig erhalten bleiben)
+            this.editor.addEventListener('keydown', (e) => {
+                if (this._destroyed) return;
+                // IME-Komposition vollständig schützen (keine fremden Shortcuts dazwischenfunken lassen)
+                if (this.isComposing || e.isComposing || e.keyCode === 229) {
+                    e.stopPropagation();
+                    return;
+                }
+
+                const key = e.key || '';
+                const lowerKey = key.toLowerCase();
+                const isCtrl = e.ctrlKey || e.metaKey;
+
+                // Escape (Modal schliessen) und Strg/Cmd+S (Speichern) bewusst weiter bubblen lassen
+                if (key === 'Escape' || (isCtrl && !e.altKey && lowerKey === 's')) {
+                    return;
+                }
+
+                // Standard-Editor-Shortcuts (Strg/Cmd + A/B/I/Z/Y) im Editor isolieren
+                if (isCtrl && !e.altKey && ['a', 'b', 'i', 'z', 'y'].includes(lowerKey)) {
+                    e.stopPropagation();
+                    return;
+                }
+
+                // Navigations- und Editiertasten gegen globale Modul-Listener isolieren
+                const navAndEditKeys = [
+                    'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+                    'Home', 'End', 'PageUp', 'PageDown', 'Backspace', 'Delete', ' ', 'Spacebar'
+                ];
+                if (!e.altKey && navAndEditKeys.includes(key)) {
+                    if (key === 'Enter' && !e.shiftKey && !isCtrl) {
+                        try { document.execCommand('defaultParagraphSeparator', false, 'p'); } catch (_) {}
+                    }
+                    e.stopPropagation();
+                }
+            });
+
             // Caret / Selection merken und Toolbar-Zustände synchronisieren
             ['keyup', 'mouseup', 'focus'].forEach(evName => {
                 this.editor.addEventListener(evName, () => {
@@ -353,13 +408,15 @@
                 this.updateToolbarState();
             });
 
-            // Globales selectionchange für präzise Toolbar-Zustände
-            document.addEventListener('selectionchange', () => {
+            // Globales selectionchange für präzise Toolbar-Zustände (sauber abmeldbar in destroy())
+            this._onSelectionChange = () => {
+                if (this._destroyed || !this.editor || !document.body.contains(this.editor)) return;
                 if (document.activeElement === this.editor || this.editor.contains(document.activeElement)) {
                     this.saveSelection();
                     this.updateToolbarState();
                 }
-            });
+            };
+            document.addEventListener('selectionchange', this._onSelectionChange);
 
             // Paste Event: Automatisches Bereinigen von Word/Outlook-Styles
             this.editor.addEventListener('paste', (e) => {
@@ -373,21 +430,25 @@
         }
 
         saveSelection() {
+            if (this._destroyed || !this.editor) return;
             const sel = window.getSelection();
-            if (sel.getRangeAt && sel.rangeCount) {
+            if (sel && sel.getRangeAt && sel.rangeCount) {
                 this.savedRange = sel.getRangeAt(0);
             }
         }
 
         restoreSelection() {
+            if (this._destroyed || !this.editor) return;
             if (this.savedRange) {
                 const sel = window.getSelection();
+                if (!sel) return;
                 sel.removeAllRanges();
                 sel.addRange(this.savedRange);
             }
         }
 
         getCurrentBlockNode() {
+            if (this._destroyed || !this.editor) return null;
             const sel = window.getSelection();
             if (!sel || !sel.rangeCount) return null;
             let node = sel.anchorNode;
@@ -401,6 +462,7 @@
         }
 
         toggleHeading() {
+            if (this._destroyed || !this.editor) return;
             this.restoreSelection();
             const block = this.getCurrentBlockNode();
             const isHeading = block && /^H[1-6]$/i.test(block.tagName);
@@ -419,7 +481,7 @@
         }
 
         updateToolbarState() {
-            if (!this.toolbar) return;
+            if (this._destroyed || !this.editor || !this.toolbar) return;
 
             const toggleBtn = (selector, isActive) => {
                 const btn = this.toolbar.querySelector(selector);
@@ -544,6 +606,7 @@
         }
 
         triggerChange() {
+            if (this._destroyed || !this.editor || !this.targetEl) return;
             const html = this.getCleanHtml();
 
             // Underlying Target aktualisieren
@@ -560,10 +623,14 @@
         }
 
         getCleanHtml() {
+            if (this._destroyed || !this.editor) {
+                return this.targetEl ? (this.targetEl.value || this.targetEl.innerHTML || '') : '';
+            }
             return cleanHtmlContent(this.editor.innerHTML);
         }
 
         setHtml(html) {
+            if (this._destroyed || !this.editor) return;
             let clean = html || '';
             if (clean && !/<[a-z][\s\S]*>/i.test(clean)) {
                 clean = clean.split(/\n\s*\n/).map(p => `<p>${escapeHtml(p.trim()).replace(/\n/g, '<br>')}</p>`).join('');
@@ -587,13 +654,34 @@
         }
 
         destroy() {
+            if (this._destroyed) return;
+            this._destroyed = true;
+
+            if (this._onSelectionChange) {
+                document.removeEventListener('selectionchange', this._onSelectionChange);
+                this._onSelectionChange = null;
+            }
+            this.savedRange = null;
+            this.isComposing = false;
+
+            if (this.toolbar) {
+                this.toolbar.querySelectorAll('.active').forEach(btn => {
+                    btn.classList.remove('active', 'btn-primary', 'text-white');
+                    btn.classList.add('btn-outline-secondary');
+                });
+            }
             if (this.wrapper && this.wrapper.parentNode) {
                 this.wrapper.parentNode.removeChild(this.wrapper);
             }
             if (this.targetEl) {
                 this.targetEl.style.display = '';
-                delete this.targetEl._clubWysiwygInstance;
+                if (this.targetEl._clubWysiwygInstance === this) {
+                    delete this.targetEl._clubWysiwygInstance;
+                }
             }
+            this.wrapper = null;
+            this.toolbar = null;
+            this.editor = null;
         }
     }
 

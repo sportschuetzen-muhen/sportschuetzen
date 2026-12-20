@@ -991,7 +991,10 @@ window.rnOpenSendMailModal = async function(invoiceId, name) {
   }
 
   let modalEl = document.getElementById('rnModalSendInvoiceMail');
-  if (modalEl) modalEl.remove();
+  if (modalEl) {
+    modalEl.querySelector('#rnm-mail-body')?._clubWysiwygInstance?.destroy();
+    modalEl.remove();
+  }
   modalEl = document.createElement('div');
   modalEl.id = 'rnModalSendInvoiceMail';
   modalEl.className = 'modal fade';
@@ -1232,6 +1235,11 @@ window.rnOpenSendMailModal = async function(invoiceId, name) {
       });
     }
   }
+
+  modalEl.addEventListener('hidden.bs.modal', () => {
+    modalEl.querySelector('#rnm-mail-body')?._clubWysiwygInstance?.destroy();
+    window.UIModalKit?.resetBodyUserSelect?.();
+  }, { once: true });
 };
 
 // Hilfsfunktionen für Mail-Modal Tabs und Vorlagen-Reset
@@ -1764,6 +1772,18 @@ function rnMakeModalMovableAndResizable(modalEl) {
     return rect;
   }
 
+  const cleanupBodyInteraction = () => {
+    if (window.UIModalKit && typeof window.UIModalKit.resetBodyUserSelect === 'function') {
+      window.UIModalKit.resetBodyUserSelect();
+    } else if (document.body) {
+      document.body.style.userSelect = '';
+      document.body.style.webkitUserSelect = '';
+      if (['col-resize', 'nwse-resize', 'grabbing'].includes(document.body.style.cursor)) {
+        document.body.style.cursor = '';
+      }
+    }
+  };
+
   // Header Drag (Verschieben bei jeglicher Grösse)
   header.addEventListener('pointerdown', function(e) {
     if (e.target.closest('button') || e.target.closest('input') || e.target.closest('a') || e.target.closest('select')) {
@@ -1800,15 +1820,22 @@ function rnMakeModalMovableAndResizable(modalEl) {
     }
 
     function onPointerUp() {
+      if (!isDragging) return;
       isDragging = false;
       header.style.cursor = 'grab';
-      document.body.style.userSelect = '';
+      cleanupBodyInteraction();
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('blur', onPointerUp);
+      modalEl.removeEventListener('hidden.bs.modal', onPointerUp);
     }
 
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('blur', onPointerUp);
+    modalEl.addEventListener('hidden.bs.modal', onPointerUp);
   });
 
   // Doppelklick auf Header = Maximieren / Wiederherstellen
@@ -1858,15 +1885,21 @@ function rnMakeModalMovableAndResizable(modalEl) {
       }
 
       function onResizeUp() {
+        if (!isResizing) return;
         isResizing = false;
-        document.body.style.userSelect = '';
-        document.body.style.cursor = '';
+        cleanupBodyInteraction();
         window.removeEventListener('pointermove', onResizeMove);
         window.removeEventListener('pointerup', onResizeUp);
+        window.removeEventListener('pointercancel', onResizeUp);
+        window.removeEventListener('blur', onResizeUp);
+        modalEl.removeEventListener('hidden.bs.modal', onResizeUp);
       }
 
       window.addEventListener('pointermove', onResizeMove);
       window.addEventListener('pointerup', onResizeUp);
+      window.addEventListener('pointercancel', onResizeUp);
+      window.addEventListener('blur', onResizeUp);
+      modalEl.addEventListener('hidden.bs.modal', onResizeUp);
     });
   }
 
@@ -4565,7 +4598,10 @@ window.rnOpenMahnungModal = async function(invoiceId, name) {
   const initialPdfFilename = `Rechnung_${inv.id}.pdf`;
 
   let modalEl = document.getElementById('rnModalSendMahnung');
-  if (modalEl) modalEl.remove();
+  if (modalEl) {
+    modalEl.querySelector('#rn-mahnung-body')?._clubWysiwygInstance?.destroy();
+    modalEl.remove();
+  }
   modalEl = document.createElement('div');
   modalEl.id = 'rnModalSendMahnung';
   modalEl.className = 'modal fade';
@@ -4853,6 +4889,11 @@ window.rnOpenMahnungModal = async function(invoiceId, name) {
       });
     }
   }
+
+  modalEl.addEventListener('hidden.bs.modal', () => {
+    modalEl.querySelector('#rn-mahnung-body')?._clubWysiwygInstance?.destroy();
+    window.UIModalKit?.resetBodyUserSelect?.();
+  }, { once: true });
 };
 
 // Hilfsfunktion: Zielgruppe (Mitglied · Du vs. Extern · Sie) im Mahn-Modal umschalten

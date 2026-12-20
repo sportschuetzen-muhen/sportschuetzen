@@ -1862,6 +1862,32 @@ async function jbSaveAllBulkLocalChanges() {
   }
 }
 
+// Zentrale Prüfung, ob die Jahresbeitrag-Schnellerfassung das Tastaturevent übernehmen darf
+function jbShouldHandleEntryKeyDown(e) {
+  if (!e) return false;
+  const viewEl = document.getElementById('view-jahresbeitrag');
+  if (!viewEl || !viewEl.classList.contains('active')) return false;
+  if (_jbActiveTab !== 'entry' || !_jbSelectedMemberPN) return false;
+  if (document.querySelector('.modal.show')) return false;
+  if (e.isComposing || e.keyCode === 229) return false;
+
+  const isEditable = (el) => {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.isContentEditable) return true;
+    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName)) return true;
+    if (typeof el.closest === 'function') {
+      if (el.closest('[contenteditable="true"], [contenteditable=""], .club-wysiwyg-content')) return true;
+    }
+    return false;
+  };
+  if (isEditable(e.target) || isEditable(document.activeElement)) return false;
+
+  const t = e.target;
+  const isRoot = (t === document.body || t === document.documentElement || t === document || t === window);
+  const inModule = Boolean(t && t.nodeType === 1 && viewEl.contains(t));
+  return inModule || isRoot;
+}
+
 // 8. TASTENSTEUERUNG (Mausrad scrollt die Liste natuerlich)
 function jbAddScrollSupport() {
   const listEl = document.getElementById('jbEntryMemberList');
@@ -1869,10 +1895,7 @@ function jbAddScrollSupport() {
   window._jbScrollKeyListenerAttached = true;
 
   document.addEventListener('keydown', function(e) {
-    if (_jbActiveTab !== 'entry' || !_jbSelectedMemberPN) return;
-    if (document.querySelector('.modal.show')) return;
-    const tag = document.activeElement ? document.activeElement.tagName : '';
-    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    if (!jbShouldHandleEntryKeyDown(e)) return;
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
