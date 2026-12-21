@@ -517,6 +517,21 @@
         if (activeModelSub && primaryModel) {
             activeModelSub.textContent = `Aktiv: ${primaryModel} (${healthyCount} gesunde Modelle online)`;
         }
+
+        // Meeting-Recorder Header Status-Chip
+        const mrStatusChip = document.getElementById("mr-ai-status-chip");
+        if (mrStatusChip) {
+            if (isDegraded) {
+                mrStatusChip.className = "badge rounded-pill bg-warning-subtle text-warning border border-warning-subtle px-3 py-2";
+                mrStatusChip.innerHTML = `<i class="fas fa-triangle-exclamation me-1"></i>KI eingeschränkt`;
+            } else if (r && healthyCount > 0) {
+                mrStatusChip.className = "badge rounded-pill bg-success-subtle text-success border border-success-subtle px-3 py-2";
+                mrStatusChip.innerHTML = `<i class="fas fa-circle fa-2xs me-1"></i>Gemini Audio bereit (${escapeAiHtml(primaryModel)})`;
+            } else {
+                mrStatusChip.className = "badge rounded-pill bg-secondary-subtle text-secondary border border-secondary-subtle px-3 py-2";
+                mrStatusChip.innerHTML = `<i class="fas fa-circle fa-2xs me-1"></i>Prüfe KI-Status...`;
+            }
+        }
     };
 
     // Beim Laden des Skripts initial im Hintergrund Status abfragen

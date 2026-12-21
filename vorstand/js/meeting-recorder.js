@@ -13,7 +13,8 @@
  * - Optimierter Prompt & automatische Protokollgenerierung (Gemini)
  */
 
-const DEFAULT_WHISPER_WORKER_URL = 'https://v1-vorstand-api.dan-hunziker73.workers.dev/?module=whisper&action=transcribe';
+const WORKER_AUDIO_BASE_URL = 'https://v1-vorstand-api.dan-hunziker73.workers.dev/?module=whisper';
+const DEFAULT_WHISPER_WORKER_URL = `${WORKER_AUDIO_BASE_URL}&action=transcribe`;
 const MR_IDB_NAME = 'spm_meeting_recorder_v1';
 const MR_IDB_VERSION = 1;
 const MR_IDB_LIVE_STORE = 'live_chunks';
@@ -42,10 +43,30 @@ const MR_CLUB_VOCABULARY = [
     'Traktanden'
 ];
 
+function getWorkerAudioEndpoint(action = 'transcribe_gemini') {
+    return `${WORKER_AUDIO_BASE_URL}&action=${encodeURIComponent(action)}`;
+}
+
 function getWhisperWorkerUrl() {
     try { localStorage.removeItem('mr_worker_url'); } catch (_) {}
     try { localStorage.setItem('portal_whisper_worker_url', DEFAULT_WHISPER_WORKER_URL); } catch (_) {}
     return DEFAULT_WHISPER_WORKER_URL;
+}
+
+function loadTranscribeEngine() {
+    try {
+        const val = localStorage.getItem('mr_transcribe_engine');
+        if (val === 'whisper' || val === 'gemini') return val;
+    } catch (_) {}
+    return 'gemini';
+}
+
+function loadAllowWhisperFallback() {
+    try {
+        const val = localStorage.getItem('mr_whisper_fallback');
+        if (val === 'false' || val === '0') return false;
+    } catch (_) {}
+    return true;
 }
 
 // Musterprotokoll aus Januar 2026 ausschliesslich als Stil- und Strukturvorlage
@@ -139,6 +160,9 @@ let mrStartTime = 0;
 let mrElapsedTime = 0; // in Sekunden
 let mrTranscripts = []; // Array von { segmentNumber, timeStr, text }
 let mrSelectedInterval = MR_DEFAULT_INTERVAL;
+let mrSelectedEngine = loadTranscribeEngine();
+let mrAllowWhisperFallback = loadAllowWhisperFallback();
+let mrLastSpeakerSnapshot = null; // 1-Schritt-Undo für Human-in-the-Loop Sprecher-Zuweisung
 let mrIntervalTimer = null;
 
 let mrAudioChunks = []; // In-Memory Backup des aktuellen Segments (parallel zu IndexedDB)
@@ -396,7 +420,10 @@ function applyReadOnlyUiState() {
         'mr-add-guest-btn',
         'mr-reset-speakers-btn',
         'mr-mic-select',
-        'mr-refresh-mics-btn'
+        'mr-refresh-mics-btn',
+        'mr-test-audio-model-btn',
+        'mr-engine-select',
+        'mr-whisper-fallback-check'
     ];
     disableIds.forEach(id => {
         const el = document.getElementById(id);
@@ -1040,8 +1067,10 @@ async function initMeetingRecorder() {
         mrElapsedTime = sessionMeta.totalElapsedSeconds;
     }
 
-    // Worker-URL & Intervall laden (Option 0 automatisch auf Standard 5 Min migrieren)
+    // Worker-URL, Engine & Intervall laden (Option 0 automatisch auf Standard 5 Min migrieren)
     getWhisperWorkerUrl();
+    mrSelectedEngine = loadTranscribeEngine();
+    mrAllowWhisperFallback = loadAllowWhisperFallback();
     const rawInterval = parseInt(localStorage.getItem('portal_whisper_interval'), 10);
     mrSelectedInterval = MR_ALLOWED_INTERVALS.includes(rawInterval) ? rawInterval : MR_DEFAULT_INTERVAL;
     if (rawInterval === 0 || !MR_ALLOWED_INTERVALS.includes(rawInterval)) {
@@ -1054,8 +1083,13 @@ async function initMeetingRecorder() {
                 <h2 class="fw-bold text-primary mb-0" style="letter-spacing: -0.5px;">
                     <i class="fas fa-microphone me-2 text-primary"></i>Meeting-Recorder &amp; Protokoll-Assistent
                 </h2>
-                <div class="badge bg-primary-light text-primary px-3 py-2 rounded-pill fw-semibold">
-                    <i class="fas fa-robot me-1"></i> Whisper AI &amp; Gemini
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <span id="mr-ai-status-chip" class="badge rounded-pill bg-secondary-subtle text-secondary border border-secondary-subtle px-3 py-2" style="cursor: pointer;" title="Klicke, um die KI-Modell-Diagnose zu öffnen">
+                        <i class="fas fa-circle fa-2xs me-1"></i>Prüfe KI-Status...
+                    </span>
+                    <button id="mr-test-audio-model-btn" type="button" class="btn btn-outline-primary btn-sm rounded-pill fw-semibold px-3">
+                        <i class="fas fa-stethoscope me-1"></i>Audio-Modell testen
+                    </button>
                 </div>
             </div>
 
@@ -1193,10 +1227,27 @@ async function initMeetingRecorder() {
                         <h5 class="fw-bold text-primary mb-3"><i class="fas fa-cog me-2"></i>Konfiguration</h5>
 
                         <div class="mb-3">
-                            <label for="mr-worker-url" class="form-label fw-bold small text-muted">Cloudflare Worker URL (Whisper)</label>
+                            <label for="mr-engine-select" class="form-label fw-bold small text-muted">Transkriptions-Engine</label>
+                            <select id="mr-engine-select" class="form-select">
+                                <option value="gemini" ${mrSelectedEngine === 'gemini' ? 'selected' : ''}>Google Gemini Audio + Sprechertrennung (Standard, Free Tier)</option>
+                                <option value="whisper" ${mrSelectedEngine === 'whisper' ? 'selected' : ''}>Cloudflare Whisper (ohne Sprechertrennung)</option>
+                            </select>
+                            <div id="mr-fallback-toggle-wrap" class="form-check mt-2 ${mrSelectedEngine === 'gemini' ? '' : 'd-none'}">
+                                <input class="form-check-input" type="checkbox" id="mr-whisper-fallback-check" ${mrAllowWhisperFallback ? 'checked' : ''}>
+                                <label class="form-check-label small text-muted" for="mr-whisper-fallback-check">
+                                    Bei Google-Ausfall oder Free-Tier-Limit automatisch auf Cloudflare Whisper ausweichen
+                                </label>
+                            </div>
+                            <div id="mr-gemini-privacy-note" class="alert alert-light border small text-muted py-2 px-2 mt-2 mb-0 ${mrSelectedEngine === 'gemini' ? '' : 'd-none'}" style="font-size: 0.74rem;">
+                                <i class="fas fa-info-circle text-primary me-1"></i><strong>Datenschutz-Hinweis:</strong> Im Google Free Tier können Audiodaten durch Google zur Produktverbesserung verarbeitet werden. Bei besonders vertraulichen Punkten kannst du oben jederzeit auf <em>Cloudflare Whisper</em> umschalten.
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="mr-worker-url" class="form-label fw-bold small text-muted">Cloudflare Worker Basis-URL (Audio-API)</label>
                             <input type="text" id="mr-worker-url" class="form-control bg-light text-muted font-monospace"
                                    readonly
-                                   value="${escapeHtml(DEFAULT_WHISPER_WORKER_URL)}">
+                                   value="${escapeHtml(WORKER_AUDIO_BASE_URL)}">
                             <div class="form-text text-muted small">
                                 Dieser Endpunkt ist aus Sicherheitsgründen fest an den Vereins-Worker gebunden, damit Audioaufnahmen und Sitzungs-Tokens nicht umgeleitet werden können.
                             </div>
@@ -1289,8 +1340,25 @@ async function initMeetingRecorder() {
                             <!-- TAB 3: ROH-TRANSKRIPT -->
                             <div class="tab-pane fade flex-grow-1 d-flex flex-column" id="mr-transcript-panel" role="tabpanel" aria-labelledby="mr-transcript-tab">
                                 <p class="text-muted small mb-2">
-                                    Hier erscheinen die fortlaufend transkribierten Sprachsegmente (nach Segmentnummer sortiert).
+                                    Hier erscheinen die fortlaufend transkribierten Sprachsegmente (nach Segmentnummer sortiert). Unbekannte Stimmen kannst du unten mit einem Klick zuweisen.
                                 </p>
+
+                                <!-- HUMAN-IN-THE-LOOP SPRECHER-ZUWEISUNG -->
+                                <div id="mr-speaker-assign-box" class="border rounded-3 p-3 mb-3 d-none" style="background: #f8fafc;">
+                                    <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                                        <h6 class="fw-bold text-primary mb-0 small text-uppercase">
+                                            <i class="fas fa-user-check me-1"></i>Sprecher-Zuweisung (Human-in-the-Loop)
+                                        </h6>
+                                        <button id="mr-speaker-undo-btn" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 d-none" style="font-size: 0.74rem;">
+                                            <i class="fas fa-undo me-1"></i>Rückgängig
+                                        </button>
+                                    </div>
+                                    <p class="text-muted mb-2" style="font-size: 0.76rem;">
+                                        Prüfe die erkannten Sprecher anhand der Beispielzitate und weise anonyme oder vertauschte Labels dem richtigen Mitglied zu.
+                                    </p>
+                                    <div id="mr-speaker-assign-list" class="d-flex flex-column gap-2" style="max-height: 220px; overflow-y: auto;"></div>
+                                </div>
+
                                 <textarea id="mr-transcript-field" class="form-control flex-grow-1 font-monospace p-3 small" style="min-height: 320px;" placeholder="Noch keine Audiodaten empfangen. Starte die Aufnahme oder lade eine Audiodatei hoch..." readonly></textarea>
 
                                 <div class="mt-3 d-flex gap-2">
@@ -1322,6 +1390,25 @@ async function initMeetingRecorder() {
     document.getElementById('mr-download-protocol-btn').addEventListener('click', downloadProtocol);
     document.getElementById('mr-copy-transcript-btn').addEventListener('click', copyTranscript);
     document.getElementById('mr-download-transcript-btn').addEventListener('click', downloadTranscript);
+    document.getElementById('mr-speaker-undo-btn')?.addEventListener('click', undoLastSpeakerAssignment);
+
+    document.getElementById('mr-ai-status-chip')?.addEventListener('click', () => {
+        if (typeof window.openAiHealthModal === 'function') {
+            window.openAiHealthModal();
+        }
+    });
+    document.getElementById('mr-test-audio-model-btn')?.addEventListener('click', testAudioModelReachability);
+
+    document.getElementById('mr-engine-select')?.addEventListener('change', (e) => {
+        mrSelectedEngine = e.target.value === 'whisper' ? 'whisper' : 'gemini';
+        try { localStorage.setItem('mr_transcribe_engine', mrSelectedEngine); } catch (_) {}
+        updateEngineConfigVisibility();
+        logToConsole(`Transkriptions-Engine umgestellt auf: ${mrSelectedEngine === 'gemini' ? 'Google Gemini Audio (Sprechertrennung)' : 'Cloudflare Whisper'}.`, 'info');
+    });
+    document.getElementById('mr-whisper-fallback-check')?.addEventListener('change', (e) => {
+        mrAllowWhisperFallback = Boolean(e.target.checked);
+        try { localStorage.setItem('mr_whisper_fallback', mrAllowWhisperFallback ? 'true' : 'false'); } catch (_) {}
+    });
 
     document.getElementById('mr-mic-select').addEventListener('change', (e) => {
         try { localStorage.setItem('mr_mic_device_id', e.target.value || ''); } catch (_) {}
@@ -1425,6 +1512,11 @@ async function initMeetingRecorder() {
     // Crash-Recovery: Verwaiste IndexedDB-Chunks wiederherstellen
     await recoverOrphanedLiveChunks();
     await refreshPendingSegmentsUi();
+
+    // Bestehenden KI-Status aus ai-health.js synchronisieren
+    if (typeof window.loadAiHealthStatus === 'function' && typeof window.updateAiStatusBadges === 'function') {
+        window.loadAiHealthStatus().then(report => window.updateAiStatusBadges(report)).catch(() => {});
+    }
 
     // Aktive Vorstandsmitglieder asynchron im Hintergrund aus Supabase aktualisieren
     syncBoardMembersFromDb(false);
@@ -1712,17 +1804,108 @@ ${transcript || '[Noch kein Transkript vorhanden. Starte die Aufnahme oder lade 
 }
 
 // Einstellungen speichern
+function updateEngineConfigVisibility() {
+    const isGemini = mrSelectedEngine === 'gemini';
+    const fbWrap = document.getElementById('mr-fallback-toggle-wrap');
+    const privNote = document.getElementById('mr-gemini-privacy-note');
+    if (fbWrap) fbWrap.classList.toggle('d-none', !isGemini);
+    if (privNote) privNote.classList.toggle('d-none', !isGemini);
+}
+
 function saveSettings() {
     const intervalEl = document.getElementById('mr-interval-select');
     const rawInterval = parseInt(intervalEl ? intervalEl.value : '', 10);
     const interval = MR_ALLOWED_INTERVALS.includes(rawInterval) ? rawInterval : MR_DEFAULT_INTERVAL;
 
+    const engineEl = document.getElementById('mr-engine-select');
+    const engine = engineEl && engineEl.value === 'whisper' ? 'whisper' : 'gemini';
+
+    const fbCheckEl = document.getElementById('mr-whisper-fallback-check');
+    const allowFallback = fbCheckEl ? Boolean(fbCheckEl.checked) : true;
+
     try { localStorage.setItem('portal_whisper_worker_url', DEFAULT_WHISPER_WORKER_URL); } catch (_) {}
     try { localStorage.removeItem('mr_worker_url'); } catch (_) {}
     try { localStorage.setItem('portal_whisper_interval', String(interval)); } catch (_) {}
+    try { localStorage.setItem('mr_transcribe_engine', engine); } catch (_) {}
+    try { localStorage.setItem('mr_whisper_fallback', allowFallback ? 'true' : 'false'); } catch (_) {}
+
     mrSelectedInterval = interval;
+    mrSelectedEngine = engine;
+    mrAllowWhisperFallback = allowFallback;
+    updateEngineConfigVisibility();
 
     showToast('Einstellungen erfolgreich gespeichert!', 'success');
+}
+
+// Live-Erreichbarkeits-Check für Google Gemini Audio (nutzt bestehende recommended_chain im Worker)
+async function testAudioModelReachability() {
+    if (!canManageMeetings()) {
+        showToast('Für den Live-Test benötigst du die Berechtigung meeting.manage.', 'warning');
+        return;
+    }
+
+    const executeTest = async () => {
+        const chip = document.getElementById('mr-ai-status-chip');
+        if (chip) {
+            chip.className = 'badge rounded-pill bg-secondary-subtle text-secondary border border-secondary-subtle px-3 py-2';
+            chip.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status"></span>Teste Audio-Modell...';
+        }
+
+        const endpoint = getWorkerAudioEndpoint('health_audio');
+        logToConsole('Starte Live-Erreichbarkeitstest für Google Gemini Audio (0.1s WAV-Ping)...', 'info');
+
+        try {
+            const accessToken = typeof window.getPortalAccessToken === 'function' ? await window.getPortalAccessToken() : '';
+            const res = await fetch(endpoint, {
+                method: 'GET',
+                headers: accessToken ? { 'Authorization': `Bearer ${accessToken}` } : {}
+            });
+
+            if (res.status === 404 || res.status === 405) {
+                throw new Error(`HTTP ${res.status}: Der Live-Worker kennt "action=health_audio" noch nicht – bitte WORKER/v1-vorstand.js in Cloudflare (v1-vorstand-api) deployen.`);
+            }
+            if (!res.ok) {
+                let msg = `HTTP ${res.status} (${res.statusText})`;
+                try {
+                    const errJson = await res.json();
+                    if (errJson && errJson.error) msg = errJson.error;
+                } catch (_) {}
+                throw new Error(msg);
+            }
+
+            const data = await res.json();
+            if (data.ok) {
+                const text = `Gemini Audio OK (${data.modelUsed} · ${data.latencyMs} ms)`;
+                if (chip) {
+                    chip.className = 'badge rounded-pill bg-success-subtle text-success border border-success-subtle px-3 py-2';
+                    chip.innerHTML = `<i class="fas fa-check-circle me-1"></i>${escapeHtml(text)}`;
+                }
+                logToConsole(`Audio-Test erfolgreich: ${text}. Fallback-Kette: ${(data.recommendedChain || []).join(' → ') || 'Standard'}. Whisper-Fallback: ${data.whisperFallbackAvailable ? 'bereit' : 'nicht verfügbar'}.`, 'success');
+                showToast(`Gemini Audio erreichbar (${data.modelUsed}, ${data.latencyMs} ms)!`, 'success');
+            } else {
+                const fbHint = data.whisperFallbackAvailable ? 'Whisper-Fallback bereit' : 'kein Fallback';
+                if (chip) {
+                    chip.className = 'badge rounded-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle px-3 py-2';
+                    chip.innerHTML = `<i class="fas fa-triangle-exclamation me-1"></i>Gemini nicht erreichbar (${escapeHtml(fbHint)})`;
+                }
+                logToConsole(`Gemini Audio Test fehlgeschlagen: ${data.error || 'Unbekannter Fehler'}. ${fbHint}.`, 'warning');
+                showToast(`Gemini Audio aktuell nicht erreichbar – ${fbHint}.`, 'warning');
+            }
+        } catch (err) {
+            if (chip) {
+                chip.className = 'badge rounded-pill bg-danger-subtle text-danger border border-danger-subtle px-3 py-2';
+                chip.innerHTML = '<i class="fas fa-exclamation-triangle me-1"></i>Audio-Test fehlgeschlagen';
+            }
+            logToConsole(`Audio-Modell-Test fehlgeschlagen: ${err.message}`, 'error');
+            showToast(err.message, 'danger');
+        }
+    };
+
+    if (typeof UIButtonKit !== 'undefined' && typeof UIButtonKit.withLoading === 'function') {
+        await UIButtonKit.withLoading('#mr-test-audio-model-btn', executeTest, { loadingText: 'Teste...' });
+    } else {
+        await executeTest();
+    }
 }
 
 // =========================================================================
@@ -2176,31 +2359,55 @@ async function uploadAudioFile() {
 }
 
 // =========================================================================
-// WHISPER AI UPLOAD (MIT RETRY, FRISCHEM JWT & VOKABULAR)
+// AUDIO TRANSKRIPTION (GEMINI AUDIO FREE TIER & CLOUDFLARE WHISPER)
 // =========================================================================
-async function sendAudioChunkToCloudflare(blob, segmentNumber, mimeTypeOverride) {
-    const workerUrl = getWhisperWorkerUrl();
-    if (!workerUrl) {
-        logToConsole(`Fehler beim Senden von Segment ${segmentNumber}: Cloudflare Worker URL nicht konfiguriert.`, 'error');
-        return false;
-    }
+function buildSpeakersJsonPayload() {
+    const present = loadSpeakers().filter(s => s.present && s.name);
+    return JSON.stringify(present.map(s => ({
+        name: s.name,
+        role: s.role || '',
+        department: s.department || ''
+    })));
+}
 
+function getKnownSpeakerLabelsFromTranscript() {
+    const detected = extractDetectedSpeakers();
+    return detected.map(d => d.label).slice(0, 20).join(', ');
+}
+
+async function sendAudioChunkToCloudflare(blob, segmentNumber, mimeTypeOverride) {
     const statusField = document.getElementById('mr-status');
     const mimeType = mimeTypeOverride || blob.type || mrActiveMimeType || 'audio/webm';
     const fileExt = getAudioFileExtension(mimeType);
     const initialPrompt = buildWhisperInitialPrompt();
+
+    let activeEngine = mrSelectedEngine === 'whisper' ? 'whisper' : 'gemini';
+    let workerUrl = getWorkerAudioEndpoint(activeEngine === 'gemini' ? 'transcribe_gemini' : 'transcribe');
+    let switchedToLegacyWhisper = false;
+
+    const buildFormDataForEngine = (engine) => {
+        const fd = new FormData();
+        fd.append('file', blob, `segment_${segmentNumber}.${fileExt}`);
+        if (initialPrompt) fd.append('initial_prompt', initialPrompt);
+        if (engine === 'gemini') {
+            fd.append('mime_type', mimeType);
+            fd.append('speakers_json', buildSpeakersJsonPayload());
+            const knownLabels = getKnownSpeakerLabelsFromTranscript();
+            if (knownLabels) fd.append('known_labels', knownLabels);
+            fd.append('allow_whisper_fallback', mrAllowWhisperFallback ? '1' : '0');
+        }
+        return fd;
+    };
 
     const maxRetries = 3;
     let attempt = 0;
     let success = false;
     let resultText = '';
     let lastErrorMessage = '';
-
-    const formData = new FormData();
-    formData.append('file', blob, `segment_${segmentNumber}.${fileExt}`);
-    if (initialPrompt) {
-        formData.append('initial_prompt', initialPrompt);
-    }
+    let usedProvider = '';
+    let usedModel = '';
+    let fallbackUsed = false;
+    let fallbackReason = '';
 
     while (attempt < maxRetries && !success) {
         attempt++;
@@ -2213,10 +2420,11 @@ async function sendAudioChunkToCloudflare(blob, segmentNumber, mimeTypeOverride)
         // Token bei jedem Versuch frisch ziehen (schützt vor abgelaufenen JWTs bei langen Sitzungen)
         const accessToken = typeof window.getPortalAccessToken === 'function' ? await window.getPortalAccessToken() : '';
         const authHeaders = accessToken ? { 'Authorization': `Bearer ${accessToken}` } : {};
+        const engineLabel = activeEngine === 'gemini' ? 'Google Gemini Audio' : 'Cloudflare Whisper';
 
-        logToConsole(`[Versuch ${attempt}/${maxRetries}] Sende Segment ${segmentNumber} (${formatBytes(blob.size)}, .${fileExt}) an Cloudflare Whisper AI...`, 'upload');
+        logToConsole(`[Versuch ${attempt}/${maxRetries}] Sende Segment ${segmentNumber} (${formatBytes(blob.size)}, .${fileExt}) an ${engineLabel}...`, 'upload');
         if (statusField && mrIsRecordingActive) {
-            statusField.innerHTML = `<span class="spinner-border spinner-border-sm text-primary me-1" role="status"></span> Status: Sende Segment ${segmentNumber}...`;
+            statusField.innerHTML = `<span class="spinner-border spinner-border-sm text-primary me-1" role="status"></span> Status: Sende Segment ${segmentNumber} (${engineLabel})...`;
         }
 
         const startTime = Date.now();
@@ -2224,7 +2432,7 @@ async function sendAudioChunkToCloudflare(blob, segmentNumber, mimeTypeOverride)
             const response = await fetch(workerUrl, {
                 method: 'POST',
                 headers: authHeaders,
-                body: formData
+                body: buildFormDataForEngine(activeEngine)
             });
 
             const latency = ((Date.now() - startTime) / 1000).toFixed(2);
@@ -2237,6 +2445,19 @@ async function sendAudioChunkToCloudflare(blob, segmentNumber, mimeTypeOverride)
                         errorText = `Server-Fehler: ${errJson.error}`;
                     }
                 } catch (_) {}
+
+                // Abwärtskompatibler Schutz falls Live-Worker noch vor v20 läuft
+                if (activeEngine === 'gemini' && mrAllowWhisperFallback && !switchedToLegacyWhisper && (response.status === 400 || response.status === 404 || response.status === 405)) {
+                    switchedToLegacyWhisper = true;
+                    activeEngine = 'whisper';
+                    workerUrl = getWorkerAudioEndpoint('transcribe');
+                    fallbackUsed = true;
+                    fallbackReason = 'Gemini Audio Route im Live-Worker noch nicht verfügbar (bitte Worker v20 deployen).';
+                    logToConsole(`⚠️ ${fallbackReason} Weiche für Segment ${segmentNumber} automatisch auf Cloudflare Whisper aus...`, 'warning');
+                    attempt = 0; // Sauber mit Whisper versuchen
+                    continue;
+                }
+
                 if (response.status === 401) {
                     errorText += ' (Sitzung evtl. abgelaufen – beim nächsten Versuch wird das Token erneuert.)';
                 }
@@ -2244,10 +2465,21 @@ async function sendAudioChunkToCloudflare(blob, segmentNumber, mimeTypeOverride)
             }
 
             const result = await response.json();
+            usedProvider = result.provider || (activeEngine === 'gemini' ? 'gemini' : 'workers_ai_whisper');
+            usedModel = result.modelUsed || '';
+            if (result.fallbackUsed) {
+                fallbackUsed = true;
+                fallbackReason = result.fallbackReason || 'Gemini nicht verfügbar';
+            }
+
             if (result.text && result.text.trim()) {
                 resultText = result.text.trim();
                 success = true;
-                logToConsole(`Segment ${segmentNumber} erfolgreich transkribiert in ${latency}s.`, 'success');
+                logToConsole(`Segment ${segmentNumber} erfolgreich transkribiert in ${latency}s (${usedProvider}${usedModel ? `: ${usedModel}` : ''}).`, 'success');
+                if (fallbackUsed) {
+                    logToConsole(`⚠️ Hinweis: Gemini nicht verfügbar (${fallbackReason}) – Segment ${segmentNumber} wurde über Cloudflare Whisper transkribiert (ohne Sprechertrennung).`, 'warning');
+                    showToast(`Gemini nicht verfügbar – Segment ${segmentNumber} via Whisper transkribiert.`, 'warning', 'top-end', 5000);
+                }
                 logToConsole(`Transkript Segment ${segmentNumber}: "${resultText.substring(0, 100)}${resultText.length > 100 ? '...' : ''}"`, 'info');
             } else {
                 logToConsole(`Warnung: Segment ${segmentNumber} Antwort erhalten in ${latency}s, aber kein Text erkannt (Stille).`, 'warning');
@@ -2330,6 +2562,193 @@ function updateTimerDisplay() {
     }
 }
 
+// =========================================================================
+// HUMAN-IN-THE-LOOP SPRECHER-ZUWEISUNG
+// =========================================================================
+const MR_SPEAKER_LINE_RE = /^(?:\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s*)?([^:\n]{2,45}):\s+(.+)$/;
+
+function escapeRegExp(str) {
+    return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function extractDetectedSpeakers() {
+    if (!Array.isArray(mrTranscripts) || mrTranscripts.length === 0) return [];
+    const knownSpeakers = loadSpeakers();
+    const knownNameSet = new Set(knownSpeakers.map(s => String(s.name || '').trim().toLowerCase()));
+    const map = new Map();
+
+    mrTranscripts.forEach(seg => {
+        const lines = String(seg.text || '').split(/\r?\n/);
+        lines.forEach(rawLine => {
+            const line = rawLine.trim();
+            if (!line || line.startsWith('---')) return;
+            const match = MR_SPEAKER_LINE_RE.exec(line);
+            if (!match) return;
+            const label = match[2].trim();
+            const content = match[3].trim();
+            if (!label || !content || /^(https?|http|mailto|hinweis|achtung|traktandum|aufgaben|ort|datum|uhrzeit)$/i.test(label)) {
+                return;
+            }
+            if (!map.has(label)) {
+                const isKnown = knownNameSet.has(label.toLowerCase());
+                const isAnon = /^(sprecher|speaker|unbekannt|person|stimme)\b/i.test(label);
+                map.set(label, {
+                    label,
+                    count: 0,
+                    sample: '',
+                    isKnown: isKnown && !isAnon
+                });
+            }
+            const entry = map.get(label);
+            entry.count++;
+            if (!entry.sample && content.length >= 6) {
+                entry.sample = content.length > 110 ? `${content.slice(0, 107)}...` : content;
+            }
+        });
+    });
+
+    return Array.from(map.values()).sort((a, b) => {
+        if (a.isKnown !== b.isKnown) return a.isKnown ? 1 : -1;
+        return b.count - a.count;
+    });
+}
+
+function renderSpeakerAssignmentBox() {
+    const box = document.getElementById('mr-speaker-assign-box');
+    const listEl = document.getElementById('mr-speaker-assign-list');
+    const undoBtn = document.getElementById('mr-speaker-undo-btn');
+    if (!box || !listEl) return;
+
+    if (undoBtn) {
+        undoBtn.classList.toggle('d-none', !mrLastSpeakerSnapshot);
+    }
+
+    const detected = extractDetectedSpeakers();
+    if (detected.length === 0) {
+        box.classList.add('d-none');
+        listEl.innerHTML = '';
+        return;
+    }
+
+    box.classList.remove('d-none');
+    const allSpeakers = loadSpeakers();
+    const sortedSpeakers = [
+        ...allSpeakers.filter(s => s.present),
+        ...allSpeakers.filter(s => !s.present)
+    ];
+    const readOnly = !canManageMeetings();
+
+    listEl.innerHTML = detected.map((item, idx) => {
+        const badgeClass = item.isKnown
+            ? 'bg-success-subtle text-success border border-success-subtle'
+            : 'bg-warning-subtle text-warning-emphasis border border-warning-subtle';
+        const optionsHtml = sortedSpeakers.map(s => {
+            const absentSuffix = s.present ? '' : ' (abwesend)';
+            const selected = s.name.toLowerCase() === item.label.toLowerCase() ? 'selected' : '';
+            return `<option value="${escapeHtml(s.name)}" ${selected}>${escapeHtml(s.name)}${escapeHtml(absentSuffix)}</option>`;
+        }).join('');
+
+        return `
+            <div class="p-2 bg-white rounded border" data-assign-idx="${idx}">
+                <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
+                    <div style="min-width: 0; flex: 1 1 200px;">
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <span class="badge ${badgeClass} fw-bold">${escapeHtml(item.label)}</span>
+                            <span class="small text-muted">${item.count} ${item.count === 1 ? 'Meldung' : 'Meldungen'}</span>
+                        </div>
+                        ${item.sample ? `<div class="small text-muted fst-italic mt-1 text-truncate" title="${escapeHtml(item.sample)}">«${escapeHtml(item.sample)}»</div>` : ''}
+                    </div>
+                    <div class="d-flex gap-1 align-items-center flex-shrink-0">
+                        <select class="form-select form-select-sm mr-assign-select" data-old-label="${escapeHtml(item.label)}" style="max-width: 190px;" ${readOnly ? 'disabled' : ''}>
+                            <option value="">Mitglied wählen…</option>
+                            ${optionsHtml}
+                            <option value="__custom__">Anderer Name…</option>
+                        </select>
+                        <button type="button" class="btn btn-primary btn-sm mr-assign-apply-btn" data-old-label="${escapeHtml(item.label)}" ${readOnly ? 'disabled' : ''}>
+                            Zuweisen
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    listEl.querySelectorAll('.mr-assign-apply-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            if (!canManageMeetings()) return;
+            const oldLabel = btn.getAttribute('data-old-label');
+            const row = btn.closest('[data-assign-idx]');
+            const selectEl = row ? row.querySelector('.mr-assign-select') : null;
+            if (!oldLabel || !selectEl) return;
+
+            let newName = selectEl.value;
+            if (!newName) {
+                showToast('Bitte wähle zuerst eine Person aus.', 'warning');
+                return;
+            }
+            if (newName === '__custom__') {
+                if (typeof UIConfirmKit !== 'undefined' && typeof UIConfirmKit.prompt === 'function') {
+                    const entered = await UIConfirmKit.prompt({
+                        title: 'Eigenen Sprechernamen eingeben',
+                        message: `Wie soll <b>${escapeHtml(oldLabel)}</b> im Transkript benannt werden?`,
+                        placeholder: 'z.B. Herr Ly (AGV)',
+                        confirmText: 'Zuweisen',
+                        cancelText: 'Abbrechen'
+                    });
+                    if (!entered || typeof entered !== 'string' || !entered.trim()) return;
+                    newName = entered.trim();
+                } else {
+                    return;
+                }
+            }
+            if (newName === oldLabel) {
+                showToast('Das Label hat bereits diesen Namen.', 'info');
+                return;
+            }
+            reassignSpeakerLabel(oldLabel, newName);
+        });
+    });
+}
+
+function reassignSpeakerLabel(oldLabel, newName) {
+    const cleanOld = String(oldLabel || '').trim();
+    const cleanNew = String(newName || '').trim();
+    if (!cleanOld || !cleanNew) return;
+
+    mrLastSpeakerSnapshot = JSON.parse(JSON.stringify(mrTranscripts));
+    const re = new RegExp(`^(\\[\\d{1,2}:\\d{2}(?::\\d{2})?\\]\\s*)?${escapeRegExp(cleanOld)}:\\s+`, 'gm');
+    let replacedCount = 0;
+
+    mrTranscripts = mrTranscripts.map(seg => {
+        const updatedText = String(seg.text || '').replace(re, (_match, ts) => {
+            replacedCount++;
+            return `${ts || ''}${cleanNew}: `;
+        });
+        return { ...seg, text: updatedText };
+    });
+
+    if (replacedCount === 0) {
+        mrLastSpeakerSnapshot = null;
+        showToast(`Keine Zeilen für "${cleanOld}" gefunden.`, 'warning');
+        return;
+    }
+
+    saveTranscriptsToStorage();
+    updateTranscriptDisplay();
+    logToConsole(`Sprecher zugewiesen: "${cleanOld}" → "${cleanNew}" (${replacedCount} Wortmeldungen aktualisiert).`, 'success');
+    showToast(`"${cleanOld}" → "${cleanNew}" (${replacedCount}×) aktualisiert.`, 'success');
+}
+
+function undoLastSpeakerAssignment() {
+    if (!mrLastSpeakerSnapshot) return;
+    mrTranscripts = mrLastSpeakerSnapshot;
+    mrLastSpeakerSnapshot = null;
+    saveTranscriptsToStorage();
+    updateTranscriptDisplay();
+    logToConsole('Letzte Sprecher-Zuweisung rückgängig gemacht.', 'info');
+    showToast('Sprecher-Zuweisung rückgängig gemacht.', 'info');
+}
+
 function updateTranscriptDisplay() {
     const fullText = getFormattedTranscriptText();
 
@@ -2342,6 +2761,8 @@ function updateTranscriptDisplay() {
     if (promptField) {
         promptField.value = generatePromptText(fullText);
     }
+
+    renderSpeakerAssignmentBox();
 }
 
 async function copyTextToClipboard(text, successMsg) {
@@ -2450,6 +2871,7 @@ async function resetSessionState(silent = false) {
     mrSegmentCounter = 0;
     mrElapsedTime = 0;
     mrPendingRotationSince = null;
+    mrLastSpeakerSnapshot = null;
     updateTimerDisplay();
     localStorage.removeItem('mr_active_transcripts');
     clearSessionMeta();

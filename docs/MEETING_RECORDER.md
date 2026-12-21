@@ -5,7 +5,7 @@ Das Modul **Meeting-Recorder & Protokoll-Assistent** (`vorstand/js/meeting-recor
 
 Es verbindet:
 * **Browserseitige Audioaufzeichnung:** Kontinuierliche Mikrofon-Aufnahme mit automatischer Segmentierung alle 5 Minuten (Standard, Smart Pause) sowie Codec-Kaskade (`audio/webm;codecs=opus` mit Fallback auf `audio/mp4` / `audio/ogg`).
-* **Cloudflare Whisper AI (via `v1-vorstand-api`):** Asynchrone Spracherkennung der Audio-Segmente über den zentralen Portal-Worker (`https://v1-vorstand-api.dan-hunziker73.workers.dev/?module=whisper&action=transcribe`, strikt Board-JWT-geschützt) mit `@cf/openai/whisper-large-v3-turbo` (Fallback `@cf/openai/whisper`) und Exponential-Backoff Retry.
+* **Google Gemini Audio (Free Tier) & Cloudflare Whisper (via `v1-vorstand-api`):** Asynchrone Spracherkennung der Audio-Segmente primär über Google Gemini Audio (`action=transcribe_gemini`, Schweizerdeutsch → Schweizer Hochdeutsch ohne «ß» mit automatischer Sprechertrennung `[MM:SS] Sprecher: Text`, über die bestehende `executeGeminiWithFallback`-Kette). Optionaler transparenter Fallback auf Cloudflare Whisper (`action=transcribe`, `@cf/openai/whisper-large-v3-turbo`, Fallback `@cf/openai/whisper`).
 * **LLM-basierte Protokollgenerierung (Gemini Advanced):** Strukturierte Protokollerstellung nach dem offiziellen Musterprotokoll der Sportschützen Muhen (Schweizer Hochdeutsch ohne «ß»).
 
 ---
@@ -54,7 +54,16 @@ Da serverlose Spracherkennungsmodelle (Cloudflare Whisper) auf Mono-Tischmikrofo
 
 ---
 
-## 5. UI/UX-Richtlinien & Toolkits
+## 5. Google Gemini Audio (Free Tier), Live-Erreichbarkeitstest & Human-in-the-Loop Sprecher-Zuweisung (Stufe 2)
+
+* **Transkriptions-Engine (umschaltbar):** Standardmässig läuft die Transkription über **Google Gemini Audio (Free Tier)** (`action=transcribe_gemini`, strikt Board-JWT + `meeting.manage` + Rate-Limit) mit direkter Übersetzung von Schweizerdeutsch in Schweizer Hochdeutsch (ohne «ß») und Sprechertrennung. Über die Konfiguration lässt sich jederzeit auf **Cloudflare Whisper** umschalten (z. B. für besonders vertrauliche Punkte, da Google im Free Tier Inhalte zur Produktverbesserung verwenden kann).
+* **Live-Erreichbarkeits-Check (`action=health_audio`) & KI-Status-Chip:** Der Header zeigt `#mr-ai-status-chip` (synchronisiert mit `ai-health.js` und klickbar zur Öffnung von `#modal-ai-health`). Über **«Audio-Modell testen»** sendet der Worker einen minimalen 0.1s stillen WAV-Ping gegen die bestehende `recommended_chain` (`executeGeminiWithFallback`) und meldet aktives Modell, Latenz und Whisper-Fallback-Status.
+* **Transparenter Whisper-Fallback:** Ist der automatische Fallback aktiviert, weicht der Worker bei Gemini-Limit (`429`), Überlastung (`503`), Ausfall oder Audiodateien > 12 MB transparent auf Cloudflare Whisper aus und kennzeichnet das Segment mit einer deutlichen Warnmeldung im Log und UI (kein stiller Fallback).
+* **Human-in-the-Loop Sprecher-Zuweisung (bewusst ohne biometrische Stimmproben):** Im Tab **«Roh-Transkript»** erkennt `#mr-speaker-assign-box` alle vorkommenden Sprecher-Labels inkl. Anzahl Wortmeldungen und Beispielzitat. Der Aktuar weist anonyme oder vertauschte Labels (`Sprecher A`, `Sprecher B`, …) per 1-Klick auf Vorstandsmitglieder, Gäste oder einen eigenen Namen zu (inkl. 1-Schritt-**Rückgängig**).
+
+---
+
+## 6. UI/UX-Richtlinien & Toolkits
 
 * **Dialoge (`UIConfirmKit`):** Alle Bestätigungen, Hinweise und Eingaben (Sitzungs-Reset, Fortsetzungsabfrage, Gast-Erfassung, Segment-Löschung, Dateigrössen- & Mikrofon-Warnungen) erfolgen asynchron über `UIConfirmKit.confirm`, `UIConfirmKit.alert` und `UIConfirmKit.prompt` ohne native `confirm()`/`alert()`-Fallbacks.
 * **Ladezustände (`UIButtonKit`):** Die KI-Protokollgenerierung, der DB-Sync, der Audio-Datei-Upload und manuelle Segment-Retries sind mit `UIButtonKit.withLoading(...)` gegen Mehrfachklicks geschützt.
