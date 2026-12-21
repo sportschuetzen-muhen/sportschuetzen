@@ -355,6 +355,7 @@ window.renderTabArchiv = function(content) {
         <h5 class="fw-bold text-primary mb-0"><i class="fas fa-filter me-2"></i>Filter & Rechnungs-Archiv</h5>
         <div class="d-flex gap-2 flex-wrap align-items-center">
           <div id="rn-column-toggle" class="d-inline-block"></div>
+          ${typeof rnRenderNameOrderToggleHtml === 'function' ? rnRenderNameOrderToggleHtml('rn-archiv-name-order-btn') : ''}
           <button class="btn btn-sm btn-outline-success fw-bold shadow-sm" onclick="rnExportArchivToExcel()" title="Aktuell gefilterte Rechnungen als Excel-Datei (.xlsx) exportieren">
             <i class="fas fa-file-excel me-1"></i> Excel Export
           </button>
@@ -478,14 +479,14 @@ window.renderTabArchiv = function(content) {
               <th data-col-id="check" data-col-name="Auswahl" style="width: 44px;" class="text-center">
                 <input type="checkbox" class="form-check-input" id="rn-table-select-all" title="Alle sichtbaren Rechnungen auswählen" onchange="rnToggleTableSelectAll(this.checked)">
               </th>
-              <th data-col-id="id" data-col-name="Rechnungs-ID" class="bh-sort-header" onclick="rnSortInvoices('id')" style="width: 145px;">Rechnungs-ID ${rnGetSortIndicator('id')}</th>
-              <th data-col-id="name" data-col-name="Empfänger" class="bh-sort-header" onclick="rnSortInvoices('name')">Empfänger ${rnGetSortIndicator('name')}</th>
-              <th data-col-id="created_at" data-col-name="Rechnungsdatum" class="bh-sort-header" onclick="rnSortInvoices('created_at')" style="width: 130px;" title="Datum der Rechnungserstellung (Fakturierung)">Rechnungsdatum ${rnGetSortIndicator('created_at')}</th>
-              <th data-col-id="send_date" data-col-name="Versanddatum" class="bh-sort-header" onclick="rnSortInvoices('send_date')" style="width: 130px;" title="Datum des E-Mail-Versands">Versanddatum ${rnGetSortIndicator('send_date')}</th>
-              <th data-col-id="year" data-col-name="Jahr" class="bh-sort-header" onclick="rnSortInvoices('year')" style="width: 80px;">Jahr ${rnGetSortIndicator('year')}</th>
-              <th data-col-id="type" data-col-name="Typ" class="bh-sort-header" onclick="rnSortInvoices('type')" style="width: 130px;">Typ ${rnGetSortIndicator('type')}</th>
-              <th data-col-id="status" data-col-name="Status" class="bh-sort-header text-center" onclick="rnSortInvoices('status')" style="width: 140px;">Status ${rnGetSortIndicator('status')}</th>
-              <th data-col-id="amount" data-col-name="Betrag" class="bh-sort-header text-end" onclick="rnSortInvoices('total_amount')" style="width: 135px;">Betrag ${rnGetSortIndicator('total_amount')}</th>
+              <th data-col-id="id" data-col-name="Rechnungs-ID" data-sort-col="id" class="bh-sort-header" onclick="rnSortInvoices('id')" style="width: 145px;">Rechnungs-ID <span class="rn-sort-icon">${rnGetSortIndicator('id')}</span></th>
+              <th data-col-id="name" data-col-name="Empfänger" data-sort-col="name" class="bh-sort-header" onclick="rnSortInvoices('name')">Empfänger <span class="rn-sort-icon">${rnGetSortIndicator('name')}</span></th>
+              <th data-col-id="created_at" data-col-name="Rechnungsdatum" data-sort-col="created_at" class="bh-sort-header" onclick="rnSortInvoices('created_at')" style="width: 130px;" title="Datum der Rechnungserstellung (Fakturierung)">Rechnungsdatum <span class="rn-sort-icon">${rnGetSortIndicator('created_at')}</span></th>
+              <th data-col-id="send_date" data-col-name="Versanddatum" data-sort-col="send_date" class="bh-sort-header" onclick="rnSortInvoices('send_date')" style="width: 130px;" title="Datum des E-Mail-Versands">Versanddatum <span class="rn-sort-icon">${rnGetSortIndicator('send_date')}</span></th>
+              <th data-col-id="year" data-col-name="Jahr" data-sort-col="year" class="bh-sort-header" onclick="rnSortInvoices('year')" style="width: 80px;">Jahr <span class="rn-sort-icon">${rnGetSortIndicator('year')}</span></th>
+              <th data-col-id="type" data-col-name="Typ" data-sort-col="type" class="bh-sort-header" onclick="rnSortInvoices('type')" style="width: 130px;">Typ <span class="rn-sort-icon">${rnGetSortIndicator('type')}</span></th>
+              <th data-col-id="status" data-col-name="Status" data-sort-col="status" class="bh-sort-header text-center" onclick="rnSortInvoices('status')" style="width: 140px;">Status <span class="rn-sort-icon">${rnGetSortIndicator('status')}</span></th>
+              <th data-col-id="amount" data-col-name="Betrag" data-sort-col="total_amount" class="bh-sort-header text-end" onclick="rnSortInvoices('total_amount')" style="width: 135px;">Betrag <span class="rn-sort-icon">${rnGetSortIndicator('total_amount')}</span></th>
               <th data-col-id="actions" data-col-name="Aktionen" class="text-end" style="width: 150px;">Aktionen</th>
             </tr>
           </thead>
@@ -514,6 +515,10 @@ window.rnRenderTable = function() {
     const matchesSearch = !query || 
       String(i.id).toLowerCase().includes(query) ||
       String(i.name).toLowerCase().includes(query) ||
+      (typeof rnFormatRecipientDisplay === 'function' && (
+        rnFormatRecipientDisplay(i, 'last_first').toLowerCase().includes(query) ||
+        rnFormatRecipientDisplay(i, 'first_last').toLowerCase().includes(query)
+      )) ||
       String(i.document_ref).toLowerCase().includes(query) ||
       String(i.PersonNumber).toLowerCase().includes(query) ||
       String(i.send_date || '').toLowerCase().includes(query) ||
@@ -572,6 +577,12 @@ window.rnRenderTable = function() {
   const col = window._invoicesSearchCol;
   const asc = window._invoicesSearchAsc;
   list.sort((a, b) => {
+    if (col === 'name') {
+      const dispA = typeof rnFormatRecipientDisplay === 'function' ? rnFormatRecipientDisplay(a) : String(a.name || '');
+      const dispB = typeof rnFormatRecipientDisplay === 'function' ? rnFormatRecipientDisplay(b) : String(b.name || '');
+      const cmp = dispA.localeCompare(dispB, 'de-CH', { sensitivity: 'base' });
+      return asc ? cmp : -cmp;
+    }
     let valA = a[col];
     let valB = b[col];
     if (col === 'total_amount' || col === 'year') {
@@ -699,6 +710,7 @@ window.rnRenderTable = function() {
 
     const safeIdHtml = escapeHtml(item.id);
     const safeIdJs = escapeJs(item.id);
+    const displayRecipient = typeof rnFormatRecipientDisplay === 'function' ? rnFormatRecipientDisplay(item) : item.name;
 
     return `
       <tr class="bh-account-row ${isCancelled ? 'opacity-75' : ''}" id="rn-row-${safeIdHtml}">
@@ -712,7 +724,7 @@ window.rnRenderTable = function() {
         </td>
         <td data-col-id="name" class="tk-col-name">
           <div class="fw-bold text-dark mb-0 rn-recipient-name">
-            ${escapeHtml(item.name)}
+            ${escapeHtml(displayRecipient)}
             ${mailSentBadge}
           </div>
           ${numberLabel}
@@ -1210,6 +1222,10 @@ window.rnExportRevisionDetailExcel = function() {
       return st === 'bezahlt' || (Number(inv.total_paid || 0) > 0 && Number(inv.open_amount || 0) === 0);
     }
     return true; // 'alle' oder 'artikel'
+  }).sort((a, b) => {
+    const nameA = (typeof rnFormatRecipientDisplay === 'function' ? rnFormatRecipientDisplay(a) : a.name) || 'Unbekannt';
+    const nameB = (typeof rnFormatRecipientDisplay === 'function' ? rnFormatRecipientDisplay(b) : b.name) || 'Unbekannt';
+    return nameA.localeCompare(nameB, 'de-CH', { sensitivity: 'base' }) || String(a.id).localeCompare(String(b.id));
   });
 
   const detailRows = [];
@@ -1217,6 +1233,7 @@ window.rnExportRevisionDetailExcel = function() {
     const posList = (inv.positions && inv.positions.length) ? inv.positions : ((window._invoicePositionsCache && window._invoicePositionsCache[inv.id]) || []);
     const invDateStr = window.UIFormatKit ? window.UIFormatKit.formatDate(inv.created_at) : (rnFmtSwissDate(inv.created_at) || inv.created_at);
     const payDateStr = inv.payment_date ? (window.UIFormatKit ? window.UIFormatKit.formatDate(inv.payment_date) : inv.payment_date) : '';
+    const recipientDisp = (typeof rnFormatRecipientDisplay === 'function' ? rnFormatRecipientDisplay(inv) : inv.name) || 'Unbekannt';
 
     if (posList && posList.length) {
       posList.forEach(p => {
@@ -1226,7 +1243,7 @@ window.rnExportRevisionDetailExcel = function() {
         detailRows.push({
           'Rechnungs-ID': inv.id,
           'Datum': invDateStr,
-          'Empfänger': inv.name || 'Unbekannt',
+          'Empfänger': recipientDisp,
           'Mitglieds-Nr': inv.PersonNumber || '',
           'Kategorie': inv.type || '',
           'Status': inv.status || 'offen',
@@ -1245,7 +1262,7 @@ window.rnExportRevisionDetailExcel = function() {
       detailRows.push({
         'Rechnungs-ID': inv.id,
         'Datum': invDateStr,
-        'Empfänger': inv.name || 'Unbekannt',
+        'Empfänger': recipientDisp,
         'Mitglieds-Nr': inv.PersonNumber || '',
         'Kategorie': inv.type || '',
         'Status': inv.status || 'offen',
@@ -1501,6 +1518,7 @@ window.renderTabRevision = function(content) {
       if (st === 'storniert') return;
 
       const posList = (inv.positions && inv.positions.length) ? inv.positions : ((window._invoicePositionsCache && window._invoicePositionsCache[inv.id]) || []);
+      const recipientDisp = (typeof rnFormatRecipientDisplay === 'function' ? rnFormatRecipientDisplay(inv) : inv.name) || 'Unbekannt';
       if (posList && posList.length) {
         posList.forEach(p => {
           const qty = Number(p.quantity || 1);
@@ -1509,7 +1527,7 @@ window.renderTabRevision = function(content) {
           articleRows.push({
             invoiceId: inv.id,
             personNumber: inv.PersonNumber || '',
-            recipientName: inv.name || 'Unbekannt',
+            recipientName: recipientDisp,
             invoiceDate: inv.created_at,
             type: inv.type || 'Rechnung',
             status: inv.status || 'offen',
@@ -1525,7 +1543,7 @@ window.renderTabRevision = function(content) {
         articleRows.push({
           invoiceId: inv.id,
           personNumber: inv.PersonNumber || '',
-          recipientName: inv.name || 'Unbekannt',
+          recipientName: recipientDisp,
           invoiceDate: inv.created_at,
           type: inv.type || 'Rechnung',
           status: inv.status || 'offen',
@@ -1538,6 +1556,12 @@ window.renderTabRevision = function(content) {
         });
       }
     });
+
+    articleRows.sort((a, b) =>
+      a.recipientName.localeCompare(b.recipientName, 'de-CH', { sensitivity: 'base' }) ||
+      String(a.invoiceId).localeCompare(String(b.invoiceId)) ||
+      (Number(a.posNr || 0) - Number(b.posNr || 0))
+    );
 
     const totalPosSum = articleRows.reduce((s, r) => s + r.amount, 0);
     const totalQty = articleRows.reduce((s, r) => s + r.quantity, 0);
@@ -1659,15 +1683,22 @@ window.renderTabRevision = function(content) {
       return true; // 'alle'
     });
 
+    targetList.sort((a, b) => {
+      const nameA = (typeof rnFormatRecipientDisplay === 'function' ? rnFormatRecipientDisplay(a) : a.name) || 'Unbekannt';
+      const nameB = (typeof rnFormatRecipientDisplay === 'function' ? rnFormatRecipientDisplay(b) : b.name) || 'Unbekannt';
+      return nameA.localeCompare(nameB, 'de-CH', { sensitivity: 'base' }) || String(a.id).localeCompare(String(b.id));
+    });
+
     // Gruppierung nach Person
     const memberGroup = {};
     targetList.forEach(inv => {
       const key = inv.PersonNumber ? String(inv.PersonNumber).trim() : (inv.name || 'Unbekannt').trim();
+      const recipientDisp = (typeof rnFormatRecipientDisplay === 'function' ? rnFormatRecipientDisplay(inv) : inv.name) || 'Unbekannt';
       if (!memberGroup[key]) {
         memberGroup[key] = {
           key: key,
           personNumber: inv.PersonNumber || '–',
-          name: inv.name || 'Unbekannt',
+          name: recipientDisp,
           invoices: [],
           totalAmount: 0,
           totalDisplay: 0
@@ -1685,7 +1716,7 @@ window.renderTabRevision = function(content) {
       memberGroup[key].totalDisplay += dispAmt;
     });
 
-    const memberList = Object.values(memberGroup).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    const memberList = Object.values(memberGroup).sort((a, b) => a.name.localeCompare(b.name, 'de-CH', { sensitivity: 'base' }));
 
     const totalInvoicedSum = targetList.reduce((s, i) => s + Number(i.total_amount || 0), 0);
     let totalDisplaySum = totalInvoicedSum;
@@ -1776,7 +1807,7 @@ window.renderTabRevision = function(content) {
             <td class="text-center fw-bold text-muted small" style="width:40px;">${idx + 1}</td>
             <td style="width:130px;"><span class="bh-konto-badge bh-konto-soll-badge">#${escapeHtml(inv.id)}</span></td>
             <td>
-              <div class="fw-bold text-primary mb-0">${escapeHtml(inv.name || 'Unbekannt')} ${nieMahnenBadge}</div>
+              <div class="fw-bold text-primary mb-0">${escapeHtml((typeof rnFormatRecipientDisplay === 'function' ? rnFormatRecipientDisplay(inv) : inv.name) || 'Unbekannt')} ${nieMahnenBadge}</div>
               ${inv.PersonNumber ? `<div class="text-muted" style="font-size:10px;">ID / Nr: ${escapeHtml(inv.PersonNumber)}</div>` : ''}
             </td>
             <td class="text-muted small" style="width:110px;">${escapeHtml(date1)}</td>
@@ -1923,6 +1954,7 @@ window.renderTabRevision = function(content) {
               </button>
             </div>
           ` : ''}
+          ${typeof rnRenderNameOrderToggleHtml === 'function' ? rnRenderNameOrderToggleHtml('rn-revision-name-order-btn') : ''}
           <button class="btn btn-sm btn-outline-success fw-bold shadow-sm" onclick="rnExportRevisionToExcel()" title="Tabelle als Excel-Datei (.xlsx) exportieren">
             <i class="fas fa-file-excel me-1.5"></i>Excel Export
           </button>

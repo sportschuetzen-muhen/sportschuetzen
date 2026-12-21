@@ -9,6 +9,14 @@ window._invoicesSearchAsc = false;
 window._invoicesFilterStatus = 'alle';
 window._invoicesFilterType = 'alle';
 window._invoicesShowCancelled = false;
+window._rnRecipientNameOrder = (() => {
+  try {
+    const saved = localStorage.getItem('rn_recipient_name_order');
+    return (saved === 'first_last' || saved === 'last_first') ? saved : 'last_first';
+  } catch (_) {
+    return 'last_first';
+  }
+})();
 
 // Standard-Rechnungs-Typen
 const RECHNUNG_TYPES = [
@@ -630,6 +638,152 @@ window.rnChangeFilterType = function(val) {
   }
 };
 
+// Empfänger-Anzeigename & Sortierschlüssel («Nachname, Vorname» <-> «Vorname Nachname», Firmen unverändert)
+window.rnFormatRecipientDisplay = function(inv, orderOverride = null) {
+  if (!inv) return '';
+  const mode = (orderOverride === 'first_last' || orderOverride === 'last_first')
+    ? orderOverride
+    : (window._rnRecipientNameOrder || 'last_first');
+
+  const rawName = String(inv.name || inv.recipient_name || '').trim();
+  const addr = (inv.recipient_address && typeof inv.recipient_address === 'object') ? inv.recipient_address : {};
+  const pnStr = String(inv.PersonNumber || inv.person_number || addr.person_number || '').trim();
+  const isMember = Boolean(pnStr) && !pnStr.toUpperCase().startsWith('EXT');
+
+  // Firmen-Erkennung (Firmennamen niemals umdrehen)
+  const addrTyp = String(addr.typ || addr.type || '').toLowerCase();
+  const addrFirma = String(addr.firma || addr.company || '').trim();
+  if (!isMember && (addrTyp === 'firma' || Boolean(addrFirma))) {
+    return addrFirma || rawName;
+  }
+
+  let contact = null;
+  if (!isMember) {
+    const contacts = Array.isArray(window._externalContacts) ? window._externalContacts : [];
+    const extId = pnStr.replace(/^EXT[-:]/i, '').trim();
+    if (extId) {
+      contact = contacts.find(c => String(c.id).trim() === extId) || null;
+    }
+    if (!contact && rawName) {
+      const targetLower = rawName.toLowerCase();
+      contact = contacts.find(c => {
+        const candidates = [
+          c.firma,
+          c.name,
+          [c.vorname, c.nachname].filter(Boolean).join(' ')
+        ].map(v => String(v || '').trim().toLowerCase()).filter(Boolean);
+        return candidates.includes(targetLower);
+      }) || null;
+    }
+    if (contact && (String(contact.typ || '').toLowerCase() === 'firma' || Boolean(String(contact.firma || '').trim()))) {
+      return String(contact.firma || contact.name || rawName).trim();
+    }
+  }
+
+  // Vor- & Nachname strukturiert auflösen (Priorität: recipient_address -> Mitglied -> Kontakt)
+  let vorname = String(addr.vorname || addr.first_name || '').trim();
+  let nachname = String(addr.nachname || addr.last_name || '').trim();
+
+  if ((!vorname || !nachname) && isMember) {
+    const members = (typeof window.rnGetMembersList === 'function') ? window.rnGetMembersList() : (window._mglData || []);
+    const member = members.find(m => String(m.PersonNumber || m.person_number || '').trim() === pnStr)
+      || (window._jbMemberMap && window._jbMemberMap[pnStr])
+      || null;
+    if (member) {
+      if (!vorname) vorname = String(member.FirstName || member.first_name || '').trim();
+      if (!nachname) nachname = String(member.LastName || member.last_name || '').trim();
+    }
+  }
+
+  if ((!vorname || !nachname) && contact) {
+    if (!vorname) vorname = String(contact.vorname || '').trim();
+    if (!nachname) nachname = String(contact.nachname || '').trim();
+  }
+
+  // Rechtsform-Fallback für nicht klassifizierte Firmennamen
+  if (!vorname || !nachname) {
+    if (/\b(AG|GmbH|Genossenschaft|Verein|Verband|Stiftung|Gemeinde|Kanton|Schule|Club|Klub)\b/i.test(rawName)) {
+      return rawName;
+    }
+    if (rawName.includes(',')) {
+      const commaParts = rawName.split(',').map(s => s.trim()).filter(Boolean);
+      if (commaParts.length >= 2) {
+        if (!nachname) nachname = commaParts[0];
+        if (!vorname) vorname = commaParts.slice(1).join(' ');
+      }
+    } else {
+      const parts = rawName.split(/\s+/).filter(Boolean);
+      if (parts.length > 1) {
+        if (!vorname) vorname = parts[0];
+        if (!nachname) nachname = parts.slice(1).join(' ');
+      }
+    }
+  }
+
+  if (vorname && nachname) {
+    return mode === 'last_first' ? `${nachname}, ${vorname}` : `${vorname} ${nachname}`;
+  }
+  return nachname || vorname || rawName;
+};
+
+// HTML für den Umschalt-Button («Nachname, Vorname» <-> «Vorname Nachname»)
+window.rnRenderNameOrderToggleHtml = function(btnId = 'rn-name-order-btn') {
+  const isLastFirst = (window._rnRecipientNameOrder || 'last_first') === 'last_first';
+  const label = isLastFirst ? 'Nachname, Vorname' : 'Vorname Nachname';
+  const title = isLastFirst
+    ? 'Aktuell: «Nachname, Vorname» – klicken, um auf «Vorname Nachname» zu wechseln'
+    : 'Aktuell: «Vorname Nachname» – klicken, um auf «Nachname, Vorname» zu wechseln';
+  return `<button type="button" class="btn btn-sm btn-outline-secondary fw-semibold shadow-sm" id="${btnId}" onclick="rnToggleRecipientNameOrder()" title="${title}"><i class="fas fa-exchange-alt me-1 text-primary"></i>${label}</button>`;
+};
+
+// Synchronisiert Beschriftung & Tooltip aller Umschalt-Buttons
+window.rnSyncNameOrderToggleButtons = function() {
+  const isLastFirst = (window._rnRecipientNameOrder || 'last_first') === 'last_first';
+  const html = `<i class="fas fa-exchange-alt me-1 text-primary"></i>${isLastFirst ? 'Nachname, Vorname' : 'Vorname Nachname'}`;
+  const title = isLastFirst
+    ? 'Aktuell: «Nachname, Vorname» – klicken, um auf «Vorname Nachname» zu wechseln'
+    : 'Aktuell: «Vorname Nachname» – klicken, um auf «Nachname, Vorname» zu wechseln';
+  ['rn-archiv-name-order-btn', 'rn-revision-name-order-btn'].forEach(id => {
+    const btn = document.getElementById(id);
+    if (btn) {
+      btn.innerHTML = html;
+      btn.title = title;
+    }
+  });
+};
+
+// Umschalter zwischen «Nachname, Vorname» und «Vorname Nachname» (persistiert in localStorage)
+window.rnToggleRecipientNameOrder = function(mode = null) {
+  if (mode === 'first_last' || mode === 'last_first') {
+    window._rnRecipientNameOrder = mode;
+  } else {
+    window._rnRecipientNameOrder = (window._rnRecipientNameOrder === 'last_first') ? 'first_last' : 'last_first';
+  }
+  try {
+    localStorage.setItem('rn_recipient_name_order', window._rnRecipientNameOrder);
+  } catch (_) {}
+
+  window.rnSyncNameOrderToggleButtons();
+
+  const activeTab = window._rechnungenActiveTab || 'archiv';
+  if (activeTab === 'archiv' && typeof rnRenderTable === 'function') {
+    rnRenderTable();
+  } else if ((activeTab === 'offen' || activeTab === 'revision') && typeof renderTabRevision === 'function') {
+    const content = document.getElementById('rn-tab-content-container');
+    if (content) renderTabRevision(content);
+  }
+};
+
+// Aktualisiert nur die Sortierpfeil-Icons im thead (erhält TableKit-Listener)
+window.rnUpdateSortIndicators = function() {
+  document.querySelectorAll('#rn-invoices-table thead th[data-sort-col]').forEach(th => {
+    const iconWrap = th.querySelector('.rn-sort-icon');
+    if (iconWrap) {
+      iconWrap.innerHTML = rnGetSortIndicator(th.getAttribute('data-sort-col'));
+    }
+  });
+};
+
 // Sortierung anwenden
 window.rnSortInvoices = function(col) {
   if (window._invoicesSearchCol === col) {
@@ -639,6 +793,7 @@ window.rnSortInvoices = function(col) {
     window._invoicesSearchAsc = true;
   }
   rnRenderTable();
+  rnUpdateSortIndicators();
 };
 
 // Live Filter & Draw Table
