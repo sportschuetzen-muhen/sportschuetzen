@@ -909,16 +909,20 @@ async function vermietungAktion(action, idOrRow) {
 
     // 1.2 Falls Vertrag per E-Mail gesendet werden soll, aber PDF noch nicht vorhanden ist: On-the-fly generieren!
     if ((action === 'vertrag_mail' || action === 'anfrage_annehmen') && (!d.contract_file_url && !d.contract_storage_path)) {
-      if (typeof window.vmGenerateRentalContractPdf === 'function') {
-        try {
-          const genRes = await window.vmGenerateRentalContractPdf(d.vertragsnr || d.id, { silent: true });
-          if (genRes) {
-            d.contract_file_url = genRes.pdfUrl || d.contract_file_url;
-            d.contract_storage_path = genRes.storagePath || d.contract_storage_path;
-          }
-        } catch (pdfErr) {
-          console.warn("⚠️ Vertrag PDF konnte vor Mailversand nicht generiert werden:", pdfErr);
+      if (typeof window.vmGenerateRentalContractPdf !== 'function') {
+        throw new Error('PDF-Engine ist nicht geladen. Es wurde keine Vertrags-E-Mail ohne PDF-Anhang versendet.');
+      }
+      try {
+        const genRes = await window.vmGenerateRentalContractPdf(d.vertragsnr || d.id, { silent: true, forceRecreate: true });
+        if (genRes) {
+          d.contract_file_url = genRes.pdfUrl || d.contract_file_url;
+          d.contract_storage_path = genRes.storagePath || d.contract_storage_path;
         }
+      } catch (pdfErr) {
+        throw new Error(`Mietvertrags-PDF konnte nicht erzeugt werden (${pdfErr.message}). Es wurde keine E-Mail versendet.`);
+      }
+      if (!d.contract_file_url && !d.contract_storage_path) {
+        throw new Error('Mietvertrags-PDF wurde nicht gespeichert. Es wurde keine E-Mail versendet.');
       }
     }
 

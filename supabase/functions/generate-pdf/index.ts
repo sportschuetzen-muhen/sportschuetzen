@@ -4892,7 +4892,10 @@ Deno.serve(async (req: Request) => {
         }
       }
 
-      const recipient = (!isAuthorizedContractManager && rentalRow)
+      const canonicalBookId = rentalRow?.booking_number || bookId;
+      recordId = canonicalBookId;
+
+      const recipient = rentalRow
         ? {
             ...(payload.recipient || {}),
             anrede: rentalRow.salutation || payload.recipient?.anrede || "",
@@ -4901,7 +4904,7 @@ Deno.serve(async (req: Request) => {
             name: [rentalRow.first_name, rentalRow.last_name].filter(Boolean).join(" ") || payload.recipient?.name || "Mieter",
             firma: "",
             strasse: rentalRow.street || payload.recipient?.strasse || "",
-            plz: String(rentalRow.post_code || payload.recipient?.plz || ""),
+            plz: rentalRow.post_code != null ? String(rentalRow.post_code) : String(payload.recipient?.plz || ""),
             ort: rentalRow.city || payload.recipient?.ort || "",
             email: rentalRow.email || payload.recipient?.email || "",
             telefon: rentalRow.phone || payload.recipient?.telefon || "",
@@ -4912,17 +4915,17 @@ Deno.serve(async (req: Request) => {
         const m = String(iso || "").trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
         return m ? `${m[3]}.${m[2]}.${m[1]}` : new Date(iso).toLocaleDateString("de-CH");
       };
-      const mietdatum = (!isAuthorizedContractManager && rentalRow?.start_date)
+      const mietdatum = rentalRow?.start_date
         ? formatIsoDateCh(rentalRow.start_date)
         : (payload.mietdatum || new Date().toLocaleDateString("de-CH"));
-      const festbeginn = (!isAuthorizedContractManager && rentalRow?.festbeginn)
+      const festbeginn = rentalRow?.festbeginn
         ? rentalRow.festbeginn
         : (payload.festbeginn || "14:00 Uhr");
-      const mietbetrag = (!isAuthorizedContractManager && rentalRow?.total_amount_chf != null)
+      const mietbetrag = rentalRow?.total_amount_chf != null
         ? Number(rentalRow.total_amount_chf)
-        : Number(rentalRow?.total_amount_chf || payload.mietbetrag || payload.totalAmount || 300);
+        : Number(payload.mietbetrag || payload.totalAmount || 300);
       pdfBytes = await generateRentalContractPdf(
-        bookId,
+        canonicalBookId,
         recipient,
         mietdatum,
         festbeginn,
@@ -4935,9 +4938,9 @@ Deno.serve(async (req: Request) => {
 
       const safeName = (recipient.nachname || recipient.firma || recipient.name || "Mieter")
         .replace(/[^a-zA-Z0-9_-]/g, "_");
-      fileName = `Mietvertrag_${bookId}_${safeName}.pdf`;
+      fileName = `Mietvertrag_${canonicalBookId}_${safeName}.pdf`;
       storageSubDir = `contracts/${curYear}`;
-      docTitle = `Mietvertrag ${bookId} – ${recipient.name || ""}`;
+      docTitle = `Mietvertrag ${canonicalBookId} – ${recipient.name || ""}`;
     }
 
     // --------------------------------------------------------------------------

@@ -447,89 +447,113 @@
             showLoadingOverlay(`Generiere Mietvertrag PDF für ${bookingId}...`);
         }
 
-        const supa = (typeof window.getSupabaseClient === 'function')
-            ? window.getSupabaseClient()
-            : (window.supabaseClient || null);
-
-        let booking = null;
-        if (supa) {
-            const { data } = await supa.from('rental_requests').select('*').or(`booking_number.eq.${bookingId},id.eq.${bookingId}`).single();
-            booking = data;
-        }
-
-        const sender = (typeof rnGetLoggedInSender === 'function')
-            ? rnGetLoggedInSender('Vermietung')
-            : { vorname: 'Vermietung', nachname: 'Sportschützen Muhen', funktion: 'Vermieter', bereich: 'Vermietung Schützenstube' };
-
-        const payload = {
-            action: 'generate-contract',
-            bookingId: booking?.booking_number || bookingId,
-            recipient: {
-                vorname: booking?.first_name || '',
-                nachname: booking?.last_name || '',
-                name: `${booking?.first_name || ''} ${booking?.last_name || ''}`.trim() || 'Mieter',
-                strasse: booking?.street || '',
-                plz: booking?.post_code || '5037',
-                ort: booking?.city || 'Muhen',
-                email: booking?.email || '',
-                telefon: booking?.phone || ''
-            },
-            sender: sender,
-            mietdatum: booking?.start_date ? new Date(booking.start_date).toLocaleDateString('de-CH') : new Date().toLocaleDateString('de-CH'),
-            festbeginn: booking?.festbeginn || '14:00 Uhr',
-            mietbetrag: booking?.total_amount_chf || 300,
-            type: 'Vermietung'
-        };
-
-        // Vorlage aus zentralem Vorlagen-Pool verknüpfen (Single Source of Truth)
-        const tpl = (window._docTemplatesData || []).find(t => t.category === 'vertrag' || t.code === 'mietvertrag');
-        const dueDaysFromSettings = window._rentalSettings?.payment_due_days ? parseInt(window._rentalSettings.payment_due_days, 10) : 14;
-        if (tpl) {
-            payload.templateId = tpl.id;
-            payload.layout = {
-                title: tpl.title,
-                intro: tpl.intro,
-                outro: tpl.outro,
-                notice: tpl.notice,
-                due_days: dueDaysFromSettings || tpl.due_days || 14,
-                rental_object: tpl.rental_object || tpl.description || window._rentalSettings?.rental_object || 'Schützenstube Muhen inkl. Mobiliar, Küche, Geschirr und WC-Anlagen'
-            };
-        }
-
         try {
+            const idStr = String(bookingId || '').trim();
+            if (!idStr) {
+                throw new Error("Buchungs-ID oder Vertragsnummer fehlt.");
+            }
+
+            const supa = (typeof window.getSupabaseClient === 'function')
+                ? window.getSupabaseClient()
+                : (window.supabaseClient || null);
+            if (!supa) {
+                throw new Error("Supabase Client ist nicht initialisiert.");
+            }
+
+            const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idStr);
+            const { data, error } = await supa
+                .from('rental_requests')
+                .select('*')
+                .eq(isUuid ? 'id' : 'booking_number', idStr)
+                .maybeSingle();
+
+            if (error) {
+                throw new Error(`Buchung konnte nicht geladen werden: ${error.message}`);
+            }
+            if (!data) {
+                throw new Error(`Buchung '${idStr}' wurde in Supabase nicht gefunden.`);
+            }
+            const booking = data;
+
+            const formatDateCh = (iso) => {
+                if (!iso) return '';
+                if (window.UIFormatKit && typeof window.UIFormatKit.formatDate === 'function') {
+                    return window.UIFormatKit.formatDate(iso);
+                }
+                const m = String(iso).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+                return m ? `${m[3]}.${m[2]}.${m[1]}` : String(iso);
+            };
+
+            const sender = (typeof rnGetLoggedInSender === 'function')
+                ? rnGetLoggedInSender('Vermietung')
+                : { vorname: 'Vermietung', nachname: 'Sportschützen Muhen', funktion: 'Vermieter', bereich: 'Vermietung Schützenstube' };
+
+            const payload = {
+                action: 'generate-contract',
+                bookingId: booking.booking_number || idStr,
+                forceRecreate: options.forceRecreate !== false,
+                recipient: {
+                    anrede: booking.salutation || '',
+                    vorname: booking.first_name || '',
+                    nachname: booking.last_name || '',
+                    name: [booking.first_name, booking.last_name].filter(Boolean).join(' ').trim() || 'Mieter',
+                    strasse: booking.street || '',
+                    plz: booking.post_code != null ? String(booking.post_code) : '',
+                    ort: booking.city || '',
+                    email: booking.email || '',
+                    telefon: booking.phone || ''
+                },
+                sender: sender,
+                mietdatum: formatDateCh(booking.start_date),
+                festbeginn: booking.festbeginn || '14:00 Uhr',
+                mietbetrag: booking.total_amount_chf != null ? Number(booking.total_amount_chf) : 300,
+                type: 'Vermietung'
+            };
+
+            // Vorlage aus zentralem Vorlagen-Pool verknüpfen (Single Source of Truth)
+            const tpl = (window._docTemplatesData || []).find(t => t.category === 'vertrag' || t.code === 'mietvertrag');
+            const dueDaysFromSettings = window._rentalSettings?.payment_due_days ? parseInt(window._rentalSettings.payment_due_days, 10) : 14;
+            if (tpl) {
+                payload.templateId = tpl.id;
+                payload.layout = {
+                    title: tpl.title,
+                    intro: tpl.intro,
+                    outro: tpl.outro,
+                    notice: tpl.notice,
+                    due_days: dueDaysFromSettings || tpl.due_days || 14,
+                    rental_object: tpl.rental_object || tpl.description || window._rentalSettings?.rental_object || 'Schützenstube Muhen inkl. Mobiliar, Küche, Geschirr und WC-Anlagen'
+                };
+            }
+
             let res = await window.generatePdfViaEngine(payload);
             if (!res.success) {
                 throw new Error(res.error || "Generierung fehlgeschlagen.");
             }
 
-            if (res.success) {
-                if (res.pdfUrl && supa && booking?.id) {
-                    await supa.from('rental_requests').update({
-                        contract_file_url: res.pdfUrl,
-                        contract_storage_path: res.storagePath || null
-                    }).eq('id', booking.id);
+            if (res.pdfUrl && booking.id) {
+                await supa.from('rental_requests').update({
+                    contract_file_url: res.pdfUrl,
+                    contract_storage_path: res.storagePath || null
+                }).eq('id', booking.id);
 
-                    // Proforma-Rechnung für Rechnungsmodul & CAMT Bankabgleich sicherstellen
-                    try {
-                        await supa.rpc('ensure_rental_proforma_invoice', {
-                            p_booking_number: booking.booking_number
-                        });
-                    } catch (_) {}
-                }
-                if (!isSilent) {
-                    if (typeof showSuccess === 'function') {
-                        showSuccess("🎉 Mietvertrag PDF erfolgreich generiert!");
-                    }
-                    if (res.pdfUrl && res.pdfUrl.startsWith('http')) {
-                        openPdfUrlSafe(res.pdfUrl);
-                    } else if (res.pdfBase64) {
-                        openPdfBase64Safe(res.pdfBase64);
-                    }
-                }
-                return res;
-            } else {
-                throw new Error(res.error || "Generierung fehlgeschlagen.");
+                // Proforma-Rechnung für Rechnungsmodul & CAMT Bankabgleich sicherstellen
+                try {
+                    await supa.rpc('ensure_rental_proforma_invoice', {
+                        p_booking_number: booking.booking_number
+                    });
+                } catch (_) {}
             }
+            if (!isSilent) {
+                if (typeof showSuccess === 'function') {
+                    showSuccess("🎉 Mietvertrag PDF erfolgreich generiert!");
+                }
+                if (res.pdfUrl && res.pdfUrl.startsWith('http')) {
+                    openPdfUrlSafe(res.pdfUrl);
+                } else if (res.pdfBase64) {
+                    openPdfBase64Safe(res.pdfBase64);
+                }
+            }
+            return res;
         } catch (err) {
             console.error("Mietvertrag PDF Fehler:", err);
             if (!isSilent && window.UIConfirmKit) {
