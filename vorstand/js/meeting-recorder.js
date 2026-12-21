@@ -1,23 +1,54 @@
 /**
  * MEETING-RECORDER & PROTOKOLL-ASSISTENT MODULE
  * Sportschützen Muhen Portal
- * 
- * Ermöglicht die Audioaufnahme von Vorstandsitzungen im Browser,
- * splittet die Aufnahme automatisch alle 10 Minuten in Segmente,
- * transkribiert diese über eine Cloudflare Whisper AI Schnittstelle
- * und erzeugt einen optimierten Prompt für Gemini Advanced basierend
- * auf dem Musterprotokoll vom Januar 2026.
+ *
+ * Ermöglicht die robuste Audioaufnahme von Vorstandsitzungen im Browser:
+ * - Mikrofon-Auswahl, Codec-Kaskade (Opus 32 kbps / Safari-MP4-Fallback)
+ * - Echter Live-VU-Meter (AudioContext + AnalyserNode), Stille-Warnung & Smart Pause-Schnitt
+ * - Screen Wake Lock gegen Standby während langer Sitzungen
+ * - IndexedDB-Spooling (5s-Chunks), Crash-Recovery, Retry & Audio-Download-Backup
+ * - Audio-Datei-Upload als Backup (bis 24 MB)
+ * - Dynamische Teilnehmer- & Ressort-Matrix aus Supabase (v_board_members_public)
+ * - Cloudflare Whisper AI Transkription (mit optionalem Vereins-Vokabular)
+ * - Optimierter Prompt & automatische Protokollgenerierung (Gemini)
  */
 
 const DEFAULT_WHISPER_WORKER_URL = 'https://v1-vorstand-api.dan-hunziker73.workers.dev/?module=whisper&action=transcribe';
+const MR_IDB_NAME = 'spm_meeting_recorder_v1';
+const MR_IDB_VERSION = 1;
+const MR_IDB_LIVE_STORE = 'live_chunks';
+const MR_IDB_PENDING_STORE = 'pending_segments';
+
+const MR_ALLOWED_INTERVALS = [180000, 300000, 600000, 900000];
+const MR_DEFAULT_INTERVAL = 300000; // 5 Minuten (Standard / Empfohlen)
+const MR_TIMESLICE_MS = 5000; // 5 Sekunden Chunk-Spooling nach IndexedDB
+const MR_SILENCE_RMS_THRESHOLD = 0.008;
+const MR_SILENCE_WARNING_MS = 30000; // 30 Sekunden Stille -> Warnung
+const MR_SMART_PAUSE_DURATION_MS = 400; // 0.4s Sprechpause für sauberen Schnitt
+const MR_ROTATION_GRACE_MS = 15000; // Spätestens 15s nach Intervallende hart schneiden
+const MR_MAX_AUDIO_UPLOAD_BYTES = 24 * 1024 * 1024; // 24 MB (Worker-Limit: 25 MB)
+const MR_CLUB_VOCABULARY = [
+    'Sportschützen Muhen',
+    'Rüteli',
+    'AGSV',
+    'SSV',
+    'ENIWA',
+    'AGV',
+    'Schützenstube',
+    'Generalversammlung',
+    'Vorstandsitzung',
+    'Jahresmeisterschaft',
+    'Endschiessen',
+    'Traktanden'
+];
 
 function getWhisperWorkerUrl() {
     try { localStorage.removeItem('mr_worker_url'); } catch (_) {}
-    localStorage.setItem('portal_whisper_worker_url', DEFAULT_WHISPER_WORKER_URL);
+    try { localStorage.setItem('portal_whisper_worker_url', DEFAULT_WHISPER_WORKER_URL); } catch (_) {}
     return DEFAULT_WHISPER_WORKER_URL;
 }
 
-// Musterprotokoll aus Januar 2026 als Stil- und Strukturvorlage
+// Musterprotokoll aus Januar 2026 ausschliesslich als Stil- und Strukturvorlage
 const PROTOKOLL_MUSTER = `48. Vorstandsitzung Sportschützen Muhen
 Ort:\tMetzgerei Berchtold, Partyraum
 Datum:\tDonnerstag, 15. Januar 2026
@@ -31,7 +62,7 @@ Teilnehmer:\tDaniel Berchtold, Präsident
 
 Traktanden
 1. Begrüssung
-Daniel Berchtold begrüsst die Vorstandsmitglieder zur letzten gemeinsamen Vorstandsitzung in dieser Zusammensetzung. 
+Daniel Berchtold begrüsst die Vorstandsmitglieder zur letzten gemeinsamen Vorstandsitzung in dieser Zusammensetzung.
 
 2. Protokoll der letzten Vorstandsitzung
 Das Protokoll der letzten Sitzung vom 21.08.2025 wird unter Verdankung an den Verfasser genehmigt.
@@ -99,36 +130,41 @@ Sportschützen Muhen
 Der Aktuar:
 Beat Augsburger`;
 
-// Hook in den Navigationszyklus
-document.addEventListener("DOMContentLoaded", () => {
-    const originalNavTo = window.navTo;
-    window.navTo = function(viewId, element) {
-        if (typeof originalNavTo === "function") {
-            originalNavTo(viewId, element);
-        }
-        if (viewId === 'meeting-recorder') {
-            initMeetingRecorder();
-        }
-    };
-});
-
-// Globale Variablen für Audio-Aufnahme
+// Globale Variablen für Audio-Aufnahme & Status
 let mrMediaRecorder = null;
+let mrActiveStream = null;
+let mrActiveMimeType = 'audio/webm;codecs=opus';
 let mrRecordingTimer = null;
 let mrStartTime = 0;
 let mrElapsedTime = 0; // in Sekunden
-let mrTranscripts = []; // Array von transkribierten Textsegmenten
-let mrSelectedInterval = 600000; // Standard: 10 Minuten in ms
+let mrTranscripts = []; // Array von { segmentNumber, timeStr, text }
+let mrSelectedInterval = MR_DEFAULT_INTERVAL;
 let mrIntervalTimer = null;
 
-// ERWEITERTE DATENSTRUKTUREN & STATUSFELD-KONTROLLE
-let mrAudioChunks = []; // Sammelt die Rohdaten-Chunks des aktuellen Segments
-let mrIsRecordingActive = false; // Status ob Aufnahme läuft
-let mrIsRotating = false; // Flag für automatischen Segmentwechsel
-let mrSegmentCounter = 0; // Zähler für hochgeladene Segmente
-let mrLogs = []; // Lokale Historie für Aktivitätslogs
+let mrAudioChunks = []; // In-Memory Backup des aktuellen Segments (parallel zu IndexedDB)
+let mrIsRecordingActive = false;
+let mrIsRotating = false; // Verhindert doppeltes Auslösen von stop() während Segmentwechsel
+let mrPendingRotationSince = null; // Zeitstempel ab wann Smart Pause-Schnitt gewünscht ist
+let mrSegmentCounter = 0;
+let mrLogs = [];
 
-// FIXE VORSTANDS- & SPRECHER-STRUKTUR (Initiales Fallback ohne statische SSV-Personennummern; Abgleich erfolgt live aus public.members)
+// Audio-Metering (Live-VU-Meter & Stille-Erkennung)
+let mrAudioContext = null;
+let mrAnalyserNode = null;
+let mrMeterRafId = null;
+let mrLastSoundAt = 0;
+let mrSilenceSince = null;
+let mrSilenceWarningLogged = false;
+let mrDeviceChangeBound = false;
+
+// Screen Wake Lock
+let mrWakeLock = null;
+let mrVisibilityHandlerAttached = false;
+
+// IndexedDB-Pending-State im RAM gespiegelt für UI
+let mrPendingSegments = [];
+
+// FIXE VORSTANDS- & SPRECHER-STRUKTUR (Initiales Fallback ohne statische SSV-Personennummern; Abgleich erfolgt live aus v_board_members_public)
 const DEFAULT_SPEAKERS = [
     { id: 'speaker_1', person_number: null, name: 'Simon Hediger', role: 'Präsident', department: 'Vereinsleitung, Sitzungsführung, Behörden, Schützenstube', present: true, isGuest: false },
     { id: 'speaker_2', person_number: null, name: 'Daniel Hunziker', role: 'Vizepräsident & Kassier', department: 'Finanzen, Buchhaltung, IT & Digitales, AGV-Versicherung', present: true, isGuest: false },
@@ -139,8 +175,335 @@ const DEFAULT_SPEAKERS = [
     { id: 'speaker_7', person_number: null, name: 'Nicole Zurbriggen', role: 'Vorstandsmitglied', department: 'Allgemeine Vorstandsthemen, Vereinsanlässe', present: true, isGuest: false }
 ];
 
-// Vorschlag für typische Fachressorts anhand der offiziellen Rolle
-function getDefaultDepartmentForRole(roleTitle, firstName, lastName) {
+// =========================================================================
+// INDEXEDDB HELPER (Chunk-Spooling & Retry-Queue)
+// =========================================================================
+const MRIndexedDB = {
+    _dbPromise: null,
+
+    isSupported() {
+        return typeof indexedDB !== 'undefined' && indexedDB !== null;
+    },
+
+    open() {
+        if (!this.isSupported()) {
+            return Promise.reject(new Error('IndexedDB wird in diesem Browser nicht unterstützt.'));
+        }
+        if (this._dbPromise) return this._dbPromise;
+
+        this._dbPromise = new Promise((resolve, reject) => {
+            const req = indexedDB.open(MR_IDB_NAME, MR_IDB_VERSION);
+            req.onupgradeneeded = (event) => {
+                const db = event.target.result;
+                if (!db.objectStoreNames.contains(MR_IDB_LIVE_STORE)) {
+                    const liveStore = db.createObjectStore(MR_IDB_LIVE_STORE, { keyPath: 'id', autoIncrement: true });
+                    liveStore.createIndex('by_segment', 'segmentNumber', { unique: false });
+                }
+                if (!db.objectStoreNames.contains(MR_IDB_PENDING_STORE)) {
+                    db.createObjectStore(MR_IDB_PENDING_STORE, { keyPath: 'segmentNumber' });
+                }
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => {
+                this._dbPromise = null;
+                reject(req.error || new Error('IndexedDB konnte nicht geöffnet werden.'));
+            };
+            req.onblocked = () => {
+                console.warn('[MeetingRecorder] IndexedDB Upgrade blockiert.');
+            };
+        });
+        return this._dbPromise;
+    },
+
+    async appendLiveChunk(segmentNumber, blob, mimeType) {
+        if (!this.isSupported() || !blob || blob.size === 0) return;
+        const db = await this.open();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(MR_IDB_LIVE_STORE, 'readwrite');
+            tx.objectStore(MR_IDB_LIVE_STORE).add({
+                segmentNumber,
+                blob,
+                mimeType: mimeType || blob.type || 'audio/webm',
+                createdAt: new Date().toISOString()
+            });
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+        });
+    },
+
+    async getAllLiveChunks() {
+        if (!this.isSupported()) return [];
+        const db = await this.open();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(MR_IDB_LIVE_STORE, 'readonly');
+            const req = tx.objectStore(MR_IDB_LIVE_STORE).getAll();
+            req.onsuccess = () => resolve(req.result || []);
+            req.onerror = () => reject(req.error);
+        });
+    },
+
+    async clearLiveChunksForSegment(segmentNumber) {
+        if (!this.isSupported()) return;
+        const db = await this.open();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(MR_IDB_LIVE_STORE, 'readwrite');
+            const store = tx.objectStore(MR_IDB_LIVE_STORE);
+            const idx = store.index('by_segment');
+            const req = idx.openKeyCursor(IDBKeyRange.only(segmentNumber));
+            req.onsuccess = (event) => {
+                const cursor = event.target.result;
+                if (cursor) {
+                    store.delete(cursor.primaryKey);
+                    cursor.continue();
+                }
+            };
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+        });
+    },
+
+    async clearAllLiveChunks() {
+        if (!this.isSupported()) return;
+        const db = await this.open();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(MR_IDB_LIVE_STORE, 'readwrite');
+            tx.objectStore(MR_IDB_LIVE_STORE).clear();
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+        });
+    },
+
+    async savePendingSegment(entry) {
+        if (!this.isSupported()) return;
+        const db = await this.open();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(MR_IDB_PENDING_STORE, 'readwrite');
+            tx.objectStore(MR_IDB_PENDING_STORE).put(entry);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+        });
+    },
+
+    async getAllPendingSegments() {
+        if (!this.isSupported()) return [];
+        const db = await this.open();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(MR_IDB_PENDING_STORE, 'readonly');
+            const req = tx.objectStore(MR_IDB_PENDING_STORE).getAll();
+            req.onsuccess = () => {
+                const list = req.result || [];
+                list.sort((a, b) => (a.segmentNumber || 0) - (b.segmentNumber || 0));
+                resolve(list);
+            };
+            req.onerror = () => reject(req.error);
+        });
+    },
+
+    async getPendingSegment(segmentNumber) {
+        if (!this.isSupported()) return null;
+        const db = await this.open();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(MR_IDB_PENDING_STORE, 'readonly');
+            const req = tx.objectStore(MR_IDB_PENDING_STORE).get(segmentNumber);
+            req.onsuccess = () => resolve(req.result || null);
+            req.onerror = () => reject(req.error);
+        });
+    },
+
+    async deletePendingSegment(segmentNumber) {
+        if (!this.isSupported()) return;
+        const db = await this.open();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(MR_IDB_PENDING_STORE, 'readwrite');
+            tx.objectStore(MR_IDB_PENDING_STORE).delete(segmentNumber);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+        });
+    },
+
+    async clearAllPendingSegments() {
+        if (!this.isSupported()) return;
+        const db = await this.open();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(MR_IDB_PENDING_STORE, 'readwrite');
+            tx.objectStore(MR_IDB_PENDING_STORE).clear();
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+        });
+    }
+};
+
+// =========================================================================
+// CODEC-, PERMISSION- & FORMAT-HELPER
+// =========================================================================
+function getSupportedAudioMimeType() {
+    if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+        return '';
+    }
+    const candidates = [
+        'audio/webm;codecs=opus',
+        'audio/mp4;codecs=mp4a.40.2',
+        'audio/mp4',
+        'audio/ogg;codecs=opus'
+    ];
+    for (const mimeType of candidates) {
+        try {
+            if (MediaRecorder.isTypeSupported(mimeType)) {
+                return mimeType;
+            }
+        } catch (_) {}
+    }
+    return '';
+}
+
+function getAudioFileExtension(mimeType) {
+    const t = String(mimeType || '').toLowerCase();
+    if (t.includes('mp4') || t.includes('m4a') || t.includes('aac')) return 'm4a';
+    if (t.includes('ogg')) return 'ogg';
+    if (t.includes('mpeg') || t.includes('mp3')) return 'mp3';
+    if (t.includes('wav')) return 'wav';
+    if (t.includes('flac')) return 'flac';
+    return 'webm';
+}
+
+function formatBytes(bytes) {
+    const b = Number(bytes) || 0;
+    if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+    if (b >= 1024) return `${Math.round(b / 1024)} KB`;
+    return `${b} B`;
+}
+
+function canManageMeetings() {
+    if (typeof window.Perms !== 'undefined' && typeof window.Perms.isLoaded === 'function' && window.Perms.isLoaded()) {
+        return window.Perms.has('meeting.manage');
+    }
+    return true;
+}
+
+function applyReadOnlyUiState() {
+    const isReadOnly = !canManageMeetings();
+    const banner = document.getElementById('mr-readonly-banner');
+    if (banner) {
+        banner.classList.toggle('d-none', !isReadOnly);
+    }
+
+    const disableIds = [
+        'mr-start-btn',
+        'mr-reset-btn',
+        'mr-upload-audio-btn',
+        'mr-audio-upload-input',
+        'mr-generate-protocol-btn',
+        'mr-add-guest-btn',
+        'mr-reset-speakers-btn',
+        'mr-mic-select',
+        'mr-refresh-mics-btn'
+    ];
+    disableIds.forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (id === 'mr-start-btn' && mrIsRecordingActive) return;
+        el.disabled = isReadOnly;
+    });
+}
+
+// =========================================================================
+// TRANSKRIPT-NORMALISIERUNG & SORTIERUNG (abwärtskompatibel)
+// =========================================================================
+function normalizeTranscriptEntry(entry, fallbackIndex) {
+    if (entry && typeof entry === 'object' && typeof entry.text === 'string') {
+        const segNum = parseInt(entry.segmentNumber, 10);
+        return {
+            segmentNumber: Number.isFinite(segNum) && segNum > 0 ? segNum : (fallbackIndex + 1),
+            timeStr: entry.timeStr || '',
+            text: entry.text.trim()
+        };
+    }
+    if (typeof entry === 'string') {
+        const trimmed = entry.trim();
+        const headerMatch = /^---\s*Segment\s+(\d+)\s*(?:\(([^)]*?)\s*(?:Uhr)?\))?\s*---\s*\n?([\s\S]*)$/i.exec(trimmed);
+        if (headerMatch) {
+            return {
+                segmentNumber: parseInt(headerMatch[1], 10) || (fallbackIndex + 1),
+                timeStr: (headerMatch[2] || '').replace(/\s*Uhr$/i, '').trim(),
+                text: (headerMatch[3] || '').trim()
+            };
+        }
+        return {
+            segmentNumber: fallbackIndex + 1,
+            timeStr: '',
+            text: trimmed
+        };
+    }
+    return null;
+}
+
+function loadTranscriptsFromStorage() {
+    const saved = localStorage.getItem('mr_active_transcripts');
+    if (!saved) return [];
+    try {
+        const parsed = JSON.parse(saved);
+        if (!Array.isArray(parsed)) return [];
+        const map = new Map();
+        parsed.forEach((item, idx) => {
+            const norm = normalizeTranscriptEntry(item, idx);
+            if (norm && norm.text) {
+                map.set(norm.segmentNumber, norm);
+            }
+        });
+        return Array.from(map.values()).sort((a, b) => a.segmentNumber - b.segmentNumber);
+    } catch (e) {
+        console.error('Fehler beim Laden von mr_active_transcripts:', e);
+        return [];
+    }
+}
+
+function saveTranscriptsToStorage() {
+    mrTranscripts.sort((a, b) => a.segmentNumber - b.segmentNumber);
+    localStorage.setItem('mr_active_transcripts', JSON.stringify(mrTranscripts));
+}
+
+function upsertTranscriptSegment(segmentNumber, text, timeStr) {
+    const cleanText = String(text || '').trim();
+    if (!cleanText) return;
+    const entry = {
+        segmentNumber: parseInt(segmentNumber, 10) || 1,
+        timeStr: timeStr || new Date().toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' }),
+        text: cleanText
+    };
+    const existingIdx = mrTranscripts.findIndex(item => item.segmentNumber === entry.segmentNumber);
+    if (existingIdx >= 0) {
+        mrTranscripts[existingIdx] = entry;
+    } else {
+        mrTranscripts.push(entry);
+    }
+    saveTranscriptsToStorage();
+}
+
+function getFormattedTranscriptText() {
+    if (!mrTranscripts.length) return '';
+    const sorted = [...mrTranscripts].sort((a, b) => a.segmentNumber - b.segmentNumber);
+    return sorted.map(seg => {
+        const timePart = seg.timeStr ? ` (${seg.timeStr} Uhr)` : '';
+        return `--- Segment ${seg.segmentNumber}${timePart} ---\n${seg.text}`;
+    }).join('\n\n');
+}
+
+function getNextSegmentNumber() {
+    let maxNum = 0;
+    mrTranscripts.forEach(t => {
+        if ((t.segmentNumber || 0) > maxNum) maxNum = t.segmentNumber;
+    });
+    mrPendingSegments.forEach(p => {
+        if ((p.segmentNumber || 0) > maxNum) maxNum = p.segmentNumber;
+    });
+    if (mrSegmentCounter > maxNum) maxNum = mrSegmentCounter;
+    return maxNum + 1;
+}
+
+// =========================================================================
+// TEILNEHMER & VORSTANDSMITGLIEDER
+// =========================================================================
+function getDefaultDepartmentForRole(roleTitle) {
     const title = (roleTitle || '').toLowerCase();
     if (title.includes('präsident') && !title.includes('vize')) {
         return 'Vereinsleitung, Sitzungsführung, Behörden, Schützenstube';
@@ -170,7 +533,7 @@ function loadSpeakers() {
             const parsed = JSON.parse(saved);
             if (Array.isArray(parsed) && parsed.length > 0) return parsed;
         } catch (e) {
-            console.error("Fehler beim Laden von mr_speakers:", e);
+            console.error('Fehler beim Laden von mr_speakers:', e);
         }
     }
     return JSON.parse(JSON.stringify(DEFAULT_SPEAKERS));
@@ -180,11 +543,28 @@ function saveSpeakers(speakers) {
     localStorage.setItem('mr_speakers', JSON.stringify(speakers));
 }
 
-// Aktive Vorstandsmitglieder direkt aus der Supabase-Datenbank (public.members & public.v_board_members_public) synchronisieren
+function resolveSecretaryName(presentSpeakers) {
+    const match = (presentSpeakers || []).find(s => {
+        const r = String(s.role || '').toLowerCase();
+        const d = String(s.department || '').toLowerCase();
+        return r.includes('aktuar') || r.includes('protokoll') || r.includes('mitgliederverwalter') || d.includes('protokoll');
+    });
+    return match ? match.name : '[Name Aktuar]';
+}
+
+function buildWhisperInitialPrompt() {
+    const presentNames = loadSpeakers()
+        .filter(s => s.present && s.name)
+        .map(s => s.name.trim());
+    const terms = [...new Set([...MR_CLUB_VOCABULARY, ...presentNames])];
+    return terms.join(', ').slice(0, 500);
+}
+
+// Aktive Vorstandsmitglieder direkt aus der Supabase-Datenbank (v_board_members_public) synchronisieren
 async function syncBoardMembersFromDb(forceNotify = false) {
     const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
     if (!supa) {
-        if (forceNotify) showToast("Supabase-Client nicht verfügbar.", "warning");
+        if (forceNotify) showToast('Supabase-Client nicht verfügbar.', 'warning');
         return;
     }
 
@@ -196,13 +576,13 @@ async function syncBoardMembersFromDb(forceNotify = false) {
             .order('last_name', { ascending: true });
 
         if (error) {
-            console.warn("⚠️ Fehler beim Laden von v_board_members_public:", error);
-            if (forceNotify) showToast("Fehler beim Laden der Vorstandsmitglieder aus der Datenbank.", "danger");
+            console.warn('⚠️ Fehler beim Laden von v_board_members_public:', error);
+            if (forceNotify) showToast('Fehler beim Laden der Vorstandsmitglieder aus der Datenbank.', 'danger');
             return;
         }
 
         if (!data || data.length === 0) {
-            console.warn("⚠️ Keine aktiven Vorstandsmitglieder in v_board_members_public gefunden.");
+            console.warn('⚠️ Keine aktiven Vorstandsmitglieder in v_board_members_public gefunden.');
             return;
         }
 
@@ -214,7 +594,7 @@ async function syncBoardMembersFromDb(forceNotify = false) {
             if (s.isGuest) {
                 guests.push(s);
             } else {
-                const key = s.person_number ? String(s.person_number) : s.name.toLowerCase().trim();
+                const key = s.person_number ? String(s.person_number) : String(s.name || '').toLowerCase().trim();
                 existingMap.set(key, s);
             }
         });
@@ -229,7 +609,7 @@ async function syncBoardMembersFromDb(forceNotify = false) {
                 person_number: row.person_number,
                 name: `${row.first_name} ${row.last_name}`,
                 role: row.role_title || 'Vorstandsmitglied',
-                department: existing ? existing.department : getDefaultDepartmentForRole(row.role_title, row.first_name, row.last_name),
+                department: existing ? existing.department : getDefaultDepartmentForRole(row.role_title),
                 present: existing ? existing.present : true,
                 avatar_url: row.avatar_url || null,
                 isGuest: false,
@@ -243,21 +623,23 @@ async function syncBoardMembersFromDb(forceNotify = false) {
         updateTranscriptDisplay();
 
         if (forceNotify) {
-            showToast(`${updatedBoardMembers.length} aktive Vorstandsmitglieder aus Datenbank synchronisiert.`, "success");
+            showToast(`${updatedBoardMembers.length} aktive Vorstandsmitglieder aus der Datenbank synchronisiert.`, 'success');
         }
     } catch (err) {
-        console.error("Fehler bei syncBoardMembersFromDb:", err);
-        if (forceNotify) showToast("Verbindungsfehler beim Laden der Vorstandsmitglieder.", "danger");
+        console.error('Fehler bei syncBoardMembersFromDb:', err);
+        if (forceNotify) showToast('Verbindungsfehler beim Laden der Vorstandsmitglieder.', 'danger');
     }
 }
 
-// Session-Metadaten Verwaltung
+// =========================================================================
+// SESSION-METADATEN & VERLUSTSCHUTZ
+// =========================================================================
 function getSessionMeta() {
     const saved = localStorage.getItem('mr_session_meta');
     if (saved) {
         try {
             return JSON.parse(saved);
-        } catch (e) {}
+        } catch (_) {}
     }
     return {
         startedAt: null,
@@ -275,55 +657,308 @@ function clearSessionMeta() {
     localStorage.removeItem('mr_session_meta');
 }
 
-// Tab-Verlustschutz während aktiver Aufnahme
 function handleBeforeUnload(e) {
     if (mrIsRecordingActive) {
         e.preventDefault();
-        e.returnValue = 'Eine Sprachaufnahme läuft aktuell. Wenn du die Seite verlässt, bricht die Aufnahme ab.';
+        e.returnValue = 'Eine Sprachaufnahme läuft aktuell. Wenn du die Seite verlässt, wird die Aufnahme unterbrochen.';
         return e.returnValue;
     }
 }
 
-// Premium CSS Styles dynamisch laden
+// =========================================================================
+// SCREEN WAKE LOCK API
+// =========================================================================
+function updateWakeLockBadge(active) {
+    const badge = document.getElementById('mr-wakelock-badge');
+    if (!badge) return;
+    if (active) {
+        badge.classList.remove('d-none');
+    } else {
+        badge.classList.add('d-none');
+    }
+}
+
+async function handleVisibilityChange() {
+    if (mrIsRecordingActive && document.visibilityState === 'visible') {
+        await requestWakeLock();
+    }
+}
+
+async function requestWakeLock() {
+    if (!('wakeLock' in navigator) || !navigator.wakeLock || typeof navigator.wakeLock.request !== 'function') {
+        return;
+    }
+    try {
+        if (mrWakeLock && !mrWakeLock.released) {
+            updateWakeLockBadge(true);
+            return;
+        }
+        mrWakeLock = await navigator.wakeLock.request('screen');
+        updateWakeLockBadge(true);
+        mrWakeLock.addEventListener('release', () => {
+            if (!mrIsRecordingActive) {
+                updateWakeLockBadge(false);
+            }
+        });
+        if (!mrVisibilityHandlerAttached) {
+            document.addEventListener('visibilitychange', handleVisibilityChange);
+            mrVisibilityHandlerAttached = true;
+        }
+    } catch (err) {
+        updateWakeLockBadge(false);
+        logToConsole(`Bildschirm-Wachhaltung nicht verfügbar: ${err.message}`, 'warning');
+    }
+}
+
+async function releaseWakeLock() {
+    if (mrVisibilityHandlerAttached) {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+        mrVisibilityHandlerAttached = false;
+    }
+    if (mrWakeLock) {
+        try {
+            await mrWakeLock.release();
+        } catch (_) {}
+        mrWakeLock = null;
+    }
+    updateWakeLockBadge(false);
+}
+
+// =========================================================================
+// MIKROFON-GERÄTELISTE
+// =========================================================================
+async function populateMicrophoneList(selectedIdOverride) {
+    const selectEl = document.getElementById('mr-mic-select');
+    if (!selectEl) return;
+
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.enumerateDevices !== 'function') {
+        selectEl.innerHTML = '<option value="">Standard-Mikrofon (Geräteauswahl nicht unterstützt)</option>';
+        return;
+    }
+
+    try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const audioInputs = devices.filter(d => d.kind === 'audioinput');
+        const savedId = selectedIdOverride !== undefined ? selectedIdOverride : (localStorage.getItem('mr_mic_device_id') || '');
+
+        let html = '<option value="">Standard-Mikrofon</option>';
+        let savedStillExists = savedId === '';
+
+        audioInputs.forEach((device, idx) => {
+            const label = device.label || `Mikrofon ${idx + 1} (Name nach Freigabe sichtbar)`;
+            const isSelected = savedId && device.deviceId === savedId;
+            if (isSelected) savedStillExists = true;
+            html += `<option value="${escapeHtml(device.deviceId)}" ${isSelected ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+        });
+
+        selectEl.innerHTML = html;
+        if (!savedStillExists) {
+            selectEl.value = '';
+        }
+    } catch (err) {
+        console.warn('[MeetingRecorder] enumerateDevices fehlgeschlagen:', err);
+    }
+}
+
+function bindDeviceChangeListener() {
+    if (mrDeviceChangeBound || !navigator.mediaDevices || typeof navigator.mediaDevices.addEventListener !== 'function') {
+        return;
+    }
+    navigator.mediaDevices.addEventListener('devicechange', () => {
+        populateMicrophoneList();
+    });
+    mrDeviceChangeBound = true;
+}
+
+// =========================================================================
+// LIVE-VU-METER (AudioContext + AnalyserNode), STILLE-WARNUNG & SMART PAUSE
+// =========================================================================
+function updateAudioLevelBadge(state, text) {
+    const badge = document.getElementById('mr-audio-level-badge');
+    if (!badge) return;
+    badge.className = 'badge rounded-pill mt-2 px-3 py-1 fw-semibold ';
+    if (state === 'ok') {
+        badge.className += 'bg-success-subtle text-success border border-success-subtle';
+    } else if (state === 'warn') {
+        badge.className += 'bg-warning-subtle text-warning-emphasis border border-warning-subtle';
+    } else if (state === 'danger') {
+        badge.className += 'bg-danger-subtle text-danger border border-danger-subtle';
+    } else {
+        badge.className += 'bg-light text-muted border';
+    }
+    badge.textContent = text;
+}
+
+function setWaveBarsScale(levels) {
+    const bars = document.querySelectorAll('#mr-status-graphic .mr-wave-bar');
+    if (!bars || bars.length === 0) return;
+    bars.forEach((bar, i) => {
+        const val = Array.isArray(levels) ? (levels[i] ?? 0.2) : 0.2;
+        const clamped = Math.max(0.18, Math.min(1.0, val));
+        bar.style.transform = `scaleY(${clamped.toFixed(3)})`;
+    });
+}
+
+function startAudioMeter(stream) {
+    stopAudioMeter();
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) {
+        updateAudioLevelBadge('idle', 'Pegelanzeige nicht unterstützt');
+        return;
+    }
+
+    try {
+        mrAudioContext = new AudioCtx();
+        if (mrAudioContext.state === 'suspended') {
+            mrAudioContext.resume().catch(() => {});
+        }
+        const source = mrAudioContext.createMediaStreamSource(stream);
+        mrAnalyserNode = mrAudioContext.createAnalyser();
+        mrAnalyserNode.fftSize = 256;
+        mrAnalyserNode.smoothingTimeConstant = 0.65;
+        source.connect(mrAnalyserNode);
+
+        const timeData = new Uint8Array(mrAnalyserNode.fftSize);
+        const freqData = new Uint8Array(mrAnalyserNode.frequencyBinCount);
+        const now = Date.now();
+        mrLastSoundAt = now;
+        mrSilenceSince = null;
+        mrSilenceWarningLogged = false;
+        let lastBadgeUpdate = 0;
+
+        const tick = () => {
+            if (!mrIsRecordingActive || !mrAnalyserNode) {
+                return;
+            }
+            mrAnalyserNode.getByteTimeDomainData(timeData);
+            mrAnalyserNode.getByteFrequencyData(freqData);
+
+            // RMS berechnen (0..1)
+            let sumSquares = 0;
+            for (let i = 0; i < timeData.length; i++) {
+                const centered = (timeData[i] - 128) / 128;
+                sumSquares += centered * centered;
+            }
+            const rms = Math.sqrt(sumSquares / timeData.length);
+            const currentMs = Date.now();
+
+            // 7 Balken per GPU-freundlichem scaleY antreiben
+            const barScales = [];
+            const binStep = Math.max(1, Math.floor((freqData.length * 0.55) / 7));
+            for (let b = 0; b < 7; b++) {
+                let sum = 0;
+                for (let k = 0; k < binStep; k++) {
+                    sum += freqData[b * binStep + k] || 0;
+                }
+                const norm = (sum / binStep) / 255;
+                barScales.push(0.18 + Math.min(0.82, norm * 1.4 + rms * 1.8));
+            }
+            setWaveBarsScale(barScales);
+
+            // Stille-Tracking
+            if (rms >= MR_SILENCE_RMS_THRESHOLD) {
+                mrLastSoundAt = currentMs;
+                mrSilenceSince = null;
+                if (mrSilenceWarningLogged) {
+                    mrSilenceWarningLogged = false;
+                    logToConsole('Mikrofonsignal wieder erkannt.', 'success');
+                }
+            } else if (mrSilenceSince === null) {
+                mrSilenceSince = currentMs;
+            }
+
+            const silentForMs = currentMs - mrLastSoundAt;
+            if (currentMs - lastBadgeUpdate > 350) {
+                lastBadgeUpdate = currentMs;
+                if (silentForMs >= MR_SILENCE_WARNING_MS) {
+                    const secs = Math.floor(silentForMs / 1000);
+                    updateAudioLevelBadge('danger', `⚠️ Seit ${secs}s kein Signal – Mikrofon prüfen?`);
+                    if (!mrSilenceWarningLogged) {
+                        mrSilenceWarningLogged = true;
+                        logToConsole(`Warnung: Seit ${secs} Sekunden kein Mikrofonsignal erkannt. Bitte prüfe, ob das richtige Mikrofon gewählt oder stummgeschaltet ist.`, 'warning');
+                    }
+                } else if (rms < MR_SILENCE_RMS_THRESHOLD) {
+                    updateAudioLevelBadge('warn', 'Sehr leise / Sprechpause');
+                } else {
+                    updateAudioLevelBadge('ok', 'Signal OK');
+                }
+            }
+
+            // Smart Pause-Schnitt wenn Intervall abgelaufen ist
+            if (mrPendingRotationSince !== null && !mrIsRotating && mrMediaRecorder && mrMediaRecorder.state === 'recording') {
+                const pauseMs = mrSilenceSince !== null ? (currentMs - mrSilenceSince) : 0;
+                const waitingMs = currentMs - mrPendingRotationSince;
+                if (pauseMs >= MR_SMART_PAUSE_DURATION_MS || waitingMs >= MR_ROTATION_GRACE_MS) {
+                    const reason = pauseMs >= MR_SMART_PAUSE_DURATION_MS
+                        ? `Sprechpause erkannt (${pauseMs} ms)`
+                        : `Max. Wartezeit erreicht (${Math.round(waitingMs / 1000)} s)`;
+                    logToConsole(`Segmentwechsel ausgelöst (${reason}). Beende Segment ${mrSegmentCounter}...`, 'info');
+                    mrPendingRotationSince = null;
+                    mrIsRotating = true;
+                    mrMediaRecorder.stop();
+                }
+            }
+
+            mrMeterRafId = requestAnimationFrame(tick);
+        };
+
+        mrMeterRafId = requestAnimationFrame(tick);
+    } catch (err) {
+        logToConsole(`Live-Pegelanzeige konnte nicht gestartet werden: ${err.message}`, 'warning');
+        updateAudioLevelBadge('idle', 'Pegelanzeige nicht aktiv');
+    }
+}
+
+function stopAudioMeter() {
+    if (mrMeterRafId !== null) {
+        cancelAnimationFrame(mrMeterRafId);
+        mrMeterRafId = null;
+    }
+    if (mrAudioContext) {
+        try {
+            mrAudioContext.close();
+        } catch (_) {}
+        mrAudioContext = null;
+    }
+    mrAnalyserNode = null;
+    mrSilenceSince = null;
+    mrSilenceWarningLogged = false;
+    setWaveBarsScale([0.22, 0.3, 0.25, 0.35, 0.25, 0.3, 0.22]);
+    updateAudioLevelBadge('idle', 'Kein aktives Signal');
+}
+
+// =========================================================================
+// STYLES (GPU-composited transform + prefers-reduced-motion)
+// =========================================================================
 function injectMeetingRecorderStyles() {
     if (document.getElementById('meeting-recorder-styles')) return;
     const style = document.createElement('style');
     style.id = 'meeting-recorder-styles';
     style.textContent = `
-        /* Premium Wave Animation */
+        /* Live Audio Wave Bars (Compositor-only transform: scaleY) */
         .mr-wave-container {
             display: flex;
             align-items: center;
             justify-content: center;
             gap: 6px;
             height: 60px;
-            margin: 20px 0;
+            margin: 14px 0 6px;
         }
         .mr-wave-bar {
-            width: 5px;
-            height: 15px;
+            width: 6px;
+            height: 50px;
             background-color: var(--primary);
             border-radius: 3px;
-            transition: all 0.2s ease;
+            transform: scaleY(0.24);
+            transform-origin: center;
+            transition: transform 0.1s linear, background-color 0.2s ease;
+            will-change: transform;
         }
         .mr-wave-container.recording .mr-wave-bar {
             background-color: var(--danger);
-            animation: mr-wave-pulse 1.2s ease-in-out infinite alternate;
-        }
-        .mr-wave-container.recording .mr-wave-bar:nth-child(1) { animation-delay: 0.1s; }
-        .mr-wave-container.recording .mr-wave-bar:nth-child(2) { animation-delay: 0.3s; }
-        .mr-wave-container.recording .mr-wave-bar:nth-child(3) { animation-delay: 0.5s; }
-        .mr-wave-container.recording .mr-wave-bar:nth-child(4) { animation-delay: 0.2s; }
-        .mr-wave-container.recording .mr-wave-bar:nth-child(5) { animation-delay: 0.4s; }
-        .mr-wave-container.recording .mr-wave-bar:nth-child(6) { animation-delay: 0.6s; }
-        .mr-wave-container.recording .mr-wave-bar:nth-child(7) { animation-delay: 0.1s; }
-        
-        @keyframes mr-wave-pulse {
-            0% { height: 10px; transform: scaleY(0.8); }
-            100% { height: 50px; transform: scaleY(1.2); }
         }
 
-        /* Pulsing Recording Dot */
+        /* Pulsing Recording Dot (Respects prefers-reduced-motion) */
         .mr-pulse-dot {
             width: 14px;
             height: 14px;
@@ -331,9 +966,12 @@ function injectMeetingRecorderStyles() {
             border-radius: 50%;
             display: inline-block;
             box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
+            vertical-align: middle;
         }
-        .recording-active .mr-pulse-dot {
-            animation: mr-pulse-red 1.5s infinite;
+        @media (prefers-reduced-motion: no-preference) {
+            .recording-active .mr-pulse-dot {
+                animation: mr-pulse-red 1.5s infinite;
+            }
         }
         @keyframes mr-pulse-red {
             0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
@@ -350,24 +988,14 @@ function injectMeetingRecorderStyles() {
         }
 
         /* Custom scrollbar for dark console */
-        #mr-log-console::-webkit-scrollbar {
-            width: 6px;
-        }
-        #mr-log-console::-webkit-scrollbar-track {
-            background: rgba(0, 0, 0, 0.2);
-            border-radius: 4px;
-        }
-        #mr-log-console::-webkit-scrollbar-thumb {
-            background: rgba(255, 255, 255, 0.15);
-            border-radius: 4px;
-        }
-        #mr-log-console::-webkit-scrollbar-thumb:hover {
-            background: rgba(255, 255, 255, 0.3);
-        }
+        #mr-log-console::-webkit-scrollbar { width: 6px; }
+        #mr-log-console::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.2); border-radius: 4px; }
+        #mr-log-console::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.15); border-radius: 4px; }
+        #mr-log-console::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.3); }
 
         /* Speaker Items */
         .mr-speaker-item {
-            transition: all 0.15s ease;
+            transition: background-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
             background: rgba(248, 249, 250, 0.85);
             border: 1px solid rgba(0, 0, 0, 0.06);
             border-radius: 10px;
@@ -384,52 +1012,55 @@ function injectMeetingRecorderStyles() {
     document.head.appendChild(style);
 }
 
-// Initialisiert das UI
-function initMeetingRecorder() {
-    const container = document.getElementById("view-meeting-recorder");
+// =========================================================================
+// INITIALISIERUNG & UI
+// =========================================================================
+async function initMeetingRecorder() {
+    const container = document.getElementById('view-meeting-recorder');
     if (!container) return;
 
-    // Falls bereits gerendert, nicht neu aufbauen
-    if (container.querySelector(".meeting-recorder-wrapper")) {
+    // Falls bereits gerendert, Status & Rechte kurz aktualisieren
+    if (container.querySelector('.meeting-recorder-wrapper')) {
+        applyReadOnlyUiState();
+        await refreshPendingSegmentsUi();
         return;
     }
 
     injectMeetingRecorderStyles();
 
-    // Geladene Transkripte wiederherstellen falls vorhanden
-    const savedTranscripts = localStorage.getItem('mr_active_transcripts');
-    if (savedTranscripts) {
-        try {
-            mrTranscripts = JSON.parse(savedTranscripts);
-            console.log("📝 Gespeicherte Transkripte geladen:", mrTranscripts.length, "Segmente");
-        } catch (e) {
-            console.error("Fehler beim Laden von mr_active_transcripts:", e);
-            mrTranscripts = [];
-        }
-    } else {
-        mrTranscripts = [];
+    // Geladene Transkripte wiederherstellen & normalisieren
+    mrTranscripts = loadTranscriptsFromStorage();
+    if (mrTranscripts.length > 0) {
+        console.log('📝 Gespeicherte Transkripte geladen:', mrTranscripts.length, 'Segmente');
     }
 
-    // Bisherige Sitzungszeit wiederherstellen falls vorhanden
+    // Bisherige Sitzungszeit wiederherstellen
     const sessionMeta = getSessionMeta();
     if (sessionMeta && sessionMeta.totalElapsedSeconds && mrTranscripts.length > 0) {
         mrElapsedTime = sessionMeta.totalElapsedSeconds;
     }
 
-    // Default oder geladene URL (inkl. Auto-Migration auf zentralen v1-vorstand-api Worker)
-    const savedWorkerUrl = getWhisperWorkerUrl();
-    const savedInterval = parseInt(localStorage.getItem('portal_whisper_interval')) || 600000;
-    mrSelectedInterval = savedInterval;
+    // Worker-URL & Intervall laden (Option 0 automatisch auf Standard 5 Min migrieren)
+    getWhisperWorkerUrl();
+    const rawInterval = parseInt(localStorage.getItem('portal_whisper_interval'), 10);
+    mrSelectedInterval = MR_ALLOWED_INTERVALS.includes(rawInterval) ? rawInterval : MR_DEFAULT_INTERVAL;
+    if (rawInterval === 0 || !MR_ALLOWED_INTERVALS.includes(rawInterval)) {
+        try { localStorage.setItem('portal_whisper_interval', String(MR_DEFAULT_INTERVAL)); } catch (_) {}
+    }
 
     container.innerHTML = `
         <div class="meeting-recorder-wrapper">
-            <div class="d-flex justify-content-between align-items-center mb-4">
+            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
                 <h2 class="fw-bold text-primary mb-0" style="letter-spacing: -0.5px;">
-                    <i class="fas fa-microphone me-2 text-primary"></i>Meeting-Recorder & Protokoll-Assistent
+                    <i class="fas fa-microphone me-2 text-primary"></i>Meeting-Recorder &amp; Protokoll-Assistent
                 </h2>
                 <div class="badge bg-primary-light text-primary px-3 py-2 rounded-pill fw-semibold">
-                    <i class="fas fa-robot me-1"></i> Whisper AI & Gemini Advanced
+                    <i class="fas fa-robot me-1"></i> Whisper AI &amp; Gemini
                 </div>
+            </div>
+
+            <div id="mr-readonly-banner" class="alert alert-info d-none mb-4 py-2 px-3 small" role="alert">
+                <i class="fas fa-eye me-2"></i>Du hast Leserechte für den Meeting-Recorder (<code>meeting.view</code>). Für Aufnahmen, Datei-Uploads und die KI-Protokollgenerierung benötigst du <code>meeting.manage</code>.
             </div>
 
             <div class="row g-4">
@@ -437,9 +1068,22 @@ function initMeetingRecorder() {
                 <div class="col-lg-5">
                     <div class="card border-0 shadow-lg p-4 mr-panel-card text-center mb-4">
                         <h5 class="fw-bold text-primary mb-3">🎙️ Sprachaufnahme</h5>
-                        
-                        <!-- Pulsing/Wave Graphic -->
-                        <div id="mr-status-graphic" class="mr-wave-container">
+
+                        <!-- Mikrofon-Auswahl -->
+                        <div class="text-start mb-2">
+                            <label for="mr-mic-select" class="form-label fw-bold small text-muted mb-1">Mikrofon</label>
+                            <div class="input-group input-group-sm">
+                                <select id="mr-mic-select" class="form-select">
+                                    <option value="">Standard-Mikrofon</option>
+                                </select>
+                                <button id="mr-refresh-mics-btn" class="btn btn-outline-secondary" type="button" title="Mikrofonliste aktualisieren" aria-label="Mikrofonliste aktualisieren">
+                                    <i class="fas fa-sync-alt"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Live-VU-Meter -->
+                        <div id="mr-status-graphic" class="mr-wave-container" aria-hidden="true">
                             <div class="mr-wave-bar"></div>
                             <div class="mr-wave-bar"></div>
                             <div class="mr-wave-bar"></div>
@@ -447,6 +1091,10 @@ function initMeetingRecorder() {
                             <div class="mr-wave-bar"></div>
                             <div class="mr-wave-bar"></div>
                             <div class="mr-wave-bar"></div>
+                        </div>
+                        <div class="d-flex justify-content-center align-items-center gap-2 flex-wrap">
+                            <span id="mr-audio-level-badge" class="badge rounded-pill mt-2 px-3 py-1 fw-semibold bg-light text-muted border">Kein aktives Signal</span>
+                            <span id="mr-wakelock-badge" class="badge rounded-pill mt-2 px-3 py-1 fw-semibold bg-info-subtle text-info-emphasis border border-info-subtle d-none">🔒 Bildschirm bleibt aktiv</span>
                         </div>
 
                         <!-- Timer & Status -->
@@ -458,7 +1106,7 @@ function initMeetingRecorder() {
                         </div>
 
                         <!-- Controls -->
-                        <div class="d-flex flex-column align-items-center gap-3 my-4">
+                        <div class="d-flex flex-column align-items-center gap-3 my-3">
                             <div class="d-flex justify-content-center gap-3 w-100">
                                 <button id="mr-start-btn" class="btn btn-success btn-lg px-4 py-3 fw-bold rounded-pill shadow flex-grow-1">
                                     <i class="fas fa-play me-2"></i>Aufnahme starten
@@ -468,19 +1116,49 @@ function initMeetingRecorder() {
                                 </button>
                             </div>
                             <button id="mr-reset-btn" class="btn btn-outline-danger btn-sm px-3 py-2 fw-semibold rounded-pill w-100">
-                                <i class="fas fa-trash-alt me-1"></i>Sitzung & Transkript zurücksetzen
+                                <i class="fas fa-trash-alt me-1"></i>Sitzung &amp; Transkript zurücksetzen
                             </button>
                         </div>
+
+                        <!-- Audio-Datei-Upload als Backup -->
+                        <div class="border-top pt-3 mt-2 text-start">
+                            <label for="mr-audio-upload-input" class="form-label fw-bold small text-muted mb-1">
+                                <i class="fas fa-file-audio me-1"></i>Audio-Datei hochladen (Backup, max. 24 MB)
+                            </label>
+                            <div class="d-flex gap-2">
+                                <input type="file" id="mr-audio-upload-input" class="form-control form-control-sm" accept="audio/*,.m4a,.mp3,.wav,.webm,.ogg">
+                                <button id="mr-upload-audio-btn" type="button" class="btn btn-outline-primary btn-sm fw-bold flex-shrink-0">
+                                    <i class="fas fa-upload me-1"></i>Transkribieren
+                                </button>
+                            </div>
+                            <div class="form-text small text-muted">
+                                Du kannst auch eine bestehende Aufnahme (z. B. iPhone-Sprachmemo) nachträglich transkribieren.
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- AUSSTEHENDE / FEHLGESCHLAGENE SEGMENTE (INDEXEDDB BACKUP) -->
+                    <div id="mr-pending-segments-box" class="card border-warning shadow-sm p-3 mb-4 d-none" style="border-radius: 16px; background: #fffbeb;">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <h6 class="fw-bold text-warning-emphasis mb-0">
+                                <i class="fas fa-shield-alt me-1"></i>Gesicherte Audio-Segmente
+                            </h6>
+                            <span id="mr-pending-count-badge" class="badge bg-warning text-dark">0</span>
+                        </div>
+                        <p class="small text-muted mb-2" style="font-size: 0.78rem;">
+                            Diese Segmente liegen sicher in deinem Browser (IndexedDB). Du kannst sie erneut übertragen oder lokal als Audiodatei sichern.
+                        </p>
+                        <div id="mr-pending-segments-list" class="d-flex flex-column gap-2"></div>
                     </div>
 
                     <!-- TEILNEHMER & SPRECHER CARD -->
                     <div class="card border-0 shadow-lg p-4 mr-panel-card mb-4" id="mr-speakers-card">
                         <div class="d-flex justify-content-between align-items-center mb-2">
                             <h5 class="fw-bold text-primary mb-0">
-                                <i class="fas fa-users me-2"></i>Teilnehmer & Sprecher
+                                <i class="fas fa-users me-2"></i>Teilnehmer &amp; Sprecher
                             </h5>
                             <div class="d-flex gap-1">
-                                <button id="mr-sync-speakers-btn" class="btn btn-outline-success btn-sm fw-bold py-1 px-2" style="font-size: 0.75rem;" title="Aktive Vorstandsmitglieder aus Datenbank synchronisieren">
+                                <button id="mr-sync-speakers-btn" class="btn btn-outline-success btn-sm fw-bold py-1 px-2" style="font-size: 0.75rem;" title="Aktive Vorstandsmitglieder aus der Datenbank synchronisieren">
                                     <i class="fas fa-sync-alt me-1"></i>DB-Sync
                                 </button>
                                 <button id="mr-add-guest-btn" class="btn btn-outline-primary btn-sm fw-bold py-1 px-2" style="font-size: 0.75rem;" title="Gast oder Referent hinzufügen">
@@ -492,11 +1170,9 @@ function initMeetingRecorder() {
                             </div>
                         </div>
                         <p class="text-muted small mb-3" style="font-size: 0.78rem;">
-                            Aktive Vorstandsmitglieder (aus <code class="text-primary">members</code>) für die automatische Sprecher- und Aufgabenzuordnung im Gemini-Prompt.
+                            Aktive Vorstandsmitglieder (aus <code class="text-primary">members</code>) für die dynamische Sprecher- und Aufgabenzuordnung im Protokoll-Prompt.
                         </p>
-                        <div id="mr-speakers-list" class="d-flex flex-column gap-2" style="max-height: 260px; overflow-y: auto;">
-                            <!-- Dynamisch durch renderSpeakersList() befüllt -->
-                        </div>
+                        <div id="mr-speakers-list" class="d-flex flex-column gap-2" style="max-height: 260px; overflow-y: auto;"></div>
                     </div>
 
                     <!-- ACTIVITY LOG CARD -->
@@ -515,10 +1191,10 @@ function initMeetingRecorder() {
                     <!-- SETTINGS CARD -->
                     <div class="card border-0 shadow-lg p-4 mr-panel-card">
                         <h5 class="fw-bold text-primary mb-3"><i class="fas fa-cog me-2"></i>Konfiguration</h5>
-                        
+
                         <div class="mb-3">
                             <label for="mr-worker-url" class="form-label fw-bold small text-muted">Cloudflare Worker URL (Whisper)</label>
-                            <input type="text" id="mr-worker-url" class="form-control bg-light text-muted font-monospace" 
+                            <input type="text" id="mr-worker-url" class="form-control bg-light text-muted font-monospace"
                                    readonly
                                    value="${escapeHtml(DEFAULT_WHISPER_WORKER_URL)}">
                             <div class="form-text text-muted small">
@@ -527,13 +1203,16 @@ function initMeetingRecorder() {
                         </div>
 
                         <div class="mb-3">
-                            <label for="mr-interval-select" class="form-label fw-bold small text-muted">Segmentierungs-Intervall</label>
+                            <label for="mr-interval-select" class="form-label fw-bold small text-muted">Segmentierungs-Intervall (mit Smart Pause)</label>
                             <select id="mr-interval-select" class="form-select">
-                                <option value="300000" ${mrSelectedInterval === 300000 ? 'selected' : ''}>Alle 5 Minuten übertragen</option>
-                                <option value="600000" ${mrSelectedInterval === 600000 ? 'selected' : ''}>Alle 10 Minuten übertragen (Standard)</option>
+                                <option value="180000" ${mrSelectedInterval === 180000 ? 'selected' : ''}>Alle 3 Minuten übertragen</option>
+                                <option value="300000" ${mrSelectedInterval === 300000 ? 'selected' : ''}>Alle 5 Minuten übertragen (Standard, empfohlen)</option>
+                                <option value="600000" ${mrSelectedInterval === 600000 ? 'selected' : ''}>Alle 10 Minuten übertragen</option>
                                 <option value="900000" ${mrSelectedInterval === 900000 ? 'selected' : ''}>Alle 15 Minuten übertragen</option>
-                                <option value="0" ${mrSelectedInterval === 0 ? 'selected' : ''}>Nur manuell beim Beenden übertragen</option>
                             </select>
+                            <div class="form-text text-muted small">
+                                Der Wechsel wartet kurz auf eine Sprechpause (max. 15 Sek.), damit möglichst nicht mitten im Satz geschnitten wird.
+                            </div>
                         </div>
 
                         <button id="mr-save-settings-btn" class="btn btn-outline-primary btn-sm w-100 fw-bold">
@@ -545,34 +1224,34 @@ function initMeetingRecorder() {
                 <!-- RECHTE SPALTE: TRANSKRIPT & PROMPT -->
                 <div class="col-lg-7">
                     <div class="card border-0 shadow-lg p-4 mr-panel-card h-100 d-flex flex-column" style="min-height: 500px;">
-                        
+
                         <!-- Tabs -->
                         <ul class="nav nav-tabs nav-fill mb-3" id="mr-tabs" role="tablist">
-                            <li class="nav-item">
-                                <button class="nav-link active fw-bold border-0 text-primary" id="mr-prompt-tab" data-bs-toggle="tab" data-bs-target="#mr-prompt-panel" type="button" role="tab">
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link active fw-bold border-0 text-primary" id="mr-prompt-tab" data-bs-toggle="tab" data-bs-target="#mr-prompt-panel" type="button" role="tab" aria-controls="mr-prompt-panel" aria-selected="true">
                                     <i class="fas fa-magic me-2"></i>Gemini Advanced Prompt
                                 </button>
                             </li>
-                            <li class="nav-item">
-                                <button class="nav-link fw-bold border-0 text-muted" id="mr-protocol-tab" data-bs-toggle="tab" data-bs-target="#mr-protocol-panel" type="button" role="tab">
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link fw-bold border-0 text-muted" id="mr-protocol-tab" data-bs-toggle="tab" data-bs-target="#mr-protocol-panel" type="button" role="tab" aria-controls="mr-protocol-panel" aria-selected="false">
                                     <i class="fas fa-robot me-2"></i>Ergebnisprotokoll (KI)
                                 </button>
                             </li>
-                            <li class="nav-item">
-                                <button class="nav-link fw-bold border-0 text-muted" id="mr-transcript-tab" data-bs-toggle="tab" data-bs-target="#mr-transcript-panel" type="button" role="tab">
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link fw-bold border-0 text-muted" id="mr-transcript-tab" data-bs-toggle="tab" data-bs-target="#mr-transcript-panel" type="button" role="tab" aria-controls="mr-transcript-panel" aria-selected="false">
                                     <i class="fas fa-file-alt me-2"></i>Roh-Transkript
                                 </button>
                             </li>
                         </ul>
 
                         <div class="tab-content flex-grow-1 d-flex flex-column">
-                            <!-- TAB 1: GEMINI PROMPT (VORLAGE MIT MUSTERPROTKOLL + TEXT) -->
-                            <div class="tab-pane fade show active flex-grow-1 d-flex flex-column" id="mr-prompt-panel" role="tabpanel">
+                            <!-- TAB 1: GEMINI PROMPT -->
+                            <div class="tab-pane fade show active flex-grow-1 d-flex flex-column" id="mr-prompt-panel" role="tabpanel" aria-labelledby="mr-prompt-tab">
                                 <p class="text-muted small mb-2">
-                                    Dieser Prompt enthält das **Januar 2026 Musterprotokoll** und das Transkript. Kopiere den gesamten Prompt und füge ihn in Gemini Advanced ein.
+                                    Dieser Prompt enthält das <strong>Januar 2026 Musterprotokoll</strong> (nur als Stilvorlage) und dein Transkript. Kopiere den gesamten Prompt und füge ihn in Gemini ein.
                                 </p>
                                 <textarea id="mr-prompt-field" class="form-control flex-grow-1 font-monospace p-3 text-muted small" style="min-height: 320px; font-size: 0.82rem;" readonly>${escapeHtml(generatePromptText(''))}</textarea>
-                                
+
                                 <div class="mt-3">
                                     <button id="mr-copy-prompt-btn" class="btn btn-primary w-100 fw-bold py-2.5">
                                         <i class="fas fa-copy me-1"></i>Gemini Prompt kopieren
@@ -581,11 +1260,11 @@ function initMeetingRecorder() {
                             </div>
 
                             <!-- TAB 2: ERGEBNISPROTOKOLL (KI) -->
-                            <div class="tab-pane fade flex-grow-1 d-flex flex-column" id="mr-protocol-panel" role="tabpanel">
+                            <div class="tab-pane fade flex-grow-1 d-flex flex-column" id="mr-protocol-panel" role="tabpanel" aria-labelledby="mr-protocol-tab">
                                 <p class="text-muted small mb-2">
                                     Generiere das fertige Ergebnisprotokoll (im Schweizer Hochdeutsch ohne 'ß' und nach dem Vereins-Muster) direkt im Portal.
                                 </p>
-                                
+
                                 <div class="mb-3 d-flex gap-2 align-items-center">
                                     <button id="mr-generate-protocol-btn" class="btn btn-primary fw-bold flex-grow-1">
                                         <i class="fas fa-cogs me-1"></i>Protokoll automatisch generieren
@@ -596,7 +1275,7 @@ function initMeetingRecorder() {
                                 </div>
 
                                 <textarea id="mr-protocol-field" class="form-control flex-grow-1 font-monospace p-3 small" style="min-height: 320px;" placeholder="Klicke auf den Button oben, um das Protokoll aus dem bisherigen Transkript zu generieren..."></textarea>
-                                
+
                                 <div class="mt-3 d-flex gap-2">
                                     <button id="mr-copy-protocol-btn" class="btn btn-outline-secondary flex-grow-1 fw-bold">
                                         <i class="fas fa-copy me-1"></i>Kopieren
@@ -608,12 +1287,12 @@ function initMeetingRecorder() {
                             </div>
 
                             <!-- TAB 3: ROH-TRANSKRIPT -->
-                            <div class="tab-pane fade flex-grow-1 d-flex flex-column" id="mr-transcript-panel" role="tabpanel">
+                            <div class="tab-pane fade flex-grow-1 d-flex flex-column" id="mr-transcript-panel" role="tabpanel" aria-labelledby="mr-transcript-tab">
                                 <p class="text-muted small mb-2">
-                                    Hier erscheinen die fortlaufend transkribierten Sprachsegmente aus Whisper.
+                                    Hier erscheinen die fortlaufend transkribierten Sprachsegmente (nach Segmentnummer sortiert).
                                 </p>
-                                <textarea id="mr-transcript-field" class="form-control flex-grow-1 font-monospace p-3 small" style="min-height: 320px;" placeholder="Noch keine Audiodaten empfangen. Starte die Aufnahme..." readonly></textarea>
-                                
+                                <textarea id="mr-transcript-field" class="form-control flex-grow-1 font-monospace p-3 small" style="min-height: 320px;" placeholder="Noch keine Audiodaten empfangen. Starte die Aufnahme oder lade eine Audiodatei hoch..." readonly></textarea>
+
                                 <div class="mt-3 d-flex gap-2">
                                     <button id="mr-copy-transcript-btn" class="btn btn-outline-secondary flex-grow-1 fw-bold">
                                         <i class="fas fa-copy me-1"></i>Text kopieren
@@ -635,6 +1314,7 @@ function initMeetingRecorder() {
     document.getElementById('mr-start-btn').addEventListener('click', startRecording);
     document.getElementById('mr-stop-btn').addEventListener('click', stopRecording);
     document.getElementById('mr-reset-btn').addEventListener('click', resetSession);
+    document.getElementById('mr-upload-audio-btn').addEventListener('click', uploadAudioFile);
     document.getElementById('mr-save-settings-btn').addEventListener('click', saveSettings);
     document.getElementById('mr-copy-prompt-btn').addEventListener('click', copyPrompt);
     document.getElementById('mr-generate-protocol-btn').addEventListener('click', generateProtocolAutomatically);
@@ -642,6 +1322,15 @@ function initMeetingRecorder() {
     document.getElementById('mr-download-protocol-btn').addEventListener('click', downloadProtocol);
     document.getElementById('mr-copy-transcript-btn').addEventListener('click', copyTranscript);
     document.getElementById('mr-download-transcript-btn').addEventListener('click', downloadTranscript);
+
+    document.getElementById('mr-mic-select').addEventListener('change', (e) => {
+        try { localStorage.setItem('mr_mic_device_id', e.target.value || ''); } catch (_) {}
+    });
+    document.getElementById('mr-refresh-mics-btn').addEventListener('click', () => {
+        populateMicrophoneList();
+        showToast('Mikrofonliste aktualisiert.', 'info');
+    });
+
     document.getElementById('mr-clear-log-btn').addEventListener('click', () => {
         const consoleElem = document.getElementById('mr-log-console');
         if (consoleElem) {
@@ -660,6 +1349,7 @@ function initMeetingRecorder() {
     });
 
     document.getElementById('mr-add-guest-btn')?.addEventListener('click', async () => {
+        if (!canManageMeetings()) return;
         if (typeof UIConfirmKit !== 'undefined' && typeof UIConfirmKit.prompt === 'function') {
             const res = await UIConfirmKit.prompt({
                 title: 'Gast oder Referent hinzufügen',
@@ -685,59 +1375,225 @@ function initMeetingRecorder() {
                 saveSpeakers(speakers);
                 renderSpeakersList();
                 updateTranscriptDisplay();
-                showToast(`Gast "${res.name.trim()}" hinzugefügt.`, "success");
+                showToast(`Gast "${res.name.trim()}" hinzugefügt.`, 'success');
             }
         }
     });
 
     document.getElementById('mr-reset-speakers-btn')?.addEventListener('click', async () => {
-        let ok = true;
-        if (typeof UIConfirmKit !== 'undefined') {
-            ok = await UIConfirmKit.confirm({
-                title: 'Teilnehmer zurücksetzen',
-                message: 'Möchtest du die Teilnehmerliste auf die Standard-Vorstandsmitglieder zurücksetzen?',
-                type: 'warning',
-                confirmText: 'Zurücksetzen',
-                cancelText: 'Abbrechen'
-            });
-        }
+        if (!canManageMeetings()) return;
+        const ok = await confirmAction({
+            title: 'Teilnehmer zurücksetzen',
+            message: 'Möchtest du die Teilnehmerliste auf die Standard-Vorstandsmitglieder zurücksetzen?',
+            type: 'warning',
+            confirmText: 'Zurücksetzen',
+            cancelText: 'Abbrechen'
+        });
         if (ok) {
             saveSpeakers(DEFAULT_SPEAKERS);
             renderSpeakersList();
             updateTranscriptDisplay();
-            showToast("Teilnehmerliste zurückgesetzt.", "info");
+            showToast('Teilnehmerliste zurückgesetzt.', 'info');
         }
     });
 
-    // Teilnehmerliste initial rendern
-    renderSpeakersList();
-
-    // Tab Event Listener zum Anpassen der Farben/Klassen
-    const triggerTabList = [].slice.call(document.querySelectorAll('#mr-tabs button'));
-    triggerTabList.forEach(triggerEl => {
-        triggerEl.addEventListener('click', (event) => {
-            event.preventDefault();
-            triggerTabList.forEach(btn => {
-                btn.classList.remove('text-primary');
-                btn.classList.add('text-muted');
+    // Natives Bootstrap-Tab-Event für sauberes Styling (vermeidet getInstance() === null)
+    const tabButtons = document.querySelectorAll('#mr-tabs button[data-bs-toggle="tab"]');
+    tabButtons.forEach(btn => {
+        btn.addEventListener('shown.bs.tab', () => {
+            tabButtons.forEach(other => {
+                other.classList.remove('text-primary');
+                other.classList.add('text-muted');
             });
-            triggerEl.classList.remove('text-muted');
-            triggerEl.classList.add('text-primary');
-            bootstrap.Tab.getInstance(triggerEl).show();
+            btn.classList.remove('text-muted');
+            btn.classList.add('text-primary');
         });
     });
 
-    // Gespeicherte Transkripte und Timer initial in den Textfeldern anzeigen
+    // Teilnehmerliste & initiale UI rendern
+    renderSpeakersList();
     if (mrElapsedTime > 0) {
         updateTimerDisplay();
     }
     updateTranscriptDisplay();
+    applyReadOnlyUiState();
+
+    // Mikrofone & Device-Listener initialisieren
+    bindDeviceChangeListener();
+    populateMicrophoneList();
+
+    // Crash-Recovery: Verwaiste IndexedDB-Chunks wiederherstellen
+    await recoverOrphanedLiveChunks();
+    await refreshPendingSegmentsUi();
 
     // Aktive Vorstandsmitglieder asynchron im Hintergrund aus Supabase aktualisieren
     syncBoardMembersFromDb(false);
 }
 
-// Rendert die Teilnehmer- und Sprecherliste
+// =========================================================================
+// CRASH-RECOVERY & PENDING-SEGMENTE UI (INDEXEDDB)
+// =========================================================================
+async function recoverOrphanedLiveChunks() {
+    if (!MRIndexedDB.isSupported() || mrIsRecordingActive) return;
+    try {
+        const chunks = await MRIndexedDB.getAllLiveChunks();
+        if (!chunks || chunks.length === 0) return;
+
+        const grouped = new Map();
+        chunks.forEach(ch => {
+            const segNum = parseInt(ch.segmentNumber, 10) || 1;
+            if (!grouped.has(segNum)) {
+                grouped.set(segNum, { mimeType: ch.mimeType || 'audio/webm', blobs: [] });
+            }
+            if (ch.blob) grouped.get(segNum).blobs.push(ch.blob);
+        });
+
+        let recoveredCount = 0;
+        for (const [segNum, group] of grouped.entries()) {
+            if (!group.blobs.length) continue;
+            const blob = new Blob(group.blobs, { type: group.mimeType });
+            if (blob.size === 0) continue;
+            await MRIndexedDB.savePendingSegment({
+                segmentNumber: segNum,
+                blob,
+                mimeType: group.mimeType,
+                size: blob.size,
+                createdAt: new Date().toISOString(),
+                status: 'failed',
+                lastError: 'Nach Absturz oder Neuladen wiederhergestellt'
+            });
+            recoveredCount++;
+        }
+
+        await MRIndexedDB.clearAllLiveChunks();
+
+        if (recoveredCount > 0) {
+            logToConsole(`${recoveredCount} verwaiste(s) Audio-Segment(e) aus dem Browser-Speicher wiederhergestellt.`, 'warning');
+            showToast(`${recoveredCount} Audio-Segment(e) nach Neuladen gerettet!`, 'warning');
+        }
+    } catch (err) {
+        console.warn('[MeetingRecorder] Crash-Recovery fehlgeschlagen:', err);
+    }
+}
+
+async function refreshPendingSegmentsUi() {
+    const box = document.getElementById('mr-pending-segments-box');
+    const listEl = document.getElementById('mr-pending-segments-list');
+    const badgeEl = document.getElementById('mr-pending-count-badge');
+    if (!box || !listEl) return;
+
+    if (!MRIndexedDB.isSupported()) {
+        box.classList.add('d-none');
+        return;
+    }
+
+    try {
+        mrPendingSegments = await MRIndexedDB.getAllPendingSegments();
+    } catch (err) {
+        console.warn('[MeetingRecorder] Konnte pending_segments nicht lesen:', err);
+        return;
+    }
+
+    if (!mrPendingSegments || mrPendingSegments.length === 0) {
+        box.classList.add('d-none');
+        listEl.innerHTML = '';
+        if (badgeEl) badgeEl.textContent = '0';
+        return;
+    }
+
+    box.classList.remove('d-none');
+    if (badgeEl) badgeEl.textContent = String(mrPendingSegments.length);
+    const readOnly = !canManageMeetings();
+
+    listEl.innerHTML = mrPendingSegments.map(seg => {
+        const isUploading = seg.status === 'uploading';
+        const statusBadge = isUploading
+            ? '<span class="badge bg-primary">Übertragung läuft…</span>'
+            : '<span class="badge bg-danger">Ausstehend / Fehler</span>';
+        const errText = seg.lastError ? `<div class="text-danger small mt-1" style="font-size: 0.72rem;">${escapeHtml(seg.lastError)}</div>` : '';
+        return `
+            <div class="p-2 bg-white rounded border" data-pending-seg="${seg.segmentNumber}">
+                <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
+                    <div class="small">
+                        <strong>Segment ${seg.segmentNumber}</strong>
+                        <span class="text-muted ms-1">(${formatBytes(seg.size)})</span>
+                    </div>
+                    ${statusBadge}
+                </div>
+                ${errText}
+                <div class="d-flex gap-1 mt-2 flex-wrap">
+                    <button type="button" class="btn btn-primary btn-sm py-0 px-2 mr-pending-retry-btn" id="mr-retry-seg-${seg.segmentNumber}" data-seg="${seg.segmentNumber}" ${isUploading || readOnly ? 'disabled' : ''}>
+                        <i class="fas fa-redo me-1"></i>Erneut senden
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 mr-pending-download-btn" data-seg="${seg.segmentNumber}">
+                        <i class="fas fa-download me-1"></i>Audio sichern
+                    </button>
+                    <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2 mr-pending-delete-btn" data-seg="${seg.segmentNumber}" ${readOnly ? 'disabled' : ''}>
+                        <i class="fas fa-trash me-1"></i>Verwerfen
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    listEl.querySelectorAll('.mr-pending-retry-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const segNum = parseInt(btn.getAttribute('data-seg'), 10);
+            const entry = await MRIndexedDB.getPendingSegment(segNum);
+            if (!entry || !entry.blob) {
+                showToast('Audio-Daten für dieses Segment nicht mehr gefunden.', 'danger');
+                return;
+            }
+            const run = () => sendAudioChunkToCloudflare(entry.blob, segNum, entry.mimeType);
+            if (typeof UIButtonKit !== 'undefined' && typeof UIButtonKit.withLoading === 'function') {
+                await UIButtonKit.withLoading(`#mr-retry-seg-${segNum}`, run);
+            } else {
+                await run();
+            }
+        });
+    });
+
+    listEl.querySelectorAll('.mr-pending-download-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const segNum = parseInt(btn.getAttribute('data-seg'), 10);
+            const entry = await MRIndexedDB.getPendingSegment(segNum);
+            if (!entry || !entry.blob) return;
+            const ext = getAudioFileExtension(entry.mimeType || entry.blob.type);
+            const dateStr = new Date().toISOString().substring(0, 10);
+            const url = URL.createObjectURL(entry.blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `Sitzung_${dateStr}_Segment_${segNum}.${ext}`;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => {
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            }, 100);
+        });
+    });
+
+    listEl.querySelectorAll('.mr-pending-delete-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const segNum = parseInt(btn.getAttribute('data-seg'), 10);
+            const ok = await confirmAction({
+                title: 'Audio-Segment verwerfen',
+                message: `Möchtest du das gesicherte <b>Segment ${segNum}</b> unwiderruflich aus dem Browser löschen?`,
+                type: 'danger',
+                confirmText: 'Verwerfen',
+                cancelText: 'Abbrechen'
+            });
+            if (!ok) return;
+            await MRIndexedDB.deletePendingSegment(segNum);
+            await refreshPendingSegmentsUi();
+            showToast(`Segment ${segNum} entfernt.`, 'info');
+        });
+    });
+}
+
+// =========================================================================
+// TEILNEHMERLISTE & PROMPT-GENERATOR
+// =========================================================================
 function renderSpeakersList() {
     const container = document.getElementById('mr-speakers-list');
     if (!container) return;
@@ -746,7 +1602,7 @@ function renderSpeakersList() {
     container.innerHTML = speakers.map(s => `
         <div class="mr-speaker-item p-2 d-flex align-items-center justify-content-between ${s.present ? '' : 'absent'}">
             <div class="form-check d-flex align-items-center gap-2 mb-0 flex-grow-1" style="min-width: 0;">
-                <input class="form-check-input mr-speaker-check" type="checkbox" id="speaker-${s.id}" data-id="${s.id}" ${s.present ? 'checked' : ''} style="cursor: pointer;">
+                <input class="form-check-input mr-speaker-check" type="checkbox" id="speaker-${escapeHtml(s.id)}" data-id="${escapeHtml(s.id)}" ${s.present ? 'checked' : ''} style="cursor: pointer;">
                 ${s.avatar_url ? `
                     <img src="${escapeHtml(s.avatar_url)}" alt="${escapeHtml(s.name)}" class="rounded-circle border flex-shrink-0" style="width: 28px; height: 28px; object-fit: cover;">
                 ` : `
@@ -754,7 +1610,7 @@ function renderSpeakersList() {
                         <i class="fas ${s.isGuest ? 'fa-user-tag' : 'fa-user-tie'}"></i>
                     </div>
                 `}
-                <label class="form-check-label d-flex flex-column" for="speaker-${s.id}" style="cursor: pointer; line-height: 1.25; min-width: 0;">
+                <label class="form-check-label d-flex flex-column" for="speaker-${escapeHtml(s.id)}" style="cursor: pointer; line-height: 1.25; min-width: 0;">
                     <div class="d-flex align-items-center gap-2 flex-wrap">
                         <span class="fw-bold ${s.present ? 'text-dark' : 'text-muted text-decoration-line-through'} small">${escapeHtml(s.name)}</span>
                         <span class="badge ${s.isGuest ? 'bg-info text-dark' : 'bg-primary-subtle text-primary border'} py-0 px-1" style="font-size: 0.68rem;">${escapeHtml(s.role)}</span>
@@ -763,14 +1619,13 @@ function renderSpeakersList() {
                 </label>
             </div>
             ${s.isGuest ? `
-                <button class="btn btn-outline-danger btn-sm py-0 px-1 border-0 mr-remove-guest-btn ms-2" data-id="${s.id}" title="Gast entfernen">
+                <button class="btn btn-outline-danger btn-sm py-0 px-1 border-0 mr-remove-guest-btn ms-2" data-id="${escapeHtml(s.id)}" title="Gast entfernen" aria-label="Gast entfernen">
                     <i class="fas fa-times"></i>
                 </button>
             ` : ''}
         </div>
     `).join('');
 
-    // Checkbox Events
     container.querySelectorAll('.mr-speaker-check').forEach(chk => {
         chk.addEventListener('change', (e) => {
             const id = e.target.getAttribute('data-id');
@@ -785,7 +1640,6 @@ function renderSpeakersList() {
         });
     });
 
-    // Remove Guest Events
     container.querySelectorAll('.mr-remove-guest-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -795,12 +1649,12 @@ function renderSpeakersList() {
             saveSpeakers(speakersList);
             renderSpeakersList();
             updateTranscriptDisplay();
-            showToast("Gast entfernt.", "info");
+            showToast('Gast entfernt.', 'info');
         });
     });
 }
 
-// Generiert den Prompt für Gemini Advanced mit fixer Sprecher- & Teilnehmer-Matrix
+// Generiert den Prompt dynamisch aus der aktuellen Vorstands-/Teilnehmerliste
 function generatePromptText(transcript) {
     const speakers = loadSpeakers();
     const presentSpeakers = speakers.filter(s => s.present);
@@ -810,275 +1664,367 @@ function generatePromptText(transcript) {
         ? presentSpeakers.map(s => `- **${s.name}** (${s.role}): ${s.department || 'Allgemeine Vorstandsthemen'}`).join('\n')
         : '- Keine Teilnehmer explizit markiert';
 
-    const absentList = absentSpeakers.length > 0 
-        ? absentSpeakers.map(s => `${s.name} (${s.role})`).join(', ') 
+    const absentList = absentSpeakers.length > 0
+        ? absentSpeakers.map(s => `${s.name} (${s.role})`).join(', ')
         : 'Keine (vollzählig)';
 
-    return `Hier ist das gesammelte Transkript unseres Meetings (automatisch aus dem Schweizerdeutschen übersetzt). Bitte generiere daraus ein präzises, professionelles Ergebnisprotokoll im Schweizer Hochdeutsch (ohne 'ß'). Stelle sicher, dass Namen korrekt geschrieben sind.
+    const departmentHints = presentSpeakers.length > 0
+        ? presentSpeakers.map(s => `${s.department || 'Allgemeine Vorstandsthemen'} -> ${s.name} (${s.role})`).join('; ')
+        : 'nur die im Transkript ausdrücklich genannten Personen';
 
-WICHTIG: Verwende exakt das folgende Muster-Protokoll der Sportschützen Muhen als Stil-, Format- und Layoutvorlage für das fertige Protokoll:
+    const firstNamesList = presentSpeakers.length > 0
+        ? presentSpeakers.map(s => `"${String(s.name || '').trim().split(/\s+/)[0]}"`).filter(Boolean).join(', ')
+        : '';
 
---- MUSTER-PROTOKOLL ANFANG ---
+    const secretaryName = resolveSecretaryName(presentSpeakers);
+
+    return `Hier ist das gesammelte Transkript unseres Meetings (automatisch aus dem Schweizerdeutschen übersetzt). Bitte generiere daraus ein präzises, professionelles Ergebnisprotokoll im Schweizer Hochdeutsch (ohne 'ß'). Stelle sicher, dass alle Namen korrekt geschrieben sind.
+
+WICHTIG: Verwende das folgende Muster-Protokoll der Sportschützen Muhen AUSSCHLIESSLICH als Stil-, Format- und Layoutvorlage. Übernimm daraus KEINE Namen, Daten, Orte, Beschlüsse oder Traktanden in das neue Protokoll!
+
+--- MUSTER-PROTOKOLL (NUR STILVORLAGE) ANFANG ---
 ${PROTOKOLL_MUSTER}
---- MUSTER-PROTOKOLL ENDE ---
+--- MUSTER-PROTOKOLL (NUR STILVORLAGE) ENDE ---
 
-ANWESENDE TEILNEHMER (FIXE ROLLEN- & SPRECHERZUWEISUNG):
+ANWESENDE TEILNEHMER (AKTUELLE ROLLEN- & SPRECHERZUWEISUNG):
 ${speakerMatrix}
 
 Abwesend / Entschuldigt: ${absentList}
 
 VERBINDLICHE REGELN FÜR DIE SPRECHER- & AUFGABEN-ZUORDNUNG:
-1. Ordne Wortmeldungen, Beschlüsse und Aufträge im Protokoll gezielt den oben definierten anwesenden Vorstandsmitgliedern zu.
-2. Berücksichtige die jeweiligen Ressorts (z.B. Finanzen/Kasse -> Andrea Rossi, Material/Bekleidung -> Simon Hediger, Verträge/Präsidiales -> Daniel Berchtold, IT/AGV -> Daniel Hunziker, Protokoll -> Beat Augsburger).
-3. Achte auf typische Schweizerdeutsche Namensanreden im Transkript ("Dani", "Andrea", "Beat", "Simon", "Steffi") und leite daraus die sprechende bzw. beauftragte Person ab.
-4. Aufgabenliste am Ende ("Aufgaben:"): Jede Aufgabe muss zwingend einer konkreten Person aus der obigen Teilnehmerliste zugewiesen werden im Format: "[Aufgabe] - [Verantwortliche Person]".
+1. Ordne Wortmeldungen, Beschlüsse und Aufträge im Protokoll gezielt den oben definierten anwesenden Teilnehmern zu. Verwende keine Namen aus dem Muster-Protokoll, sofern sie nicht in der obigen Teilnehmerliste oder ausdrücklich im Transkript vorkommen.
+2. Berücksichtige die jeweiligen Ressorts der anwesenden Personen: ${departmentHints}.
+3. Achte auf typische Schweizerdeutsche Namensanreden oder Kurzformen im Transkript${firstNamesList ? ` (z.B. bezogen auf ${firstNamesList})` : ''} und leite daraus die sprechende bzw. beauftragte Person ab. Bei Unsicherheit kennzeichne die Zuordnung transparent (z.B. "[zu prüfen]").
+4. Aufgabenliste am Ende ("Aufgaben:"): Jede Aufgabe muss einer konkreten Person aus der obigen Teilnehmerliste zugewiesen werden im Format: "[Aufgabe] - [Verantwortliche Person]".
 
-Richte dich bei der Formatierung und Gliederung streng nach diesem Muster:
-1. Header: Nummer der Vorstandsitzung, Ort, Datum, Uhrzeit und Teilnehmer (übernimm die oben genannten anwesenden Personen).
-2. Traktandenliste: Nummerierte Liste der behandelten Themen.
-3. Detailinhalt pro Traktandum: Textabsätze mit Beschlüssen, Diskussionspunkten und den jeweils vereinbarten Aufgaben.
+Richte dich bei der Formatierung und Gliederung streng nach dieser Struktur:
+1. Header: Nummer der Vorstandsitzung (falls bekannt, sonst "[Nr.]"), Ort, Datum, Uhrzeit und Teilnehmer (ausschliesslich die oben genannten anwesenden Personen).
+2. Traktandenliste: Nummerierte Liste der tatsächlich behandelten Themen.
+3. Detailinhalt pro Traktandum: Sachliche Textabsätze mit Beschlüssen, Diskussionspunkten und den jeweils vereinbarten Aufgaben.
 4. Aufgabenliste am Ende: Eine saubere, übersichtliche Liste ("Aufgaben:") mit allen Aufgaben und den jeweils verantwortlichen Personen.
-5. Signatur am Ende ("Sportschützen Muhen / Der Aktuar: Beat Augsburger").
+5. Signatur am Ende:
+Sportschützen Muhen
+Der Aktuar:
+${secretaryName}
 
 Hier ist das neue Transkript, das du verarbeiten sollst:
-${transcript || '[Noch kein Transkript vorhanden. Starte die Aufnahme...]'}`;
+${transcript || '[Noch kein Transkript vorhanden. Starte die Aufnahme oder lade eine Audiodatei hoch...]'}`;
 }
 
 // Einstellungen speichern
 function saveSettings() {
-    const interval = parseInt(document.getElementById('mr-interval-select').value);
+    const intervalEl = document.getElementById('mr-interval-select');
+    const rawInterval = parseInt(intervalEl ? intervalEl.value : '', 10);
+    const interval = MR_ALLOWED_INTERVALS.includes(rawInterval) ? rawInterval : MR_DEFAULT_INTERVAL;
 
-    localStorage.setItem('portal_whisper_worker_url', DEFAULT_WHISPER_WORKER_URL);
+    try { localStorage.setItem('portal_whisper_worker_url', DEFAULT_WHISPER_WORKER_URL); } catch (_) {}
     try { localStorage.removeItem('mr_worker_url'); } catch (_) {}
-    localStorage.setItem('portal_whisper_interval', interval);
+    try { localStorage.setItem('portal_whisper_interval', String(interval)); } catch (_) {}
     mrSelectedInterval = interval;
 
-    showToast("Einstellungen erfolgreich gespeichert!", "success");
+    showToast('Einstellungen erfolgreich gespeichert!', 'success');
 }
 
-// Aktivitäts-Log-Funktion für ausführliche Rückmeldungen
+// =========================================================================
+// LOGGING & DIALOG-HELPER (strikt UIConfirmKit, kein natives confirm/alert)
+// =========================================================================
 function logToConsole(message, type = 'info') {
     const timestamp = new Date().toLocaleTimeString('de-CH');
-    
-    // In globaler Variable speichern
-    if (typeof mrLogs === 'undefined') {
-        mrLogs = [];
-    }
     mrLogs.push({ timestamp, message, type });
-    
-    // In Browser-Konsole loggen
+
     const consoleMsg = `[MeetingRecorder][${timestamp}] ${message}`;
     if (type === 'error') console.error(consoleMsg);
     else if (type === 'warning') console.warn(consoleMsg);
     else console.log(consoleMsg);
 
-    // In die UI schreiben
     const consoleElem = document.getElementById('mr-log-console');
     if (consoleElem) {
         let colorClass = 'text-white';
         let prefix = 'ℹ️';
-        if (type === 'success') {
-            colorClass = 'text-success';
-            prefix = '✅';
-        } else if (type === 'warning') {
-            colorClass = 'text-warning';
-            prefix = '⚠️';
-        } else if (type === 'error') {
-            colorClass = 'text-danger';
-            prefix = '❌';
-        } else if (type === 'upload') {
-            colorClass = 'text-info';
-            prefix = '📤';
-        }
+        if (type === 'success') { colorClass = 'text-success'; prefix = '✅'; }
+        else if (type === 'warning') { colorClass = 'text-warning'; prefix = '⚠️'; }
+        else if (type === 'error') { colorClass = 'text-danger'; prefix = '❌'; }
+        else if (type === 'upload') { colorClass = 'text-info'; prefix = '📤'; }
 
         const logEntry = document.createElement('div');
         logEntry.className = `mb-1 ${colorClass}`;
         logEntry.innerHTML = `<span class="text-muted">[${timestamp}]</span> ${prefix} ${escapeHtml(message)}`;
         consoleElem.appendChild(logEntry);
-        
-        // Auto-Scroll nach unten
         consoleElem.scrollTop = consoleElem.scrollHeight;
     }
 }
 
-// Aufnahme starten
+async function confirmAction(options) {
+    if (typeof UIConfirmKit !== 'undefined' && typeof UIConfirmKit.confirm === 'function') {
+        return await UIConfirmKit.confirm(options);
+    }
+    logToConsole('Bestätigungsdialog (UIConfirmKit) ist nicht verfügbar – Aktion aus Sicherheitsgründen abgebrochen.', 'error');
+    showToast('Dialog-Komponente nicht geladen. Bitte lade die Seite neu.', 'danger');
+    return false;
+}
+
+async function alertUser(options) {
+    if (typeof UIConfirmKit !== 'undefined' && typeof UIConfirmKit.alert === 'function') {
+        await UIConfirmKit.alert(options);
+        return;
+    }
+    const msg = typeof options === 'string' ? options : (options.message || options.title || '');
+    const type = (typeof options === 'object' && options.type) ? options.type : 'warning';
+    logToConsole(String(msg).replace(/<[^>]*>/g, ''), type === 'danger' ? 'error' : type);
+    showToast(String(msg).replace(/<[^>]*>/g, ''), type);
+}
+
+// =========================================================================
+// AUFNAHME STARTEN & STOPPEN
+// =========================================================================
+async function requestMicrophoneStream() {
+    const micSelect = document.getElementById('mr-mic-select');
+    const selectedDeviceId = micSelect ? micSelect.value : (localStorage.getItem('mr_mic_device_id') || '');
+
+    const preferredAudio = {
+        channelCount: 1,
+        noiseSuppression: true,
+        autoGainControl: true,
+        echoCancellation: false
+    };
+    if (selectedDeviceId) {
+        preferredAudio.deviceId = { exact: selectedDeviceId };
+    }
+
+    try {
+        return await navigator.mediaDevices.getUserMedia({ audio: preferredAudio });
+    } catch (err) {
+        if (err && (err.name === 'OverconstrainedError' || err.name === 'NotFoundError')) {
+            logToConsole(`Gewähltes Mikrofon oder Audio-Optionen nicht verfügbar (${err.name}). Weiche auf Standard-Einstellungen aus...`, 'warning');
+            return await navigator.mediaDevices.getUserMedia({ audio: true });
+        }
+        throw err;
+    }
+}
+
+function createMediaRecorderSafe(stream, mimeType) {
+    const attempts = [];
+    if (mimeType) {
+        attempts.push({ mimeType, audioBitsPerSecond: 32000 });
+        attempts.push({ mimeType });
+    }
+    attempts.push({ audioBitsPerSecond: 32000 });
+    attempts.push({});
+
+    for (const opts of attempts) {
+        try {
+            return Object.keys(opts).length > 0 ? new MediaRecorder(stream, opts) : new MediaRecorder(stream);
+        } catch (err) {
+            console.warn('[MeetingRecorder] MediaRecorder-Option abgelehnt:', opts, err.message);
+        }
+    }
+    throw new Error('MediaRecorder konnte mit keinem unterstützten Audio-Format gestartet werden.');
+}
+
 async function startRecording() {
-    const workerUrl = getWhisperWorkerUrl();
-    if (!workerUrl) {
-        showToast("Bitte konfiguriere zuerst die Cloudflare Worker URL in den Einstellungen.", "warning");
+    if (!canManageMeetings()) {
+        showToast('Du hast keine Berechtigung zum Starten einer Aufnahme (meeting.manage erforderlich).', 'warning');
         return;
     }
 
-    // Prüfen, ob noch ein ungelöstes altes Transkript vorhanden ist
+    const workerUrl = getWhisperWorkerUrl();
+    if (!workerUrl) {
+        showToast('Cloudflare Worker URL nicht konfiguriert.', 'warning');
+        return;
+    }
+
+    // Prüfen, ob noch ein altes Transkript vorhanden ist
     if (mrTranscripts.length > 0) {
         const meta = getSessionMeta();
         const lastRecorded = meta.lastRecordedAt ? new Date(meta.lastRecordedAt) : null;
         const now = new Date();
         const isOld = lastRecorded && (
-            (now - lastRecorded) > (3 * 3600 * 1000) || // älter als 3 Stunden
-            now.toDateString() !== lastRecorded.toDateString() // anderer Kalendertag
+            (now - lastRecorded) > (3 * 3600 * 1000) ||
+            now.toDateString() !== lastRecorded.toDateString()
         );
 
         if (isOld) {
             const dateStr = lastRecorded.toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit', year: 'numeric' });
             const timeStr = lastRecorded.toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
-            
-            let startFresh = false;
-            if (typeof UIConfirmKit !== 'undefined' && typeof UIConfirmKit.confirm === 'function') {
-                startFresh = await UIConfirmKit.confirm({
-                    title: 'Bestehendes Transkript vorhanden',
-                    message: `Es ist noch ein Transkript vom <b>${dateStr} um ${timeStr} Uhr</b> (${mrTranscripts.length} Segmente) vorhanden.<br><br>Möchtest du eine <b>neue Sitzung starten</b> (altes Transkript verwerfen) oder die <b>vorherige Sitzung fortsetzen</b>?`,
-                    type: 'warning',
-                    confirmText: 'Neue Sitzung starten',
-                    cancelText: 'Sitzung fortsetzen',
-                    focusCancel: false
-                });
-            } else {
-                startFresh = confirm(`Es ist noch ein altes Transkript vom ${dateStr} vorhanden. Neue Sitzung starten?`);
-            }
+
+            const startFresh = await confirmAction({
+                title: 'Bestehendes Transkript vorhanden',
+                message: `Es ist noch ein Transkript vom <b>${dateStr} um ${timeStr} Uhr</b> (${mrTranscripts.length} Segmente) vorhanden.<br><br>Möchtest du eine <b>neue Sitzung starten</b> (altes Transkript verwerfen) oder die <b>vorherige Sitzung fortsetzen</b>?`,
+                type: 'warning',
+                confirmText: 'Neue Sitzung starten',
+                cancelText: 'Sitzung fortsetzen',
+                focusCancel: false
+            });
 
             if (startFresh) {
-                resetSessionState(true);
+                await resetSessionState(true);
             } else {
                 mrElapsedTime = meta.totalElapsedSeconds || mrElapsedTime || 0;
             }
-        } else {
-            // Sitzung ist frisch (z.B. kurze Pause vor wenigen Minuten)
-            const meta = getSessionMeta();
-            if (meta.totalElapsedSeconds) {
-                mrElapsedTime = meta.totalElapsedSeconds;
-            }
+        } else if (meta.totalElapsedSeconds) {
+            mrElapsedTime = meta.totalElapsedSeconds;
         }
     }
 
-    // Konsolen-Reset bei Neustart (nur wenn wir frisch beginnen)
-    if (mrTranscripts.length === 0) {
+    if (mrTranscripts.length === 0 && mrPendingSegments.length === 0) {
         const consoleElem = document.getElementById('mr-log-console');
-        if (consoleElem) {
-            consoleElem.innerHTML = '';
-        }
+        if (consoleElem) consoleElem.innerHTML = '';
         mrLogs = [];
     }
 
-    logToConsole("Starte Initialisierung der Sprachaufnahme...", "info");
-    logToConsole(`Worker-Schnittstelle: ${workerUrl}`, "info");
-    logToConsole(`Segmentierungs-Intervall: ${mrSelectedInterval === 0 ? "Nur manuell bei Beenden" : (mrSelectedInterval / 60000) + " Minuten"}`, "info");
+    logToConsole('Starte Initialisierung der Sprachaufnahme...', 'info');
+    logToConsole(`Worker-Schnittstelle: ${workerUrl}`, 'info');
+    logToConsole(`Segmentierungs-Intervall: ${mrSelectedInterval / 60000} Minuten (Smart Pause aktiv)`, 'info');
 
-    // Secure Context Check
     if (!window.isSecureContext) {
-        logToConsole("Aufnahme blockiert: Kein sicherer Kontext (HTTPS oder localhost). Browsersicherheit verweigert Zugriff.", "error");
-        showToast("Aufnahme nicht möglich: Mikrofon-Zugriff erfordert HTTPS oder localhost.", "danger");
+        logToConsole('Aufnahme blockiert: Kein sicherer Kontext (HTTPS oder localhost).', 'error');
+        showToast('Aufnahme nicht möglich: Mikrofon-Zugriff erfordert HTTPS oder localhost.', 'danger');
         return;
     }
 
     try {
-        logToConsole("Fordere Mikrofon-Berechtigungen an...", "info");
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        logToConsole("Mikrofon-Berechtigung erteilt.", "success");
+        logToConsole('Fordere Mikrofon-Berechtigungen an...', 'info');
+        const stream = await requestMicrophoneStream();
+        mrActiveStream = stream;
+        logToConsole('Mikrofon-Berechtigung erteilt.', 'success');
 
-        // Audio Track Infos auslesen
+        // Geräteliste nach erteilter Berechtigung aktualisieren (Gerätenamen jetzt sichtbar)
+        populateMicrophoneList();
+
         const audioTracks = stream.getAudioTracks();
         if (audioTracks && audioTracks.length > 0) {
             const track = audioTracks[0];
             const settings = track.getSettings();
-            logToConsole(`Audio-Quelle: "${track.label}"`, "info");
-            if (settings.sampleRate) logToConsole(`Sample-Rate: ${settings.sampleRate} Hz`, "info");
-            if (settings.channelCount) logToConsole(`Kanäle: ${settings.channelCount}`, "info");
-            if (settings.echoCancellation !== undefined) logToConsole(`Echo-Unterdrückung: ${settings.echoCancellation ? "aktiv" : "inaktiv"}`, "info");
+            logToConsole(`Audio-Quelle: "${track.label || 'Standard-Mikrofon'}"`, 'info');
+            if (settings.sampleRate) logToConsole(`Sample-Rate: ${settings.sampleRate} Hz`, 'info');
+            if (settings.channelCount) logToConsole(`Kanäle: ${settings.channelCount}`, 'info');
+            if (settings.echoCancellation !== undefined) logToConsole(`Echo-Unterdrückung: ${settings.echoCancellation ? 'aktiv' : 'inaktiv'}`, 'info');
+
+            track.onended = () => {
+                if (mrIsRecordingActive) {
+                    logToConsole('Mikrofon-Verbindung unerwartet getrennt. Aufnahme wird sicher beendet und gesichert...', 'error');
+                    showToast('Mikrofon getrennt – laufendes Segment wird gesichert.', 'warning');
+                    stopRecording();
+                }
+            };
         }
 
-        let options = { mimeType: 'audio/webm;codecs=opus' };
-        if (!MediaRecorder.isTypeSupported(options.mimeType)) {
-            options = { mimeType: 'audio/ogg;codecs=opus' };
-        }
-        logToConsole(`Verwende Codec-Format: ${options.mimeType}`, "info");
+        const preferredMime = getSupportedAudioMimeType();
+        mrMediaRecorder = createMediaRecorderSafe(stream, preferredMime);
+        mrActiveMimeType = mrMediaRecorder.mimeType || preferredMime || 'audio/webm';
+        logToConsole(`Verwende Codec-Format: ${mrActiveMimeType} (Ziel: ~32 kbps Mono)`, 'info');
 
-        mrMediaRecorder = new MediaRecorder(stream, options);
-        // Transkripte bei Start NICHT zurücksetzen (Fortsetzung bei Pause)
         mrAudioChunks = [];
-        mrSegmentCounter = mrTranscripts.length > 0 ? mrTranscripts.length + 1 : 1;
+        mrSegmentCounter = getNextSegmentNumber();
         mrIsRecordingActive = true;
         mrIsRotating = false;
-        
+        mrPendingRotationSince = null;
+
         updateTranscriptDisplay();
 
-        // Chunks sammeln
+        // Chunks alle 5s direkt in IndexedDB spoolen (Crash-Schutz)
         mrMediaRecorder.ondataavailable = (event) => {
             if (event.data && event.data.size > 0) {
+                const segNumForChunk = mrSegmentCounter;
                 mrAudioChunks.push(event.data);
-                logToConsole(`Audiodaten-Chunk empfangen: ${Math.round(event.data.size / 1024)} KB`, "info");
+                MRIndexedDB.appendLiveChunk(segNumForChunk, event.data, mrActiveMimeType).catch(err => {
+                    console.warn('[MeetingRecorder] IndexedDB-Chunk konnte nicht gesichert werden:', err);
+                });
             }
         };
 
         // OnStop-Callback
         mrMediaRecorder.onstop = async () => {
-            logToConsole(`MediaRecorder gestoppt. Segment ${mrSegmentCounter} fertiggestellt.`, "info");
-            
-            const audioBlob = new Blob(mrAudioChunks, { type: mrMediaRecorder.mimeType });
-            mrAudioChunks = []; // Chunks für nächstes Segment leeren
-            
-            const currentSegmentNumber = mrSegmentCounter;
-            
+            const completedSegNum = mrSegmentCounter;
+            const completedMime = mrActiveMimeType;
+            const audioBlob = new Blob(mrAudioChunks, { type: completedMime });
+            mrAudioChunks = [];
+            mrIsRotating = false;
+
+            logToConsole(`Segment ${completedSegNum} fertiggestellt: ${formatBytes(audioBlob.size)}, Format = ${audioBlob.type || completedMime}`, audioBlob.size > 0 ? 'success' : 'warning');
+
             if (audioBlob.size > 0) {
-                logToConsole(`Segment ${currentSegmentNumber} generiert: Grösse = ${Math.round(audioBlob.size / 1024)} KB (${(audioBlob.size / (1024 * 1024)).toFixed(2)} MB), Format = ${audioBlob.type}`, "success");
-                
-                // Warnung falls das Segment sehr gross ist (> 20MB)
-                if (audioBlob.size > 20 * 1024 * 1024) {
-                    logToConsole(`Warnung: Segment ${currentSegmentNumber} ist sehr gross (${(audioBlob.size / (1024 * 1024)).toFixed(1)} MB). Dies kann zu Übertragungsfehlern bei Cloudflare führen.`, "warning");
+                // Sofort in pending_segments sichern, BEVOR live_chunks entfernt werden
+                try {
+                    await MRIndexedDB.savePendingSegment({
+                        segmentNumber: completedSegNum,
+                        blob: audioBlob,
+                        mimeType: completedMime,
+                        size: audioBlob.size,
+                        createdAt: new Date().toISOString(),
+                        status: 'uploading',
+                        lastError: null
+                    });
+                    await MRIndexedDB.clearLiveChunksForSegment(completedSegNum);
+                    await refreshPendingSegmentsUi();
+                } catch (idbErr) {
+                    logToConsole(`Warnung: Segment ${completedSegNum} konnte nicht in IndexedDB gesichert werden: ${idbErr.message}`, 'warning');
                 }
 
-                // Asynchron an Cloudflare senden (nicht blockierend)
-                sendAudioChunkToCloudflare(audioBlob, currentSegmentNumber);
+                if (audioBlob.size > 20 * 1024 * 1024) {
+                    logToConsole(`Warnung: Segment ${completedSegNum} ist sehr gross (${formatBytes(audioBlob.size)}). Übertragung könnte das 25-MB-Limit erreichen.`, 'warning');
+                }
+
+                // Nicht blockierend übertragen
+                sendAudioChunkToCloudflare(audioBlob, completedSegNum, completedMime);
             } else {
-                logToConsole(`Warnung: Segment ${currentSegmentNumber} war leer (keine Audiodaten vorhanden).`, "warning");
+                await MRIndexedDB.clearLiveChunksForSegment(completedSegNum).catch(() => {});
+                logToConsole(`Warnung: Segment ${completedSegNum} war leer.`, 'warning');
             }
 
-            // Falls Aufnahme weiterhin aktiv ist und Rotation getriggert hat -> sofort neu starten
             if (mrIsRecordingActive) {
                 try {
-                    mrSegmentCounter++;
-                    logToConsole(`Starte Segment ${mrSegmentCounter} Aufnahme-Session...`, "info");
-                    mrMediaRecorder.start();
-                    logToConsole(`Aufnahme für Segment ${mrSegmentCounter} läuft...`, "success");
+                    mrSegmentCounter = Math.max(mrSegmentCounter + 1, getNextSegmentNumber());
+                    mrMediaRecorder.start(MR_TIMESLICE_MS);
+                    logToConsole(`Aufnahme für Segment ${mrSegmentCounter} läuft...`, 'success');
                 } catch (err) {
-                    logToConsole(`Kritischer Fehler beim Neustart des Recorders für Segment ${mrSegmentCounter}: ${err.message}`, "error");
-                    showToast("Fehler bei der Segment-Fortführung.", "danger");
+                    logToConsole(`Kritischer Fehler beim Neustart für Segment ${mrSegmentCounter}: ${err.message}`, 'error');
+                    showToast('Fehler bei der Segment-Fortführung.', 'danger');
                     stopRecording();
                 }
             } else {
-                logToConsole("Aufnahme-Prozess vollständig beendet.", "success");
+                logToConsole('Aufnahme-Prozess vollständig beendet.', 'success');
             }
         };
 
-        // Beforeunload Verlustschutz aktivieren
+        // Tab-Verlustschutz & Screen Wake Lock aktivieren
         window.addEventListener('beforeunload', handleBeforeUnload);
+        requestWakeLock();
 
-        // Aufnahmestart
-        mrMediaRecorder.start();
-        logToConsole(`Aufnahme für Segment ${mrSegmentCounter} erfolgreich gestartet.`, "success");
+        // Aufnahmestart mit 5-Sekunden-Timeslice
+        mrMediaRecorder.start(MR_TIMESLICE_MS);
+        logToConsole(`Aufnahme für Segment ${mrSegmentCounter} erfolgreich gestartet (5s IndexedDB-Sicherung aktiv).`, 'success');
 
-        // Periodisches Rotieren einrichten (wenn ein Intervall gewählt wurde)
-        if (mrSelectedInterval > 0) {
-            logToConsole(`Automatischer Segmentwechsel alle ${mrSelectedInterval / 60000} Minuten eingerichtet.`, "info");
-            mrIntervalTimer = setInterval(() => {
-                if (mrMediaRecorder && mrMediaRecorder.state === "recording") {
-                    logToConsole(`Rotations-Intervall erreicht. Beende Segment ${mrSegmentCounter} und starte neues...`, "info");
-                    mrIsRotating = true;
-                    mrMediaRecorder.stop(); // Triggert dataavailable und danach onstop
+        // Live-VU-Meter & Stille-Erkennung starten
+        startAudioMeter(stream);
+
+        // Intervall-Timer setzt nur den Smart-Pause-Wunsch; falls kein Analyser läuft, wird direkt geschnitten
+        if (mrIntervalTimer) clearInterval(mrIntervalTimer);
+        mrIntervalTimer = setInterval(() => {
+            if (!mrMediaRecorder || mrMediaRecorder.state !== 'recording' || mrIsRotating) return;
+            if (mrAnalyserNode) {
+                if (mrPendingRotationSince === null) {
+                    mrPendingRotationSince = Date.now();
+                    logToConsole(`Intervall erreicht – warte auf kurze Sprechpause für Segmentwechsel (max. ${MR_ROTATION_GRACE_MS / 1000}s)...`, 'info');
                 }
-            }, mrSelectedInterval);
-        }
+            } else {
+                logToConsole(`Rotations-Intervall erreicht. Beende Segment ${mrSegmentCounter}...`, 'info');
+                mrIsRotating = true;
+                mrMediaRecorder.stop();
+            }
+        }, mrSelectedInterval);
 
         // UI Updates
         document.getElementById('mr-start-btn').disabled = true;
         document.getElementById('mr-stop-btn').disabled = false;
-        
+        const micSel = document.getElementById('mr-mic-select');
+        if (micSel) micSel.disabled = true;
+
         const statusField = document.getElementById('mr-status');
-        statusField.innerHTML = `<span class="mr-pulse-dot me-1"></span> Status: Aufnahme läuft...`;
+        statusField.innerHTML = '<span class="mr-pulse-dot me-1"></span> Status: Aufnahme läuft...';
         statusField.classList.add('recording-active');
         document.getElementById('mr-status-graphic').classList.add('recording');
 
-        // Timer starten (berücksichtigt bisherige Gesamtzeit bei Fortsetzung)
         mrStartTime = Date.now() - (mrElapsedTime * 1000);
         if (mrRecordingTimer) clearInterval(mrRecordingTimer);
         mrRecordingTimer = setInterval(() => {
@@ -1086,113 +2032,194 @@ async function startRecording() {
             updateTimerDisplay();
         }, 1000);
 
-        showToast("Sprachaufnahme gestartet.", "success");
-
+        showToast('Sprachaufnahme gestartet.', 'success');
     } catch (err) {
-        logToConsole(`Fehler beim Zugriff auf Audio-Hardware: ${err.message}`, "error");
-        showToast("Fehler beim Starten der Aufnahme.", "danger");
-        console.error(err);
-        if (typeof UIConfirmKit !== 'undefined' && typeof UIConfirmKit.alert === 'function') {
-            await UIConfirmKit.alert({
-                title: 'Mikrofon-Zugriff fehlgeschlagen',
-                message: 'Mikrofon-Zugriff verweigert oder nicht unterstützt:<br><b>' + escapeHtml(err.message) + '</b>',
-                type: 'danger'
-            });
-        } else {
-            alert('Mikrofon-Zugriff verweigert oder nicht unterstützt: ' + err.message);
+        stopAudioMeter();
+        releaseWakeLock();
+        if (mrActiveStream) {
+            mrActiveStream.getTracks().forEach(t => t.stop());
+            mrActiveStream = null;
         }
+        mrIsRecordingActive = false;
+        logToConsole(`Fehler beim Zugriff auf Audio-Hardware: ${err.message}`, 'error');
+        showToast('Fehler beim Starten der Aufnahme.', 'danger');
+        console.error(err);
+        await alertUser({
+            title: 'Mikrofon-Zugriff fehlgeschlagen',
+            message: 'Der Mikrofon-Zugriff wurde verweigert oder wird nicht unterstützt:<br><b>' + escapeHtml(err.message) + '</b>',
+            type: 'danger'
+        });
     }
 }
 
-// Aufnahme stoppen
 function stopRecording() {
-    logToConsole("Stoppe Aufnahme manuell...", "info");
-    
-    mrIsRecordingActive = false; // Signalisiert, dass nach onstop nicht neu gestartet werden soll
+    if (!mrIsRecordingActive && (!mrMediaRecorder || mrMediaRecorder.state === 'inactive')) {
+        return;
+    }
 
-    // Beforeunload Schutz entfernen
+    logToConsole('Stoppe Aufnahme...', 'info');
+    mrIsRecordingActive = false;
+    mrPendingRotationSince = null;
+    mrIsRotating = false;
+
     window.removeEventListener('beforeunload', handleBeforeUnload);
+    stopAudioMeter();
+    releaseWakeLock();
 
-    // Interval-Timer für Rotation stoppen
     if (mrIntervalTimer) {
         clearInterval(mrIntervalTimer);
         mrIntervalTimer = null;
-        logToConsole("Rotations-Timer deaktiviert.", "info");
     }
 
-    // Haupt-MediaRecorder stoppen
     if (mrMediaRecorder && mrMediaRecorder.state !== 'inactive') {
-        logToConsole("Schliesse laufende Audioaufzeichnung...", "info");
-        mrMediaRecorder.stop();
-        
-        // Mikrofon-Tracks stoppen um Hardware freizugeben
-        mrMediaRecorder.stream.getTracks().forEach(track => {
-            logToConsole(`Deaktiviere Audio-Spur: "${track.label}"`, "info");
+        try {
+            mrMediaRecorder.stop();
+        } catch (err) {
+            logToConsole(`Fehler beim Stoppen des MediaRecorders: ${err.message}`, 'warning');
+        }
+    }
+
+    if (mrActiveStream) {
+        mrActiveStream.getTracks().forEach(track => {
+            track.onended = null;
             track.stop();
         });
+        mrActiveStream = null;
     }
 
-    // Timer stoppen
     if (mrRecordingTimer) {
         clearInterval(mrRecordingTimer);
         mrRecordingTimer = null;
     }
 
-    // Session-Meta sichern
     const meta = getSessionMeta();
     meta.lastRecordedAt = new Date().toISOString();
     meta.totalElapsedSeconds = mrElapsedTime;
     meta.segmentCount = mrTranscripts.length;
     saveSessionMeta(meta);
 
-    // UI Updates
-    document.getElementById('mr-start-btn').disabled = false;
-    document.getElementById('mr-stop-btn').disabled = true;
-    
-    const statusField = document.getElementById('mr-status');
-    statusField.innerHTML = `<span class="mr-pulse-dot me-1 bg-secondary"></span> Status: Beendet. Letztes Segment wird transkribiert...`;
-    statusField.classList.remove('recording-active');
-    document.getElementById('mr-status-graphic').classList.remove('recording');
+    const startBtn = document.getElementById('mr-start-btn');
+    const stopBtn = document.getElementById('mr-stop-btn');
+    const micSel = document.getElementById('mr-mic-select');
+    if (startBtn) startBtn.disabled = !canManageMeetings();
+    if (stopBtn) stopBtn.disabled = true;
+    if (micSel) micSel.disabled = !canManageMeetings();
 
-    showToast("Aufnahme beendet. Letztes Segment wird verarbeitet...", "info");
+    const statusField = document.getElementById('mr-status');
+    if (statusField) {
+        statusField.innerHTML = '<span class="mr-pulse-dot me-1 bg-secondary"></span> Status: Beendet. Letztes Segment wird transkribiert...';
+        statusField.classList.remove('recording-active');
+    }
+    const graphic = document.getElementById('mr-status-graphic');
+    if (graphic) graphic.classList.remove('recording');
+
+    showToast('Aufnahme beendet. Letztes Segment wird verarbeitet...', 'info');
 }
 
-// Sende Audio-Segment an Cloudflare AI (mit automatischer Retry-Logik & Supabase-JWT)
-async function sendAudioChunkToCloudflare(blob, segmentNumber) {
-    const workerUrl = getWhisperWorkerUrl();
-    if (!workerUrl) {
-        logToConsole(`Fehler beim Senden von Segment ${segmentNumber}: Cloudflare Worker URL nicht konfiguriert.`, "error");
+// =========================================================================
+// AUDIO-DATEI-UPLOAD (BACKUP)
+// =========================================================================
+async function uploadAudioFile() {
+    if (!canManageMeetings()) {
+        showToast('Du hast keine Berechtigung zum Hochladen von Audiodateien (meeting.manage erforderlich).', 'warning');
         return;
     }
 
+    const inputEl = document.getElementById('mr-audio-upload-input');
+    const file = inputEl && inputEl.files ? inputEl.files[0] : null;
+    if (!file) {
+        showToast('Bitte wähle zuerst eine Audiodatei aus.', 'warning');
+        return;
+    }
+
+    if (file.size > MR_MAX_AUDIO_UPLOAD_BYTES) {
+        await alertUser({
+            title: 'Datei zu gross',
+            message: `Die ausgewählte Datei ist <b>${formatBytes(file.size)}</b> gross (maximal <b>24 MB</b> pro Segment).<br><br>Tipp: Teile die Aufnahme kurz in kleinere Abschnitte (z. B. je 10–15 Minuten) auf oder konvertiere sie in MP3/M4A mit niedrigerer Bitrate.`,
+            type: 'warning'
+        });
+        return;
+    }
+
+    const nextSegNum = getNextSegmentNumber();
+    mrSegmentCounter = Math.max(mrSegmentCounter, nextSegNum);
+    const mimeType = file.type || 'audio/mp4';
+
+    const run = async () => {
+        logToConsole(`Starte Upload der Audiodatei "${file.name}" (${formatBytes(file.size)}) als Segment ${nextSegNum}...`, 'upload');
+        try {
+            await MRIndexedDB.savePendingSegment({
+                segmentNumber: nextSegNum,
+                blob: file,
+                mimeType,
+                size: file.size,
+                createdAt: new Date().toISOString(),
+                status: 'uploading',
+                lastError: null
+            });
+            await refreshPendingSegmentsUi();
+        } catch (idbErr) {
+            logToConsole(`Warnung: Datei konnte nicht in IndexedDB zwischengespeichert werden: ${idbErr.message}`, 'warning');
+        }
+
+        const ok = await sendAudioChunkToCloudflare(file, nextSegNum, mimeType);
+        if (ok && inputEl) {
+            inputEl.value = '';
+        }
+    };
+
+    if (typeof UIButtonKit !== 'undefined' && typeof UIButtonKit.withLoading === 'function') {
+        await UIButtonKit.withLoading('#mr-upload-audio-btn', run);
+    } else {
+        await run();
+    }
+}
+
+// =========================================================================
+// WHISPER AI UPLOAD (MIT RETRY, FRISCHEM JWT & VOKABULAR)
+// =========================================================================
+async function sendAudioChunkToCloudflare(blob, segmentNumber, mimeTypeOverride) {
+    const workerUrl = getWhisperWorkerUrl();
+    if (!workerUrl) {
+        logToConsole(`Fehler beim Senden von Segment ${segmentNumber}: Cloudflare Worker URL nicht konfiguriert.`, 'error');
+        return false;
+    }
+
     const statusField = document.getElementById('mr-status');
-    
+    const mimeType = mimeTypeOverride || blob.type || mrActiveMimeType || 'audio/webm';
+    const fileExt = getAudioFileExtension(mimeType);
+    const initialPrompt = buildWhisperInitialPrompt();
+
     const maxRetries = 3;
     let attempt = 0;
     let success = false;
-    let resultText = "";
+    let resultText = '';
+    let lastErrorMessage = '';
 
     const formData = new FormData();
-    formData.append('file', blob, `segment_${segmentNumber}.webm`);
-
-    const accessToken = typeof window.getPortalAccessToken === 'function' ? await window.getPortalAccessToken() : '';
-    const authHeaders = accessToken ? { 'Authorization': `Bearer ${accessToken}` } : {};
+    formData.append('file', blob, `segment_${segmentNumber}.${fileExt}`);
+    if (initialPrompt) {
+        formData.append('initial_prompt', initialPrompt);
+    }
 
     while (attempt < maxRetries && !success) {
         attempt++;
         if (attempt > 1) {
             const delay = Math.pow(2, attempt) * 1000; // 4s, 8s
-            logToConsole(`Verbindungsfehler bei Segment ${segmentNumber}. Starte Versuch ${attempt}/${maxRetries} in ${delay/1000} Sekunden...`, "warning");
+            logToConsole(`Verbindungsfehler bei Segment ${segmentNumber}. Starte Versuch ${attempt}/${maxRetries} in ${delay / 1000} Sekunden...`, 'warning');
             await new Promise(resolve => setTimeout(resolve, delay));
         }
 
-        logToConsole(`[Versuch ${attempt}/${maxRetries}] Sende Segment ${segmentNumber} (Grösse: ${Math.round(blob.size / 1024)} KB) an Cloudflare Whisper AI...`, "upload");
+        // Token bei jedem Versuch frisch ziehen (schützt vor abgelaufenen JWTs bei langen Sitzungen)
+        const accessToken = typeof window.getPortalAccessToken === 'function' ? await window.getPortalAccessToken() : '';
+        const authHeaders = accessToken ? { 'Authorization': `Bearer ${accessToken}` } : {};
+
+        logToConsole(`[Versuch ${attempt}/${maxRetries}] Sende Segment ${segmentNumber} (${formatBytes(blob.size)}, .${fileExt}) an Cloudflare Whisper AI...`, 'upload');
         if (statusField && mrIsRecordingActive) {
             statusField.innerHTML = `<span class="spinner-border spinner-border-sm text-primary me-1" role="status"></span> Status: Sende Segment ${segmentNumber}...`;
         }
 
         const startTime = Date.now();
-
         try {
             const response = await fetch(workerUrl, {
                 method: 'POST',
@@ -1209,39 +2236,35 @@ async function sendAudioChunkToCloudflare(blob, segmentNumber) {
                     if (errJson && errJson.error) {
                         errorText = `Server-Fehler: ${errJson.error}`;
                     }
-                } catch(e) {}
+                } catch (_) {}
+                if (response.status === 401) {
+                    errorText += ' (Sitzung evtl. abgelaufen – beim nächsten Versuch wird das Token erneuert.)';
+                }
                 throw new Error(errorText);
             }
 
             const result = await response.json();
-            
             if (result.text && result.text.trim()) {
                 resultText = result.text.trim();
                 success = true;
-                logToConsole(`Segment ${segmentNumber} erfolgreich transkribiert in ${latency}s.`, "success");
-                logToConsole(`Transkript Segment ${segmentNumber}: "${resultText.substring(0, 100)}${resultText.length > 100 ? '...' : ''}"`, "info");
+                logToConsole(`Segment ${segmentNumber} erfolgreich transkribiert in ${latency}s.`, 'success');
+                logToConsole(`Transkript Segment ${segmentNumber}: "${resultText.substring(0, 100)}${resultText.length > 100 ? '...' : ''}"`, 'info');
             } else {
-                // Antwort erhalten, aber leerer Text
-                logToConsole(`Warnung: Segment ${segmentNumber} Antwort erhalten in ${latency}s, aber kein Text erkannt.`, "warning");
-                // Wir werten das als Erfolg (keine Wiederholung nötig), da die Audio-Daten einfach still waren.
+                logToConsole(`Warnung: Segment ${segmentNumber} Antwort erhalten in ${latency}s, aber kein Text erkannt (Stille).`, 'warning');
                 success = true;
             }
         } catch (error) {
             const latency = ((Date.now() - startTime) / 1000).toFixed(2);
-            logToConsole(`Fehler bei Übertragung von Segment ${segmentNumber} (Dauer: ${latency}s): ${error.message}`, "error");
+            lastErrorMessage = error.message || 'Unbekannter Übertragungsfehler';
+            logToConsole(`Fehler bei Übertragung von Segment ${segmentNumber} (Dauer: ${latency}s): ${lastErrorMessage}`, 'error');
         }
     }
 
     if (success) {
         if (resultText) {
             const timeStr = new Date().toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
-            const segmentHeader = `--- Segment ${segmentNumber} (${timeStr} Uhr) ---`;
-            const formattedSegment = `${segmentHeader}\n${resultText}`;
+            upsertTranscriptSegment(segmentNumber, resultText, timeStr);
 
-            mrTranscripts.push(formattedSegment);
-            localStorage.setItem('mr_active_transcripts', JSON.stringify(mrTranscripts));
-
-            // Session-Meta sichern
             const meta = getSessionMeta();
             meta.lastRecordedAt = new Date().toISOString();
             meta.totalElapsedSeconds = mrElapsedTime;
@@ -1250,32 +2273,53 @@ async function sendAudioChunkToCloudflare(blob, segmentNumber) {
             saveSessionMeta(meta);
 
             updateTranscriptDisplay();
-            showToast(`Segment ${segmentNumber} erfolgreich transkribiert.`, "success");
+            showToast(`Segment ${segmentNumber} erfolgreich transkribiert.`, 'success');
         }
-        
+
+        await MRIndexedDB.deletePendingSegment(segmentNumber).catch(() => {});
+        await refreshPendingSegmentsUi();
+
         if (statusField) {
             statusField.innerHTML = `<span class="mr-pulse-dot me-1 bg-success"></span> Status: Segment ${segmentNumber} verarbeitet.`;
         }
     } else {
-        logToConsole(`Kritischer Fehler: Segment ${segmentNumber} konnte nach ${maxRetries} Versuchen nicht übertragen werden. Text wurde übersprungen.`, "error");
-        showToast(`Übertragungsfehler bei Segment ${segmentNumber} nach ${maxRetries} Versuchen.`, "danger");
-        
+        // Audio bleibt in IndexedDB erhalten für späteren Retry oder Download!
+        try {
+            await MRIndexedDB.savePendingSegment({
+                segmentNumber,
+                blob,
+                mimeType,
+                size: blob.size,
+                createdAt: new Date().toISOString(),
+                status: 'failed',
+                lastError: lastErrorMessage || `Nach ${maxRetries} Versuchen fehlgeschlagen`
+            });
+            await refreshPendingSegmentsUi();
+        } catch (_) {}
+
+        logToConsole(`Segment ${segmentNumber} konnte nach ${maxRetries} Versuchen nicht übertragen werden. Das Audio wurde sicher im Browser (IndexedDB) gespeichert – du kannst es erneut senden oder herunterladen.`, 'error');
+        showToast(`Segment ${segmentNumber} fehlgeschlagen – Audio wurde lokal gesichert.`, 'danger');
+
         if (statusField) {
-            statusField.innerHTML = `<span class="mr-pulse-dot me-1 bg-danger"></span> Status: Fehler bei Segment ${segmentNumber}.`;
+            statusField.innerHTML = `<span class="mr-pulse-dot me-1 bg-danger"></span> Status: Fehler bei Segment ${segmentNumber} (lokal gesichert).`;
         }
     }
 
-    // Wenn Aufnahme läuft, Status nach kurzer Verzögerung wieder zurücksetzen
     setTimeout(() => {
-        if (mrIsRecordingActive && statusField) {
-            statusField.innerHTML = `<span class="mr-pulse-dot me-1"></span> Status: Aufnahme läuft...`;
-        } else if (!mrIsRecordingActive && statusField) {
-            statusField.innerHTML = `<span class="mr-pulse-dot me-1 bg-secondary"></span> Status: Bereit`;
+        if (!statusField) return;
+        if (mrIsRecordingActive) {
+            statusField.innerHTML = '<span class="mr-pulse-dot me-1"></span> Status: Aufnahme läuft...';
+        } else {
+            statusField.innerHTML = '<span class="mr-pulse-dot me-1 bg-secondary"></span> Status: Bereit';
         }
     }, 4000);
+
+    return success;
 }
 
-// Timer-Anzeige aktualisieren
+// =========================================================================
+// ANZEIGE, KOPIEREN, EXPORT & RESET
+// =========================================================================
 function updateTimerDisplay() {
     const hrs = Math.floor(mrElapsedTime / 3600).toString().padStart(2, '0');
     const mins = Math.floor((mrElapsedTime % 3600) / 60).toString().padStart(2, '0');
@@ -1286,13 +2330,12 @@ function updateTimerDisplay() {
     }
 }
 
-// Transkript- und Prompt-Anzeige aktualisieren
 function updateTranscriptDisplay() {
-    const fullText = mrTranscripts.join('\n\n');
-    
+    const fullText = getFormattedTranscriptText();
+
     const transcriptField = document.getElementById('mr-transcript-field');
     if (transcriptField) {
-        transcriptField.value = fullText || "Noch kein Transkript vorhanden. Starte die Aufnahme...";
+        transcriptField.value = fullText || 'Noch kein Transkript vorhanden. Starte die Aufnahme oder lade eine Audiodatei hoch...';
     }
 
     const promptField = document.getElementById('mr-prompt-field');
@@ -1301,146 +2344,163 @@ function updateTranscriptDisplay() {
     }
 }
 
-// Kopier-Funktionen
-function copyPrompt() {
+async function copyTextToClipboard(text, successMsg) {
+    if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+        showToast('Zwischenablage wird in diesem Browser nicht unterstützt. Bitte markiere und kopiere den Text manuell.', 'warning');
+        return;
+    }
+    try {
+        await navigator.clipboard.writeText(text);
+        showToast(successMsg, 'success');
+    } catch (err) {
+        console.error('[MeetingRecorder] Clipboard-Fehler:', err);
+        showToast('Kopieren fehlgeschlagen. Bitte markiere den Text und kopiere ihn mit Strg+C.', 'danger');
+    }
+}
+
+async function copyPrompt() {
     const promptField = document.getElementById('mr-prompt-field');
     if (!promptField) return;
-    promptField.select();
-    navigator.clipboard.writeText(promptField.value);
-    showToast("Gemini Prompt in die Zwischenablage kopiert!", "success");
+    await copyTextToClipboard(promptField.value, 'Gemini Prompt in die Zwischenablage kopiert!');
 }
 
-function copyTranscript() {
+async function copyTranscript() {
     const transcriptField = document.getElementById('mr-transcript-field');
-    if (!transcriptField) return;
-    transcriptField.select();
-    navigator.clipboard.writeText(transcriptField.value);
-    showToast("Transkript in die Zwischenablage kopiert!", "success");
+    if (!transcriptField || !mrTranscripts.length) {
+        showToast('Kein Transkript zum Kopieren vorhanden.', 'warning');
+        return;
+    }
+    await copyTextToClipboard(transcriptField.value, 'Transkript in die Zwischenablage kopiert!');
 }
 
-// Transkript als Textdatei herunterladen
 function downloadTranscript() {
-    const fullText = mrTranscripts.join('\n\n');
+    const fullText = getFormattedTranscriptText();
     if (!fullText) {
-        showToast("Kein Transkript zum Herunterladen vorhanden.", "warning");
+        showToast('Kein Transkript zum Herunterladen vorhanden.', 'warning');
         return;
     }
 
     const dateStr = new Date().toISOString().substring(0, 10);
     const blob = new Blob([fullText], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
-    
+
     const a = document.createElement('a');
     a.href = url;
     a.download = `Transkript_Sitzung_${dateStr}.txt`;
     document.body.appendChild(a);
     a.click();
-    
+
     setTimeout(() => {
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
     }, 100);
 }
 
-// Helper: Custom Toasts für konsistentes Feedback
-function showToast(message, type = "success", position = "top-end", duration = 3000) {
-    if (typeof window.showToastImpl === "function") {
+function showToast(message, type = 'success', position = 'top-end', duration = 3000) {
+    if (typeof window.showToastImpl === 'function') {
         return window.showToastImpl(message, type, position, duration);
     }
-    // Falls vorhanden, nutze das globale showSuccess/showError aus main.js
-    if (type === "success" && typeof showSuccess === "function") {
+    if (type === 'success' && typeof showSuccess === 'function') {
         return showSuccess(message, duration, position);
-    } else if (type === "danger" && typeof showError === "function") {
+    } else if (type === 'danger' && typeof showError === 'function') {
         return showError(message, duration, position);
     }
 
-    // Fallback: Eigener simpler Toast
     const toast = document.createElement('div');
-    toast.className = `custom-toast animate__animated animate__fadeInUp bg-${type === 'success' ? 'success' : type === 'warning' ? 'warning' : 'danger'}`;
+    toast.className = `custom-toast bg-${type === 'success' ? 'success' : type === 'warning' ? 'warning' : (type === 'info' ? 'info' : 'danger')}`;
     toast.style.position = 'fixed';
     toast.style.bottom = '20px';
     toast.style.right = '20px';
     toast.style.zIndex = '9999';
-    toast.style.color = 'white';
+    toast.style.color = type === 'warning' ? '#212529' : 'white';
     toast.style.padding = '12px 24px';
     toast.style.borderRadius = '8px';
     toast.innerHTML = `<i class="fas fa-${type === 'success' ? 'check-circle' : 'exclamation-circle'} me-2"></i>${escapeHtml(message)}`;
-    
     document.body.appendChild(toast);
-    setTimeout(() => {
-        toast.remove();
-    }, duration || 3000);
+    setTimeout(() => toast.remove(), duration || 3000);
     return toast;
 }
 
-// === NEUE UX ASSISTENTEN-FUNKTIONEN ===
-
-// Sitzung und Speicher zurücksetzen
 async function resetSession() {
-    let proceed = false;
-    if (typeof UIConfirmKit !== 'undefined' && typeof UIConfirmKit.confirm === 'function') {
-        proceed = await UIConfirmKit.confirm({
-            title: 'Sitzung zurücksetzen',
-            message: 'Möchtest du das gesamte Transkript und das generierte Protokoll unwiderruflich löschen und eine frische Sitzung beginnen?',
-            type: 'danger',
-            confirmText: 'Löschen',
-            cancelText: 'Abbrechen'
-        });
-    } else {
-        proceed = confirm("Möchtest du das gesamte Transkript und das generierte Protokoll löschen und eine neue Sitzung starten?");
+    if (!canManageMeetings()) {
+        showToast('Du hast keine Berechtigung zum Zurücksetzen der Sitzung (meeting.manage erforderlich).', 'warning');
+        return;
     }
 
-    if (!proceed) return;
+    const pendingCount = mrPendingSegments.length;
+    const pendingHint = pendingCount > 0
+        ? `<br><br><span class="text-danger fw-semibold">Achtung: Es werden auch ${pendingCount} lokal gesicherte Audio-Segment(e) aus IndexedDB gelöscht!</span>`
+        : '';
 
-    resetSessionState(false);
+    const proceed = await confirmAction({
+        title: 'Sitzung zurücksetzen',
+        message: `Möchtest du das gesamte Transkript und das generierte Protokoll unwiderruflich löschen und eine frische Sitzung beginnen?${pendingHint}`,
+        type: 'danger',
+        confirmText: 'Löschen',
+        cancelText: 'Abbrechen'
+    });
+
+    if (!proceed) return;
+    await resetSessionState(false);
 }
 
-// Setzt den Zustand der Sitzung sauber zurück
-function resetSessionState(silent = false) {
+async function resetSessionState(silent = false) {
     mrTranscripts = [];
     mrAudioChunks = [];
     mrSegmentCounter = 0;
     mrElapsedTime = 0;
+    mrPendingRotationSince = null;
     updateTimerDisplay();
     localStorage.removeItem('mr_active_transcripts');
     clearSessionMeta();
-    
-    // Log-Verlauf leeren
+
+    try {
+        await MRIndexedDB.clearAllLiveChunks();
+        await MRIndexedDB.clearAllPendingSegments();
+    } catch (err) {
+        console.warn('[MeetingRecorder] IndexedDB konnte beim Reset nicht geleert werden:', err);
+    }
+    await refreshPendingSegmentsUi();
+
     const consoleElem = document.getElementById('mr-log-console');
     if (consoleElem) {
         consoleElem.innerHTML = '<div class="text-muted">[Sitzung zurückgesetzt. Bereit für Sprachaufnahme]</div>';
     }
     mrLogs = [];
-    
-    // UI leeren
+
     updateTranscriptDisplay();
-    
+
     const protocolField = document.getElementById('mr-protocol-field');
-    if (protocolField) {
-        protocolField.value = "";
-    }
-    
+    if (protocolField) protocolField.value = '';
+
     if (!silent) {
-        logToConsole("Sitzung zurückgesetzt.", "info");
-        showToast("Sitzung zurückgesetzt.", "success");
+        logToConsole('Sitzung zurückgesetzt.', 'info');
+        showToast('Sitzung zurückgesetzt.', 'success');
     }
 }
 
-// Protokoll automatisch über Gemini generieren
+// =========================================================================
+// AUTOMATISCHE PROTOKOLL-GENERIERUNG (GEMINI)
+// =========================================================================
 async function generateProtocolAutomatically() {
-    const fullText = mrTranscripts.join('\n\n');
+    if (!canManageMeetings()) {
+        showToast('Du hast keine Berechtigung zur Protokoll-Generierung (meeting.manage erforderlich).', 'warning');
+        return;
+    }
+
+    const fullText = getFormattedTranscriptText();
     if (!fullText) {
-        showToast("Kein Transkript zum Generieren vorhanden.", "warning");
+        showToast('Kein Transkript zum Generieren vorhanden.', 'warning');
         return;
     }
 
     const executeGeneration = async () => {
         const protocolField = document.getElementById('mr-protocol-field');
-        logToConsole("Sende Transkript an Gemini zur Protokoll-Erstellung...", "info");
+        logToConsole('Sende Transkript an Gemini zur Protokoll-Erstellung...', 'info');
 
         try {
             const promptText = generatePromptText(fullText);
-            
+
             const response = await apiFetch('news', 'action=generate_protocol', {
                 method: 'POST',
                 body: JSON.stringify({ prompt: promptText })
@@ -1453,30 +2513,28 @@ async function generateProtocolAutomatically() {
                     if (resJson && resJson.error) {
                         errorText = `Gemini-API Fehler: ${resJson.error}`;
                     }
-                } catch(e) {}
+                } catch (_) {}
                 throw new Error(errorText);
             }
 
             const data = await response.json();
-            
             if (data.success && data.text) {
                 if (protocolField) {
                     protocolField.value = data.text.trim();
                 }
-                logToConsole("Ergebnisprotokoll erfolgreich generiert!", "success");
-                showToast("Protokoll erfolgreich generiert!", "success");
-                
-                // Zu Tab wechseln
+                logToConsole('Ergebnisprotokoll erfolgreich generiert!', 'success');
+                showToast('Protokoll erfolgreich generiert!', 'success');
+
                 const protocolTab = document.getElementById('mr-protocol-tab');
-                if (protocolTab) {
-                    protocolTab.click();
+                if (protocolTab && typeof bootstrap !== 'undefined' && bootstrap.Tab) {
+                    bootstrap.Tab.getOrCreateInstance(protocolTab).show();
                 }
             } else {
-                throw new Error("Ungültiges Antwortformat von der Gemini-API erhalten.");
+                throw new Error('Ungültiges Antwortformat von der Gemini-API erhalten.');
             }
         } catch (error) {
-            logToConsole(`Fehler bei der Protokoll-Generierung: ${error.message}`, "error");
-            showToast(error.message, "danger");
+            logToConsole(`Fehler bei der Protokoll-Generierung: ${error.message}`, 'error');
+            showToast(error.message, 'danger');
         }
     };
 
@@ -1496,41 +2554,37 @@ async function generateProtocolAutomatically() {
     }
 }
 
-// Ergebnisprotokoll in die Zwischenablage kopieren
-function copyProtocol() {
+async function copyProtocol() {
     const protocolField = document.getElementById('mr-protocol-field');
     if (!protocolField || !protocolField.value.trim()) {
-        showToast("Kein Protokoll zum Kopieren vorhanden.", "warning");
+        showToast('Kein Protokoll zum Kopieren vorhanden.', 'warning');
         return;
     }
-    protocolField.select();
-    navigator.clipboard.writeText(protocolField.value);
-    showToast("Protokoll in die Zwischenablage kopiert!", "success");
+    await copyTextToClipboard(protocolField.value, 'Protokoll in die Zwischenablage kopiert!');
 }
 
-// Ergebnisprotokoll als Textdatei herunterladen
 function downloadProtocol() {
     const protocolField = document.getElementById('mr-protocol-field');
     if (!protocolField || !protocolField.value.trim()) {
-        showToast("Kein Protokoll zum Herunterladen vorhanden.", "warning");
+        showToast('Kein Protokoll zum Herunterladen vorhanden.', 'warning');
         return;
     }
 
     const dateStr = new Date().toISOString().substring(0, 10);
     const blob = new Blob([protocolField.value], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
-    
+
     const a = document.createElement('a');
     a.href = url;
     a.download = `Ergebnisprotokoll_Sitzung_${dateStr}.txt`;
     document.body.appendChild(a);
     a.click();
-    
+
     setTimeout(() => {
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
     }, 100);
 }
 
-// Global für navTo verfügbar machen
+// Global für main.js navTo verfügbar machen
 window.initMeetingRecorder = initMeetingRecorder;

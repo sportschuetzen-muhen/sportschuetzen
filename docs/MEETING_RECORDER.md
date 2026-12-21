@@ -4,7 +4,7 @@
 Das Modul **Meeting-Recorder & Protokoll-Assistent** (`vorstand/js/meeting-recorder.js`) unterstützt den Vorstand der Sportschützen Muhen bei der effizienten Audioaufzeichnung und automatisierten Protokollierung von Vorstandsitzungen.
 
 Es verbindet:
-* **Browserseitige Audioaufzeichnung:** Kontinuierliche Mikrofon-Aufnahme mit automatischer Segmentierung alle 10 Minuten (`audio/webm;codecs=opus`).
+* **Browserseitige Audioaufzeichnung:** Kontinuierliche Mikrofon-Aufnahme mit automatischer Segmentierung alle 5 Minuten (Standard, Smart Pause) sowie Codec-Kaskade (`audio/webm;codecs=opus` mit Fallback auf `audio/mp4` / `audio/ogg`).
 * **Cloudflare Whisper AI (via `v1-vorstand-api`):** Asynchrone Spracherkennung der Audio-Segmente über den zentralen Portal-Worker (`https://v1-vorstand-api.dan-hunziker73.workers.dev/?module=whisper&action=transcribe`, strikt Board-JWT-geschützt) mit `@cf/openai/whisper-large-v3-turbo` (Fallback `@cf/openai/whisper`) und Exponential-Backoff Retry.
 * **LLM-basierte Protokollgenerierung (Gemini Advanced):** Strukturierte Protokollerstellung nach dem offiziellen Musterprotokoll der Sportschützen Muhen (Schweizer Hochdeutsch ohne «ß»).
 
@@ -42,9 +42,21 @@ Da serverlose Spracherkennungsmodelle (Cloudflare Whisper) auf Mono-Tischmikrofo
 
 ---
 
-## 4. UI/UX-Richtlinien & Toolkits
+## 4. Aufnahme-Robustheit, Crash-Recovery & Backup (Stufe 1)
 
-* **Dialoge (`UIConfirmKit`):** Alle Bestätigungen (Sitzungs-Reset, Fortsetzungsabfrage, Gast-Erfassung, Mikrofon-Fehlermeldungen) erfolgen asynchron über `UIConfirmKit.confirm`, `UIConfirmKit.alert` und `UIConfirmKit.prompt`.
-* **Ladezustände (`UIButtonKit`):** Die KI-Protokollgenerierung ist mit `UIButtonKit.withLoading('#mr-generate-protocol-btn', ...)` gegen Mehrfachklicks geschützt.
-* **Tonalität:** Konsequente Du-Kultur in allen Eingabehinweisen, Tooltips und Dialogen.
+* **Mikrofon-Auswahl & Codec-Kaskade:** Das gewünschte Eingabegerät lässt sich vor der Aufnahme auswählen (`mr_mic_device_id`). Die Codec-Auswahl erfolgt per Feature-Detection (`audio/webm;codecs=opus` → `audio/mp4;codecs=mp4a.40.2` → `audio/mp4` → `audio/ogg;codecs=opus`) mit Mono-Aufnahme (`channelCount: 1`), `echoCancellation: false` und `audioBitsPerSecond: 32000`.
+* **Live-VU-Meter, Stille-Warnung & Smart Pause-Schnitt:** Ein `AudioContext` + `AnalyserNode` treibt die 7 Pegelbalken GPU-freundlich via `transform: scaleY(...)` an, warnt nach 30 Sekunden Stille vor einem stummgeschalteten/falschen Mikrofon und schneidet abgelaufene Segmente (Standard: 5 Minuten) möglichst in einer kurzen Sprechpause (≥ 400 ms Stille, max. 15 s Wartezeit).
+* **Screen Wake Lock:** Während aktiver Aufnahme hält die Screen Wake Lock API den Bildschirm wach (inkl. automatischer Re-Aktivierung bei `visibilitychange`).
+* **IndexedDB-Spooling & Crash-Recovery:** Laufende 5-Sekunden-Chunks (`start(5000)`) werden fortlaufend in IndexedDB (`spm_meeting_recorder_v1` / `live_chunks`) gesichert; fertige Segmente verbleiben in `pending_segments`, bis die Transkription erfolgreich war. Nach einem Absturz/Reload oder fehlgeschlagenem Retry können Segmente erneut gesendet (mit frischem JWT pro Versuch) oder lokal als Audiodatei heruntergeladen werden.
+* **Audio-Datei-Upload & sortierte Segmente:** Bestehende Aufnahmen (max. 24 MB) lassen sich nachträglich als Segment hochladen. Transkript-Segmente werden strukturiert (`{ segmentNumber, timeStr, text }`) und aufsteigend sortiert gespeichert.
+* **Worker-Schutz & Vereins-Vokabular:** `handleWhisperRoutes` (`WORKER/v1-vorstand.js`) akzeptiert optionales `initial_prompt` (max. 500 Zeichen, automatischer Retry ohne Prompt bei Inkompatibilität) und sperrt den speicherintensiven `@cf/openai/whisper`-Array-Fallback oberhalb von 4 MB Audio zum Schutz vor Worker-OOM.
+* **Dynamischer Prompt & Read-Only-Guard:** Die Ressort-Hinweise, Vornamen-Anreden und die Aktuar-Signatur in `generatePromptText()` werden vollständig dynamisch aus den anwesenden Teilnehmern abgeleitet (kein Kopieren historischer Namen aus dem Musterprotokoll). Benutzer mit nur `meeting.view` erhalten eine schreibgeschützte Ansicht.
+
+---
+
+## 5. UI/UX-Richtlinien & Toolkits
+
+* **Dialoge (`UIConfirmKit`):** Alle Bestätigungen, Hinweise und Eingaben (Sitzungs-Reset, Fortsetzungsabfrage, Gast-Erfassung, Segment-Löschung, Dateigrössen- & Mikrofon-Warnungen) erfolgen asynchron über `UIConfirmKit.confirm`, `UIConfirmKit.alert` und `UIConfirmKit.prompt` ohne native `confirm()`/`alert()`-Fallbacks.
+* **Ladezustände (`UIButtonKit`):** Die KI-Protokollgenerierung, der DB-Sync, der Audio-Datei-Upload und manuelle Segment-Retries sind mit `UIButtonKit.withLoading(...)` gegen Mehrfachklicks geschützt.
+* **Tonalität & Barrierefreiheit:** Konsequente Du-Kultur in allen Eingabehinweisen, Tooltips und Dialogen sowie Berücksichtigung von `prefers-reduced-motion` beim Aufnahme-Indikator.
 
