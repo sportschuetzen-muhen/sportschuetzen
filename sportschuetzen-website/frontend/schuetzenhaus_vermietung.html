@@ -264,7 +264,7 @@
     }
 
     header {
-      margin-bottom: 40px;
+      margin-bottom: 24px;
     }
 
     header h1 {
@@ -608,7 +608,15 @@
       padding: 36px;
       box-shadow: 0 10px 30px rgba(15, 58, 93, 0.05);
       border: 1px solid var(--glass-border);
-      margin-bottom: 30px;
+      margin-bottom: 45px;
+    }
+
+    #kalender,
+    #ausstattung,
+    #fotos,
+    #downloads,
+    #faq {
+      scroll-margin-top: 96px;
     }
 
     .booking-container {
@@ -1613,9 +1621,12 @@
         Seminare!</p>
 
       <!-- UX Jump Buttons -->
-      <div class="header-actions" style="margin-top: 25px; display: flex; gap: 15px; flex-wrap: wrap;">
-        <a href="#kalender" class="btn-action primary">
-          <i class="fa-solid fa-calendar-days"></i> Freie Termine prüfen & buchen
+      <div class="header-actions" style="margin-top: 18px; display: flex; gap: 15px; flex-wrap: wrap;">
+        <a href="#ausstattung" class="btn-action secondary">
+          <i class="fa-solid fa-list-check"></i> Ausstattung & Preise
+        </a>
+        <a href="#fotos" class="btn-action secondary">
+          <i class="fa-solid fa-camera"></i> Fotos & Impressionen
         </a>
         <a href="#downloads" class="btn-action secondary">
           <i class="fa-solid fa-file-arrow-down"></i> Unterlagen & PDF-Muster
@@ -1625,167 +1636,6 @@
         </a>
       </div>
     </header>
-
-    <!-- Amenities Grid -->
-    <section class="features-grid">
-      <div class="feature-card">
-        <div class="feature-icon"><i class="fa-solid fa-users"></i></div>
-        <div class="feature-info">
-          <h3>Platz für ca. 40 Personen</h3>
-          <p>Ideal geeignet für Geburtstage, gemütliche Familien- und Firmenfeiern, Vereinsanlässe & vieles mehr.</p>
-        </div>
-      </div>
-
-      <div class="feature-card">
-        <div class="feature-icon"><i class="fa-solid fa-coins"></i></div>
-        <div class="feature-info">
-          <h3>Attraktiver Mietpreis</h3>
-          <p><strong>CHF 300.-</strong> / Tag inkl. Nebenkosten. Abgabe erfolgt <strong>besenrein</strong> durch den
-            Mieter – keine teuren Reinigungspauschalen!</p>
-        </div>
-      </div>
-
-      <div class="feature-card">
-        <div class="feature-icon"><i class="fa-solid fa-chair"></i></div>
-        <div class="feature-info">
-          <h3>Gemütlicher Saal</h3>
-          <p>Ausgestattet mit einer vollkommen flexiblen Bestuhlung. Tische und Stühle lassen sich individuell anpassen.
-          </p>
-        </div>
-      </div>
-
-      <div class="feature-card">
-        <div class="feature-icon"><i class="fa-solid fa-sink"></i></div>
-        <div class="feature-info">
-          <h3>Voll ausgestattete Küche</h3>
-          <p>Inklusive Gastro-Geschirrspüler sowie komplettem Geschirr und Besteck für ca. 40 Personen.</p>
-        </div>
-      </div>
-
-      <div class="feature-card">
-        <div class="feature-icon"><i class="fa-solid fa-mug-hot"></i></div>
-        <div class="feature-info">
-          <h3>Kaffeeautomat vorhanden</h3>
-          <p>Geniesse auf Knopfdruck frisch zubereiteten Kaffee (Abrechnung erfolgt bequem pro Tasse).</p>
-        </div>
-      </div>
-
-      <div class="feature-card">
-        <div class="feature-icon"><i class="fa-solid fa-wheelchair"></i></div>
-        <div class="feature-info">
-          <h3>Rollstuhlgängiges WC</h3>
-          <p>Das Schützenhaus ist barrierefrei zugänglich und verfügt über eine voll rollstuhlgängige Toilettenanlage.
-          </p>
-        </div>
-      </div>
-
-      <div class="feature-card">
-        <div class="feature-icon"><i class="fa-solid fa-cloud-sun"></i></div>
-        <div class="feature-info">
-          <h3>Outdoor Möglichkeiten</h3>
-          <p>Nutzung des Aussenbereichs möglich. Genügend rustikale Festbank-Garnituren sind vorhanden.</p>
-        </div>
-      </div>
-
-      <div class="feature-card">
-        <div class="feature-icon"><i class="fa-solid fa-square-parking"></i></div>
-        <div class="feature-info">
-          <h3>Bequeme Parkplätze</h3>
-          <p>Grosszügiger Parkplatz direkt am Schützenhaus gewährleistet eine komfortable Anreise für alle deine Gäste.
-          </p>
-        </div>
-      </div>
-    </section>
-
-    <!-- Clickable Interactive Photo Gallery -->
-    <section class="gallery-section">
-      <h2 class="section-title"><i class="fa-solid fa-camera"></i> Impressionen aus der Schützenstube</h2>
-      <div class="gallery-grid">
-        <div class="gallery-item" onclick="openLightbox(0)">
-          <img src="bilder_haus/Sicht_auf_Kuche.webp" alt="Innenraum gemütlicher Saal für ca. 40 Personen" width="4032"
-            height="3024" fetchpriority="high" decoding="async">
-          <div class="gallery-overlay">
-            <span>Gemütlicher Saal (40 Plätze)</span>
-          </div>
-        </div>
-        <div class="gallery-item" onclick="openLightbox(1)">
-          <img src="bilder_haus/Buffet.webp" alt="Theke und Buffetbereich" width="4032" height="3024" loading="lazy"
-            decoding="async">
-          <div class="gallery-overlay">
-            <span>Theke & Buffetbereich</span>
-          </div>
-        </div>
-        <div class="gallery-item" onclick="openLightbox(2)">
-          <img src="bilder_haus/Kueche.webp" alt="Voll ausgestattete moderne Küche" width="4032" height="3024"
-            loading="lazy" decoding="async">
-          <div class="gallery-overlay">
-            <span>Küche & Ausstattung</span>
-          </div>
-        </div>
-        <div class="gallery-item" onclick="openLightbox(3)">
-          <img src="bilder_haus/Kaffeemaschine.webp" alt="Kaffeestation und Ausschank" width="1039" height="1386"
-            loading="lazy" decoding="async">
-          <div class="gallery-overlay">
-            <span>Kaffeestation & Ausschank</span>
-          </div>
-        </div>
-      </div>
-      <div
-        style="margin-top: 14px; font-size: 0.95rem; color: var(--text-dark); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: rgba(15, 60, 92, 0.04); padding: 10px 16px; border-radius: 8px;">
-        <i class="fa-solid fa-tree" style="color: #15803d; font-size: 1.1rem;"></i>
-        <span><strong>Aussenbereich & Festbänke:</strong> Ruhig im Grünen gelegen mit Festbankgarnituren für Grill- &
-          Sommerfeste sowie vielen Gratis-Parkplätzen direkt vor dem Haus.</span>
-      </div>
-    </section>
-
-    <!-- Marketing Construction Notice (Calm & Weekend Focused) -->
-    <section class="notice-card">
-      <div class="notice-icon">
-        <i class="fa-solid fa-shield-halved"></i>
-      </div>
-      <div class="notice-text">
-        <h3 style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <span>Sorglos feiern: 100 % Baustellenruhe an Wochenenden</span>
-          <span
-            style="background: rgba(16, 185, 129, 0.15); color: #047857; font-size: 0.8rem; padding: 2px 10px; border-radius: 999px; font-weight: 700;">Keine
-            Beeinträchtigung</span>
-        </h3>
-        <p>Der Kanton Aargau modernisiert die Suhrentalstrasse montags bis freitags.
-          <strong>Am Wochenende herrscht 100 % Baustellenruhe – Feiern vollkommen ungestört möglich!</strong>
-          Das Schützenhaus bleibt durchgehend uneingeschränkt geöffnet und mietbar. Die Zufahrt über die Rütelistrasse sowie Parkplätze direkt beim Schützenhaus bleiben jederzeit frei nutzbar.
-        </p>
-        <p style="margin-top: 8px; font-size: 0.95rem; line-height: 1.5; color: var(--text-dark);">
-          • <strong>2027 (Brückenersatz Suhrentalstrasse):</strong> Ab Mitte Februar 2027 wird der Verkehr auf der Hauptstrasse über eine zweispurige Hilfsbrücke geleitet; der Abbruch der alten Brücke folgt bis Ostern, ab April 2027 startet der Neubau.<br>
-          • <strong>Ökologische Aufwertung:</strong> Als natürlicher Ausgleich wird die Uferböschung und die
-          Gebüschlandschaft direkt rund um das Schützenhaus ökologisch aufgewertet und verschönert.<br>
-          • <strong>Weitere Details:</strong> Detaillierte Hintergrundinformationen findest du im <a
-            href="https://www.aargauerzeitung.ch/aargau/wyna-suhre/oberentfelden-und-muhen-hilfsbruecke-fuer-brueckenersatz-entsteht-ld.4283104"
-            target="_blank" rel="noopener noreferrer" style="color: var(--primary-color); font-weight: 600; text-decoration: underline;">Bericht
-            der Aargauer Zeitung (Stand Dezember 2026)</a>.
-        </p>
-      </div>
-    </section>
-
-    <!-- PDF Downloads Container -->
-    <section class="downloads-section" id="downloads">
-      <h2 class="section-title"><i class="fa-solid fa-file-arrow-down"></i> Unterlagen & Checklisten</h2>
-      <div class="downloads-list">
-        <a href="Mustermietvertrag.pdf" target="_blank" class="download-item">
-          <div class="download-title">
-            <i class="fa-regular fa-file-pdf"></i>
-            <span>Mustermietvertrag (PDF)</span>
-          </div>
-          <span class="download-size">184 KB</span>
-        </a>
-        <a href="Fotos_Innenbereich.pdf" target="_blank" class="download-item" style="opacity: 0.85;">
-          <div class="download-title">
-            <i class="fa-regular fa-file-pdf"></i>
-            <span>Foto-Übersicht Innenbereich Archiv (PDF)</span>
-          </div>
-          <span class="download-size">1.8 MB</span>
-        </a>
-      </div>
-    </section>
 
     <!-- Interactive Calendar & Booking Module -->
     <section class="booking-section" id="kalender">
@@ -1919,6 +1769,167 @@
             </button>
           </form>
         </div>
+      </div>
+    </section>
+
+    <!-- Amenities Grid -->
+    <section class="features-grid" id="ausstattung">
+      <div class="feature-card">
+        <div class="feature-icon"><i class="fa-solid fa-users"></i></div>
+        <div class="feature-info">
+          <h3>Platz für ca. 40 Personen</h3>
+          <p>Ideal geeignet für Geburtstage, gemütliche Familien- und Firmenfeiern, Vereinsanlässe & vieles mehr.</p>
+        </div>
+      </div>
+
+      <div class="feature-card">
+        <div class="feature-icon"><i class="fa-solid fa-coins"></i></div>
+        <div class="feature-info">
+          <h3>Attraktiver Mietpreis</h3>
+          <p><strong>CHF 300.-</strong> / Tag inkl. Nebenkosten. Abgabe erfolgt <strong>besenrein</strong> durch den
+            Mieter – keine teuren Reinigungspauschalen!</p>
+        </div>
+      </div>
+
+      <div class="feature-card">
+        <div class="feature-icon"><i class="fa-solid fa-chair"></i></div>
+        <div class="feature-info">
+          <h3>Gemütlicher Saal</h3>
+          <p>Ausgestattet mit einer vollkommen flexiblen Bestuhlung. Tische und Stühle lassen sich individuell anpassen.
+          </p>
+        </div>
+      </div>
+
+      <div class="feature-card">
+        <div class="feature-icon"><i class="fa-solid fa-sink"></i></div>
+        <div class="feature-info">
+          <h3>Voll ausgestattete Küche</h3>
+          <p>Inklusive Gastro-Geschirrspüler sowie komplettem Geschirr und Besteck für ca. 40 Personen.</p>
+        </div>
+      </div>
+
+      <div class="feature-card">
+        <div class="feature-icon"><i class="fa-solid fa-mug-hot"></i></div>
+        <div class="feature-info">
+          <h3>Kaffeeautomat vorhanden</h3>
+          <p>Geniesse auf Knopfdruck frisch zubereiteten Kaffee (Abrechnung erfolgt bequem pro Tasse).</p>
+        </div>
+      </div>
+
+      <div class="feature-card">
+        <div class="feature-icon"><i class="fa-solid fa-wheelchair"></i></div>
+        <div class="feature-info">
+          <h3>Rollstuhlgängiges WC</h3>
+          <p>Das Schützenhaus ist barrierefrei zugänglich und verfügt über eine voll rollstuhlgängige Toilettenanlage.
+          </p>
+        </div>
+      </div>
+
+      <div class="feature-card">
+        <div class="feature-icon"><i class="fa-solid fa-cloud-sun"></i></div>
+        <div class="feature-info">
+          <h3>Outdoor Möglichkeiten</h3>
+          <p>Nutzung des Aussenbereichs möglich. Genügend rustikale Festbank-Garnituren sind vorhanden.</p>
+        </div>
+      </div>
+
+      <div class="feature-card">
+        <div class="feature-icon"><i class="fa-solid fa-square-parking"></i></div>
+        <div class="feature-info">
+          <h3>Bequeme Parkplätze</h3>
+          <p>Grosszügiger Parkplatz direkt am Schützenhaus gewährleistet eine komfortable Anreise für alle deine Gäste.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Clickable Interactive Photo Gallery -->
+    <section class="gallery-section" id="fotos">
+      <h2 class="section-title"><i class="fa-solid fa-camera"></i> Impressionen aus der Schützenstube</h2>
+      <div class="gallery-grid">
+        <div class="gallery-item" onclick="openLightbox(0)">
+          <img src="bilder_haus/Sicht_auf_Kuche.webp" alt="Innenraum gemütlicher Saal für ca. 40 Personen" width="4032"
+            height="3024" loading="lazy" decoding="async">
+          <div class="gallery-overlay">
+            <span>Gemütlicher Saal (40 Plätze)</span>
+          </div>
+        </div>
+        <div class="gallery-item" onclick="openLightbox(1)">
+          <img src="bilder_haus/Buffet.webp" alt="Theke und Buffetbereich" width="4032" height="3024" loading="lazy"
+            decoding="async">
+          <div class="gallery-overlay">
+            <span>Theke & Buffetbereich</span>
+          </div>
+        </div>
+        <div class="gallery-item" onclick="openLightbox(2)">
+          <img src="bilder_haus/Kueche.webp" alt="Voll ausgestattete moderne Küche" width="4032" height="3024"
+            loading="lazy" decoding="async">
+          <div class="gallery-overlay">
+            <span>Küche & Ausstattung</span>
+          </div>
+        </div>
+        <div class="gallery-item" onclick="openLightbox(3)">
+          <img src="bilder_haus/Kaffeemaschine.webp" alt="Kaffeestation und Ausschank" width="1039" height="1386"
+            loading="lazy" decoding="async">
+          <div class="gallery-overlay">
+            <span>Kaffeestation & Ausschank</span>
+          </div>
+        </div>
+      </div>
+      <div
+        style="margin-top: 14px; font-size: 0.95rem; color: var(--text-dark); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: rgba(15, 60, 92, 0.04); padding: 10px 16px; border-radius: 8px;">
+        <i class="fa-solid fa-tree" style="color: #15803d; font-size: 1.1rem;"></i>
+        <span><strong>Aussenbereich & Festbänke:</strong> Ruhig im Grünen gelegen mit Festbankgarnituren für Grill- &
+          Sommerfeste sowie vielen Gratis-Parkplätzen direkt vor dem Haus.</span>
+      </div>
+    </section>
+
+    <!-- Marketing Construction Notice (Calm & Weekend Focused) -->
+    <section class="notice-card">
+      <div class="notice-icon">
+        <i class="fa-solid fa-shield-halved"></i>
+      </div>
+      <div class="notice-text">
+        <h3 style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span>Sorglos feiern: 100 % Baustellenruhe an Wochenenden</span>
+          <span
+            style="background: rgba(16, 185, 129, 0.15); color: #047857; font-size: 0.8rem; padding: 2px 10px; border-radius: 999px; font-weight: 700;">Keine
+            Beeinträchtigung</span>
+        </h3>
+        <p>Der Kanton Aargau modernisiert die Suhrentalstrasse montags bis freitags.
+          <strong>Am Wochenende herrscht 100 % Baustellenruhe – Feiern vollkommen ungestört möglich!</strong>
+          Das Schützenhaus bleibt durchgehend uneingeschränkt geöffnet und mietbar. Die Zufahrt über die Rütelistrasse sowie Parkplätze direkt beim Schützenhaus bleiben jederzeit frei nutzbar.
+        </p>
+        <p style="margin-top: 8px; font-size: 0.95rem; line-height: 1.5; color: var(--text-dark);">
+          • <strong>2027 (Brückenersatz Suhrentalstrasse):</strong> Ab Mitte Februar 2027 wird der Verkehr auf der Hauptstrasse über eine zweispurige Hilfsbrücke geleitet; der Abbruch der alten Brücke folgt bis Ostern, ab April 2027 startet der Neubau.<br>
+          • <strong>Ökologische Aufwertung:</strong> Als natürlicher Ausgleich wird die Uferböschung und die
+          Gebüschlandschaft direkt rund um das Schützenhaus ökologisch aufgewertet und verschönert.<br>
+          • <strong>Weitere Details:</strong> Detaillierte Hintergrundinformationen findest du im <a
+            href="https://www.aargauerzeitung.ch/aargau/wyna-suhre/oberentfelden-und-muhen-hilfsbruecke-fuer-brueckenersatz-entsteht-ld.4283104"
+            target="_blank" rel="noopener noreferrer" style="color: var(--primary-color); font-weight: 600; text-decoration: underline;">Bericht
+            der Aargauer Zeitung (Stand Dezember 2026)</a>.
+        </p>
+      </div>
+    </section>
+
+    <!-- PDF Downloads Container -->
+    <section class="downloads-section" id="downloads">
+      <h2 class="section-title"><i class="fa-solid fa-file-arrow-down"></i> Unterlagen & Checklisten</h2>
+      <div class="downloads-list">
+        <a href="Mustermietvertrag.pdf" target="_blank" class="download-item">
+          <div class="download-title">
+            <i class="fa-regular fa-file-pdf"></i>
+            <span>Mustermietvertrag (PDF)</span>
+          </div>
+          <span class="download-size">184 KB</span>
+        </a>
+        <a href="Fotos_Innenbereich.pdf" target="_blank" class="download-item" style="opacity: 0.85;">
+          <div class="download-title">
+            <i class="fa-regular fa-file-pdf"></i>
+            <span>Foto-Übersicht Innenbereich Archiv (PDF)</span>
+          </div>
+          <span class="download-size">1.8 MB</span>
+        </a>
       </div>
     </section>
 
