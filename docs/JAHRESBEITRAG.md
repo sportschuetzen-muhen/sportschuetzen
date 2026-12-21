@@ -94,10 +94,12 @@ Das Modul Jahresbeitrag steuert die jährliche Beitragsbemessung, Rechnungsstell
 * **Problem:** Wurden Dialoge (`#jbModalPositionen`, `#jbModalZahlung`) innerhalb von `#jahresbeitrag-container` gerendert, löschte jeder asynchrone Re-Render der Tabelle (`loadJahresbeitragData` / `renderJahresbeitragView`) den DOM-Knoten des aktiven Modals. Zurück blieb ein verwaistes `.modal-backdrop`-Overlay und die Klasse `body.modal-open`, was das gesamte UI unbedienbar machte (schwarzer Bildschirm / Freeze).
 * **Lösung & Warum:**
   - Die Modale werden über `jbEnsureOverviewModals()` direkt als Kinder von `document.body` instanziiert.
-### 2.13 Robuste Deduplizierung beim Turnier- & Dez-Import (`jahresbeitrag-import.js`)
-* **Problem:** Haben Schützen in Excel-Blättern mehrere Starts im selben Wettkampf (z. B. SSV- und AGSV-Dezernat oder Mehrfachstarts), lieferte der Parser denselben `event_key` mehrfach im selben Batch. PostgreSQL lehnte den Batch mit Fehler `21000 (ON CONFLICT DO UPDATE command cannot affect row a second time)` ab.
+### 2.13 Robuste Deduplizierung & strikte Resultatprüfung beim Turnier- & Dez-Import (`jahresbeitrag-import.js`)
+* **Problem:** Haben Schützen in Excel-Blättern mehrere Starts im selben Wettkampf (z. B. SSV- und AGSV-Dezernat oder Mehrfachstarts), lieferte der Parser denselben `event_key` mehrfach im selben Batch. PostgreSQL lehnte den Batch mit Fehler `21000 (ON CONFLICT DO UPDATE command cannot affect row a second time)` ab. Zudem konnten bisherige Zeilen-/Spalten-Fallbacks bei leerer Resultatzelle oder fehlender Resultatspalte fremde Zahlenwerte (z. B. Jahrgang, Nr., PLZ) fälschlich als `Resultat > 0` werten.
 * **Lösung & Warum:**
   - `jbSubmitExcelImport` dedupliziert alle Teilnahmen vor dem Schreiben nach `(person_number, year, event_key)` (`dedupMap`), sodass jeder Schlüssel pro Schütze und Jahr exakt einmal im Upsert-Payload vorkommt.
+  - Für Vereins- und Verbandsschiessen (`KK007` / `KK006`) gilt eine strikte `Resultat/Prüfwert > 0`-Prüfung ausschliesslich in der priorisiert erkannten Resultatspalte (ohne Zeilen- oder blinden Zahlenspalten-Fallback auf Jahrgang, Nr. oder PLZ); fehlt eine gültige Lizenz- oder Resultatspalte, bricht der Import mit einem Warnhinweis ab.
+  - Die Vorschau zeigt transparent die erkannte Lizenz- und Resultatspalte, den ausgelesenen Punktwert pro Zeile sowie die Anzahl übersprungener Zeilen ohne Resultat (`0` / leer).
 
 ### 2.14 Multi-Select Checkbox-Dropdowns für Kategorien & Belegstatus (`jahresbeitrag-matrix.js`, `jahresbeitrag-overview.js`)
 * **Problem:** Einzelne `<select>`-Dropdowns erlaubten jeweils nur das Auswählen einer einzigen Kategorie oder eines einzigen Status (z. B. nur «Aktiv A» oder nur «Offen»). Kombinationen (z. B. Aktiv A + Aktiv B oder Offen + Versendet) konnten nicht gleichzeitig betrachtet oder exportiert werden.

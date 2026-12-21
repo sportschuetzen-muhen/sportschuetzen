@@ -66,6 +66,7 @@ function renderExcelImportTab() {
             <i class="fas fa-cloud-upload-alt me-1"></i> Import nach Supabase starten
           </button>
         </h5>
+        <div id="jbImportDetectedInfo" class="alert alert-light border small py-2 px-3 mb-2 d-none"></div>
         <div class="table-responsive border rounded bg-light" style="max-height: 400px; overflow-y: auto;">
           <table class="table table-hover table-sm mb-0">
             <thead class="table-dark sticky-top">
@@ -173,8 +174,13 @@ async function jbHandleExcelUploadMulti(files, type) {
   _jbImportData = [];
   const previewBody = document.getElementById('jbImportPreviewBody');
   const previewContainer = document.getElementById('jbImportPreviewContainer');
-  previewBody.innerHTML = '';
-  previewContainer.classList.add('d-none');
+  const detectedInfoEl = document.getElementById('jbImportDetectedInfo');
+  if (previewBody) previewBody.innerHTML = '';
+  if (previewContainer) previewContainer.classList.add('d-none');
+  if (detectedInfoEl) {
+    detectedInfoEl.innerHTML = '';
+    detectedInfoEl.classList.add('d-none');
+  }
 
   const badge = document.getElementById('jbDezFileBadge');
   const badgeContainer = document.getElementById('jbDezFileCount');
@@ -277,12 +283,17 @@ async function jbProcessExcelRows(rows, type, appendMode) {
     return;
   }
 
+  const detectedInfoEl = document.getElementById('jbImportDetectedInfo');
   if (!appendMode) {
     _jbImportData = [];
     const previewBody = document.getElementById('jbImportPreviewBody');
     const previewContainer = document.getElementById('jbImportPreviewContainer');
-    previewBody.innerHTML = '';
-    previewContainer.classList.add('d-none');
+    if (previewBody) previewBody.innerHTML = '';
+    if (previewContainer) previewContainer.classList.add('d-none');
+    if (detectedInfoEl) {
+      detectedInfoEl.innerHTML = '';
+      detectedInfoEl.classList.add('d-none');
+    }
   }
 
   const previewBody = document.getElementById('jbImportPreviewBody');
@@ -291,6 +302,11 @@ async function jbProcessExcelRows(rows, type, appendMode) {
   const esc = window.jbEscHtml || (s => String(s ?? ''));
 
   let detectedCount = 0;
+  let skippedZeroCount = 0;
+  let colLizenzIdx = -1;
+  let colPruefIdx = -1;
+  let startRowIdx = 0;
+  let headerRow = [];
 
   console.group('🔍 DEBUG Excel-Import – Typ: ' + type);
   console.log('Anzahl Zeilen gesamt:', rows.length);
@@ -303,96 +319,151 @@ async function jbProcessExcelRows(rows, type, appendMode) {
   const existingDebug = document.getElementById('jbDebugPanel');
   if (existingDebug) existingDebug.remove();
 
-  // DYNAMISCHE SPALTENERKENNUNG (Erweiterte Keywords)
-  let colLizenzIdx = 1;
-  let colPruefIdx = 8;
-  let startRowIdx = 18;
-
-  const LIZENZ_KEYWORDS  = ['lizenznr', 'lizenz-nr', 'lizenz nr', 'ausweisnr', 'ausweis-nr',
+  if (type === 'verein' || type === 'verband') {
+    // DYNAMISCHE, STRIKTE SPALTENERKENNUNG (ohne blinden Zahlenspalten-Fallback)
+    const LIZENZ_KEYWORDS = ['lizenznr', 'lizenz-nr', 'lizenz nr', 'ausweisnr', 'ausweis-nr',
                              'lizenznummer', 'ausweisnummer', 'liz.nr', 'lznr', 'liz nr',
                              'adressnr', 'adress-nr', 'adressnummer',
                              'mitglied-nr', 'mitgliedernr', 'mitgliedsnr',
                              'person-nr', 'personennr', 'person nr'];
-  const LIZENZ_FUZZY     = ['lizenz', 'ausweis', 'adress'];
-  const PRUEF_KEYWORDS   = ['total', 'resultat', 'ergebnis', 'punkte', 'score',
-                             'prüfwert', 'pruefwert', '1. passe', 'passe', 'stich',
-                             'wert', 'ring'];
+    const LIZENZ_FUZZY    = ['lizenz', 'ausweis', 'adress'];
+    const PRUEF_PRIORITY  = ['total', 'resultat', 'ergebnis', 'punkte', 'score', 'prüfwert', 'pruefwert'];
+    const PRUEF_SECONDARY = ['1. passe', 'passe', 'stich', 'ring', 'wert'];
+    const PRUEF_EXCLUDE_SUBSTR = ['jahrgang', 'geb', 'geburt', 'rang', 'plz', 'postleitzahl',
+                                  'lizenz', 'ausweis', 'adress', 'person', 'mitglied',
+                                  'verein', 'kategorie', 'geschlecht', 'alter', 'telefon', 'lfd'];
+    const isExcludedPruefHeader = (val) => {
+      if (!val) return true;
+      if (val === 'nr' || val === 'nr.' || val === 'kat' || val === 'kat.' || val === 'tel' || val === 'tel.') return true;
+      if (/^nr[\s._-]/.test(val) || /[\s._-]nr\.?$/.test(val) || /^kat[\s._-]/.test(val) || /^tel[\s._-]/.test(val)) return true;
+      return PRUEF_EXCLUDE_SUBSTR.some(k => val.includes(k));
+    };
 
-  let bestHeaderRow = -1;
-  let bestHeaderScore = 0;
+    let bestHeaderRow = -1;
+    let bestHeaderScore = 0;
 
-  for (let r = 0; r < Math.min(rows.length, 40); r++) {
-    const row = rows[r];
-    if (!row) continue;
-    let score = 0;
-    for (let c = 0; c < row.length; c++) {
-      const val = String(row[c] || '').toLowerCase().trim();
-      if (LIZENZ_KEYWORDS.some(k => val === k || val.startsWith(k)))  score += 3;
-      if (PRUEF_KEYWORDS.some(k  => val === k || val.startsWith(k)))  score += 2;
-      if (LIZENZ_FUZZY.some(k => val.includes(k)))                    score += 1;
-      if (/^[a-zäöüA-ZÄÖÜ\s\-.]{2,20}$/.test(val) && val.length < 20) score += 0.5;
+    for (let r = 0; r < Math.min(rows.length, 40); r++) {
+      const row = rows[r];
+      if (!row) continue;
+      let score = 0;
+      let rowHasLiz = false;
+      let rowHasPruef = false;
+      let rowHasName = false;
+
+      for (let c = 0; c < row.length; c++) {
+        const val = String(row[c] ?? '').toLowerCase().trim();
+        if (!val) continue;
+        if (LIZENZ_KEYWORDS.some(k => val === k || val.startsWith(k))) {
+          score += 3;
+          rowHasLiz = true;
+        } else if (LIZENZ_FUZZY.some(k => val.includes(k))) {
+          score += 1.5;
+          rowHasLiz = true;
+        }
+        if (!isExcludedPruefHeader(val)) {
+          if (PRUEF_PRIORITY.some(k => val === k || val.startsWith(k))) {
+            score += 3;
+            rowHasPruef = true;
+          } else if (PRUEF_PRIORITY.some(k => val.includes(k))) {
+            score += 2;
+            rowHasPruef = true;
+          } else if (PRUEF_SECONDARY.some(k => val === k || val.startsWith(k))) {
+            score += 1.5;
+            rowHasPruef = true;
+          }
+        }
+        if (val === 'name' || val === 'nachname' || val === 'vorname' || val.includes('schütze') || val.includes('schuetze')) {
+          rowHasName = true;
+          score += 1;
+        }
+        if (/^[a-zäöüA-ZÄÖÜ\s\-.]{2,20}$/.test(val) && val.length < 20) score += 0.5;
+      }
+
+      if (rowHasLiz && rowHasPruef) score += 10;
+      else if (rowHasLiz && rowHasName) score += 5;
+
+      if (score > bestHeaderScore) {
+        bestHeaderScore = score;
+        bestHeaderRow = r;
+      }
     }
-    if (score > bestHeaderScore) {
-      bestHeaderScore = score;
-      bestHeaderRow = r;
-    }
-  }
-
-  if (bestHeaderRow >= 0) {
-    startRowIdx = bestHeaderRow + 1;
-    const headerRow = rows[bestHeaderRow];
 
     let lizenzFound = false;
-    let pruefFound  = false;
-    for (let c = 0; c < headerRow.length; c++) {
-      const val = String(headerRow[c] || '').toLowerCase().trim();
-      if (!lizenzFound) {
-        if (LIZENZ_KEYWORDS.some(k => val === k || val.startsWith(k)) ||
-            LIZENZ_FUZZY.some(k => val.includes(k))) {
+    let pruefFound = false;
+
+    if (bestHeaderRow >= 0) {
+      startRowIdx = bestHeaderRow + 1;
+      headerRow = rows[bestHeaderRow] || [];
+
+      // Lizenz-Spalte: Pass 1 exakt/startsWith, Pass 2 Fuzzy
+      for (let c = 0; c < headerRow.length; c++) {
+        const val = String(headerRow[c] ?? '').toLowerCase().trim();
+        if (LIZENZ_KEYWORDS.some(k => val === k || val.startsWith(k))) {
           colLizenzIdx = c;
           lizenzFound = true;
+          break;
         }
       }
-      if (!pruefFound) {
-        if (PRUEF_KEYWORDS.some(k => val === k || val.startsWith(k))) {
-          colPruefIdx = c;
-          pruefFound = true;
+      if (!lizenzFound) {
+        for (let c = 0; c < headerRow.length; c++) {
+          const val = String(headerRow[c] ?? '').toLowerCase().trim();
+          if (LIZENZ_FUZZY.some(k => val.includes(k))) {
+            colLizenzIdx = c;
+            lizenzFound = true;
+            break;
+          }
         }
       }
+
+      // Resultat-Spalte: 3 priorisierte Pässe, Nicht-Resultatspalten strikt ausgeschlossen
+      const matchPruef = (predicate) => {
+        for (let c = 0; c < headerRow.length; c++) {
+          if (c === colLizenzIdx) continue;
+          const val = String(headerRow[c] ?? '').toLowerCase().trim();
+          if (isExcludedPruefHeader(val)) continue;
+          if (predicate(val)) return c;
+        }
+        return -1;
+      };
+
+      colPruefIdx = matchPruef(val => PRUEF_PRIORITY.some(k => val === k || val.startsWith(k)));
+      if (colPruefIdx < 0) {
+        colPruefIdx = matchPruef(val => PRUEF_PRIORITY.some(k => val.includes(k)));
+      }
+      if (colPruefIdx < 0) {
+        colPruefIdx = matchPruef(val => PRUEF_SECONDARY.some(k => val === k || val.startsWith(k)));
+      }
+      pruefFound = colPruefIdx >= 0;
+
+      console.log('📋 Beste Kopfzeile (Zeile ' + bestHeaderRow + ', Score ' + bestHeaderScore.toFixed(1) + '):', headerRow);
     }
 
-    if (!pruefFound && startRowIdx < rows.length) {
-      for (let c = 0; c < (rows[startRowIdx] || []).length; c++) {
-        if (c === colLizenzIdx) continue;
-        const sampleVals = [];
-        for (let sr = startRowIdx; sr < Math.min(startRowIdx + 5, rows.length); sr++) {
-          const v = Number(String((rows[sr] || [])[c] || '').replace(',', '.'));
-          if (!isNaN(v) && v > 0) sampleVals.push(v);
-        }
-        if (sampleVals.length >= 2) { colPruefIdx = c; pruefFound = true; break; }
-      }
+    console.log('🔎 Erkannte Spalten:', { colLizenzIdx, colPruefIdx, startRowIdx, lizenzFound, pruefFound, type });
+
+    if (bestHeaderRow < 0 || !lizenzFound || !pruefFound) {
+      const missing = [];
+      if (!lizenzFound) missing.push('Lizenz-/Adressnummer');
+      if (!pruefFound) missing.push('Resultat-/Total-Spalte (z. B. Total, Resultat, Punkte)');
+      const foundHeaders = headerRow
+        .map((h, i) => ({ i, label: String(h ?? '').trim() }))
+        .filter(h => h.label !== '')
+        .map(h => `<code>[${h.i}] ${esc(h.label)}</code>`)
+        .join(', ');
+
+      await UIConfirmKit.alert({
+        title: 'Spalte nicht eindeutig erkannt',
+        message:
+          `Der Import wurde abgebrochen, damit keine Schützen versehentlich ohne gültiges Resultat belastet werden.<br><br>` +
+          `<strong>Fehlende Spalte(n):</strong> ${missing.join(' und ')}<br>` +
+          (foundHeaders
+            ? `<br><strong>Gefundene Kopfzeile (Zeile ${bestHeaderRow + 1}):</strong><br>${foundHeaders}<br>`
+            : `<br>Es wurde keine gültige Kopfzeile in den ersten 40 Zeilen gefunden.<br>`) +
+          `<br>Bitte prüfe deine Excel-/CSV-Datei und lade sie danach erneut hoch.`,
+        type: 'warning'
+      });
+      return;
     }
 
-    console.log('📋 Beste Kopfzeile (Zeile ' + bestHeaderRow + ', Score ' + bestHeaderScore.toFixed(1) + '):', headerRow);
-  } else {
-    console.warn('⚠️ Keine Kopfzeile erkannt – verwende Standardwerte');
-  }
-
-  console.log('🔎 Erkannte Spalten:', { colLizenzIdx, colPruefIdx, startRowIdx, type });
-  const detectedInfo = document.getElementById('jbDebugPanel');
-  if (detectedInfo) {
-    detectedInfo.insertAdjacentHTML('beforeend', `
-      <div style="margin-top:8px; padding:6px 8px; background:#313244; border-radius:6px; color:#f9e2af; font-size:11px;">
-        <strong>🎯 Erkannte Parameter:</strong>
-        &nbsp; Lizenz-Spalte: <span style="color:#a6e3a1"><strong>[${colLizenzIdx}]</strong></span>
-        &nbsp; Prüf-Spalte: <span style="color:#fab387"><strong>[${colPruefIdx}]</strong></span>
-        &nbsp; Daten ab Zeile: <span style="color:#89dceb"><strong>${startRowIdx}</strong></span>
-        &nbsp; Typ: <span style="color:#cba6f7"><strong>${type}</strong></span>
-      </div>
-    `);
-  }
-
-  if (type === 'verein' || type === 'verband') {
     const eventKey = type === 'verein' ? EVENT_KEYS.kk_verein : EVENT_KEYS.kk_verband;
     const eventName = type === 'verein' ? '50m Vereinsschiessen' : '50m Verbandsschiessen';
 
@@ -400,56 +471,69 @@ async function jbProcessExcelRows(rows, type, appendMode) {
       const row = rows[i];
       if (!row || row.length <= colLizenzIdx) continue;
 
-      const rawLizenz = String(row[colLizenzIdx] || '').trim();
+      const rawLizenz = String(row[colLizenzIdx] ?? '').trim();
+      // Vereinsnummern mit mehreren Punkten (z. B. 1.19.0.01.029) ignorieren
+      if (/\d+\.\d+\.\d+/.test(rawLizenz)) continue;
+
       const cleanedLizenz = rawLizenz.replace(/\D/g, '');
+      if (cleanedLizenz.length < 4) continue;
+
       const normLizenz = cleanedLizenz.padStart(6, '0');
 
-      let rawPruef = 0;
-      if (row[colPruefIdx] !== undefined) {
-        rawPruef = Number(String(row[colPruefIdx] || '0').replace(',', '.'));
+      // Strikte Resultat-Prüfung: ausschliesslich die erkannte Resultat-Spalte auslesen (kein Fallback auf andere Spalten!)
+      const rawPruefCell = row[colPruefIdx];
+      const rawPruefStr = String(rawPruefCell ?? '').trim().replace(',', '.');
+      const rawPruef = rawPruefStr === '' ? 0 : Number(rawPruefStr);
+
+      if (isNaN(rawPruef) || rawPruef <= 0) {
+        skippedZeroCount++;
+        continue;
+      }
+
+      const m = _jbMembers.find(x => String(x.AddressNumber || '').replace(/\D/g, '').padStart(6, '0') === normLizenz);
+
+      let memberName = '';
+      if (m) {
+        memberName = `${m.FirstName} ${m.LastName}`;
       } else {
-        for (let c = 0; c < row.length; c++) {
-          if (c === colLizenzIdx) continue;
-          const val = Number(String(row[c] || '0').replace(',', '.'));
-          if (!isNaN(val) && val > 0) {
-            rawPruef = val;
-            break;
-          }
-        }
+        const excelLastName = String(row[colLizenzIdx + 1] || '').trim();
+        const excelFirstName = String(row[colLizenzIdx + 2] || '').trim();
+        const excelFullName = (excelFirstName + ' ' + excelLastName).trim();
+        memberName = `⚠️ Unbekanntes Mitglied${excelFullName ? ` (${excelFullName})` : ''}`;
       }
+      const memberPN = m ? m.PersonNumber : '';
 
-      if (cleanedLizenz.length >= 4 && !isNaN(rawPruef) && rawPruef > 0) {
-        const m = _jbMembers.find(x => String(x.AddressNumber || '').replace(/\D/g, '').padStart(6, '0') === normLizenz);
-        
-        let memberName = '';
-        if (m) {
-          memberName = `${m.FirstName} ${m.LastName}`;
-        } else {
-          const excelLastName = String(row[colLizenzIdx + 1] || '').trim();
-          const excelFirstName = String(row[colLizenzIdx + 2] || '').trim();
-          const excelFullName = (excelFirstName + ' ' + excelLastName).trim();
-          memberName = `⚠️ Unbekanntes Mitglied${excelFullName ? ` (${excelFullName})` : ''}`;
-        }
-        const memberPN = m ? m.PersonNumber : '';
+      _jbImportData.push({
+        pn: m ? m.PersonNumber : null,
+        year: _jbYear,
+        eventkey: eventKey,
+        teilgenommen: 1,
+        quelle: 'excel-import'
+      });
 
-        _jbImportData.push({
-          pn: m ? m.PersonNumber : null,
-          year: _jbYear,
-          eventkey: eventKey,
-          teilgenommen: 1,
-          quelle: 'excel-import'
-        });
+      previewRows.push(`
+        <tr>
+          <td>${esc(cleanedLizenz)}</td>
+          <td class="${m ? '' : 'text-danger fw-bold'}">${esc(memberName)}${memberPN ? `<br><small class="text-muted">${esc(memberPN)}</small>` : ''}</td>
+          <td>${esc(eventName)}</td>
+          <td><span class="badge bg-${m ? 'success' : 'danger'}">${m ? 'Erkannt' : 'Kein Match'}</span> <span class="ms-1 small text-muted fw-semibold">${esc(rawPruef)} Pkt.</span></td>
+        </tr>
+      `);
+      detectedCount++;
+    }
 
-        previewRows.push(`
-          <tr>
-            <td>${esc(cleanedLizenz)}</td>
-            <td class="${m ? '' : 'text-danger fw-bold'}">${esc(memberName)}${memberPN ? `<br><small class="text-muted">${esc(memberPN)}</small>` : ''}</td>
-            <td>${esc(eventName)}</td>
-            <td><span class="badge bg-${m ? 'success' : 'danger'}">${m ? 'Erkannt' : 'Kein Match'}</span></td>
-          </tr>
-        `);
-        detectedCount++;
-      }
+    if (detectedInfoEl) {
+      const lizHeaderLabel = String(headerRow[colLizenzIdx] ?? '').trim() || `Spalte ${colLizenzIdx}`;
+      const pruefHeaderLabel = String(headerRow[colPruefIdx] ?? '').trim() || `Spalte ${colPruefIdx}`;
+      detectedInfoEl.innerHTML =
+        `<strong><i class="fas fa-search me-1 text-primary"></i>Erkannte Spalten:</strong> ` +
+        `Lizenz = <code>[${colLizenzIdx}] ${esc(lizHeaderLabel)}</code> · ` +
+        `Resultat = <code>[${colPruefIdx}] ${esc(pruefHeaderLabel)}</code> · ` +
+        `<strong>${detectedCount}</strong> Teilnahme(n) mit Resultat &gt; 0` +
+        (skippedZeroCount > 0
+          ? ` · <span class="text-warning-emphasis"><strong>${skippedZeroCount}</strong> Zeile(n) ohne Resultat (0 / leer) übersprungen</span>`
+          : '');
+      detectedInfoEl.classList.remove('d-none');
     }
   } else if (type === 'dez') {
     let dezStartRow = 4;
@@ -558,16 +642,26 @@ async function jbProcessExcelRows(rows, type, appendMode) {
   }
 
   if (detectedCount > 0) {
-    previewContainer.classList.remove('d-none');
+    if (previewContainer) previewContainer.classList.remove('d-none');
     showToast(`✅ ${detectedCount} Turnierteilnahmen erfolgreich analysiert!`);
   } else {
-    const debugMsg = `Es wurden keine gültigen Einträge gefunden.<br><br>` +
-      `<strong>Erkannte Parameter:</strong><br>` +
-      `• Lizenz-Spalte: <code>[${colLizenzIdx}]</code><br>` +
-      `• Prüfwert-Spalte: <code>[${colPruefIdx}]</code><br>` +
-      `• Daten ab Zeile: <code>${startRowIdx}</code><br>` +
-      `• Gesamtzeilen: <code>${rows.length}</code><br><br>` +
-      `Prüfe in der Browser-Konsole, ob die Lizenznummer in Spalte <code>[${colLizenzIdx}]</code> steht und Spalte <code>[${colPruefIdx}]</code> Zahlenwerte &gt; 0 enthält.`;
+    let debugMsg = '';
+    if (type === 'verein' || type === 'verband') {
+      const lizHeaderLabel = String(headerRow[colLizenzIdx] ?? '').trim() || `Spalte ${colLizenzIdx}`;
+      const pruefHeaderLabel = String(headerRow[colPruefIdx] ?? '').trim() || `Spalte ${colPruefIdx}`;
+      debugMsg = `Es wurden keine gültigen Einträge mit Resultat &gt; 0 gefunden.<br><br>` +
+        `<strong>Erkannte Parameter:</strong><br>` +
+        `• Lizenz-Spalte: <code>[${colLizenzIdx}] ${esc(lizHeaderLabel)}</code><br>` +
+        `• Resultat-Spalte: <code>[${colPruefIdx}] ${esc(pruefHeaderLabel)}</code><br>` +
+        `• Daten ab Zeile: <code>${startRowIdx + 1}</code><br>` +
+        `• Gesamtzeilen: <code>${rows.length}</code><br>` +
+        (skippedZeroCount > 0 ? `• Übersprungen (Resultat = 0 / leer): <code>${skippedZeroCount}</code><br>` : '') +
+        `<br>Prüfe bitte, ob in der Resultat-Spalte <code>[${colPruefIdx}]</code> Zahlenwerte &gt; 0 stehen.`;
+    } else {
+      debugMsg = `Es wurden keine gültigen Dez-Einträge gefunden.<br><br>` +
+        `• Gesamtzeilen: <code>${rows.length}</code><br><br>` +
+        `Prüfe bitte in der Datei, ob die Lizenznummer in Spalte A steht und die Resultatwerte gültig sind.`;
+    }
     await UIConfirmKit.alert({
       title: 'Keine gültigen Einträge gefunden',
       message: debugMsg,
@@ -656,7 +750,13 @@ async function jbSubmitExcelImport() {
       toastMsg += ` (${skippedLockedCount} bereits versendete/bezahlte Rechnung(en) unverändert geschützt)`;
     }
     showToast(toastMsg);
-    document.getElementById('jbImportPreviewContainer').classList.add('d-none');
+    const previewContainerEl = document.getElementById('jbImportPreviewContainer');
+    const detectedInfoEl = document.getElementById('jbImportDetectedInfo');
+    if (previewContainerEl) previewContainerEl.classList.add('d-none');
+    if (detectedInfoEl) {
+      detectedInfoEl.innerHTML = '';
+      detectedInfoEl.classList.add('d-none');
+    }
     _jbImportData = null;
 
     // Reload Jahresbeitrag & Rechnungen details from Supabase
