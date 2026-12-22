@@ -53,7 +53,7 @@
   * **`CT 119` (`paperless-ngx`):** Neuester verifizierter Stand gemäss Manifest (`db_dump`, `config`, `document_export`).
   * **`CT 116` (`immich-verein`):** Neuester `immich-db-backup-*.sql.gz`, `/opt/immich/.env`, `/opt/immich/upload/{library,upload,profile}` (ohne regenerierbare `thumbs`/`encoded-video`) sowie direkt ab Host-Mount `/mnt/pve/Synology_Photos/Verein`.
   * **`CT 108` (`immich` privat):** Neuester `immich-db-backup-*.sql.gz`, `/opt/immich/.env` und `README_PARTIAL_BACKUP.txt`.
-  * **`CT 112` (`cloudflared`):** `/etc/cloudflared` (inkl. `config.yml`) & `/root/.cloudflared`.
+  * **`CT 112` (`cloudflared`):** `/etc/cloudflared` (`/etc/cloudflared/token` bei remotely managed Tunnel bzw. `config.yml` bei lokalem Tunnel), `/root/.cloudflared` sowie die Systemd-Units `/etc/systemd/system/cloudflared*.{service,timer}`.
   * **Proxmox `asus` Host-Konfiguration:** `/etc/pve` (ohne `priv/notifications.cfg`, `priv/lock` & flüchtige PVE-Laufzeitdateien), `/etc/fstab`, `/etc/network/interfaces`, `/etc/hosts`, `/etc/hostname`, `/etc/ssh/sshd_config*`, `/root/.ssh/authorized_keys`, benutzerdefinierte `/etc/systemd/system/*.service`/`.timer`, `/etc/cron.d`, `/var/spool/cron/crontabs` sowie `/opt/offsite-backup/{backup-onedrive.sh,stage-and-verify.py,send-alert.py}` (ohne `.env`/`.pass`).
 
 > [!WARNING]
@@ -163,7 +163,7 @@ Anschliessend aus `/tmp/offsite-restore/var/cache/offsite-backup-stage/` bzw. `/
 * **`CT 119` (`paperless-ngx`):** `paperless_config_*.tar.gz` & `paperlessdb_*.dump` via `pg_restore --clean --if-exists` einspielen und `export/` via `manage.py document_importer` importieren.
 * **`CT 116` (`immich-verein`):** `gunzip -c db/immich-db-backup-*.sql.gz` in PostgreSQL einspielen, `config/.env` sowie `upload/{library,upload,profile}` zurückspielen und `Synology_Photos/Verein/` auf den Ziel-Mount kopieren.
 * **`CT 108` (`immich` privat):** DB-Dump & `.env` einspielen, **und zwingend die privaten Originalfotos separat aus der USB-Rotation / Synology wiederherstellen**.
-* **`CT 112` & Proxmox:** `etc-cloudflared/` + `root-cloudflared/` sowie `proxmox-asus-config/` als Referenz/Basis beim Neuaufbau nutzen (`/etc/pve/priv/notifications.cfg` bzw. SMTP-Passwort anschliessend neu hinterlegen).
+* **`CT 112` & Proxmox:** `etc-cloudflared/` (`token` bzw. `config.yml`), `root-cloudflared/` und `systemd/` (`cloudflared.service`, `cloudflared-update.{service,timer}`) sowie `proxmox-asus-config/` als Referenz/Basis beim Neuaufbau nutzen (`/etc/pve/priv/notifications.cfg` bzw. SMTP-Passwort anschliessend neu hinterlegen).
 
 ---
 
