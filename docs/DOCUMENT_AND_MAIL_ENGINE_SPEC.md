@@ -138,7 +138,7 @@ Aufbau einer zentralen, robusten Dokumenten- und Kommunikations-Engine für den 
   - **Globaler E-Mail-Footer:** Dezent zentriert am E-Mail-Ende:  
     `Sportschützen Muhen (gegründet 1919) • Schiessanlage Rüteli • 5037 Muhen`  
     `Web: www.sportschuetzen-muhen.ch • E-Mail: info@sportschuetzen-muhen.ch`  
-    `Instagram: https://www.instagram.com/sportschuetzen.muhen/ • Facebook: https://www.facebook.com/SportschuetzenMuhen/?locale=de_DE`
+    `Instagram: https://www.instagram.com/sport_schuetzen_muhen/ • Facebook: https://www.facebook.com/SportschuetzenMuhen/?locale=de_DE`
 
 ### Typ 2: Freier Vorstandsbrief (Formal)
 *Differenziertes Layout für offizielle Mitteilungen ohne Rechnungscharakter:*
