@@ -50,7 +50,7 @@
 * **Gesicherter Umfang (Kern-Paket — `~5.18 GiB` Quelldaten / `~4.1 GB` Staging / `~3.39 GiB` verschlüsselt auf OneDrive):**
   * **`CT 117` (`supabase-verein`):** Neuester verifizierter Stand gemäss Manifest (`db_dump`, `db_globals`, `config`, zugehöriger `storage_snapshot`) + `/opt/muhen-ca`.
   * **`CT 222` (`supabase-privat`):** Neuester verifizierter Stand gemäss Manifest (`db_dump`, `db_globals`, `config`, zugehöriger `storage_snapshot`).
-  * **`CT 119` (`paperless-ngx`):** Neuester verifizierter Stand gemäss Manifest (`db_dump`, `config`, `document_export`).
+  * **`CT 119` (`paperless-ngx`):** Neuester verifizierter Stand gemäss Manifest (`db_dump`, `config`, `document_export`). *(Stand `2026-12-23`: `CT 119` ist auf `3.6.3` aktualisiert und bewusst gestoppt / `onboot=0`; `stage-and-verify.py` überspringt ihn solange sauber mit `skipped_stopped` und nimmt ihn automatisch wieder auf, sobald der Container läuft.)*
   * **`CT 116` (`immich-verein`):** Neuester `immich-db-backup-*.sql.gz`, `/opt/immich/.env`, `/opt/immich/upload/{library,upload,profile}` (ohne regenerierbare `thumbs`/`encoded-video`) sowie direkt ab Host-Mount `/mnt/pve/Synology_Photos/Verein`.
   * **`CT 108` (`immich` privat):** Neuester `immich-db-backup-*.sql.gz`, `/opt/immich/.env` und `README_PARTIAL_BACKUP.txt`.
   * **`CT 112` (`cloudflared`):** `/etc/cloudflared` (`/etc/cloudflared/token` bei remotely managed Tunnel bzw. `config.yml` bei lokalem Tunnel), `/root/.cloudflared` sowie die Systemd-Units `/etc/systemd/system/cloudflared*.{service,timer}`.
@@ -198,7 +198,7 @@ Für den formalen Nachweis von `RTO` (Wiederherstellungszeit) und `RPO` (Datenst
 * **Überwachter Umfang:**
   * **Proxmox Host `asus`:** offene APT-Pakete sowie Kernel-Reboot-Hinweis (`uname -r` vs. `/boot/vmlinuz-*` & `/var/run/reboot-required`).
   * **`CT 117` (`supabase-verein`):** alle 11 Supabase-Images vs. neuestes `self-hosted/v*`-Tag (`Alt → Neu`) inkl. `upgrades.json`-Hinweisen sowie offene APT-Pakete.
-  * **`CT 112` (`cloudfared`), `CT 116` (`immich-verein`) & `CT 119` (`paperless-ngx`):** installierte App-Versionen vs. GitHub-Releases, rein lesender Docker-Hub-Digest-Check (`gotenberg/gotenberg:8`, `apache/tika:latest`) sowie offene APT-Pakete.
+  * **`CT 112` (`cloudfared`), `CT 116` (`immich-verein`) & `CT 119` (`paperless-ngx`):** installierte App-Versionen vs. GitHub-Releases, rein lesender Docker-Hub-Digest-Check (`gotenberg/gotenberg:8`, `apache/tika:latest`) sowie offene APT-Pakete *(gestoppte CTs wie aktuell `CT 119` mit `onboot=0` werden sauber als `gestoppt (bewusst pausiert)` übersprungen)*.
 * **Benachrichtigung:** Ein einziger gebündelter Wochenbericht via `/opt/offsite-backup/send-alert.py` (Infomaniak SMTP; `--dry-run` für Konsolenausgabe, `--force` für erzwungenen Versand). Der Legacy-Container `diun` auf `CT 117` inkl. `/var/run/docker.sock:ro`-Mount und dupliziertem SMTP-Secret (`/opt/diun`) wurde nach erfolgreichem `--force`-Nachweis vollständig entfernt.
 
 ### 5.2 Saubere Trennung & 1-Befehl-Updater auf `CT 117`
