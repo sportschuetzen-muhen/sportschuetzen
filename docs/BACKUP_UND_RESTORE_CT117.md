@@ -15,7 +15,7 @@
 * **Zielverzeichnis (`chmod 0700`):** `/opt/backups/supabase/`
   * `db/postgres_<BACKUP_ID>.dump` — Konsistenter PostgreSQL-Dump im Custom-Format (`pg_dump -Fc --no-owner`), unmittelbar nach Erstellung via `pg_restore --list` auf Integrität geprüft (Mindestanzahl Einträge `>= 50`).
   * `db/globals_<BACKUP_ID>.sql.gz` — PostgreSQL-Rollen, Grants und Cluster-Globals (`pg_dumpall --globals-only`), geprüft mit `gzip -t`.
-  * `config/supabase_config_<BACKUP_ID>.tar.gz` — `.env`, `docker-compose.yml`, `volumes/functions`, `volumes/api`, `volumes/pooler`, geprüft mit `tar -tzf`.
+  * `config/supabase_config_<BACKUP_ID>.tar.gz` — `.env`, `docker-compose.yml`, `docker-compose.override.yml`, `.supabase-version`, `volumes/functions`, `volumes/api`, `volumes/pooler`, geprüft mit `tar -tzf`.
   * `storage/YYYYMMDD/` — Platzsparender inkrementeller Hardlink-Snapshot von `/opt/supabase/docker/volumes/storage/` (`rsync -a --delete --link-dest=...`).
   * `manifests/manifest_<BACKUP_ID>.json` — Atomar geschriebenes (`*.tmp` → `mv`) JSON-Manifest mit `status: "ok"`, `backup_id`, `timestamp_utc`, `pg_restore_entries`, Dateigrössen, Dateianzahl und SHA-256-Prüfsummen aller Artefakte (erst nach allen Bestandenen Checks erstellt).
 * **Aufbewahrung (Retention):**
@@ -185,6 +185,28 @@ Für den formalen Nachweis von `RTO` (Wiederherstellungszeit) und `RPO` (Datenst
   * Storage-Snapshot und Live-Storage-Verzeichnis enthielten jeweils exakt **`1633` Dateien**.
 * **Rechte-Negativtest (`CT 112`):** `pvesm free` und `pvesm prune-backups` über `Asus_PBS_Enc` (`pve-backup@pbs!asus`) wurden jeweils mit `permission check failed - missing Datastore.Modify|Datastore.Prune` abgewiesen.
 * **Abschluss:** Test-Container `CT 999` vollständig gelöscht (`pct destroy 999 --purge`) und anschliessend der alte `root@pam`-Storage-Eintrag `Asus_PBS` auf Proxmox via `pvesm remove Asus_PBS` entfernt (alte Snapshots in PBS `Synology-Backup` bleiben für die Übergangsfrist unangetastet).
+
+---
+
+## 5. Zentrales Update-Monitoring & kontrolliertes Supabase-Update (Paket 1, Stand `2026-12-23`)
+
+### 5.1 Zentraler read-only Update-Monitor auf `asus` (ersetzt `DIUN` auf `CT 117`)
+
+* **Skript:** `/opt/update-monitor/check-updates.py` (`chmod 0700`, `flock`-Sperre `/run/update-monitor.lock`, Python-3.13-Stdlib)
+* **Zeitplan & Logrotation:** `/etc/cron.d/update-monitor` (wöchentlich **Mo `07:00`**) → `/var/log/update-monitor.log` (rotiert via `/etc/logrotate.d/update-monitor`); strukturierter Status unter `/var/log/update-monitor-last.json` (`0600`).
+* **Rein lesend (keine automatischen Updates):** Kein `docker pull`, kein `apt upgrade`, keine Dienst- oder Container-Neustarts.
+* **Überwachter Umfang:**
+  * **Proxmox Host `asus`:** offene APT-Pakete sowie Kernel-Reboot-Hinweis (`uname -r` vs. `/boot/vmlinuz-*` & `/var/run/reboot-required`).
+  * **`CT 117` (`supabase-verein`):** alle 11 Supabase-Images vs. neuestes `self-hosted/v*`-Tag (`Alt → Neu`) inkl. `upgrades.json`-Hinweisen sowie offene APT-Pakete.
+  * **`CT 112` (`cloudfared`), `CT 116` (`immich-verein`) & `CT 119` (`paperless-ngx`):** installierte App-Versionen vs. GitHub-Releases, rein lesender Docker-Hub-Digest-Check (`gotenberg/gotenberg:8`, `apache/tika:latest`) sowie offene APT-Pakete.
+* **Benachrichtigung:** Ein einziger gebündelter Wochenbericht via `/opt/offsite-backup/send-alert.py` (Infomaniak SMTP; `--dry-run` für Konsolenausgabe, `--force` für erzwungenen Versand). Der Legacy-Container `diun` auf `CT 117` inkl. `/var/run/docker.sock:ro`-Mount und dupliziertem SMTP-Secret (`/opt/diun`) wurde nach erfolgreichem `--force`-Nachweis vollständig entfernt.
+
+### 5.2 Saubere Trennung & 1-Befehl-Updater auf `CT 117`
+
+* **Override & Basis-Version:** Alle lokalen CT-117-Anpassungen (`auth`-MFA/HIBP/Timebox/SMTP/Hooks, `functions` `:ro,z` + SMTP/Gmail-Envs, `supavisor` `127.0.0.1`) liegen getrennt in `/opt/supabase/docker/docker-compose.override.yml` (aktiviert über `COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml` in `.env`); `/opt/supabase/docker/docker-compose.yml` entspricht unverändert dem Upstream-Stand, der Basis-Commit ist in `/opt/supabase/docker/.supabase-version` hinterlegt (`ref=36749659e6494046411d7aaa9a1f2cd8b64b33b6`). Beide Dateien werden seit `2026-12-23` automatisch in `supabase_config_<BACKUP_ID>.tar.gz` mitgesichert.
+* **Kontrollierter Updater:** `/opt/supabase/update-stack.sh` (`chmod 0700`, `jq-1.7` für offizielles `update.sh`):
+  * `--dry-run` *(Standard, seiteneffektfrei)*: prüft das letzte Backup vollständig (`status=ok`, Alter `<= 30h`, Grösse, SHA-256, `pg_restore --list`, `gzip -t`, `tar -tzf` inkl. `override`/`.supabase-version`/`lds.template.yaml`, `storage_snapshot`-Dateianzahl), zeigt den Image-Diff, simuliert den offiziellen 3-Way-Merge (`update.sh --dry-run`) und führt explizite Sicherheits-Regressionstests aus (**`SEC-015`**, **`SEC-037`**, **`SEC-039`**, **`SEC-046`** + Healthchecks).
+  * `--apply` *(nur nach separater Freigabe)*: erstellt vorab Config-Snapshot + frisches Backup (`<= 15 min`), führt `update.sh` aus (bricht bei Konflikten sofort ab), prüft statische Guardrails vor `docker compose pull && up -d` und verifiziert nach dem Start alle Sicherheits-Regressionstests (`SEC-015`/`037`/`039`/`046`) sowie `11/11 healthy`.
 
 ### 4.2 Durchgeführter P1-Offsite-Restore-Nachweis (`2026-12-06` – OneDrive 3-Container-Restore-Test)
 
