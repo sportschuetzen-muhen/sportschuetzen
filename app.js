@@ -146,13 +146,17 @@ async function fetchHausbelegungFromSupabase() {
             const gData = await gRes.json();
             if (Array.isArray(gData)) {
                 gData.forEach(r => {
+                    const rawTitel = String(r.titel || 'Schützenhaus Belegung').trim();
+                    const lowerTitel = rawTitel.toLowerCase();
+                    const isCleaning = lowerTitel.includes('reinigung') || lowerTitel.includes('gesperrt');
                     list.push({
                         id: 'cal_' + (r.datum_iso || r.datum || '') + '_' + Math.random().toString(36).slice(2, 8),
                         datum: r.datum_iso || r.datum || '',
                         datum_iso: r.datum_iso || r.datum || '',
                         start: r.start || '',
                         ende: r.ende || '',
-                        titel: r.titel || 'Schützenhaus Belegung',
+                        titel: rawTitel,
+                        is_cleaning: isCleaning,
                         ort: r.ort || 'Schützenhaus',
                         status: r.status || 'fix',
                         typ: 'extern'
@@ -186,6 +190,7 @@ async function fetchHausbelegungFromSupabase() {
                             datum_iso: r.start_date || '',
                             start: r.festbeginn || '',
                             titel: r.is_inquiry ? 'Schützenhaus (Anfrage)' : 'Schützenhaus Vermietung',
+                            is_cleaning: false,
                             ort: 'Schützenhaus',
                             status: 'fix',
                             typ: 'extern'
@@ -406,6 +411,24 @@ async function loadMembersFromSupabase() {
 }
 
 let allTermine = [];
+let currentTermineFilter = 'all';
+
+function isCleaningTermin(t) {
+    if (!t || t.typ !== 'extern') return false;
+    if (t.is_cleaning) return true;
+    const lower = String(t.titel || '').toLowerCase();
+    return lower.includes('reinigung') || lower.includes('gesperrt');
+}
+
+function renderFilteredTermine(activeLizenz) {
+    if (currentTermineFilter === 'extern') {
+        renderTermine(allTermine.filter(t => t.typ === 'extern'), activeLizenz, { showCleaning: true });
+    } else if (currentTermineFilter === 'verein') {
+        renderTermine(allTermine.filter(t => t.typ === 'verein'), activeLizenz, { showCleaning: false });
+    } else {
+        renderTermine(allTermine, activeLizenz, { showCleaning: false });
+    }
+}
 const pollResultsCache = {};
 const participantsCache = {};
 const openPolls = new Set();
@@ -588,7 +611,7 @@ async function loadTermine() {
                     const cachedData = JSON.parse(cachedStr);
                     if (Array.isArray(cachedData) && cachedData.length > 0) {
                         allTermine = cachedData;
-                        renderTermine(allTermine, activeLizenz);
+                        renderFilteredTermine(activeLizenz);
                     }
                 }
             } catch(e) {}
@@ -794,7 +817,7 @@ async function loadTermine() {
             localStorage.setItem('sportschuetzen_termine_cache', JSON.stringify(allTermine));
         } catch(e) {}
 
-        renderTermine(allTermine, activeLizenz);
+        renderFilteredTermine(activeLizenz);
         checkUserPendenzenBadge();
 
     } catch (e) { 
@@ -982,7 +1005,8 @@ function buildPollAnswersSummaryHtml(t) {
     `;
 }
 
-function renderTermine(data, activeLizenz) {
+function renderTermine(data, activeLizenz, options = {}) {
+    const showCleaning = Boolean(options && options.showCleaning);
     const wrap = document.getElementById("termine");
     const heroWrap = document.getElementById("hero-rsvps");
     const currentYear = new Date().getFullYear();
@@ -1023,10 +1047,11 @@ function renderTermine(data, activeLizenz) {
     let listHtml = "";
 
     data.forEach(t => {
-        // "Abgesagt" oder Google-Reinigungs-Termine ignorieren
-        if(t.status === "abgesagt") return;
+        // "Abgesagt" ignorieren; Google-Reinigungs-Termine nur anzeigen, wenn explizit gewünscht (Filter "Haus")
+        if (t.status === "abgesagt") return;
         const isExtern = t.typ === "extern";
-        if(isExtern && t.titel.toLowerCase().includes("reinigung")) return;
+        const isCleaning = isCleaningTermin(t);
+        if (isCleaning && !showCleaning) return;
 
         // Vorbereitung des Google Maps Links
         const mapQuery = encodeURIComponent(t.map || (t.ort + " Muhen"));
@@ -1221,7 +1246,7 @@ function renderTermine(data, activeLizenz) {
                 <span class="date-sub">${escapeHtml(subLine)}</span>
             </div>
             <div class="termin-content">
-                <span class="termin-title">${isExtern ? '🏠 ' : ''}${escapeHtml(t.titel)}</span>
+                <span class="termin-title">${isCleaning ? '🧹 ' : (isExtern ? '🏠 ' : '')}${escapeHtml(t.titel)}</span>
                 <div class="termin-meta">
                     <a href="${escapeHtml(safeMapLink)}" target="_blank" rel="noopener" class="map-link">
                         <span>${isExtern ? 'Schützenhaus' : '📍 ' + escapeHtml(t.ort || 'Muhen')}</span>
@@ -1229,7 +1254,7 @@ function renderTermine(data, activeLizenz) {
                     ${t.start ? `<span>🕒 ${escapeHtml(t.start)}</span>` : ""}
                 </div>
                 ${t.status === 'provisorisch' ? '<span class="badge-prov">Provisorisch</span>' : ''}
-                ${isExtern ? '<span class="badge-extern">Haus belegt</span>' : ''}
+                ${isExtern ? `<span class="badge-extern">${isCleaning ? 'Reinigung' : 'Haus belegt'}</span>` : ''}
                 ${t.isRSVP ? `
                     <button type="button" class="badge-prov badge-rsvp-jump" data-jump-rsvp="${safeIdAttr}" style="background:${t.attending === true || t.attending === 'true' ? '#dcfce7; color:#15803d; border-color:#bbf7d0;' : (t.attending === false || t.attending === 'false' ? '#fee2e2; color:#b91c1c; border-color:#fecaca;' : '#e0f2fe; color:#0369a1; border-color:#bae6fd;')} font-size:0.75rem; font-weight:600; padding:2px 8px; border-radius:10px;">
                         ${t.attending === true || t.attending === 'true' ? '✅ Angemeldet' : (t.attending === false || t.attending === 'false' ? '❌ Abgemeldet' : '📩 Anmeldung')}
@@ -1251,14 +1276,14 @@ function renderTermine(data, activeLizenz) {
 }
 
 function filterTermine(type, btn) {
+    currentTermineFilter = type || 'all';
     document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
     if (btn) btn.classList.add('active');
     
     const userObj = JSON.parse(localStorage.getItem('sportschuetzen_user') || '{}');
     const activeLizenz = userObj.lizenz ? String(userObj.lizenz).padStart(6, '0') : '';
 
-    if(type === 'all') renderTermine(allTermine, activeLizenz);
-    else renderTermine(allTermine.filter(t => t.typ === type), activeLizenz);
+    renderFilteredTermine(activeLizenz);
 }
 
 function applyRundenPrefix(termine) {

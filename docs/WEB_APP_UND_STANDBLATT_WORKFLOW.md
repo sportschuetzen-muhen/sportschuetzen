@@ -134,3 +134,7 @@ Die vormalige Diskrepanz in `public.jm_shooters` wurde vollständig behoben:
    - **Cloudflare Pages 308-Fix & Manifest:** In beiden Manifesten (`manifest.json` und `vorstand/manifest.json`) ist `start_url: "./"` gesetzt, um Endlosschleifen durch HTTP 308 Redirects im iOS Standalone-Modus zu verhindern.
    - **Unabhängige Native Berechtigungs-Aktivierung:** Da iOS 16.4+ die Anzeige des roten App-Badges am Homescreen strikt an erteilte Mitteilungs-Berechtigungen knüpft, bieten sowohl die Web-App als auch das Vorstandsportal einen direkten Aktivierungs-Banner und Button (`requestPushPermission` / `requestPortalPushPermission`). Diese rufen zuerst prioritär `Notification.requestPermission()` via Direkt-Geste auf, wodurch die Badging-Funktionalität auch bei Domain-Sync-Verzögerungen von Drittanbietern wie OneSignal zuverlässig aktiv ist.
 
+12. **Reinigungsblockaden im Web-App-Kalender (`app.js`):**
+   - Analog zur Homepage werden Reinigungsblockaden aus dem Google Hauskalender (`Gesperrt für Reinigung`, erkannt via `is_cleaning` bzw. Schlüsselwörtern `reinigung`/`gesperrt`) in den Ansichten **Alle** und **Verein** ausgeblendet, damit Vereinsanlässe und Vermietungen übersichtlich bleiben.
+   - Ist explizit der Filter **🏠 Haus** (`extern`) aktiv, werden sie zusammen mit den Vermietungen angezeigt (mit `🧹`-Symbol und Badge `Reinigung`). Der gewählte Filterstatus (`currentTermineFilter`) bleibt auch bei Stale-While-Revalidate- und Hintergrund-Refreshes erhalten.
+
