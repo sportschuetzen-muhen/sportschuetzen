@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sportschuetzen-cache-v21';
+const CACHE_NAME = 'sportschuetzen-cache-v22';
 
 const STATIC_ASSETS = [
     './',
