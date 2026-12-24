@@ -422,7 +422,7 @@ window.loadBuchhaltungData = async function(silent = false, forceReload = false)
   if (supa) {
     try {
       console.log("🚀 Lade Buchhaltungsdaten aus Supabase...");
-      const [accRes, jnlRes, budRes, ruleRes, allocRes, activeMemRes, _, payOrdersRes] = await Promise.all([
+      const [accRes, jnlRes, budRes, ruleRes, allocRes, activeMemRes, _, payOrdersRes, extContactsRes, rentalsRes] = await Promise.all([
         supa.from('accounting_accounts').select('*').order('sort_order', { ascending: true }),
         supa.from('accounting_journal').select('*').order('id', { ascending: false }),
         supa.from('accounting_budgets').select('*'),
@@ -436,7 +436,9 @@ window.loadBuchhaltungData = async function(silent = false, forceReload = false)
             if (r.data) window._bhProMemoriaGewehreCount = r.data.length;
           } catch (_) {}
         })(),
-        supa.from('accounting_payment_orders').select('*').order('created_at', { ascending: false })
+        supa.from('accounting_payment_orders').select('*').order('created_at', { ascending: false }),
+        supa.from('external_contacts').select('*').order('nachname', { ascending: true }).then(r => r).catch(() => ({ data: [], error: null })),
+        supa.from('rental_requests').select('id, booking_number, salutation, first_name, last_name, street, post_code, city, email, phone, start_date, status, deposit_amount_chf').order('start_date', { ascending: false }).limit(250).then(r => r).catch(() => ({ data: [], error: null }))
       ]);
 
       if (!accRes.error && !jnlRes.error && Array.isArray(accRes.data)) {
@@ -451,6 +453,26 @@ window.loadBuchhaltungData = async function(silent = false, forceReload = false)
           betrag: Number(j.betrag)
         }));
         window._bhPaymentOrders = (payOrdersRes && !payOrdersRes.error && Array.isArray(payOrdersRes.data)) ? payOrdersRes.data : [];
+
+        // Externe Kontakte (aus Rechnungsmodul) für Auszahlungen übernehmen
+        if (extContactsRes && !extContactsRes.error && Array.isArray(extContactsRes.data)) {
+          window._bhExternalContacts = extContactsRes.data;
+          if (!Array.isArray(window._externalContacts) || window._externalContacts.length === 0) {
+            window._externalContacts = extContactsRes.data.map(r => {
+              const isF = r.typ === 'firma' || Boolean(r.firma);
+              return {
+                ...r,
+                name: isF ? (r.firma || r.name || '') : ([r.vorname, r.nachname].filter(Boolean).join(' ') || r.name || ''),
+                iban: r.iban || ''
+              };
+            });
+          }
+        }
+
+        // Vermietungs-Mieter für Kautions-/Storno-Auszahlungen übernehmen
+        if (rentalsRes && !rentalsRes.error && Array.isArray(rentalsRes.data)) {
+          window._bhRentals = rentalsRes.data;
+        }
 
         // Zuteilungsquoten aus DB übernehmen
         if (allocRes && !allocRes.error && Array.isArray(allocRes.data) && allocRes.data.length > 0) {

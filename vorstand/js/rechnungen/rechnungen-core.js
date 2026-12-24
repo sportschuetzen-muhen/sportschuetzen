@@ -196,6 +196,7 @@ function mapContactFromSupabase(r) {
     land: r.land || 'Schweiz',
     email: r.email || '',
     telefon: r.telefon || '',
+    iban: r.iban || '',
     bemerkungen: r.bemerkungen || ''
   };
 }

@@ -1026,7 +1026,7 @@ window.rnOpenSendMailModal = async function(invoiceId, name) {
           <h5 class="modal-title fw-bold mb-0">
             <i class="fas fa-paper-plane me-2"></i>QR-Rechnung per E-Mail versenden
           </h5>
-          <div class="d-flex align-items-center gap-2">
+          <div class="d-flex align-items-center gap-2 ms-auto">
             <button type="button" class="btn btn-sm text-white p-1 border-0 shadow-none rn-modal-maximize-btn" title="Maximieren / Wiederherstellen" style="opacity: 0.85; line-height: 1;">
               <i class="fas fa-expand"></i>
             </button>
@@ -1742,224 +1742,6 @@ window.rnSendMailPrompt = async function(invoiceId, name) {
 function rnMakeModalMovableAndResizable(modalEl) {
   if (window.UIModalKit?.makeMovableAndResizable) {
     return window.UIModalKit.makeMovableAndResizable(modalEl);
-  }
-  if (!modalEl) return;
-  const dialog = modalEl.querySelector('.modal-dialog');
-  const content = modalEl.querySelector('.modal-content');
-  const header = modalEl.querySelector('.modal-header');
-  const modalBody = modalEl.querySelector('.modal-body');
-  const maxBtn = modalEl.querySelector('.rn-modal-maximize-btn');
-  const resizer = modalEl.querySelector('.rn-modal-resizer');
-
-  if (!dialog || !content || !header) return;
-
-  header.style.cursor = 'grab';
-  header.style.userSelect = 'none';
-
-  if (modalBody) {
-    modalBody.style.overflowY = 'auto';
-    modalBody.style.maxHeight = 'calc(85vh - 65px)';
-  }
-
-  let isDragging = false;
-  let isResizing = false;
-  let isMaximized = false;
-  let savedState = null;
-  let startX, startY, initialLeft, initialTop, initialWidth, initialHeight;
-
-  function ensureFixedPosition() {
-    const rect = dialog.getBoundingClientRect();
-    if (dialog.classList.contains('modal-dialog-centered') || dialog.style.position !== 'fixed') {
-      dialog.classList.remove('modal-dialog-centered');
-      dialog.style.position = 'fixed';
-      dialog.style.margin = '0';
-      dialog.style.left = Math.round(rect.left) + 'px';
-      dialog.style.top = Math.max(10, Math.round(rect.top)) + 'px';
-      dialog.style.width = Math.round(rect.width) + 'px';
-      dialog.style.maxWidth = 'none';
-      dialog.style.zIndex = '1060';
-    }
-    return rect;
-  }
-
-  const cleanupBodyInteraction = () => {
-    if (window.UIModalKit && typeof window.UIModalKit.resetBodyUserSelect === 'function') {
-      window.UIModalKit.resetBodyUserSelect();
-    } else if (document.body) {
-      document.body.style.userSelect = '';
-      document.body.style.webkitUserSelect = '';
-      if (['col-resize', 'nwse-resize', 'grabbing'].includes(document.body.style.cursor)) {
-        document.body.style.cursor = '';
-      }
-    }
-  };
-
-  // Header Drag (Verschieben bei jeglicher Grösse)
-  header.addEventListener('pointerdown', function(e) {
-    if (e.target.closest('button') || e.target.closest('input') || e.target.closest('a') || e.target.closest('select')) {
-      return;
-    }
-    if (isMaximized) return;
-
-    e.preventDefault();
-    ensureFixedPosition();
-
-    isDragging = true;
-    startX = e.clientX;
-    startY = e.clientY;
-    initialLeft = parseFloat(dialog.style.left) || dialog.getBoundingClientRect().left;
-    initialTop = parseFloat(dialog.style.top) || dialog.getBoundingClientRect().top;
-
-    header.style.cursor = 'grabbing';
-    document.body.style.userSelect = 'none';
-
-    function onPointerMove(ev) {
-      if (!isDragging) return;
-      const dx = ev.clientX - startX;
-      const dy = ev.clientY - startY;
-
-      const rect = dialog.getBoundingClientRect();
-      let nextLeft = initialLeft + dx;
-      let nextTop = initialTop + dy;
-
-      nextLeft = Math.max(-rect.width + 120, Math.min(window.innerWidth - 120, nextLeft));
-      nextTop = Math.max(0, Math.min(window.innerHeight - 60, nextTop));
-
-      dialog.style.left = Math.round(nextLeft) + 'px';
-      dialog.style.top = Math.round(nextTop) + 'px';
-    }
-
-    function onPointerUp() {
-      if (!isDragging) return;
-      isDragging = false;
-      header.style.cursor = 'grab';
-      cleanupBodyInteraction();
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
-      window.removeEventListener('pointercancel', onPointerUp);
-      window.removeEventListener('blur', onPointerUp);
-      modalEl.removeEventListener('hidden.bs.modal', onPointerUp);
-    }
-
-    window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', onPointerUp);
-    window.addEventListener('pointercancel', onPointerUp);
-    window.addEventListener('blur', onPointerUp);
-    modalEl.addEventListener('hidden.bs.modal', onPointerUp);
-  });
-
-  // Doppelklick auf Header = Maximieren / Wiederherstellen
-  header.addEventListener('dblclick', function(e) {
-    if (e.target.closest('button') || e.target.closest('input')) return;
-    if (maxBtn) maxBtn.click();
-  });
-
-  // Resizing via Grip unten rechts (Verkleinern & Vergrössern)
-  if (resizer) {
-    resizer.addEventListener('pointerdown', function(e) {
-      e.preventDefault();
-      e.stopPropagation();
-      if (isMaximized) return;
-
-      ensureFixedPosition();
-      const rect = dialog.getBoundingClientRect();
-      const contentRect = content.getBoundingClientRect();
-
-      isResizing = true;
-      startX = e.clientX;
-      startY = e.clientY;
-      initialWidth = rect.width;
-      initialHeight = contentRect.height;
-
-      document.body.style.userSelect = 'none';
-      document.body.style.cursor = 'nwse-resize';
-
-      function onResizeMove(ev) {
-        if (!isResizing) return;
-        const dx = ev.clientX - startX;
-        const dy = ev.clientY - startY;
-
-        const currentLeft = parseFloat(dialog.style.left) || rect.left;
-        const currentTop = parseFloat(dialog.style.top) || rect.top;
-
-        const maxW = window.innerWidth - currentLeft - 10;
-        const maxH = window.innerHeight - currentTop - 10;
-        const newW = Math.max(450, Math.min(maxW, initialWidth + dx));
-        const newH = Math.max(280, Math.min(maxH, initialHeight + dy));
-
-        dialog.style.width = Math.round(newW) + 'px';
-        content.style.height = Math.round(newH) + 'px';
-        if (modalBody) {
-          modalBody.style.maxHeight = `calc(${Math.round(newH)}px - 62px)`;
-        }
-      }
-
-      function onResizeUp() {
-        if (!isResizing) return;
-        isResizing = false;
-        cleanupBodyInteraction();
-        window.removeEventListener('pointermove', onResizeMove);
-        window.removeEventListener('pointerup', onResizeUp);
-        window.removeEventListener('pointercancel', onResizeUp);
-        window.removeEventListener('blur', onResizeUp);
-        modalEl.removeEventListener('hidden.bs.modal', onResizeUp);
-      }
-
-      window.addEventListener('pointermove', onResizeMove);
-      window.addEventListener('pointerup', onResizeUp);
-      window.addEventListener('pointercancel', onResizeUp);
-      window.addEventListener('blur', onResizeUp);
-      modalEl.addEventListener('hidden.bs.modal', onResizeUp);
-    });
-  }
-
-  // Button Maximieren / Wiederherstellen
-  if (maxBtn) {
-    maxBtn.onclick = function(e) {
-      e.preventDefault();
-      e.stopPropagation();
-      const icon = maxBtn.querySelector('i');
-
-      if (!isMaximized) {
-        const rect = dialog.getBoundingClientRect();
-        const contentRect = content.getBoundingClientRect();
-        savedState = {
-          left: dialog.style.left || (Math.round(rect.left) + 'px'),
-          top: dialog.style.top || (Math.round(rect.top) + 'px'),
-          width: dialog.style.width || (Math.round(rect.width) + 'px'),
-          height: content.style.height || (Math.round(contentRect.height) + 'px'),
-          bodyMaxHeight: modalBody ? modalBody.style.maxHeight : ''
-        };
-
-        dialog.classList.remove('modal-dialog-centered');
-        dialog.style.position = 'fixed';
-        dialog.style.margin = '0';
-        dialog.style.left = '12px';
-        dialog.style.top = '12px';
-        dialog.style.width = 'calc(100vw - 24px)';
-        dialog.style.maxWidth = 'none';
-        content.style.height = 'calc(100vh - 24px)';
-        if (modalBody) {
-          modalBody.style.maxHeight = 'calc(100vh - 24px - 62px)';
-        }
-        if (icon) icon.className = 'fas fa-compress';
-        maxBtn.title = 'Wiederherstellen';
-        isMaximized = true;
-      } else {
-        if (savedState) {
-          dialog.style.left = savedState.left;
-          dialog.style.top = savedState.top;
-          dialog.style.width = savedState.width;
-          content.style.height = savedState.height;
-          if (modalBody) {
-            modalBody.style.maxHeight = savedState.bodyMaxHeight || 'calc(85vh - 65px)';
-          }
-        }
-        if (icon) icon.className = 'fas fa-expand';
-        maxBtn.title = 'Maximieren / Verkleinern';
-        isMaximized = false;
-      }
-    };
   }
 }
 
@@ -2758,7 +2540,7 @@ window.rnOpenCreateModal = async function(btnEl) {
       <div class="modal-content border-0 rounded-4 shadow" style="position: relative;">
         <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4" style="cursor: grab; user-select: none;">
           <h5 class="modal-title fw-bold mb-0"><i class="fas fa-file-invoice me-2"></i>Neue Rechnung verfassen</h5>
-          <div class="d-flex align-items-center gap-2">
+          <div class="d-flex align-items-center gap-2 ms-auto">
             <button type="button" class="btn btn-sm text-white p-1 border-0 shadow-none rn-modal-maximize-btn" title="Maximieren / Verkleinern" style="opacity: 0.85; line-height: 1;">
               <i class="fas fa-expand"></i>
             </button>
@@ -3677,7 +3459,7 @@ window.rnOpenEditModal = async function(invoiceId) {
       <div class="modal-content border-0 rounded-4 shadow" style="position: relative;">
         <div class="modal-header bg-warning text-dark border-0 py-3 rounded-top-4" style="cursor: grab; user-select: none;">
           <h5 class="modal-title fw-bold mb-0"><i class="fas fa-edit me-2"></i>Rechnung bearbeiten (ID: ${inv.id})</h5>
-          <div class="d-flex align-items-center gap-2">
+          <div class="d-flex align-items-center gap-2 ms-auto">
             <button type="button" class="btn btn-sm text-dark p-1 border-0 shadow-none rn-modal-maximize-btn" title="Maximieren / Verkleinern" style="opacity: 0.85; line-height: 1;">
               <i class="fas fa-expand"></i>
             </button>
@@ -4662,7 +4444,7 @@ window.rnOpenMahnungModal = async function(invoiceId, name) {
           <h5 class="modal-title fw-bold mb-0">
             <i class="fas fa-exclamation-triangle me-2 text-dark"></i>Mahnwesen – Rechnung ${escapeHtml(inv.id)}
           </h5>
-          <div class="d-flex align-items-center gap-2">
+          <div class="d-flex align-items-center gap-2 ms-auto">
             <button type="button" class="btn btn-sm text-dark p-1 border-0 shadow-none rn-modal-maximize-btn" title="Maximieren / Wiederherstellen" style="opacity: 0.85; line-height: 1;">
               <i class="fas fa-expand"></i>
             </button>
@@ -6767,7 +6549,7 @@ window.rnOpenContactModal = function(contactId = null) {
             <i class="fas ${contact ? 'fa-user-edit' : 'fa-user-plus'} me-2"></i>
             ${contact ? 'Externen Kontakt bearbeiten' : 'Neuer externer Kontakt erfassen'}
           </h5>
-          <div class="d-flex align-items-center gap-2">
+          <div class="d-flex align-items-center gap-2 ms-auto">
             <button type="button" class="btn btn-sm ${contact ? 'text-dark' : 'text-white'} p-1 border-0 shadow-none rn-modal-maximize-btn" title="Maximieren / Verkleinern" style="opacity: 0.85; line-height: 1;">
               <i class="fas fa-expand"></i>
             </button>
@@ -6893,6 +6675,10 @@ window.rnOpenContactModal = function(contactId = null) {
                 <input type="text" class="form-control" id="rnc-crud-telefon" value="${escapeHtml(contact ? contact.telefon || '' : '')}" placeholder="+41 62 123 45 67">
               </div>
               <div class="col-md-12">
+                <label class="form-label fw-bold small text-muted"><i class="fas fa-university me-1"></i>IBAN (optional – für Auszahlungen / pain.001)</label>
+                <input type="text" class="form-control font-monospace" id="rnc-crud-iban" value="${escapeHtml(contact && contact.iban ? (window.UIFormatKit?.formatIban ? window.UIFormatKit.formatIban(contact.iban) : contact.iban) : '')}" placeholder="CH.. .... .... .... .">
+              </div>
+              <div class="col-md-12">
                 <label class="form-label fw-bold small text-muted"><i class="fas fa-sticky-note me-1"></i>Bemerkungen / Notizen / Vereinbarungen</label>
                 <input type="text" class="form-control" id="rnc-crud-bemerkungen" value="${escapeHtml(contact ? contact.bemerkungen || '' : '')}" placeholder="z.B. Sponsoringvertrag 2026/2027; Rabatt 10%">
               </div>
@@ -7006,7 +6792,14 @@ window.rnSaveContactForm = async function(event) {
   const land = document.getElementById('rnc-crud-land').value.trim() || 'CH';
   const email = document.getElementById('rnc-crud-email').value.trim();
   const telefon = document.getElementById('rnc-crud-telefon').value.trim();
+  const rawIban = document.getElementById('rnc-crud-iban')?.value.trim() || '';
+  const cleanIban = rawIban.replace(/\s+/g, '').toUpperCase();
   const bemerkungen = document.getElementById('rnc-crud-bemerkungen').value.trim();
+
+  if (cleanIban && !/^[A-Z]{2}\d{2}[0-9A-Z]{11,30}$/.test(cleanIban)) {
+    await window.rnUiAlert('Ungültige IBAN', 'Bitte gib eine gültige IBAN ein (z. B. CH93 0076 2011 6238 5295 7) oder lasse das Feld leer.', 'warning');
+    return;
+  }
 
   // AGENTS.md Regel 6 Adress-Kontrakt: bei firma ist firma Pflicht, bei privat bleibt firma leer
   if (typ === 'firma' && !firma) {
@@ -7034,6 +6827,7 @@ window.rnSaveContactForm = async function(event) {
     land,
     email,
     telefon,
+    iban: cleanIban,
     bemerkungen
   };
 
@@ -7071,6 +6865,7 @@ window.rnSaveContactForm = async function(event) {
     land: land || 'CH',
     email: email || null,
     telefon: telefon || null,
+    iban: cleanIban || null,
     bemerkungen: bemerkungen || null,
     updated_at: new Date().toISOString()
   };
@@ -7086,6 +6881,9 @@ window.rnSaveContactForm = async function(event) {
     
     showSuccess('Kontakt erfolgreich gespeichert.');
     await loadInvoiceContactsData();
+    if (Array.isArray(window._bhExternalContacts)) {
+      window._bhExternalContacts = (window._externalContacts || []).map(c => ({ ...c }));
+    }
 
     const savedId = targetId;
 

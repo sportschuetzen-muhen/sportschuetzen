@@ -206,6 +206,8 @@ CREATE TABLE public.invoice_payments (
 );
 ```
 
+* **Externe Kontakte (`public.external_contacts`) mit optionaler `iban`:** Seit Migration `170_external_contacts_iban.sql` führt `public.external_contacts` zusätzlich eine optionale `iban`-Spalte (`VARCHAR(50)`). Sie ist im Kontakt-Modal (`rnOpenContactModal`) pflegbar, in der Kontaktliste such- sowie sichtbar und dient gemeinsam mit der Buchhaltung als zentrales Kreditoren- und Empfängerverzeichnis für ISO 20022 `pain.001`-Auszahlungen.
+
 ---
 
 ## 5. Schnittstellen-Definition: `InvoiceOrder`-Payload

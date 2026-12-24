@@ -219,6 +219,87 @@
         overflow: hidden !important;
         text-overflow: ellipsis !important;
       }
+
+      /* UIModalKit: Einheitliche rechtsbündige Header-Actions & Maximieren (Desktop, iPad, iPhone) */
+      .modal-header .ui-modal-header-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        margin-left: auto !important;
+        flex-shrink: 0;
+      }
+      .modal-header .ui-modal-header-actions .btn-close {
+        margin: 0 !important;
+        flex-shrink: 0;
+      }
+      .ui-modal-maximize-btn {
+        min-width: 30px;
+        min-height: 30px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 6px;
+        border: 0;
+        background: transparent;
+        opacity: 0.88;
+        transition: background-color 0.15s ease, opacity 0.15s ease;
+        text-decoration: none !important;
+        line-height: 1;
+        padding: 0;
+        font-size: 0.92rem;
+        box-shadow: none !important;
+      }
+      .ui-modal-maximize-btn.ui-modal-max-light:hover,
+      .ui-modal-maximize-btn.ui-modal-max-light:focus-visible {
+        background: rgba(255, 255, 255, 0.18);
+        opacity: 1;
+      }
+      .ui-modal-maximize-btn.ui-modal-max-dark:hover,
+      .ui-modal-maximize-btn.ui-modal-max-dark:focus-visible {
+        background: rgba(15, 23, 42, 0.08);
+        opacity: 1;
+      }
+      .modal-dialog.ui-modal-maximized .modal-content {
+        height: 100% !important;
+        max-height: 100% !important;
+        display: flex !important;
+        flex-direction: column !important;
+      }
+      .modal-dialog.ui-modal-maximized .modal-body {
+        max-height: none !important;
+        flex: 1 1 auto !important;
+        overflow-y: auto !important;
+      }
+      @media (min-width: 768px) {
+        .modal-dialog.ui-modal-maximized {
+          position: fixed !important;
+          left: 12px !important;
+          top: 12px !important;
+          width: calc(100vw - 24px) !important;
+          max-width: none !important;
+          height: calc(100dvh - 24px) !important;
+          margin: 0 !important;
+          transform: none !important;
+        }
+      }
+      @media (max-width: 767.98px) {
+        .modal-dialog.ui-modal-maximized {
+          position: fixed !important;
+          inset: 0 !important;
+          width: 100vw !important;
+          max-width: 100vw !important;
+          height: 100dvh !important;
+          margin: 0 !important;
+          transform: none !important;
+        }
+        .modal-dialog.ui-modal-maximized .modal-content {
+          border-radius: 0 !important;
+        }
+        .rn-modal-resizer,
+        .modal-resizer {
+          display: none !important;
+        }
+      }
     `;
     document.head.appendChild(style);
   }
@@ -1473,10 +1554,116 @@
     }
   }
 
+  function isModalHeaderDark(header, closeBtn) {
+    if (closeBtn && closeBtn.classList.contains('btn-close-white')) return true;
+    const cls = header.classList;
+    if (cls.contains('text-white') || cls.contains('bg-primary') || cls.contains('bg-dark') ||
+        cls.contains('bg-danger') || cls.contains('bg-success') || cls.contains('bg-secondary') ||
+        cls.contains('bg-info')) {
+      return true;
+    }
+    try {
+      const bg = window.getComputedStyle(header).backgroundColor;
+      const m = bg && bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([0-9.]+))?\)/);
+      if (m && (m[4] === undefined || parseFloat(m[4]) > 0.25)) {
+        const lum = (0.299 * parseInt(m[1], 10) + 0.587 * parseInt(m[2], 10) + 0.114 * parseInt(m[3], 10)) / 255;
+        return lum < 0.55;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function normalizeModalHeaderActions(header, modalEl) {
+    const closeBtn = header.querySelector('.btn-close') || header.querySelector('[data-bs-dismiss="modal"]');
+    let maxBtn = modalEl.querySelector('.ui-modal-maximize-btn, .rn-modal-maximize-btn, .modal-maximize-btn');
+    const customFsBtn = header.querySelector('[onclick*="Fullscreen"]');
+    const isDark = isModalHeaderDark(header, closeBtn);
+
+    // Falls ein abweichender Fullscreen-Button vorhanden ist, übernehmen wir den Standard-Button nur,
+    // wenn noch kein eigener existiert.
+    if (!maxBtn && !customFsBtn && closeBtn) {
+      maxBtn = document.createElement('button');
+      maxBtn.type = 'button';
+      maxBtn.title = 'Maximieren / Wiederherstellen';
+      maxBtn.setAttribute('aria-label', 'Maximieren / Wiederherstellen');
+      maxBtn.innerHTML = '<i class="fas fa-expand"></i>';
+    }
+
+    if (maxBtn) {
+      maxBtn.classList.remove('btn-link', 'me-2', 'me-1', 'p-0', 'p-1', 'text-white', 'text-secondary', 'text-dark', 'ui-modal-max-light', 'ui-modal-max-dark');
+      maxBtn.classList.add('ui-modal-maximize-btn', 'rn-modal-maximize-btn', isDark ? 'text-white' : 'text-secondary', isDark ? 'ui-modal-max-light' : 'ui-modal-max-dark');
+      maxBtn.style.opacity = '';
+      maxBtn.style.textDecoration = '';
+      maxBtn.style.lineHeight = '';
+      maxBtn.style.fontSize = '';
+      if (!maxBtn.getAttribute('title')) maxBtn.title = 'Maximieren / Wiederherstellen';
+      if (!maxBtn.getAttribute('aria-label')) maxBtn.setAttribute('aria-label', 'Maximieren / Wiederherstellen');
+    }
+
+    if (closeBtn) {
+      const parent = closeBtn.parentElement;
+      const canReuseParent = parent && parent !== header && header.contains(parent) &&
+        !parent.querySelector('h1, h2, h3, h4, h5, h6, .modal-title, p, input, select');
+
+      let actionsWrap;
+      if (canReuseParent) {
+        actionsWrap = parent;
+        actionsWrap.classList.add('ui-modal-header-actions');
+      } else {
+        actionsWrap = header.querySelector(':scope > .ui-modal-header-actions');
+        if (!actionsWrap) {
+          actionsWrap = document.createElement('div');
+          actionsWrap.className = 'ui-modal-header-actions';
+          header.appendChild(actionsWrap);
+        }
+        if (maxBtn && maxBtn.parentElement !== actionsWrap) {
+          actionsWrap.appendChild(maxBtn);
+        }
+        if (closeBtn.parentElement !== actionsWrap) {
+          actionsWrap.appendChild(closeBtn);
+        }
+      }
+
+      if (maxBtn && !actionsWrap.contains(maxBtn)) {
+        actionsWrap.insertBefore(maxBtn, closeBtn);
+      } else if (maxBtn && actionsWrap.contains(maxBtn) && maxBtn.nextElementSibling !== closeBtn) {
+        actionsWrap.insertBefore(maxBtn, closeBtn);
+      }
+      if (actionsWrap.parentElement === header && header.lastElementChild !== actionsWrap) {
+        header.appendChild(actionsWrap);
+      }
+    }
+
+    return maxBtn;
+  }
+
   function makeModalMovableAndResizable(modalEl, options = {}) {
     if (typeof modalEl === 'string') modalEl = document.querySelector(modalEl);
     if (!modalEl) return;
     if (modalEl.id === 'ui-confirm-modal' || modalEl.dataset.noMovable === 'true') return;
+    ensureStyles();
+
+    // Einmalig Observer registrieren, damit innerHTML-Re-Renders offener Modale automatisch re-initialisiert werden
+    if (!modalEl._uiModalObserverAttached && typeof MutationObserver !== 'undefined') {
+      modalEl._uiModalObserverAttached = true;
+      let pendingReinit = false;
+      const obs = new MutationObserver(() => {
+        if (pendingReinit) return;
+        const d = modalEl.querySelector('.modal-dialog');
+        if (!d || d._uiModalKitInitialized) return;
+        pendingReinit = true;
+        const run = () => {
+          pendingReinit = false;
+          if (modalEl.classList.contains('show') || modalEl.querySelector('.modal-dialog')) {
+            makeModalMovableAndResizable(modalEl);
+          }
+        };
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+        else setTimeout(run, 16);
+      });
+      obs.observe(modalEl, { childList: true });
+    }
+
     const dialog = modalEl.querySelector('.modal-dialog');
     const content = modalEl.querySelector('.modal-content');
     const header = modalEl.querySelector('.modal-header');
@@ -1487,32 +1674,10 @@
     modalEl._uiModalKitInitialized = true;
 
     const modalBody = modalEl.querySelector('.modal-body');
-    let maxBtn = modalEl.querySelector('.rn-modal-maximize-btn, .modal-maximize-btn');
+    const maxBtn = normalizeModalHeaderActions(header, modalEl);
     let resizer = modalEl.querySelector('.rn-modal-resizer, .modal-resizer');
 
-    // Auto-inject Maximize-Button vor Close-Button falls nicht vorhanden
-    if (!maxBtn) {
-      const closeBtn = header.querySelector('.btn-close');
-      if (closeBtn) {
-        maxBtn = document.createElement('button');
-        maxBtn.type = 'button';
-        const isHeaderDarkBg = header.classList.contains('text-white') || 
-                               header.classList.contains('bg-primary') || 
-                               header.classList.contains('bg-dark') ||
-                               header.classList.contains('bg-danger') ||
-                               header.classList.contains('bg-success') ||
-                               header.classList.contains('bg-secondary') ||
-                               header.classList.contains('bg-info');
-        maxBtn.className = `btn btn-sm btn-link ${isHeaderDarkBg ? 'text-white' : 'text-secondary'} p-0 rn-modal-maximize-btn me-2`;
-        maxBtn.title = 'Maximieren / Wiederherstellen';
-        maxBtn.style.textDecoration = 'none';
-        maxBtn.style.fontSize = '0.95rem';
-        maxBtn.innerHTML = '<i class="fas fa-expand"></i>';
-        closeBtn.parentNode.insertBefore(maxBtn, closeBtn);
-      }
-    }
-
-    // Auto-inject Resizer Grip falls nicht vorhanden
+    // Auto-inject Resizer Grip falls nicht vorhanden (auf Mobile per CSS ausgeblendet)
     if (!resizer) {
       resizer = document.createElement('div');
       resizer.className = 'rn-modal-resizer';
@@ -1523,17 +1688,19 @@
       content.appendChild(resizer);
     }
 
-    header.style.cursor = 'grab';
+    if (window.innerWidth >= 768) {
+      header.style.cursor = 'grab';
+    }
     header.style.userSelect = 'none';
 
-    if (modalBody) {
+    if (modalBody && !dialog.classList.contains('modal-dialog-scrollable')) {
       modalBody.style.overflowY = 'auto';
       modalBody.style.maxHeight = 'calc(85vh - 65px)';
     }
 
     let isDragging = false;
     let isResizing = false;
-    let isMaximized = false;
+    let isMaximized = dialog.classList.contains('ui-modal-maximized');
     let savedState = null;
     let startX, startY, initialLeft, initialTop, initialWidth, initialHeight;
 
@@ -1552,12 +1719,12 @@
       return rect;
     }
 
-    // Header Drag (Verschieben bei jeglicher Grösse)
+    // Header Drag (nur Desktop/Tablet >= 768px, um iPhone Touch-Scrolling nicht zu stören)
     header.addEventListener('pointerdown', function(e) {
+      if (window.innerWidth < 768 || isMaximized) return;
       if (e.target.closest('button') || e.target.closest('input') || e.target.closest('a') || e.target.closest('select')) {
         return;
       }
-      if (isMaximized) return;
 
       e.preventDefault();
       ensureFixedPosition();
@@ -1590,7 +1757,7 @@
       function onPointerUp() {
         if (!isDragging) return;
         isDragging = false;
-        header.style.cursor = 'grab';
+        header.style.cursor = window.innerWidth >= 768 ? 'grab' : '';
         resetBodyUserSelect();
         window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerup', onPointerUp);
@@ -1612,12 +1779,12 @@
       if (maxBtn) maxBtn.click();
     });
 
-    // Resizing via Grip unten rechts
+    // Resizing via Grip unten rechts (nur Desktop/Tablet >= 768px)
     if (resizer) {
       resizer.addEventListener('pointerdown', function(e) {
+        if (window.innerWidth < 768 || isMaximized) return;
         e.preventDefault();
         e.stopPropagation();
-        if (isMaximized) return;
 
         ensureFixedPosition();
         const rect = dialog.getBoundingClientRect();
@@ -1642,8 +1809,8 @@
 
           const maxW = window.innerWidth - currentLeft - 10;
           const maxH = window.innerHeight - currentTop - 10;
-          const newW = Math.max(450, Math.min(maxW, initialWidth + dx));
-          const newH = Math.max(280, Math.min(maxH, initialHeight + dy));
+          const newW = Math.max(360, Math.min(maxW, initialWidth + dx));
+          const newH = Math.max(240, Math.min(maxH, initialHeight + dy));
 
           dialog.style.width = Math.round(newW) + 'px';
           content.style.height = Math.round(newH) + 'px';
@@ -1671,7 +1838,7 @@
       });
     }
 
-    // Button Maximieren / Wiederherstellen
+    // Button Maximieren / Wiederherstellen (CSS-Klassen-basiert für Desktop, iPad & iPhone)
     if (maxBtn) {
       maxBtn.onclick = function(e) {
         e.preventDefault();
@@ -1679,42 +1846,50 @@
         const icon = maxBtn.querySelector('i');
 
         if (!isMaximized) {
-          const rect = dialog.getBoundingClientRect();
-          const contentRect = content.getBoundingClientRect();
           savedState = {
-            left: dialog.style.left || (Math.round(rect.left) + 'px'),
-            top: dialog.style.top || (Math.round(rect.top) + 'px'),
-            width: dialog.style.width || (Math.round(rect.width) + 'px'),
-            height: content.style.height || (Math.round(contentRect.height) + 'px'),
+            wasCentered: dialog.classList.contains('modal-dialog-centered'),
+            position: dialog.style.position || '',
+            margin: dialog.style.margin || '',
+            left: dialog.style.left || '',
+            top: dialog.style.top || '',
+            width: dialog.style.width || '',
+            maxWidth: dialog.style.maxWidth || '',
+            height: content.style.height || '',
             bodyMaxHeight: modalBody ? modalBody.style.maxHeight : ''
           };
 
           dialog.classList.remove('modal-dialog-centered');
-          dialog.style.position = 'fixed';
-          dialog.style.margin = '0';
-          dialog.style.left = '12px';
-          dialog.style.top = '12px';
-          dialog.style.width = 'calc(100vw - 24px)';
-          dialog.style.maxWidth = 'none';
-          content.style.height = 'calc(100vh - 24px)';
-          if (modalBody) {
-            modalBody.style.maxHeight = 'calc(100vh - 24px - 62px)';
-          }
+          dialog.style.position = '';
+          dialog.style.margin = '';
+          dialog.style.left = '';
+          dialog.style.top = '';
+          dialog.style.width = '';
+          dialog.style.maxWidth = '';
+          content.style.height = '';
+          dialog.classList.add('ui-modal-maximized');
+
           if (icon) icon.className = 'fas fa-compress';
           maxBtn.title = 'Wiederherstellen';
+          maxBtn.setAttribute('aria-label', 'Wiederherstellen');
           isMaximized = true;
         } else {
+          dialog.classList.remove('ui-modal-maximized');
           if (savedState) {
+            if (savedState.wasCentered) dialog.classList.add('modal-dialog-centered');
+            dialog.style.position = savedState.position;
+            dialog.style.margin = savedState.margin;
             dialog.style.left = savedState.left;
             dialog.style.top = savedState.top;
             dialog.style.width = savedState.width;
+            dialog.style.maxWidth = savedState.maxWidth;
             content.style.height = savedState.height;
             if (modalBody) {
-              modalBody.style.maxHeight = savedState.bodyMaxHeight || 'calc(85vh - 65px)';
+              modalBody.style.maxHeight = savedState.bodyMaxHeight;
             }
           }
           if (icon) icon.className = 'fas fa-expand';
-          maxBtn.title = 'Maximieren / Verkleinern';
+          maxBtn.title = 'Maximieren / Wiederherstellen';
+          maxBtn.setAttribute('aria-label', 'Maximieren / Wiederherstellen');
           isMaximized = false;
         }
       };
@@ -1729,11 +1904,10 @@
     });
   }
 
-  // 8.1 Automatischer globaler Hook für alle Bootstrap 5 Modale im gesamten Vereinsportal
+  // 8.1 Automatischer globaler Hook für ALLE Bootstrap 5 Modale (Desktop, iPad & iPhone)
   if (typeof document !== 'undefined') {
     document.addEventListener('shown.bs.modal', function(e) {
-      // Nur auf Bildschirmen >= 768px (Desktop / Tablet) aktivieren, um Mobilgeräte nicht zu beeinträchtigen
-      if (window.innerWidth >= 768 && e.target && e.target.classList && e.target.classList.contains('modal')) {
+      if (e.target && e.target.classList && e.target.classList.contains('modal')) {
         makeModalMovableAndResizable(e.target);
       }
     });

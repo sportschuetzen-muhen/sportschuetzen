@@ -4714,23 +4714,14 @@ window.bhBankSaveRuleModal = function(txIdx) {
 // ---------------------------------------------------------------------
 window._bhManageRulesIsFullscreen = window._bhManageRulesIsFullscreen || false;
 window.bhToggleManageRulesFullscreen = function() {
-  window._bhManageRulesIsFullscreen = !window._bhManageRulesIsFullscreen;
-  const dialog = document.getElementById('bhModalManageRulesDialog');
-  const icon = document.getElementById('bhManageRulesFsIcon');
-  const tableWrap = document.getElementById('bhManageRulesTableWrap');
-  if (!dialog) return;
-
-  if (window._bhManageRulesIsFullscreen) {
-    dialog.classList.add('modal-fullscreen');
-    dialog.classList.remove('modal-xl');
-    if (icon) icon.className = 'fas fa-compress';
-    if (tableWrap) tableWrap.style.maxHeight = 'calc(100vh - 220px)';
-  } else {
-    dialog.classList.remove('modal-fullscreen');
-    dialog.classList.add('modal-xl');
-    if (icon) icon.className = 'fas fa-expand';
-    if (tableWrap) tableWrap.style.maxHeight = '520px';
+  const modalEl = document.getElementById('bhModalManageRules');
+  const maxBtn = modalEl?.querySelector('.ui-modal-maximize-btn, .rn-modal-maximize-btn');
+  if (maxBtn) {
+    maxBtn.click();
+    window._bhManageRulesIsFullscreen = Boolean(modalEl.querySelector('.modal-dialog.ui-modal-maximized'));
+    return;
   }
+  window._bhManageRulesIsFullscreen = !window._bhManageRulesIsFullscreen;
 };
 
 window.bhBankManageRulesModal = function() {
@@ -4820,13 +4811,8 @@ window.bhBankManageRulesModal = function() {
     <div id="bhModalManageRulesDialog" class="modal-dialog ${isFs ? 'modal-fullscreen' : 'modal-xl'} modal-dialog-centered modal-dialog-scrollable">
       <div class="modal-content border-0 rounded-4 shadow">
         <div class="modal-header bg-dark text-white border-0 py-3 rounded-top-4">
-          <h5 class="modal-title fw-bold"><i class="fas fa-sliders-h me-2"></i>Automatische Buchungsregeln verwalten</h5>
-          <div class="d-flex align-items-center ms-auto">
-            <button type="button" class="btn btn-sm btn-outline-light rounded-pill px-2.5 me-2" onclick="bhToggleManageRulesFullscreen()" title="Vollbild umschalten (Vergrössern / Verkleinern)">
-              <i id="bhManageRulesFsIcon" class="fas ${isFs ? 'fa-compress' : 'fa-expand'}"></i>
-            </button>
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-          </div>
+          <h5 class="modal-title fw-bold mb-0"><i class="fas fa-sliders-h me-2"></i>Automatische Buchungsregeln verwalten</h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
         </div>
         <div class="modal-body p-4">
           <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">

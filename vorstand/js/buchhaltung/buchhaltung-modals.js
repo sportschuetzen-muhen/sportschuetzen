@@ -789,10 +789,36 @@ window.bhInitKontoAutocompleteForContainer = function(container) {
 };
 
 // =====================================================================
-// MITGLIEDER-AUTOCOMPLETE & ISO 20022 PAIN.001 GENERATOR
+// EMPFÄNGER-AUTOCOMPLETE (Mitglieder, Externe Kontakte, Mieter, Neu) & PAIN.001
 // =====================================================================
+window.bhEnsureExternalContactsLoaded = async function() {
+  if (Array.isArray(window._bhExternalContacts) && window._bhExternalContacts.length > 0) return window._bhExternalContacts;
+  if (Array.isArray(window._externalContacts) && window._externalContacts.length > 0) {
+    window._bhExternalContacts = window._externalContacts;
+    return window._bhExternalContacts;
+  }
+  const supa = (typeof getBuchhaltungSupabaseClient === 'function') ? getBuchhaltungSupabaseClient() : window.supabaseClient;
+  if (!supa) return [];
+  try {
+    const { data, error } = await supa.from('external_contacts').select('*').order('nachname', { ascending: true });
+    if (!error && Array.isArray(data)) {
+      window._bhExternalContacts = data;
+      return data;
+    }
+  } catch (_) {}
+  return [];
+};
+
 window.bhInitMemberAutocompleteForContainer = function(container) {
   if (!container) return;
+  const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s ?? '')) : String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'));
+  const fmtIban = (v) => (window.UIFormatKit && typeof window.UIFormatKit.formatIban === 'function' ? window.UIFormatKit.formatIban(v) : String(v || ''));
+
+  // Falls externe Kontakte noch nicht geladen wurden (z.B. Deep-Link), einmalig nachladen
+  if (!Array.isArray(window._bhExternalContacts) || window._bhExternalContacts.length === 0) {
+    window.bhEnsureExternalContactsLoaded();
+  }
+
   const inputs = container.querySelectorAll('input.bh-member-ac-input');
   inputs.forEach(input => {
     if (input._bhMemAcAbortController) {
@@ -824,52 +850,171 @@ window.bhInitMemberAutocompleteForContainer = function(container) {
       const rect = input.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) return;
       dropdown.style.left = Math.max(5, rect.left) + 'px';
-      dropdown.style.minWidth = Math.max(rect.width, 380) + 'px';
+      dropdown.style.minWidth = Math.max(rect.width, 400) + 'px';
+      dropdown.style.maxWidth = Math.min(window.innerWidth - 10, 560) + 'px';
       dropdown.style.zIndex = '99999';
       dropdown.style.top = (rect.bottom + 3) + 'px';
     };
 
     const renderDropdown = (query) => {
-      const q = String(query || '').trim().toLowerCase();
+      const rawQ = String(query || '').trim();
+      const q = rawQ.toLowerCase();
       const members = window._bhMembers || [];
-      const matches = members.filter(m => {
+      const extContacts = (Array.isArray(window._bhExternalContacts) && window._bhExternalContacts.length > 0)
+        ? window._bhExternalContacts
+        : (Array.isArray(window._externalContacts) ? window._externalContacts : []);
+      const rentals = Array.isArray(window._bhRentals) ? window._bhRentals : [];
+
+      const memberMatches = members.filter(m => {
         if (!q) return true;
         const fn = String(m.first_name || '').toLowerCase();
         const ln = String(m.last_name || '').toLowerCase();
-        const full = `${fn} ${ln}`;
         const pn = String(m.person_number || '');
-        return fn.includes(q) || ln.includes(q) || full.includes(q) || pn.includes(q);
-      }).slice(0, 30);
+        return fn.includes(q) || ln.includes(q) || `${fn} ${ln}`.includes(q) || pn.includes(q);
+      }).slice(0, 12);
 
-      if (matches.length === 0) {
-        dropdown.innerHTML = '<div class="bh-konto-ac-empty"><i class="fas fa-user-slash me-1"></i>Kein Mitglied gefunden</div>';
-        dropdown.classList.add('show');
-        updatePos();
-        return;
+      const extMatches = extContacts.filter(c => {
+        if (!q) return true;
+        const fields = [c.firma, c.abteilung, c.vorname, c.nachname, c.name, c.kategorie, c.ort, c.id].map(x => String(x || '').toLowerCase());
+        return fields.some(f => f.includes(q));
+      }).slice(0, 12);
+
+      const seenRentals = new Set();
+      const rentalMatches = [];
+      for (const r of rentals) {
+        const key = `${String(r.first_name || '').toLowerCase().trim()}|${String(r.last_name || '').toLowerCase().trim()}|${String(r.street || '').toLowerCase().trim()}`;
+        if (!key.replace(/\|/g, '') || seenRentals.has(key)) continue;
+        if (q) {
+          const hay = `${r.first_name || ''} ${r.last_name || ''} ${r.booking_number || ''} ${r.city || ''}`.toLowerCase();
+          if (!hay.includes(q)) continue;
+        }
+        seenRentals.add(key);
+        rentalMatches.push(r);
+        if (rentalMatches.length >= 8) break;
       }
 
-      dropdown.innerHTML = matches.map(m => {
-        const hasIban = Boolean(m.iban && m.iban.trim());
-        const addr = [m.street, `${m.post_code || ''} ${m.city || ''}`.trim()].filter(Boolean).join(', ');
-        return `
-          <div class="bh-konto-ac-item bh-member-item" data-pn="${m.person_number}">
-            <div style="flex: 1;">
-              <div class="fw-bold">${typeof escapeHtml === 'function' ? escapeHtml(m.first_name) : m.first_name} ${typeof escapeHtml === 'function' ? escapeHtml(m.last_name) : m.last_name} <span class="text-muted small fw-normal font-monospace">#${m.person_number}</span></div>
-              ${addr ? `<div class="small text-muted" style="font-size: 11px;">${typeof escapeHtml === 'function' ? escapeHtml(addr) : addr}</div>` : ''}
-            </div>
-            <span class="badge ${hasIban ? 'bg-success-subtle text-success border border-success' : 'bg-warning-subtle text-dark border border-warning'}" style="font-size: 10px;">
-              ${hasIban ? 'IBAN hinterlegt' : 'Keine IBAN'}
-            </span>
-          </div>
-        `;
-      }).join('');
+      const sections = [];
 
-      dropdown.querySelectorAll('.bh-member-item').forEach(item => {
+      if (memberMatches.length > 0) {
+        sections.push(`<div class="px-2 py-1 small fw-bold text-primary bg-light border-bottom"><i class="fas fa-user me-1"></i>Vereinsmitglieder (${memberMatches.length})</div>`);
+        sections.push(memberMatches.map(m => {
+          const hasIban = Boolean(m.iban && m.iban.trim());
+          const addr = [m.street, `${m.post_code || ''} ${m.city || ''}`.trim()].filter(Boolean).join(', ');
+          return `
+            <div class="bh-konto-ac-item bh-recipient-item" data-source="member" data-pn="${esc(m.person_number)}">
+              <div style="flex: 1; min-width: 0;">
+                <div class="fw-bold">${esc(m.first_name)} ${esc(m.last_name)} <span class="text-muted small fw-normal font-monospace">#${esc(m.person_number)}</span></div>
+                ${addr ? `<div class="small text-muted text-truncate" style="font-size: 11px;">${esc(addr)}</div>` : ''}
+              </div>
+              <span class="badge ${hasIban ? 'bg-success-subtle text-success border border-success' : 'bg-warning-subtle text-dark border border-warning'}" style="font-size: 10px;">
+                ${hasIban ? 'IBAN hinterlegt' : 'Keine IBAN'}
+              </span>
+            </div>
+          `;
+        }).join(''));
+      }
+
+      if (extMatches.length > 0) {
+        sections.push(`<div class="px-2 py-1 small fw-bold text-dark bg-light border-top border-bottom"><i class="fas fa-building me-1"></i>Externe Kontakte / Rechnungen (${extMatches.length})</div>`);
+        sections.push(extMatches.map(c => {
+          const isF = c.typ === 'firma' || Boolean(c.firma);
+          const displayName = isF ? (c.firma || c.name || 'Firma') : ([c.vorname, c.nachname].filter(Boolean).join(' ') || c.name || 'Kontakt');
+          const addr = [c.strasse, `${c.plz || ''} ${c.ort || ''}`.trim()].filter(Boolean).join(', ');
+          const hasIban = Boolean(c.iban && String(c.iban).trim());
+          const kat = c.kategorie || (isF ? 'Firma' : 'Extern');
+          return `
+            <div class="bh-konto-ac-item bh-recipient-item" data-source="external" data-ext-id="${esc(c.id)}">
+              <div style="flex: 1; min-width: 0;">
+                <div class="fw-bold">${esc(displayName)} <span class="badge bg-light text-secondary border ms-1" style="font-size: 9.5px;">${esc(kat)}</span></div>
+                ${addr ? `<div class="small text-muted text-truncate" style="font-size: 11px;">${esc(addr)}${hasIban ? ` · ${esc(fmtIban(c.iban))}` : ''}</div>` : (hasIban ? `<div class="small text-success font-monospace" style="font-size: 11px;">${esc(fmtIban(c.iban))}</div>` : '')}
+              </div>
+              <span class="badge ${hasIban ? 'bg-success-subtle text-success border border-success' : 'bg-secondary-subtle text-secondary border'}" style="font-size: 10px;">
+                ${hasIban ? 'IBAN hinterlegt' : 'Keine IBAN'}
+              </span>
+            </div>
+          `;
+        }).join(''));
+      }
+
+      if (rentalMatches.length > 0) {
+        sections.push(`<div class="px-2 py-1 small fw-bold text-success bg-light border-top border-bottom"><i class="fas fa-home me-1"></i>Mieter / Vermietung (${rentalMatches.length})</div>`);
+        sections.push(rentalMatches.map(r => {
+          const displayName = [r.first_name, r.last_name].filter(Boolean).join(' ').trim();
+          const addr = [r.street, `${r.post_code || ''} ${r.city || ''}`.trim()].filter(Boolean).join(', ');
+          return `
+            <div class="bh-konto-ac-item bh-recipient-item" data-source="rental" data-rental-id="${esc(r.id)}">
+              <div style="flex: 1; min-width: 0;">
+                <div class="fw-bold">${esc(displayName)}</div>
+                ${addr ? `<div class="small text-muted text-truncate" style="font-size: 11px;">${esc(addr)}</div>` : ''}
+              </div>
+              <span class="badge bg-success-subtle text-success border border-success font-monospace" style="font-size: 10px;">
+                ${esc(r.booking_number || 'Miete')}
+              </span>
+            </div>
+          `;
+        }).join(''));
+      }
+
+      if (memberMatches.length === 0 && extMatches.length === 0 && rentalMatches.length === 0) {
+        sections.push('<div class="px-2.5 py-2 small text-muted border-bottom"><i class="fas fa-search me-1"></i>Kein passendes Mitglied, kein Kontakt und kein Mieter gefunden.</div>');
+      }
+
+      const manualLabel = rawQ
+        ? `„${esc(rawQ)}“ als neuen / externen Empfänger erfassen`
+        : 'Neuen / freien Empfänger manuell erfassen';
+      sections.push(`
+        <div class="bh-konto-ac-item bh-recipient-item bg-primary-subtle border-top" data-source="manual">
+          <div class="fw-bold text-primary small"><i class="fas fa-user-plus me-1.5"></i>${manualLabel}</div>
+        </div>
+      `);
+
+      dropdown.innerHTML = sections.join('');
+
+      dropdown.querySelectorAll('.bh-recipient-item').forEach(item => {
         item.onmousedown = (e) => {
           e.preventDefault();
-          const pn = item.dataset.pn;
-          const member = (window._bhMembers || []).find(x => String(x.person_number) === String(pn));
-          if (member) window.bhSelectMember(prefix, member);
+          const src = item.dataset.source;
+          if (src === 'member') {
+            const pn = item.dataset.pn;
+            const member = (window._bhMembers || []).find(x => String(x.person_number) === String(pn));
+            if (member) window.bhSelectMember(prefix, member);
+          } else if (src === 'external') {
+            const extId = item.dataset.extId;
+            const c = extContacts.find(x => String(x.id) === String(extId));
+            if (c) {
+              const isF = c.typ === 'firma' || Boolean(c.firma);
+              const name = isF ? (c.firma || c.name || '') : ([c.vorname, c.nachname].filter(Boolean).join(' ') || c.name || '');
+              window.bhSelectRecipient(prefix, {
+                source: 'external',
+                externalContactId: c.id,
+                typ: isF ? 'firma' : 'privat',
+                category: c.kategorie || (isF ? 'Lieferant' : 'Privat'),
+                name,
+                street: c.strasse || '',
+                zip: c.plz || '',
+                city: c.ort || '',
+                iban: c.iban || ''
+              });
+            }
+          } else if (src === 'rental') {
+            const rId = item.dataset.rentalId;
+            const r = rentals.find(x => String(x.id) === String(rId));
+            if (r) {
+              window.bhSelectRecipient(prefix, {
+                source: 'rental',
+                typ: 'privat',
+                category: 'Mieter',
+                bookingNumber: r.booking_number || '',
+                name: [r.first_name, r.last_name].filter(Boolean).join(' ').trim(),
+                street: r.street || '',
+                zip: r.post_code || '',
+                city: r.city || '',
+                iban: ''
+              });
+            }
+          } else if (src === 'manual') {
+            window.bhStartManualRecipient(prefix, rawQ);
+          }
           dropdown.classList.remove('show');
         };
       });
@@ -877,8 +1022,17 @@ window.bhInitMemberAutocompleteForContainer = function(container) {
       updatePos();
     };
 
-    input.addEventListener('focus', () => { input.select(); renderDropdown(input.value); }, sig);
-    input.addEventListener('input', () => renderDropdown(input.value), sig);
+    input.addEventListener('focus', () => { renderDropdown(input.value); }, sig);
+    input.addEventListener('input', () => {
+      const nameEl = document.getElementById(`${prefix}-member-name`);
+      const srcEl = document.getElementById(`${prefix}-recipient-source`);
+      if (srcEl && (!srcEl.value || srcEl.value === 'manual')) {
+        srcEl.value = 'manual';
+        if (nameEl) nameEl.value = input.value.trim();
+        window.bhUpdateRecipientCheckboxUi(prefix, 'manual', false);
+      }
+      renderDropdown(input.value);
+    }, sig);
     document.addEventListener('mousedown', (e) => {
       if (!input.contains(e.target) && !dropdown.contains(e.target)) {
         dropdown.classList.remove('show');
@@ -889,10 +1043,70 @@ window.bhInitMemberAutocompleteForContainer = function(container) {
   });
 };
 
-window.bhSelectMember = function(prefix, member) {
+window.bhUpdateRecipientCheckboxUi = function(prefix, source, setDefaultChecked = true) {
+  const cbEl = document.getElementById(`${prefix}-save-iban-to-member`);
+  const lblEl = document.getElementById(`${prefix}-save-recipient-label`);
+  if (!cbEl || !lblEl) return;
+
+  if (source === 'external') {
+    if (setDefaultChecked) cbEl.checked = true;
+    lblEl.textContent = 'IBAN bei externem Kontakt speichern falls neu';
+  } else if (source === 'rental') {
+    if (setDefaultChecked) cbEl.checked = false;
+    lblEl.textContent = 'Als externen Kontakt speichern (Kategorie Mieter)';
+  } else if (source === 'manual') {
+    if (setDefaultChecked) cbEl.checked = false;
+    lblEl.textContent = 'Als externen Kontakt speichern (für Rechnungen & Auszahlungen)';
+  } else {
+    if (setDefaultChecked) cbEl.checked = true;
+    lblEl.textContent = 'IBAN bei Mitglied speichern falls neu';
+  }
+};
+
+window.bhToggleRecipientAddressFields = function(prefix, forceShow = null) {
+  const wrap = document.getElementById(`${prefix}-recipient-address-fields`);
+  if (!wrap) return;
+  const shouldShow = (typeof forceShow === 'boolean') ? forceShow : (wrap.style.display === 'none');
+  wrap.style.display = shouldShow ? 'block' : 'none';
+};
+
+window.bhStartManualRecipient = function(prefix, initialQuery = '') {
+  const searchEl = document.getElementById(`${prefix}-member-search`);
+  const cleanName = String(initialQuery || searchEl?.value || '').trim();
+  const details = document.getElementById(`${prefix}-member-details`);
+  if (details && details.style.display === 'none') {
+    window.bhToggleMemberSection(prefix);
+  }
+  window.bhSelectRecipient(prefix, {
+    source: 'manual',
+    typ: 'privat',
+    category: 'Lieferant',
+    name: cleanName,
+    street: '',
+    zip: '',
+    city: '',
+    iban: ''
+  });
+  window.bhToggleRecipientAddressFields(prefix, true);
+  setTimeout(() => {
+    const focusTarget = cleanName
+      ? document.getElementById(`${prefix}-member-street`)
+      : document.getElementById(`${prefix}-member-name`);
+    if (focusTarget) focusTarget.focus();
+  }, 40);
+};
+
+window.bhSelectRecipient = function(prefix, rec = {}) {
+  const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s ?? '')) : String(s ?? ''));
+  const source = rec.source || 'member';
+  const cleanName = String(rec.name || '').trim();
   const searchEl = document.getElementById(`${prefix}-member-search`);
   const ibanEl = document.getElementById(`${prefix}-member-iban`);
   const pnEl = document.getElementById(`${prefix}-member-pn`);
+  const extIdEl = document.getElementById(`${prefix}-external-contact-id`);
+  const srcEl = document.getElementById(`${prefix}-recipient-source`);
+  const typEl = document.getElementById(`${prefix}-recipient-typ`);
+  const catEl = document.getElementById(`${prefix}-recipient-category`);
   const nameEl = document.getElementById(`${prefix}-member-name`);
   const addrEl = document.getElementById(`${prefix}-member-address`);
   const streetEl = document.getElementById(`${prefix}-member-street`);
@@ -900,69 +1114,212 @@ window.bhSelectMember = function(prefix, member) {
   const cityEl = document.getElementById(`${prefix}-member-city`);
   const addrDisplayEl = document.getElementById(`${prefix}-member-address-display`);
 
-  const cleanName = `${member.first_name} ${member.last_name}`.trim();
   if (searchEl) searchEl.value = cleanName;
-  if (ibanEl) ibanEl.value = member.iban ? member.iban.trim() : '';
-  if (pnEl) pnEl.value = member.person_number;
+  if (ibanEl) ibanEl.value = rec.iban ? String(rec.iban).trim() : '';
+  if (pnEl) pnEl.value = source === 'member' ? (rec.personNumber || '') : '';
+  if (extIdEl) extIdEl.value = source === 'external' ? (rec.externalContactId || '') : '';
+  if (srcEl) srcEl.value = source;
+  if (typEl) typEl.value = rec.typ === 'firma' ? 'firma' : 'privat';
+  if (catEl) catEl.value = rec.category || (source === 'rental' ? 'Mieter' : (source === 'manual' ? 'Lieferant' : ''));
   if (nameEl) nameEl.value = cleanName;
-  if (streetEl) streetEl.value = member.street || '';
-  if (zipEl) zipEl.value = member.post_code || '';
-  if (cityEl) cityEl.value = member.city || '';
-  
-  const addr = [member.street, `${member.post_code || ''} ${member.city || ''}`.trim()].filter(Boolean).join(', ');
+  if (streetEl) streetEl.value = rec.street || '';
+  if (zipEl) zipEl.value = rec.zip || '';
+  if (cityEl) cityEl.value = rec.city || '';
+
+  const addr = [rec.street, `${rec.zip || ''} ${rec.city || ''}`.trim()].filter(Boolean).join(', ');
   if (addrEl) addrEl.value = addr;
+
   if (addrDisplayEl) {
-    addrDisplayEl.innerHTML = `<strong>${typeof escapeHtml === 'function' ? escapeHtml(cleanName) : cleanName}</strong> &middot; ${typeof escapeHtml === 'function' ? escapeHtml(addr || 'Keine Adresse hinterlegt') : addr} &middot; Lizenz: #${member.person_number}`;
+    let iconHtml = '<i class="fas fa-user text-primary me-1"></i>';
+    let suffix = '';
+    if (source === 'member' && rec.personNumber) {
+      suffix = ` &middot; Lizenz: #${esc(rec.personNumber)}`;
+    } else if (source === 'external') {
+      iconHtml = '<i class="fas fa-building text-dark me-1"></i>';
+      suffix = ` &middot; Extern (${esc(rec.category || 'Kontakt')})`;
+    } else if (source === 'rental') {
+      iconHtml = '<i class="fas fa-home text-success me-1"></i>';
+      suffix = rec.bookingNumber ? ` &middot; Miete ${esc(rec.bookingNumber)}` : ' &middot; Mieter';
+    } else if (source === 'manual') {
+      iconHtml = '<i class="fas fa-user-plus text-primary me-1"></i>';
+      suffix = ' &middot; Neuer Empfänger';
+    }
+    addrDisplayEl.innerHTML = `${iconHtml}<strong>${esc(cleanName || 'Neuer Empfänger')}</strong> &middot; ${esc(addr || 'Keine Adresse hinterlegt')}${suffix}`;
   }
 
-  // Falls Einzelbuchung: Wenn Aktionstyp noch 'Kassa', auf 'Überweisung' wechseln
-  if (prefix === 'bhe') {
-    const typEl = document.getElementById('bhe-typ');
-    const habenEl = document.getElementById('bhe-haben');
-    if (typEl && typEl.value === 'Kassa') {
-      typEl.value = 'Überweisung';
-    }
-    if (habenEl && (!habenEl.value || habenEl.value.includes('1000'))) {
-      habenEl.value = window.bhKontoFormatDisplay ? window.bhKontoFormatDisplay('1020') : '1020 | Zahlungskonto';
-      habenEl.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-    const descEl = document.getElementById('bhe-beschreibung');
-    if (descEl && !descEl.value) {
-      descEl.value = `Vergütung ${cleanName}: `;
-    }
-  } else if (prefix === 'bh-ks') {
-    const artEl = document.getElementById('bh-ks-art');
-    if (artEl && artEl.value !== 'bank') {
-      artEl.value = 'bank';
-      if (typeof window.bhUpdateKassaSammelArt === 'function') window.bhUpdateKassaSammelArt();
-    }
-    const titelEl = document.getElementById('bh-ks-titel');
-    if (titelEl && !titelEl.value) {
-      titelEl.value = `Rückvergütung Vorfinanzierung ${cleanName}`;
+  window.bhUpdateRecipientCheckboxUi(prefix, source, true);
+
+  if (source === 'manual' || (source === 'rental' && !addr)) {
+    window.bhToggleRecipientAddressFields(prefix, true);
+  } else {
+    window.bhToggleRecipientAddressFields(prefix, false);
+  }
+
+  if (cleanName) {
+    if (prefix === 'bhe') {
+      const actionTypEl = document.getElementById('bhe-typ');
+      const habenEl = document.getElementById('bhe-haben');
+      if (actionTypEl && actionTypEl.value === 'Kassa') {
+        actionTypEl.value = 'Überweisung';
+      }
+      if (habenEl && (!habenEl.value || habenEl.value.includes('1000'))) {
+        habenEl.value = window.bhKontoFormatDisplay ? window.bhKontoFormatDisplay('1020') : '1020 | Zahlungskonto';
+        habenEl.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      const descEl = document.getElementById('bhe-beschreibung');
+      if (descEl && !descEl.value) {
+        descEl.value = source === 'rental'
+          ? `Rückzahlung Miete/Depot ${cleanName}: `
+          : `Vergütung ${cleanName}: `;
+      }
+    } else if (prefix === 'bh-ks') {
+      const artEl = document.getElementById('bh-ks-art');
+      if (artEl && artEl.value !== 'bank') {
+        artEl.value = 'bank';
+        if (typeof window.bhUpdateKassaSammelArt === 'function') window.bhUpdateKassaSammelArt();
+      }
+      const titelEl = document.getElementById('bh-ks-titel');
+      if (titelEl && !titelEl.value) {
+        titelEl.value = source === 'rental'
+          ? `Rückzahlung Miete/Depot ${cleanName}`
+          : `Auszahlung / Vergütung ${cleanName}`;
+      }
     }
   }
 };
 
-window.bhClearMember = function(prefix) {
-  const searchEl = document.getElementById(`${prefix}-member-search`);
-  const ibanEl = document.getElementById(`${prefix}-member-iban`);
-  const pnEl = document.getElementById(`${prefix}-member-pn`);
-  const nameEl = document.getElementById(`${prefix}-member-name`);
-  const addrEl = document.getElementById(`${prefix}-member-address`);
-  const streetEl = document.getElementById(`${prefix}-member-street`);
-  const zipEl = document.getElementById(`${prefix}-member-zip`);
-  const cityEl = document.getElementById(`${prefix}-member-city`);
-  const addrDisplayEl = document.getElementById(`${prefix}-member-address-display`);
+window.bhSelectMember = function(prefix, member) {
+  if (!member) return;
+  window.bhSelectRecipient(prefix, {
+    source: 'member',
+    personNumber: member.person_number,
+    typ: 'privat',
+    name: `${member.first_name || ''} ${member.last_name || ''}`.trim(),
+    street: member.street || '',
+    zip: member.post_code || '',
+    city: member.city || '',
+    iban: member.iban || ''
+  });
+};
 
-  if (searchEl) searchEl.value = '';
-  if (ibanEl) ibanEl.value = '';
-  if (pnEl) pnEl.value = '';
-  if (nameEl) nameEl.value = '';
-  if (addrEl) addrEl.value = '';
-  if (streetEl) streetEl.value = '';
-  if (zipEl) zipEl.value = '';
-  if (cityEl) cityEl.value = '';
-  if (addrDisplayEl) addrDisplayEl.innerText = 'Kein Mitglied ausgewählt (Freitext oder Vereinsmitglied)';
+window.bhReadRecipientForm = function(prefix) {
+  const searchVal = (document.getElementById(`${prefix}-member-search`)?.value || '').trim();
+  const nameVal = (document.getElementById(`${prefix}-member-name`)?.value || '').trim();
+  const street = (document.getElementById(`${prefix}-member-street`)?.value || '').trim();
+  const zip = (document.getElementById(`${prefix}-member-zip`)?.value || '').trim();
+  const city = (document.getElementById(`${prefix}-member-city`)?.value || '').trim();
+  const iban = (document.getElementById(`${prefix}-member-iban`)?.value || '').replace(/\s+/g, '').toUpperCase();
+  const memberPn = (document.getElementById(`${prefix}-member-pn`)?.value || '').trim();
+  const externalContactId = (document.getElementById(`${prefix}-external-contact-id`)?.value || '').trim();
+  const source = (document.getElementById(`${prefix}-recipient-source`)?.value || '').trim() || (memberPn ? 'member' : (externalContactId ? 'external' : (searchVal || nameVal ? 'manual' : '')));
+  const typ = document.getElementById(`${prefix}-recipient-typ`)?.value === 'firma' ? 'firma' : 'privat';
+  const category = (document.getElementById(`${prefix}-recipient-category`)?.value || '').trim();
+  const saveChecked = Boolean(document.getElementById(`${prefix}-save-iban-to-member`)?.checked);
+  const name = nameVal || searchVal;
+  const address = [street, `${zip} ${city}`.trim()].filter(Boolean).join(', ');
+  return { source, memberPn, externalContactId, typ, category, name, street, zip, city, address, iban, saveChecked };
+};
+
+window.bhPersistRecipientIfRequested = async function(prefix, supa) {
+  const rec = window.bhReadRecipientForm(prefix);
+  if (!rec.saveChecked || !supa) return rec;
+  const isValidIban = Boolean(rec.iban && /^[A-Z]{2}\d{2}[0-9A-Z]{11,30}$/.test(rec.iban));
+
+  if (rec.source === 'member' && rec.memberPn && rec.iban && /^CH\d{2}[0-9A-Z]{17}$/.test(rec.iban)) {
+    try {
+      await supa.from('members').update({ iban: rec.iban }).eq('person_number', parseInt(rec.memberPn, 10));
+      const cachedM = (window._bhMembers || []).find(x => String(x.person_number) === String(rec.memberPn));
+      if (cachedM) cachedM.iban = rec.iban;
+    } catch (mErr) {
+      console.warn("⚠️ Fehler beim Aktualisieren der IBAN in members:", mErr);
+    }
+    return rec;
+  }
+
+  if (rec.source === 'external' && rec.externalContactId && isValidIban) {
+    try {
+      const { error } = await supa.from('external_contacts')
+        .update({ iban: rec.iban, updated_at: new Date().toISOString() })
+        .eq('id', rec.externalContactId);
+      if (!error) {
+        for (const list of [window._bhExternalContacts, window._externalContacts]) {
+          if (Array.isArray(list)) {
+            const c = list.find(x => String(x.id) === String(rec.externalContactId));
+            if (c) c.iban = rec.iban;
+          }
+        }
+      }
+    } catch (cErr) {
+      console.warn("⚠️ Fehler beim Aktualisieren der IBAN in external_contacts:", cErr);
+    }
+    return rec;
+  }
+
+  if ((rec.source === 'manual' || rec.source === 'rental') && rec.name) {
+    try {
+      const newId = 'EXT-' + Date.now();
+      const isFirma = rec.typ === 'firma';
+      let vorname = null;
+      let nachname = null;
+      if (!isFirma) {
+        const parts = rec.name.trim().split(/\s+/);
+        if (parts.length > 1) {
+          nachname = parts.pop();
+          vorname = parts.join(' ');
+        } else {
+          nachname = parts[0];
+        }
+      }
+      const newContact = {
+        id: newId,
+        typ: isFirma ? 'firma' : 'privat',
+        kategorie: rec.source === 'rental' ? 'Mieter' : (rec.category || 'Lieferant'),
+        firma: isFirma ? rec.name : null,
+        vorname: isFirma ? null : vorname,
+        nachname: isFirma ? null : nachname,
+        strasse: rec.street || null,
+        plz: rec.zip || null,
+        ort: rec.city || null,
+        land: 'CH',
+        iban: isValidIban ? rec.iban : null,
+        updated_at: new Date().toISOString()
+      };
+      const { error } = await supa.from('external_contacts').insert(newContact);
+      if (!error) {
+        window._bhExternalContacts = Array.isArray(window._bhExternalContacts) ? window._bhExternalContacts : [];
+        window._bhExternalContacts.unshift(newContact);
+        if (Array.isArray(window._externalContacts)) {
+          window._externalContacts.unshift({ ...newContact, name: rec.name });
+        }
+        rec.externalContactId = newId;
+        console.log(`✅ Neuer externer Kontakt ${newId} aus Buchhaltung angelegt.`);
+      } else {
+        console.warn("⚠️ Konnte externen Kontakt nicht anlegen:", error.message);
+      }
+    } catch (extErr) {
+      console.warn("⚠️ Fehler beim Anlegen des externen Kontakts:", extErr);
+    }
+  }
+  return rec;
+};
+
+window.bhClearMember = function(prefix) {
+  const ids = [
+    `${prefix}-member-search`, `${prefix}-member-iban`, `${prefix}-member-pn`,
+    `${prefix}-external-contact-id`, `${prefix}-recipient-source`, `${prefix}-recipient-category`,
+    `${prefix}-member-name`, `${prefix}-member-address`, `${prefix}-member-street`,
+    `${prefix}-member-zip`, `${prefix}-member-city`
+  ];
+  ids.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  const typEl = document.getElementById(`${prefix}-recipient-typ`);
+  if (typEl) typEl.value = 'privat';
+  const addrDisplayEl = document.getElementById(`${prefix}-member-address-display`);
+  if (addrDisplayEl) addrDisplayEl.innerText = 'Kein Empfänger ausgewählt (Mitglied, Kontakt, Mieter oder neu)';
+  window.bhToggleRecipientAddressFields(prefix, false);
+  window.bhUpdateRecipientCheckboxUi(prefix, 'member', true);
 };
 
 window.bhToggleMemberSection = function(prefix) {
@@ -1342,7 +1699,7 @@ window.bhOpenEntryModal = function(entryId) {
           <h5 class="modal-title fw-bold mb-0" id="bhe-modal-title">
             <i class="fas fa-receipt me-2"></i>${isEdit ? `Buchungssatz bearbeiten (ID: ${entryId})` : 'Journalbuchung erfassen'}
           </h5>
-          <div class="d-flex align-items-center gap-2">
+          <div class="d-flex align-items-center gap-2 ms-auto">
             <button type="button" class="btn btn-sm text-white p-1 border-0 shadow-none rn-modal-maximize-btn" title="Maximieren / Verkleinern" style="opacity: 0.85; line-height: 1;">
               <i class="fas fa-expand"></i>
             </button>
@@ -1386,20 +1743,21 @@ window.bhOpenEntryModal = function(entryId) {
                   </div>
                 </div>
 
-                <!-- OPTIONAL: BEGÜNSTIGTER / MITGLIED (FÜR VERGÜTUNGEN & BANK-XML) -->
+                <!-- OPTIONAL: BEGÜNSTIGTER / AUSZAHLUNGSEMPFÄNGER (MITGLIED, KONTAKT, MIETER, NEU) -->
                 <div class="card p-2.5 mb-3 bg-light border rounded-3" id="bhe-member-card">
                   <div class="d-flex justify-content-between align-items-center cursor-pointer" onclick="bhToggleMemberSection('bhe')" style="cursor: pointer;">
                     <label class="form-label fw-bold small text-primary mb-0" style="cursor: pointer;">
-                      <i class="fas fa-user-check me-1"></i>Begünstigtes Mitglied / Auszahlungsempfänger <span class="text-muted fw-normal">(optional für Beleg & Bank-XML)</span>
+                      <i class="fas fa-user-check me-1"></i>Begünstigte Person / Auszahlungsempfänger <span class="text-muted fw-normal">(optional für Beleg & Bank-XML)</span>
                     </label>
                     <span class="badge bg-white text-secondary border small" id="bhe-member-toggle-indicator">Anzeigen <i class="fas fa-chevron-down ms-1"></i></span>
                   </div>
                   <div id="bhe-member-details" style="display: none;" class="mt-2 pt-2 border-top">
                     <div class="row g-2">
                       <div class="col-md-6">
-                        <label class="form-label small text-muted fw-bold mb-1">Mitglied suchen</label>
-                        <div class="bh-member-ac-wrap position-relative">
-                          <input type="text" class="form-control form-control-sm bh-member-ac-input" id="bhe-member-search" placeholder="Name oder Nr. tippen (z.B. Marco Fischer)..." autocomplete="off">
+                        <label class="form-label small text-muted fw-bold mb-1">Empfänger suchen (Mitglied, Kontakt, Mieter)</label>
+                        <div class="input-group input-group-sm bh-member-ac-wrap position-relative">
+                          <input type="text" class="form-control form-control-sm bh-member-ac-input" id="bhe-member-search" placeholder="Name, Firma, Buchungs-Nr. oder Lizenz..." autocomplete="off">
+                          <button type="button" class="btn btn-outline-primary" onclick="bhStartManualRecipient('bhe')" title="Neuen / freien Empfänger manuell erfassen"><i class="fas fa-user-plus"></i></button>
                         </div>
                       </div>
                       <div class="col-md-6">
@@ -1410,19 +1768,48 @@ window.bhOpenEntryModal = function(entryId) {
                         </div>
                       </div>
                     </div>
-                    <div class="d-flex justify-content-between align-items-center mt-2 small">
-                      <span class="text-muted" id="bhe-member-address-display">Kein Mitglied ausgewählt</span>
+                    <div id="bhe-recipient-address-fields" style="display: none;" class="mt-2 pt-2 border-top">
+                      <div class="row g-2">
+                        <div class="col-md-3">
+                          <label class="form-label small text-muted fw-bold mb-1">Typ</label>
+                          <select class="form-select form-select-sm" id="bhe-recipient-typ">
+                            <option value="privat">Privatperson</option>
+                            <option value="firma">Firma / Verein</option>
+                          </select>
+                        </div>
+                        <div class="col-md-9">
+                          <label class="form-label small text-muted fw-bold mb-1">Name / Firma</label>
+                          <input type="text" class="form-control form-control-sm" id="bhe-member-name" placeholder="z.B. Müller Holzbau AG oder Hans Meier">
+                        </div>
+                        <div class="col-md-5">
+                          <label class="form-label small text-muted fw-bold mb-1">Strasse & Nr.</label>
+                          <input type="text" class="form-control form-control-sm" id="bhe-member-street" placeholder="Hauptstrasse 12">
+                        </div>
+                        <div class="col-md-2">
+                          <label class="form-label small text-muted fw-bold mb-1">PLZ</label>
+                          <input type="text" class="form-control form-control-sm font-monospace" id="bhe-member-zip" placeholder="5037">
+                        </div>
+                        <div class="col-md-5">
+                          <label class="form-label small text-muted fw-bold mb-1">Ort</label>
+                          <input type="text" class="form-control form-control-sm" id="bhe-member-city" placeholder="Muhen">
+                        </div>
+                      </div>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-2 small">
+                      <div>
+                        <span class="text-muted" id="bhe-member-address-display">Kein Empfänger ausgewählt</span>
+                        <button type="button" class="btn btn-link btn-sm p-0 ms-2 text-decoration-none" style="font-size: 11px;" onclick="bhToggleRecipientAddressFields('bhe')">Adresse bearbeiten</button>
+                      </div>
                       <div class="form-check mb-0">
                         <input class="form-check-input" type="checkbox" id="bhe-save-iban-to-member" checked>
-                        <label class="form-check-label text-muted" for="bhe-save-iban-to-member" style="font-size: 11px;">IBAN bei Mitglied speichern falls neu</label>
+                        <label class="form-check-label text-muted" id="bhe-save-recipient-label" for="bhe-save-iban-to-member" style="font-size: 11px;">IBAN bei Mitglied speichern falls neu</label>
                       </div>
                     </div>
                     <input type="hidden" id="bhe-member-pn" value="">
-                    <input type="hidden" id="bhe-member-name" value="">
+                    <input type="hidden" id="bhe-external-contact-id" value="">
+                    <input type="hidden" id="bhe-recipient-source" value="">
+                    <input type="hidden" id="bhe-recipient-category" value="">
                     <input type="hidden" id="bhe-member-address" value="">
-                    <input type="hidden" id="bhe-member-street" value="">
-                    <input type="hidden" id="bhe-member-zip" value="">
-                    <input type="hidden" id="bhe-member-city" value="">
                   </div>
                 </div>
                 
@@ -1518,20 +1905,21 @@ window.bhOpenEntryModal = function(entryId) {
                   </div>
                 </div>
 
-                <!-- BEGÜNSTIGTER / MITGLIEDER-AUSWAHL -->
+                <!-- BEGÜNSTIGTER / AUSZAHLUNGSEMPFÄNGER (MITGLIED, KONTAKT, MIETER, NEU) -->
                 <div class="card p-2.5 mb-3 bg-light border rounded-3" id="bh-ks-member-card">
                   <div class="d-flex justify-content-between align-items-center cursor-pointer" onclick="bhToggleMemberSection('bh-ks')" style="cursor: pointer;">
                     <label class="form-label fw-bold small text-primary mb-0" style="cursor: pointer;">
-                      <i class="fas fa-user-check me-1"></i>Begünstigtes Mitglied / Auszahlungsempfänger <span class="text-muted fw-normal">(für Beleg & Bank-XML)</span>
+                      <i class="fas fa-user-check me-1"></i>Begünstigte Person / Auszahlungsempfänger <span class="text-muted fw-normal">(für Beleg & Bank-XML)</span>
                     </label>
                     <span class="badge bg-white text-secondary border small" id="bh-ks-member-toggle-indicator">Ausblenden <i class="fas fa-chevron-up ms-1"></i></span>
                   </div>
                   <div id="bh-ks-member-details" class="mt-2 pt-2 border-top">
                     <div class="row g-2">
                       <div class="col-md-6">
-                        <label class="form-label small text-muted fw-bold mb-1">Mitglied suchen</label>
-                        <div class="bh-member-ac-wrap position-relative">
-                          <input type="text" class="form-control form-control-sm bh-member-ac-input" id="bh-ks-member-search" placeholder="Name oder Nr. tippen (z.B. Marco Fischer)..." autocomplete="off">
+                        <label class="form-label small text-muted fw-bold mb-1">Empfänger suchen (Mitglied, Kontakt, Mieter)</label>
+                        <div class="input-group input-group-sm bh-member-ac-wrap position-relative">
+                          <input type="text" class="form-control form-control-sm bh-member-ac-input" id="bh-ks-member-search" placeholder="Name, Firma, Buchungs-Nr. oder Lizenz..." autocomplete="off">
+                          <button type="button" class="btn btn-outline-primary" onclick="bhStartManualRecipient('bh-ks')" title="Neuen / freien Empfänger manuell erfassen"><i class="fas fa-user-plus"></i></button>
                         </div>
                       </div>
                       <div class="col-md-6">
@@ -1542,19 +1930,48 @@ window.bhOpenEntryModal = function(entryId) {
                         </div>
                       </div>
                     </div>
-                    <div class="d-flex justify-content-between align-items-center mt-2 small">
-                      <span class="text-muted" id="bh-ks-member-address-display">Kein Mitglied ausgewählt (Freitext oder Vereinsmitglied)</span>
+                    <div id="bh-ks-recipient-address-fields" style="display: none;" class="mt-2 pt-2 border-top">
+                      <div class="row g-2">
+                        <div class="col-md-3">
+                          <label class="form-label small text-muted fw-bold mb-1">Typ</label>
+                          <select class="form-select form-select-sm" id="bh-ks-recipient-typ">
+                            <option value="privat">Privatperson</option>
+                            <option value="firma">Firma / Verein</option>
+                          </select>
+                        </div>
+                        <div class="col-md-9">
+                          <label class="form-label small text-muted fw-bold mb-1">Name / Firma</label>
+                          <input type="text" class="form-control form-control-sm" id="bh-ks-member-name" placeholder="z.B. Müller Holzbau AG oder Hans Meier">
+                        </div>
+                        <div class="col-md-5">
+                          <label class="form-label small text-muted fw-bold mb-1">Strasse & Nr.</label>
+                          <input type="text" class="form-control form-control-sm" id="bh-ks-member-street" placeholder="Hauptstrasse 12">
+                        </div>
+                        <div class="col-md-2">
+                          <label class="form-label small text-muted fw-bold mb-1">PLZ</label>
+                          <input type="text" class="form-control form-control-sm font-monospace" id="bh-ks-member-zip" placeholder="5037">
+                        </div>
+                        <div class="col-md-5">
+                          <label class="form-label small text-muted fw-bold mb-1">Ort</label>
+                          <input type="text" class="form-control form-control-sm" id="bh-ks-member-city" placeholder="Muhen">
+                        </div>
+                      </div>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-2 small">
+                      <div>
+                        <span class="text-muted" id="bh-ks-member-address-display">Kein Empfänger ausgewählt (Mitglied, Kontakt, Mieter oder neu)</span>
+                        <button type="button" class="btn btn-link btn-sm p-0 ms-2 text-decoration-none" style="font-size: 11px;" onclick="bhToggleRecipientAddressFields('bh-ks')">Adresse bearbeiten</button>
+                      </div>
                       <div class="form-check mb-0">
                         <input class="form-check-input" type="checkbox" id="bh-ks-save-iban-to-member" checked>
-                        <label class="form-check-label text-muted" for="bh-ks-save-iban-to-member" style="font-size: 11px;">IBAN bei Mitglied speichern falls neu</label>
+                        <label class="form-check-label text-muted" id="bh-ks-save-recipient-label" for="bh-ks-save-iban-to-member" style="font-size: 11px;">IBAN bei Mitglied speichern falls neu</label>
                       </div>
                     </div>
                     <input type="hidden" id="bh-ks-member-pn" value="">
-                    <input type="hidden" id="bh-ks-member-name" value="">
+                    <input type="hidden" id="bh-ks-external-contact-id" value="">
+                    <input type="hidden" id="bh-ks-recipient-source" value="">
+                    <input type="hidden" id="bh-ks-recipient-category" value="">
                     <input type="hidden" id="bh-ks-member-address" value="">
-                    <input type="hidden" id="bh-ks-member-street" value="">
-                    <input type="hidden" id="bh-ks-member-zip" value="">
-                    <input type="hidden" id="bh-ks-member-city" value="">
                   </div>
                 </div>
 
@@ -1804,15 +2221,16 @@ window.bhSyncFromSingleEntry = function(force = false) {
   const singleBetrag = document.getElementById('bhe-betrag')?.value || '';
   const singleTyp = document.getElementById('bhe-typ')?.value || '';
 
-  // Begünstigte Person / Mitglied aus Einzelbuchung übernehmen
-  const singleMemberPn = document.getElementById('bhe-member-pn')?.value || '';
-  const singleMemberName = document.getElementById('bhe-member-name')?.value || '';
-  const singleMemberIban = document.getElementById('bhe-member-iban')?.value || '';
-  const singleMemberAddr = document.getElementById('bhe-member-address')?.value || '';
-  const singleMemberStreet = document.getElementById('bhe-member-street')?.value || '';
-  const singleMemberZip = document.getElementById('bhe-member-zip')?.value || '';
-  const singleMemberCity = document.getElementById('bhe-member-city')?.value || '';
-  const singleSaveIban = document.getElementById('bhe-save-iban-to-member')?.checked;
+  // Begünstigte Person / Empfänger aus Einzelbuchung übernehmen
+  const singleRec = window.bhReadRecipientForm('bhe');
+  const singleMemberPn = singleRec.memberPn;
+  const singleMemberName = singleRec.name;
+  const singleMemberIban = singleRec.iban;
+  const singleMemberAddr = singleRec.address;
+  const singleMemberStreet = singleRec.street;
+  const singleMemberZip = singleRec.zip;
+  const singleMemberCity = singleRec.city;
+  const singleSaveIban = singleRec.saveChecked;
 
   const hasSingleData = Boolean(
     singleDesc || 
@@ -1838,9 +2256,13 @@ window.bhSyncFromSingleEntry = function(force = false) {
     datumEl.value = singleDatum;
   }
 
-  // 2. Begünstigte Person übernehmen
+  // 2. Begünstigte Person übernehmen (inkl. Quelle, Typ & Kategorie)
   if (singleMemberName || singleMemberIban) {
     if (document.getElementById('bh-ks-member-pn')) document.getElementById('bh-ks-member-pn').value = singleMemberPn;
+    if (document.getElementById('bh-ks-external-contact-id')) document.getElementById('bh-ks-external-contact-id').value = singleRec.externalContactId || '';
+    if (document.getElementById('bh-ks-recipient-source')) document.getElementById('bh-ks-recipient-source').value = singleRec.source || '';
+    if (document.getElementById('bh-ks-recipient-typ')) document.getElementById('bh-ks-recipient-typ').value = singleRec.typ || 'privat';
+    if (document.getElementById('bh-ks-recipient-category')) document.getElementById('bh-ks-recipient-category').value = singleRec.category || '';
     if (document.getElementById('bh-ks-member-name')) document.getElementById('bh-ks-member-name').value = singleMemberName;
     if (document.getElementById('bh-ks-member-iban')) document.getElementById('bh-ks-member-iban').value = singleMemberIban;
     if (document.getElementById('bh-ks-member-address')) document.getElementById('bh-ks-member-address').value = singleMemberAddr;
@@ -1848,12 +2270,18 @@ window.bhSyncFromSingleEntry = function(force = false) {
     if (document.getElementById('bh-ks-member-zip')) document.getElementById('bh-ks-member-zip').value = singleMemberZip;
     if (document.getElementById('bh-ks-member-city')) document.getElementById('bh-ks-member-city').value = singleMemberCity;
     if (document.getElementById('bh-ks-member-search')) document.getElementById('bh-ks-member-search').value = singleMemberName;
+    if (typeof window.bhUpdateRecipientCheckboxUi === 'function') {
+      window.bhUpdateRecipientCheckboxUi('bh-ks', singleRec.source || 'member', false);
+    }
     if (document.getElementById('bh-ks-save-iban-to-member') && typeof singleSaveIban === 'boolean') {
       document.getElementById('bh-ks-save-iban-to-member').checked = singleSaveIban;
     }
+    if (singleRec.source === 'manual' || (singleRec.source === 'rental' && !singleMemberAddr)) {
+      window.bhToggleRecipientAddressFields('bh-ks', true);
+    }
     const disp = document.getElementById('bh-ks-member-address-display');
     if (disp) {
-      disp.textContent = singleMemberAddr || singleMemberName || 'Mitglied übernommen';
+      disp.textContent = singleMemberAddr || singleMemberName || 'Empfänger übernommen';
       disp.classList.remove('text-muted');
       disp.classList.add('text-success', 'fw-semibold');
     }
@@ -2149,18 +2577,25 @@ window.bhSaveKassaSammelbeleg = async function(event, printAfter = false, export
     return;
   }
 
-  // Mitgliedsdaten auslesen
-  const memberPn = document.getElementById('bh-ks-member-pn')?.value;
-  const memberName = document.getElementById('bh-ks-member-name')?.value;
-  const memberIban = (document.getElementById('bh-ks-member-iban')?.value || '').replace(/\s+/g, '').toUpperCase();
-  const memberAddr = document.getElementById('bh-ks-member-address')?.value;
-  const memberStreet = document.getElementById('bh-ks-member-street')?.value;
-  const memberZip = document.getElementById('bh-ks-member-zip')?.value;
-  const memberCity = document.getElementById('bh-ks-member-city')?.value;
-  const saveIban = document.getElementById('bh-ks-save-iban-to-member')?.checked;
+  // Empfängerdaten auslesen (Mitglied, externer Kontakt, Mieter oder neu)
+  const rec = window.bhReadRecipientForm('bh-ks');
+  const memberPn = rec.memberPn;
+  const memberName = rec.name;
+  const memberIban = rec.iban;
+  const memberAddr = rec.address;
+  const memberStreet = rec.street;
+  const memberZip = rec.zip;
+  const memberCity = rec.city;
+
+  if (exportXml && !memberName) {
+    await window.bhAlert('Empfänger fehlt', 'Bitte wähle einen Empfänger aus oder trage einen Namen / eine Firma für die Bank-XML (pain.001) ein.', 'warning');
+    const sInp = document.getElementById('bh-ks-member-search');
+    if (sInp) sInp.focus();
+    return;
+  }
 
   if (exportXml && (!memberIban || !/^CH\d{2}[0-9A-Z]{17}$/.test(memberIban))) {
-    await window.bhAlert('Schweizer IBAN erforderlich', 'Für die Erstellung der Bank-XML (pain.001) wird eine gültige Schweizer IBAN benötigt.<br><br>Bitte trage die IBAN des Mitglieds ein.', 'warning');
+    await window.bhAlert('Schweizer IBAN erforderlich', 'Für die Erstellung der Bank-XML (pain.001) wird eine gültige Schweizer IBAN benötigt.<br><br>Bitte trage die IBAN des Empfängers ein.', 'warning');
     const ibanInp = document.getElementById('bh-ks-member-iban');
     if (ibanInp) {
       const details = document.getElementById('bh-ks-member-details');
@@ -2241,18 +2676,10 @@ window.bhSaveKassaSammelbeleg = async function(event, printAfter = false, export
   if (xmlBtn) xmlBtn.disabled = true;
   if (saveBtn) saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Speichere Sammelbeleg...';
 
-  // IBAN bei Mitglied in Supabase speichern falls angehakt
-  if (saveIban && memberPn && memberIban && /^CH\d{2}[0-9A-Z]{17}$/.test(memberIban)) {
-    try {
-      const supa = (typeof getBuchhaltungSupabaseClient === 'function') ? getBuchhaltungSupabaseClient() : window.supabaseClient;
-      if (supa) {
-        await supa.from('members').update({ iban: memberIban }).eq('person_number', parseInt(memberPn, 10));
-        const cachedM = (window._bhMembers || []).find(x => String(x.person_number) === String(memberPn));
-        if (cachedM) cachedM.iban = memberIban;
-      }
-    } catch (mErr) {
-      console.warn("⚠️ Fehler beim Aktualisieren der IBAN in members:", mErr);
-    }
+  // Empfänger/IBAN bei Bedarf in Supabase speichern (Mitglied, externer Kontakt oder Neuanlage)
+  const supaPre = (typeof getBuchhaltungSupabaseClient === 'function') ? getBuchhaltungSupabaseClient() : window.supabaseClient;
+  if (supaPre && typeof window.bhPersistRecipientIfRequested === 'function') {
+    await window.bhPersistRecipientIfRequested('bh-ks', supaPre);
   }
 
   const recipientData = memberName ? {
@@ -2285,7 +2712,7 @@ window.bhSaveKassaSammelbeleg = async function(event, printAfter = false, export
         datum: datum,
         execution_date: datum,
         member_pn: memberPn || null,
-        recipient_name: memberName || 'Vereinsmitglied',
+        recipient_name: memberName || titel || 'Auszahlung',
         recipient_street: memberStreet || '',
         recipient_zip: memberZip || '',
         recipient_city: memberCity || '',
@@ -2543,14 +2970,15 @@ window.bhPrintJournalBeleg = function(entriesOrIds, customTitle, recipientData) 
   }
   const belegTypeRowLabel = `${belegType}:`;
 
-  // Auto-Detect Mitglied falls kein recipientData explizit übergeben wurde
+  // Auto-Detect Mitglied oder externer Kontakt falls kein recipientData explizit übergeben wurde
   if (!recipientData) {
     const allTexts = entries.map(e => `${e.beschreibung || ''} ${customTitle || ''}`).join(' ');
+    const allLower = allTexts.toLowerCase();
     const foundMember = (window._bhMembers || []).find(m => {
       const full = `${m.first_name} ${m.last_name}`.toLowerCase();
       const fn = String(m.first_name || '').toLowerCase();
       const ln = String(m.last_name || '').toLowerCase();
-      return (fn.length > 2 && ln.length > 2 && allTexts.toLowerCase().includes(full)) ||
+      return (fn.length > 2 && ln.length > 2 && allLower.includes(full)) ||
              (m.person_number && allTexts.includes(String(m.person_number)));
     });
     if (foundMember) {
@@ -2564,6 +2992,28 @@ window.bhPrintJournalBeleg = function(entriesOrIds, customTitle, recipientData) 
         city: foundMember.city || '',
         personNumber: foundMember.person_number
       };
+    } else {
+      const extList = (Array.isArray(window._bhExternalContacts) && window._bhExternalContacts.length > 0)
+        ? window._bhExternalContacts
+        : (Array.isArray(window._externalContacts) ? window._externalContacts : []);
+      const foundExt = extList.find(c => {
+        const isF = c.typ === 'firma' || Boolean(c.firma);
+        const nm = String(isF ? (c.firma || c.name || '') : [c.vorname, c.nachname].filter(Boolean).join(' ')).trim().toLowerCase();
+        return nm.length > 3 && allLower.includes(nm);
+      });
+      if (foundExt) {
+        const isF = foundExt.typ === 'firma' || Boolean(foundExt.firma);
+        const nm = isF ? (foundExt.firma || foundExt.name || '') : [foundExt.vorname, foundExt.nachname].filter(Boolean).join(' ');
+        const addr = [foundExt.strasse, `${foundExt.plz || ''} ${foundExt.ort || ''}`.trim()].filter(Boolean).join(', ');
+        recipientData = {
+          name: nm,
+          iban: foundExt.iban || '',
+          address: addr,
+          street: foundExt.strasse || '',
+          zip: foundExt.plz || '',
+          city: foundExt.ort || ''
+        };
+      }
     }
   }
 
@@ -2911,18 +3361,30 @@ window.bhSaveJournalEntry = async function(event, printAfter = false, exportXml 
     return;
   }
 
-  // Mitgliedsdaten auslesen
-  const memberPn = document.getElementById('bhe-member-pn')?.value;
-  const memberName = document.getElementById('bhe-member-name')?.value;
-  const memberIban = (document.getElementById('bhe-member-iban')?.value || '').replace(/\s+/g, '').toUpperCase();
-  const memberAddr = document.getElementById('bhe-member-address')?.value;
-  const memberStreet = document.getElementById('bhe-member-street')?.value;
-  const memberZip = document.getElementById('bhe-member-zip')?.value;
-  const memberCity = document.getElementById('bhe-member-city')?.value;
-  const saveIban = document.getElementById('bhe-save-iban-to-member')?.checked;
+  // Empfängerdaten auslesen (Mitglied, externer Kontakt, Mieter oder neu)
+  const rec = window.bhReadRecipientForm('bhe');
+  const memberPn = rec.memberPn;
+  const memberName = rec.name;
+  const memberIban = rec.iban;
+  const memberAddr = rec.address;
+  const memberStreet = rec.street;
+  const memberZip = rec.zip;
+  const memberCity = rec.city;
+
+  if (exportXml && !memberName) {
+    await window.bhAlert('Empfänger fehlt', 'Bitte wähle einen Empfänger aus oder trage einen Namen / eine Firma für die Bank-XML (pain.001) ein.', 'warning');
+    const sInp = document.getElementById('bhe-member-search');
+    if (sInp) {
+      const details = document.getElementById('bhe-member-details');
+      if (details) details.style.display = 'block';
+      sInp.focus();
+    }
+    resetActionButtons();
+    return;
+  }
 
   if (exportXml && (!memberIban || !/^CH\d{2}[0-9A-Z]{17}$/.test(memberIban))) {
-    await window.bhAlert('Schweizer IBAN erforderlich', 'Für die Erstellung der Bank-XML (pain.001) wird eine gültige Schweizer IBAN benötigt. Bitte trage die IBAN des Mitglieds ein.', 'warning');
+    await window.bhAlert('Schweizer IBAN erforderlich', 'Für die Erstellung der Bank-XML (pain.001) wird eine gültige Schweizer IBAN benötigt. Bitte trage die IBAN des Empfängers ein.', 'warning');
     const ibanInp = document.getElementById('bhe-member-iban');
     if (ibanInp) {
       const details = document.getElementById('bhe-member-details');
@@ -2949,18 +3411,10 @@ window.bhSaveJournalEntry = async function(event, printAfter = false, exportXml 
     }
   }
 
-  // IBAN bei Mitglied in Supabase speichern falls angehakt
-  if (saveIban && memberPn && memberIban && /^CH\d{2}[0-9A-Z]{17}$/.test(memberIban)) {
-    try {
-      const supa = (typeof getBuchhaltungSupabaseClient === 'function') ? getBuchhaltungSupabaseClient() : window.supabaseClient;
-      if (supa) {
-        await supa.from('members').update({ iban: memberIban }).eq('person_number', parseInt(memberPn, 10));
-        const cachedM = (window._bhMembers || []).find(x => String(x.person_number) === String(memberPn));
-        if (cachedM) cachedM.iban = memberIban;
-      }
-    } catch (mErr) {
-      console.warn("⚠️ Fehler beim Aktualisieren der IBAN in members:", mErr);
-    }
+  // Empfänger/IBAN bei Bedarf in Supabase speichern (Mitglied, externer Kontakt oder Neuanlage)
+  const supaRec = (typeof getBuchhaltungSupabaseClient === 'function') ? getBuchhaltungSupabaseClient() : window.supabaseClient;
+  if (supaRec && typeof window.bhPersistRecipientIfRequested === 'function') {
+    await window.bhPersistRecipientIfRequested('bhe', supaRec);
   }
 
   const recipientData = memberName ? {
@@ -2994,7 +3448,7 @@ window.bhSaveJournalEntry = async function(event, printAfter = false, exportXml 
         datum: payload.datum || new Date().toISOString().slice(0, 10),
         execution_date: payload.datum || new Date().toISOString().slice(0, 10),
         member_pn: memberPn || null,
-        recipient_name: memberName || 'Vereinsmitglied',
+        recipient_name: memberName || payload.beschreibung || 'Auszahlung',
         recipient_street: memberStreet || '',
         recipient_zip: memberZip || '',
         recipient_city: memberCity || '',
@@ -4779,23 +5233,14 @@ window.bhSortKontoauszug = function(col) {
 };
 
 window.bhToggleKontoauszugFullscreen = function() {
-  window._bhKontoauszugIsFullscreen = !window._bhKontoauszugIsFullscreen;
-  const dialog = document.getElementById('bhModalKontoauszugDialog');
-  const icon = document.getElementById('bhKontoauszugFsIcon');
-  const tableWrap = document.getElementById('bhKontoauszugTableWrap');
-  if (!dialog) return;
-
-  if (window._bhKontoauszugIsFullscreen) {
-    dialog.classList.add('modal-fullscreen');
-    dialog.classList.remove('modal-xl');
-    if (icon) icon.className = 'fas fa-compress';
-    if (tableWrap) tableWrap.style.maxHeight = 'calc(100vh - 330px)';
-  } else {
-    dialog.classList.remove('modal-fullscreen');
-    dialog.classList.add('modal-xl');
-    if (icon) icon.className = 'fas fa-expand';
-    if (tableWrap) tableWrap.style.maxHeight = '480px';
+  const modalEl = document.getElementById('bhModalKontoauszug');
+  const maxBtn = modalEl?.querySelector('.ui-modal-maximize-btn, .rn-modal-maximize-btn');
+  if (maxBtn) {
+    maxBtn.click();
+    window._bhKontoauszugIsFullscreen = Boolean(modalEl.querySelector('.modal-dialog.ui-modal-maximized'));
+    return;
   }
+  window._bhKontoauszugIsFullscreen = !window._bhKontoauszugIsFullscreen;
 };
 
 window.bhNavigateKontoauszug = function(delta) {
@@ -5137,12 +5582,7 @@ window.bhOpenKontoauszugModal = function(kontoCode) {
             <h5 class="modal-title fw-bold mb-0"><i class="fas fa-file-invoice-dollar me-2"></i>Kontoauszug / Kontoblatt (${window._bhYear})</h5>
             <span class="badge bg-white text-primary fw-bold" id="bhKontoauszugCountBadge">${computedEntries.length} Buchungen</span>
           </div>
-          <div class="d-flex align-items-center gap-1">
-            <button type="button" class="btn btn-sm btn-outline-light rounded-pill px-2.5" onclick="bhToggleKontoauszugFullscreen()" title="Vollbild umschalten (Vergrössern / Verkleinern)">
-              <i class="fas ${isFs ? 'fa-compress' : 'fa-expand'}" id="bhKontoauszugFsIcon"></i>
-            </button>
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-          </div>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
         <div class="modal-body p-4">
           <!-- Account selector & Live-Filter -->

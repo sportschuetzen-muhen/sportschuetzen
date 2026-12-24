@@ -195,6 +195,11 @@ Jedes Speicher-/Formular-Modal muss im Footer einen primären Button mit der Kla
 * **Offline-Banner:** Zeigt am oberen Bildschirmrand automatisch `#ui-connectivity-banner` bei Netzwerkunterbruch an, um Benutzer vor Datenverlust durch Neuladen zu schützen.
 * **Auth-Token Heartbeat:** Prüft alle 10 Minuten im Hintergrund das Supabase-JWT und erneuert Sessions automatisch vor dem Ablauf.
 
+### 2.7 `UIModalKit` – Einheitliche Modal-Header & Maximieren auf allen Geräten
+
+* **Globaler Standard für alle Modale (Desktop, iPad & iPhone):** `UIModalKit.makeMovableAndResizable` läuft automatisch über `shown.bs.modal` auf allen Bildschirmgrössen und für sämtliche Bootstrap-Modale (inkl. `.modal-sm`; ausgenommen nur `#ui-confirm-modal` und explizites `data-no-movable="true"`).
+* **Rechtsbündige Header-Actions (`.ui-modal-header-actions`):** Maximieren-/Wiederherstellen-Button (`.ui-modal-maximize-btn`) und Schliessen-Button (`.btn-close`) werden automatisch in einen rechtsbündigen Flex-Container (`margin-left: auto`) gruppiert. Ein `MutationObserver` erhält die Buttons auch nach `innerHTML`-Re-Renders offener Modale; eigene Fullscreen-Sonderbuttons oder kopierte Drag/Resize-Helper in Fachmodulen sind nicht zulässig.
+
 ---
 
 ## 3. Audit- & Bereinigungs-Checkliste für Fachmodule

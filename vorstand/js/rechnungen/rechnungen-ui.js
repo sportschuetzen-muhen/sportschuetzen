@@ -2082,10 +2082,11 @@ window.rnRenderContactsRows = function() {
     const sStrasse = String(c.strasse || '').toLowerCase();
     const sKat = String(c.kategorie || '').toLowerCase();
     const sTyp = String(c.typ || '').toLowerCase();
+    const sIban = String(c.iban || '').toLowerCase();
 
     return sId.includes(q) || sName.includes(q) || sFirma.includes(q) ||
            sVorname.includes(q) || sNachname.includes(q) || sEmail.includes(q) ||
-           sOrt.includes(q) || sKat.includes(q) || sTyp.includes(q);
+           sOrt.includes(q) || sKat.includes(q) || sTyp.includes(q) || sIban.includes(q.replace(/\s+/g, ''));
   });
 
   if (filtered.length === 0) {
@@ -2142,6 +2143,7 @@ window.rnRenderContactsRows = function() {
           <div class="fw-bold text-dark">${mainTitle}</div>
           ${subTitle ? `<div class="small mt-0.5">${subTitle}</div>` : ''}
           ${c.bemerkungen ? `<div class="small text-muted fst-italic mt-0.5"><i class="fas fa-sticky-note me-1 text-warning"></i>${escapeHtml(c.bemerkungen)}</div>` : ''}
+          ${c.iban ? `<div class="small text-success font-monospace mt-0.5"><i class="fas fa-university me-1"></i>${escapeHtml(window.UIFormatKit?.formatIban ? window.UIFormatKit.formatIban(c.iban) : c.iban)}</div>` : ''}
         </td>
         <td data-col-id="email" class="tk-col-email">
           ${c.email ? `<a href="mailto:${escapeHtml(c.email)}" class="text-decoration-none text-primary fw-medium"><i class="fas fa-envelope me-1 small"></i>${escapeHtml(c.email)}</a>` : '<span class="text-muted">–</span>'}
