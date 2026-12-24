@@ -547,15 +547,11 @@ window.loadBuchhaltungData = async function(silent = false, forceReload = false)
   
   const yearSelect = document.getElementById('bh-year-select');
   if (yearSelect) {
-    const yearsSet = new Set((window._bhJournal || []).map(j => Number(j.jahr || window._bhYear)));
-    yearsSet.add(2026);
-    yearsSet.add(2025);
-    yearsSet.add(2024);
-    const sortedYears = Array.from(yearsSet).sort((a, b) => b - a);
+    const sortedYears = window.bhGetAvailableYears();
     
     let selectHTML = '';
     sortedYears.forEach(yr => {
-      selectHTML += `<option value="${yr}" ${window._bhYear === yr ? 'selected' : ''}>Jahr: ${yr}</option>`;
+      selectHTML += `<option value="${yr}" ${Number(window._bhYear) === yr ? 'selected' : ''}>Jahr: ${yr}</option>`;
     });
     yearSelect.innerHTML = selectHTML;
   }
@@ -638,6 +634,166 @@ window.recalculateLiveAccountBalances = function() {
   });
 };
 
+// Dynamische Jahresliste für Dropdown & Budget-Editor (inkl. Folgejahr)
+window.bhGetAvailableYears = function() {
+  const yearsSet = new Set();
+  const currentCalYear = new Date().getFullYear();
+
+  // Fix-Basis ab 2024 bis aktuelles Jahr + 1 (für vorausschauende Budgetierung)
+  const startBase = Math.min(2024, currentCalYear);
+  for (let y = startBase; y <= currentCalYear + 1; y++) {
+    yearsSet.add(y);
+  }
+
+  // Alle Jahre aus dem Journal
+  (window._bhJournal || []).forEach(j => {
+    const yr = Number(j.jahr);
+    if (Number.isInteger(yr) && yr >= 2000 && yr <= 2100) yearsSet.add(yr);
+  });
+
+  // Alle Jahre aus den Budgets (Schlüssel budget_YYYY)
+  (window._bhBudget || []).forEach(b => {
+    Object.keys(b || {}).forEach(k => {
+      const m = k.match(/^budget_(\d{4})$/);
+      if (m) {
+        const yr = Number(m[1]);
+        if (yr >= 2000 && yr <= 2100) yearsSet.add(yr);
+      }
+    });
+  });
+
+  // Aktives Buchungsjahr sicherstellen
+  const activeYr = Number(window._bhYear);
+  if (Number.isInteger(activeYr) && activeYr >= 2000 && activeYr <= 2100) {
+    yearsSet.add(activeYr);
+  }
+
+  return Array.from(yearsSet).sort((a, b) => b - a);
+};
+
+// Berechnet bereits verbuchte Ergebnis-Abschlussbuchungen (9xxx <-> 28xx/29xx) eines Jahres
+window.bhGetClosingTransferForYear = function(year) {
+  const targetYear = Number(year);
+  let bookedResult = 0;
+  let hasClosingEntries = false;
+
+  (window._bhJournal || []).forEach(entry => {
+    if (Number(entry.jahr) !== targetYear) return;
+    const soll = String(entry.konto_soll || '').trim();
+    const haben = String(entry.konto_haben || '').trim();
+    const amount = Number(entry.betrag || 0);
+
+    const isSollClass9 = soll.startsWith('9');
+    const isHabenClass9 = haben.startsWith('9');
+    const isSollEquity = soll.startsWith('28') || soll.startsWith('29');
+    const isHabenEquity = haben.startsWith('28') || haben.startsWith('29');
+
+    if (isSollClass9 && isHabenEquity) {
+      // Gewinnvortrag ins Eigenkapital
+      bookedResult += amount;
+      hasClosingEntries = true;
+    } else if (isSollEquity && isHabenClass9) {
+      // Verlustvortrag aus Eigenkapital
+      bookedResult -= amount;
+      hasClosingEntries = true;
+    }
+  });
+
+  return {
+    bookedResult: Math.round(bookedResult * 100) / 100,
+    hasClosingEntries
+  };
+};
+
+// Berechnet Ertrag, Aufwand und Jahresergebnis eines Jahres direkt aus dem Journal
+window.bhGetNetIncomeForYear = function(year) {
+  const targetYear = Number(year);
+  let totalRev = 0;
+  let totalExp = 0;
+
+  const accMap = new Map();
+  (window._bhKontenrahmen || []).forEach(acc => {
+    accMap.set(String(acc.konto).trim(), acc);
+  });
+
+  (window._bhJournal || []).forEach(entry => {
+    if (Number(entry.jahr) !== targetYear) return;
+    const soll = String(entry.konto_soll || '').trim();
+    const haben = String(entry.konto_haben || '').trim();
+    const amount = Number(entry.betrag || 0);
+
+    const accS = accMap.get(soll);
+    if (accS) {
+      const catS = window.bhGetAccountCategory ? window.bhGetAccountCategory(accS) : { main: '' };
+      if (catS.main === 'Aufwand') totalExp += amount;
+      else if (catS.main === 'Ertrag') totalRev -= amount;
+    }
+    const accH = accMap.get(haben);
+    if (accH) {
+      const catH = window.bhGetAccountCategory ? window.bhGetAccountCategory(accH) : { main: '' };
+      if (catH.main === 'Ertrag') totalRev += amount;
+      else if (catH.main === 'Aufwand') totalExp -= amount;
+    }
+  });
+
+  const rRev = Math.round(totalRev * 100) / 100;
+  const rExp = Math.round(totalExp * 100) / 100;
+  return {
+    totalRev: rRev,
+    totalExp: rExp,
+    netIncome: Math.round((rRev - rExp) * 100) / 100
+  };
+};
+
+// Fasst Jahresergebnis, gebuchte Abschlussbuchung und unverbuchte Vorjahresvorträge zusammen
+window.bhGetEquityResultSummary = function(selectedYear) {
+  const targetYear = Number(selectedYear || window._bhYear);
+  const round2 = v => Math.round((Number(v) || 0) * 100) / 100;
+
+  const priorYearsSet = new Set();
+  (window._bhJournal || []).forEach(j => {
+    const yr = Number(j.jahr);
+    if (Number.isInteger(yr) && yr < targetYear) priorYearsSet.add(yr);
+  });
+  const priorYears = Array.from(priorYearsSet).sort((a, b) => a - b);
+
+  let priorUnbookedResult = 0;
+  const unclosedPriorYears = [];
+
+  priorYears.forEach(yr => {
+    const res = window.bhGetNetIncomeForYear(yr);
+    const closing = window.bhGetClosingTransferForYear(yr);
+    const diff = round2(res.netIncome - closing.bookedResult);
+    if (Math.abs(diff) >= 0.01) {
+      unclosedPriorYears.push({
+        year: yr,
+        netIncome: res.netIncome,
+        bookedResult: closing.bookedResult,
+        unbooked: diff
+      });
+      priorUnbookedResult += diff;
+    }
+  });
+
+  priorUnbookedResult = round2(priorUnbookedResult);
+
+  const curRes = window.bhGetNetIncomeForYear(targetYear);
+  const curClosing = window.bhGetClosingTransferForYear(targetYear);
+  const currentUnbookedResult = round2(curRes.netIncome - curClosing.bookedResult);
+
+  return {
+    year: targetYear,
+    totalRev: curRes.totalRev,
+    totalExp: curRes.totalExp,
+    netIncome: curRes.netIncome,
+    bookedResult: curClosing.bookedResult,
+    hasClosingEntries: curClosing.hasClosingEntries,
+    currentUnbookedResult,
+    priorUnbookedResult,
+    unclosedPriorYears
+  };
+};
+
 // Update der KPI Werte ganz oben
 window.updateAccountingKPIs = function() {
   let totalAssets = 0;      // Klasse 1 (Aktiven)
@@ -661,7 +817,8 @@ window.updateAccountingKPIs = function() {
   });
   
   const netIncome = totalRevenue - totalExpenses;
-  const totalPassivenWithIncome = totalLiabilities + netIncome;
+  const eqSummary = window.bhGetEquityResultSummary(window._bhYear);
+  const totalPassivenWithIncome = totalLiabilities + eqSummary.priorUnbookedResult + eqSummary.currentUnbookedResult;
   
   const aktEl = document.getElementById('bh-kpi-aktiven');
   const pasEl = document.getElementById('bh-kpi-passiven');

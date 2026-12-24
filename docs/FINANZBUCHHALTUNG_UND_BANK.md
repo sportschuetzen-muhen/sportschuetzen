@@ -153,6 +153,11 @@ Die Finanzbuchhaltung verwaltet das Rechnungswesen, die doppelte Buchführung un
 * **Nahtlose Abstimmung zwischen FiBu und Inventar:** Im Tab «KMU-Kontenrahmen & Budget» visualisiert eine Kontierungs-Infozeile die aktuell konfigurierten Gegenkonten für den Materialverkauf (Ertrag, z.B. `8121`) und Pfanddepots (Passiven `2030`).
 * **Direktabsprung:** Der Button `[Inventar-Konten]` bzw. der Link in der Infobox öffnet direkt das Inventarmodul im Tab «Finanzen» und fokussiert die Konfigurationskarte für berechtigte Kassiere.
 
+### 2.17 Jahreswechsel, Abschlussbuchungs-Erkennung & Budget-Matrix-Editor
+* **Dynamische Jahresliste (`bhGetAvailableYears`):** Das Jahres-Dropdown (`#bh-year-select`) und der Budget-Editor beziehen alle Jahre dynamisch aus `accounting_journal`, `accounting_budgets` sowie dem Basisbereich `2024` bis `aktuelles Jahr + 1`. Dadurch ist das Folgejahr (z. B. `2027`) bereits vor dem Jahreswechsel für die Budgetierung auswählbar und es entsteht am 1. Januar kein Versions-Mismatch.
+* **Doppelzählungs-Schutz & Vorjahres-Ergebnisvortrag (`bhGetEquityResultSummary`):** Bereits verbuchte Ergebnis-Abschlussbuchungen (`9xxx` ↔ `28xx/29xx`) werden in Live-Bilanz und KPIs erkannt, sodass das Jahresergebnis in abgeschlossenen Jahren nicht doppelt ins Eigenkapital einfliesst. Solange ein Vorjahr noch nicht abgeschlossen ist, wird die offene Differenz pro Memoria unter `2970` (mit Hinweisbanner in Du-Form) ausgewiesen, um die Bilanzgleichung im neuen Jahr ausgeglichen zu halten.
+* **Ausschluss von Bilanzkonten aus Budgets & aufgewerteter Budget-Matrix-Editor:** Budgets gelten strikt nur für Erfolgsrechnungskonten (`Ertrag`/`Aufwand`); das Einzelkonto-Modal blendet das Budgetfeld bei Bilanz-/Abschlusskonten aus und Altbestände (`1021`, `1352`) wurden via Migration `171` bereinigt. Der Massen-Budgetierungs-Editor (`bhOpenBudgetMatrixModal`) bietet einen Zieljahr-Umschalter mit Dirty-Check, Echtzeit-Summen (Ertrag, Aufwand, budgetiertes Ergebnis), Gruppierung mit Zwischensummen, Suche/Schnellfilter (`Alle`, `Nur ≠ 0`, `Erträge`, `Aufwände`) sowie eine zeilenweise `Vorjahres-Ist`-Übernahme bei vollständigem Speicher-Export aller 57 Konten.
+
 ---
 
 ## 3. Datenmodell (Kern-Tabellen)

@@ -31,12 +31,14 @@ window.bhOpenKontoModal = function(kontoCode, rowIndex = null) {
     acc = (window._bhKontenrahmen || []).find(a => String(a.konto).trim() === String(kontoCode).trim());
   }
 
-  if (acc) {
+  const initialCat = acc && window.bhGetAccountCategory ? window.bhGetAccountCategory(acc) : { main: 'Aktiven' };
+  const isSuccessAccount = (initialCat.main === 'Ertrag' || initialCat.main === 'Aufwand');
+
+  if (acc && isSuccessAccount) {
     const code = String(acc.konto).trim();
     const prevYearJournal = (window._bhJournal || []).filter(j => Number(j.jahr) === prevYear);
     let balanceChange = 0;
-    const cat = window.bhGetAccountCategory ? window.bhGetAccountCategory(acc) : { main: '' };
-    const isAssetOrExpense = (cat.main === 'Aktiven' || cat.main === 'Aufwand');
+    const isAssetOrExpense = (initialCat.main === 'Aufwand');
     
     prevYearJournal.forEach(entry => {
       const soll = String(entry.konto_soll).trim();
@@ -50,8 +52,7 @@ window.bhOpenKontoModal = function(kontoCode, rowIndex = null) {
         balanceChange += isAssetOrExpense ? -amount : amount;
       }
     });
-    const isBalanceSheet = (cat.main === 'Aktiven' || cat.main === 'Passiven');
-    prevYearActual = (isBalanceSheet ? Number(acc.eroeffnungssaldo || 0) : 0) + balanceChange;
+    prevYearActual = balanceChange;
 
     const prevBud = (window._bhBudget || []).find(b => String(b.konto).trim() === code);
     prevYearBudget = prevBud ? Number(prevBud['budget_' + prevYear] || 0) : 0;
@@ -93,7 +94,7 @@ window.bhOpenKontoModal = function(kontoCode, rowIndex = null) {
             
             <div class="mb-3">
               <label class="form-label fw-bold small text-muted">Klassifizierung (Klasse)</label>
-              <select class="form-select" id="bhk-klasse" required>
+              <select class="form-select" id="bhk-klasse" required onchange="const w = document.getElementById('bhk-budget-wrapper'); if (w) w.style.display = (this.value === 'Ertrag' || this.value === 'Aufwand') ? '' : 'none';">
                 <option value="Aktiven">1 - Aktiven (Vermögenswerte)</option>
                 <option value="Passiven">2 - Passiven (Fremd- & Eigenkapital)</option>
                 <option value="Ertrag">3 - Ertrag (Erlöse / Einnahmen)</option>
@@ -110,7 +111,7 @@ window.bhOpenKontoModal = function(kontoCode, rowIndex = null) {
               </div>
             </div>
 
-            <div class="mb-4 bg-light p-3 rounded-3 border border-light shadow-sm">
+            <div class="mb-4 bg-light p-3 rounded-3 border border-light shadow-sm" id="bhk-budget-wrapper" style="${isSuccessAccount ? '' : 'display:none;'}">
               <label class="form-label fw-bold small text-dark d-flex justify-content-between align-items-center mb-2">
                 <span>Budget für das Jahr ${window._bhYear} (CHF)</span>
                 <span class="text-secondary small fw-normal" style="cursor: pointer; user-select: none;" onclick="document.getElementById('bhk-budget').value = ${Math.round(prevYearActual)}; return false;" title="Klicken, um Vorjahres-Ist als Basis einzusetzen">
@@ -122,7 +123,7 @@ window.bhOpenKontoModal = function(kontoCode, rowIndex = null) {
                 <input type="number" step="1" class="form-control fw-bold bg-white" id="bhk-budget" value="${Math.round(budgetVal)}">
               </div>
               <div class="form-text text-muted small d-flex justify-content-between mt-1">
-                <span>Wird im Controlling verwendet.</span>
+                <span>Wird im Controlling verwendet (nur Ertrags- &amp; Aufwandskonten).</span>
                 <span>Vorjahres-Budget: ${prevYearBudget > 0 ? fmtChf(prevYearBudget) : 'keines'}</span>
               </div>
             </div>
@@ -182,12 +183,6 @@ window.bhOpenKontoModal = function(kontoCode, rowIndex = null) {
 window.bhSaveKonto = async function(event) {
   event.preventDefault();
   
-  const submitBtn = document.getElementById('bhk-submit-btn');
-  if (submitBtn) {
-    submitBtn.disabled = true;
-    submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span> Speichere...';
-  }
-  
   const payload = {
     action: 'saveKonto',
     konto: document.getElementById('bhk-konto').value.trim(),
@@ -198,10 +193,11 @@ window.bhSaveKonto = async function(event) {
     eroeffnungssaldo: Number(document.getElementById('bhk-eroeffnungssaldo').value || 0)
   };
 
-  const budgetVal = Number(document.getElementById('bhk-budget').value || 0);
+  const isSuccessAccount = (payload.klasse === 'Ertrag' || payload.klasse === 'Aufwand');
+  const budgetInputEl = document.getElementById('bhk-budget');
+  const budgetVal = isSuccessAccount && budgetInputEl ? Number(budgetInputEl.value || 0) : null;
   
-  try {
-    // 1. Supabase-First Write
+  const runSave = async () => {
     const supa = (typeof getBuchhaltungSupabaseClient === 'function') ? getBuchhaltungSupabaseClient() : window.supabaseClient;
     if (!window.bhCanWrite()) {
       await window.bhAlert('Keine Berechtigung', 'Du hast keine Berechtigung zum Bearbeiten von Konten.', 'warning');
@@ -220,7 +216,7 @@ window.bhSaveKonto = async function(event) {
     const { error: accErr } = await supa.from('accounting_accounts').upsert(accObj, { onConflict: 'konto' });
     if (accErr) throw accErr;
 
-    if (budgetVal !== undefined) {
+    if (isSuccessAccount && budgetVal !== null) {
       const { error: budErr } = await supa.from('accounting_budgets').upsert({
         konto: payload.konto,
         jahr: Number(window._bhYear || new Date().getFullYear()),
@@ -229,11 +225,13 @@ window.bhSaveKonto = async function(event) {
       if (budErr) throw budErr;
     }
 
-    // Supabase ist Single Source of Truth
+    const successMsg = isSuccessAccount
+      ? `🎉 Sachkonto ${payload.konto} (${payload.bezeichnung}) und Budget erfolgreich gespeichert!`
+      : `🎉 Sachkonto ${payload.konto} (${payload.bezeichnung}) erfolgreich gespeichert!`;
     if (typeof showSuccess === 'function') {
-      showSuccess(`🎉 Sachkonto ${payload.konto} (${payload.bezeichnung}) und Budget erfolgreich gespeichert!`);
+      showSuccess(successMsg);
     } else {
-      await window.bhAlert('Gespeichert', `Sachkonto ${payload.konto} (${payload.bezeichnung}) erfolgreich gespeichert!`, 'success');
+      await window.bhAlert('Gespeichert', successMsg, 'success');
     }
     
     const modalEl = document.getElementById('bhModalKonto');
@@ -241,20 +239,22 @@ window.bhSaveKonto = async function(event) {
       const modal = bootstrap.Modal.getInstance(modalEl);
       if (modal) modal.hide();
     }
-    // Backdrops aufräumen
     document.querySelectorAll('.modal-backdrop').forEach(b => b.remove());
     document.body.classList.remove('modal-open');
     document.body.style.removeProperty('padding-right');
     document.body.style.removeProperty('overflow');
     
     await loadBuchhaltungData(true, true);
+  };
+
+  try {
+    if (window.UIButtonKit && typeof window.UIButtonKit.withLoading === 'function') {
+      await window.UIButtonKit.withLoading('#bhk-submit-btn', runSave);
+    } else {
+      await runSave();
+    }
   } catch (err) {
     await window.bhAlert('Fehler beim Speichern', 'Fehler beim Speichern: ' + (err.message || err), 'danger');
-  } finally {
-    if (submitBtn) {
-      submitBtn.disabled = false;
-      submitBtn.innerHTML = '<i class="fas fa-check-circle me-1"></i> Sachkonto speichern';
-    }
   }
 };
 
@@ -5964,7 +5964,12 @@ window.bhOpenKontoauszugModal = function(kontoCode) {
 };
 
 // POPUP-MODAL: MASSEN-BUDGETIERUNG & BUDGET-MATRIX EDITOR
-window.bhOpenBudgetMatrixModal = async function() {
+window._bhmTargetYear = null;
+window._bhmFilterMode = 'all';
+window._bhmSearch = '';
+window._bhmInitialValues = {};
+
+window.bhOpenBudgetMatrixModal = async function(targetYearOverride = null) {
   if (!window.bhCanWrite || !window.bhCanWrite()) {
     if (window.bhAlert) await window.bhAlert('Keine Berechtigung', 'Du hast keine Berechtigung zum Bearbeiten des Budgets.', 'warning');
     return;
@@ -5976,170 +5981,470 @@ window.bhOpenBudgetMatrixModal = async function() {
     modalEl.className = 'modal fade';
     modalEl.tabIndex = -1;
     modalEl.setAttribute('aria-hidden', 'true');
+    modalEl.innerHTML = `
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-xl">
+        <div class="modal-content border-0 rounded-4 shadow" style="background: linear-gradient(135deg, rgba(255,255,255,0.98) 0%, rgba(245,248,252,0.98) 100%);">
+          <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4">
+            <div class="d-flex align-items-center justify-content-between w-100 me-3 flex-wrap gap-2">
+              <h5 class="modal-title fw-bold mb-0" id="bhm-modal-title">
+                <i class="fas fa-calculator me-2"></i>Massen-Budgetierung &amp; Schnell-Editor
+              </h5>
+              <div class="d-flex align-items-center gap-2">
+                <label for="bhm-target-year" class="small fw-semibold mb-0 opacity-75">Zieljahr:</label>
+                <select id="bhm-target-year" class="form-select form-select-sm fw-bold text-primary bg-white border-0 shadow-sm" style="width: auto;" onchange="bhBudgetMatrixChangeYear(this.value)"></select>
+                <span class="badge bg-white text-primary fw-bold px-3 py-1.5 rounded-pill fs-7" id="bhm-account-count">0 Konten</span>
+              </div>
+            </div>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
+          </div>
+          <div class="modal-body p-4" id="bhm-modal-body"></div>
+          <div class="modal-footer bg-light border-0 py-3 rounded-bottom-4 justify-content-between">
+            <div class="d-flex align-items-center gap-2">
+              <button type="button" class="btn btn-secondary btn-sm fw-bold px-3 shadow-sm" data-bs-dismiss="modal">Abbrechen</button>
+              <span class="small text-muted" id="bhm-visible-count"></span>
+            </div>
+            <button type="button" class="btn btn-success fw-bold px-4 py-2 shadow-sm" id="bhm-save-btn" onclick="bhSaveAllBudgets()">
+              <i class="fas fa-save me-1.5"></i> <span id="bhm-save-btn-label">Gesamtes Budget speichern</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
     document.body.appendChild(modalEl);
   }
 
-  const prevYear = Number(window._bhYear) - 1;
-  const currentYear = Number(window._bhYear);
+  window._bhmTargetYear = Number(targetYearOverride || window._bhYear || new Date().getFullYear());
+  window._bhmFilterMode = 'all';
+  window._bhmSearch = '';
 
-  // Filter accounts for Erfolgsrechnung (Ertrag & Aufwand) and sort by konto
-  const successAccounts = window._bhKontenrahmen
+  window.bhRenderBudgetMatrixModalContent();
+
+  const modal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
+  modal.show();
+};
+
+window.bhIsBudgetMatrixDirty = function() {
+  const inputs = document.querySelectorAll('#bhModalBudgetMatrix .bhm-budget-input');
+  const initial = window._bhmInitialValues || {};
+  for (let i = 0; i < inputs.length; i++) {
+    const inp = inputs[i];
+    const k = inp.getAttribute('data-konto');
+    if (String(inp.value || '0') !== String(initial[k] !== undefined ? initial[k] : '0')) {
+      return true;
+    }
+  }
+  return false;
+};
+
+window.bhBudgetMatrixChangeYear = async function(newYearVal) {
+  const nextYear = Number(newYearVal);
+  const oldYear = Number(window._bhmTargetYear);
+  if (!Number.isInteger(nextYear) || nextYear === oldYear) return;
+
+  if (window.bhIsBudgetMatrixDirty()) {
+    const proceed = await window.bhConfirm(
+      'Ungespeicherte Änderungen',
+      `Du hast ungespeicherte Budget-Änderungen für ${oldYear}. Möchtest du wirklich zu ${nextYear} wechseln und deine Änderungen verwerfen?`,
+      { type: 'warning', confirmText: 'Verwerfen & wechseln', cancelText: 'Abbrechen' }
+    );
+    if (!proceed) {
+      const sel = document.getElementById('bhm-target-year');
+      if (sel) sel.value = String(oldYear);
+      return;
+    }
+  }
+
+  window._bhmTargetYear = nextYear;
+  window.bhRenderBudgetMatrixModalContent();
+};
+
+window.bhRenderBudgetMatrixModalContent = function() {
+  const modalEl = document.getElementById('bhModalBudgetMatrix');
+  const bodyEl = document.getElementById('bhm-modal-body');
+  if (!modalEl || !bodyEl) return;
+
+  const targetYear = Number(window._bhmTargetYear || window._bhYear || new Date().getFullYear());
+  const prevYear = targetYear - 1;
+
+  // Zieljahr-Dropdown aktualisieren
+  const yearSel = document.getElementById('bhm-target-year');
+  const years = window.bhGetAvailableYears ? window.bhGetAvailableYears() : [targetYear, prevYear];
+  if (!years.includes(targetYear)) years.push(targetYear);
+  years.sort((a, b) => b - a);
+  if (yearSel) {
+    yearSel.innerHTML = years.map(yr => `<option value="${yr}" ${yr === targetYear ? 'selected' : ''}>${yr}</option>`).join('');
+  }
+
+  const titleEl = document.getElementById('bhm-modal-title');
+  if (titleEl) {
+    titleEl.innerHTML = `<i class="fas fa-calculator me-2"></i>Massen-Budgetierung &amp; Schnell-Editor (${targetYear})`;
+  }
+  const saveLabelEl = document.getElementById('bhm-save-btn-label');
+  if (saveLabelEl) {
+    saveLabelEl.textContent = `Gesamtes Budget ${targetYear} speichern`;
+  }
+
+  // Alle Erfolgsrechnungskonten (Ertrag & Aufwand), sortiert nach Kontonummer
+  const successAccounts = (window._bhKontenrahmen || [])
     .slice()
     .filter(acc => {
       const cat = window.bhGetAccountCategory ? window.bhGetAccountCategory(acc) : { main: '' };
       return cat.main === 'Ertrag' || cat.main === 'Aufwand';
     })
-    .sort((a, b) => parseInt(a.konto) - parseInt(b.konto));
+    .sort((a, b) => parseInt(a.konto, 10) - parseInt(b.konto, 10));
 
-  // Compute prior year actuals & budgets
-  const priorJournal = window._bhJournal.filter(j => Number(j.jahr) === prevYear);
+  const countBadge = document.getElementById('bhm-account-count');
+  if (countBadge) {
+    countBadge.textContent = `${successAccounts.length} Erfolgsrechnungskonten`;
+  }
 
-  const rowsHtml = successAccounts.map(acc => {
+  const priorJournal = (window._bhJournal || []).filter(j => Number(j.jahr) === prevYear);
+  const initialValues = {};
+
+  const buildRow = (acc, catMain) => {
     const kCode = String(acc.konto).trim();
-    const cat = window.bhGetAccountCategory(acc);
+    const isExpense = (catMain === 'Aufwand');
 
-    // Calculate prev year actual
     let balanceChange = 0;
-    const isAssetOrExpense = (cat.main === 'Aufwand');
-    
     priorJournal.forEach(entry => {
       const soll = String(entry.konto_soll).trim();
       const haben = String(entry.konto_haben).trim();
       const amount = Number(entry.betrag || 0);
-      if (soll === kCode) balanceChange += isAssetOrExpense ? amount : -amount;
-      if (haben === kCode) balanceChange += isAssetOrExpense ? -amount : amount;
+      if (soll === kCode) balanceChange += isExpense ? amount : -amount;
+      if (haben === kCode) balanceChange += isExpense ? -amount : amount;
     });
 
-    // Erfolgsrechnung (Ertrag / Aufwand) startet jedes Geschäftsjahr bei 0 – kein Eröffnungssaldo addieren
+    // Erfolgsrechnung startet jedes Geschäftsjahr bei 0 – kein Eröffnungssaldo addieren
     const prevActual = Math.round(balanceChange);
+    const budObj = (window._bhBudget || []).find(b => String(b.konto).trim() === kCode);
+    const prevBudget = budObj ? Math.round(Number(budObj['budget_' + prevYear] || 0)) : 0;
+    const currentBudget = budObj ? Math.round(Number(budObj['budget_' + targetYear] || 0)) : 0;
+    initialValues[kCode] = String(currentBudget);
 
-    // Prev year budget
-    const prevBudObj = window._bhBudget.find(b => String(b.konto).trim() === kCode);
-    const prevBudget = prevBudObj ? Math.round(Number(prevBudObj['budget_' + prevYear] || 0)) : 0;
-
-    // Current year budget
-    const currBudObj = window._bhBudget.find(b => String(b.konto).trim() === kCode);
-    const currentBudget = currBudObj ? Math.round(Number(currBudObj['budget_' + currentYear] || 0)) : 0;
-
-    const badgeClass = cat.main === 'Ertrag' ? 'bg-success' : 'bg-danger';
+    const badgeClass = catMain === 'Ertrag' ? 'bg-success' : 'bg-danger';
+    const bezStr = String(acc.bezeichnung || '');
+    const safeBez = window.bhEscHtml ? window.bhEscHtml(bezStr) : bezStr;
+    const searchToken = (kCode + ' ' + bezStr).toLowerCase().replace(/"/g, '&quot;');
 
     return `
-      <tr class="bh-account-row align-middle" data-konto="${kCode}" data-prev-actual="${prevActual}" data-prev-budget="${prevBudget}">
-        <td class="font-monospace fw-bold text-primary tk-col-konto" style="width: 80px;" data-col-id="konto">${acc.konto}</td>
+      <tr class="bh-account-row align-middle bhm-data-row"
+          data-konto="${kCode}"
+          data-cat="${catMain}"
+          data-search="${searchToken}"
+          data-prev-actual="${prevActual}"
+          data-prev-budget="${prevBudget}">
+        <td class="font-monospace fw-bold text-primary tk-col-konto" style="width: 80px;" data-col-id="konto">${kCode}</td>
         <td class="tk-col-bezeichnung" data-col-id="bezeichnung">
-          <div class="fw-bold text-dark">${window.escapeHtml ? window.escapeHtml(acc.bezeichnung) : acc.bezeichnung}</div>
-          <span class="badge ${badgeClass} opacity-75" style="font-size:10px;">${cat.main}</span>
+          <div class="fw-bold text-dark">${safeBez}</div>
+          <span class="badge ${badgeClass} opacity-75" style="font-size:10px;">${catMain}</span>
         </td>
         <td class="text-end fw-semibold text-muted font-monospace tk-col-prev-actual" data-col-id="prev-actual">${window.fmtChf(prevActual)}</td>
-        <td class="text-end fw-semibold text-secondary font-monospace tk-col-prev-budget" data-col-id="prev-budget">${prevBudget > 0 ? window.fmtChf(prevBudget) : '–'}</td>
-        <td class="tk-col-curr-budget" data-col-id="curr-budget" style="width: 200px;">
+        <td class="text-end fw-semibold text-secondary font-monospace tk-col-prev-budget" data-col-id="prev-budget">${prevBudget !== 0 ? window.fmtChf(prevBudget) : '–'}</td>
+        <td class="tk-col-curr-budget" data-col-id="curr-budget" style="width: 225px;">
           <div class="input-group input-group-sm">
+            <button type="button" class="btn btn-outline-secondary px-1.5" onclick="bhCopySingleBudgetFromPrevActual('${kCode}')" title="Vorjahres-Ist (${prevYear}) in dieses Feld übernehmen">
+              <i class="fas fa-arrow-right"></i>
+            </button>
             <span class="input-group-text bg-light font-monospace" style="font-size: 11px;">CHF</span>
-            <input type="number" step="1" class="form-control form-control-sm fw-bold text-end bhm-budget-input" id="bhm-budget-${kCode}" value="${currentBudget}" data-konto="${kCode}">
+            <input type="number" step="1" class="form-control form-control-sm fw-bold text-end bhm-budget-input" id="bhm-budget-${kCode}" value="${currentBudget}" data-konto="${kCode}" oninput="bhUpdateBudgetMatrixTotals()">
           </div>
         </td>
       </tr>
     `;
-  }).join('');
+  };
 
-  modalEl.innerHTML = `
-    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-xl">
-      <div class="modal-content border-0 rounded-4 shadow" style="background: linear-gradient(135deg, rgba(255,255,255,0.98) 0%, rgba(245,248,252,0.98) 100%);">
-        <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4">
-          <div class="d-flex align-items-center justify-content-between w-100 me-3">
-            <h5 class="modal-title fw-bold mb-0">
-              <i class="fas fa-calculator me-2"></i>Massen-Budgetierung & Schnell-Editor (${currentYear})
-            </h5>
-            <span class="badge bg-white text-primary fw-bold px-3 py-1.5 rounded-pill fs-7">
-              ${successAccounts.length} Erfolgsrechnungskonten
-            </span>
-          </div>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+  const ertragAccounts = successAccounts.filter(acc => (window.bhGetAccountCategory ? window.bhGetAccountCategory(acc).main : '') === 'Ertrag');
+  const aufwandAccounts = successAccounts.filter(acc => (window.bhGetAccountCategory ? window.bhGetAccountCategory(acc).main : '') === 'Aufwand');
+
+  const ertragRowsHtml = ertragAccounts.map(acc => buildRow(acc, 'Ertrag')).join('');
+  const aufwandRowsHtml = aufwandAccounts.map(acc => buildRow(acc, 'Aufwand')).join('');
+
+  window._bhmInitialValues = initialValues;
+
+  const filterMode = window._bhmFilterMode || 'all';
+  const searchVal = String(window._bhmSearch || '').replace(/"/g, '&quot;');
+
+  bodyEl.innerHTML = `
+    <!-- Live-Summenleiste -->
+    <div class="row g-3 mb-3">
+      <div class="col-md-4">
+        <div class="border rounded-3 p-2.5 px-3 bg-white shadow-sm border-start border-success border-4 h-100">
+          <div class="small text-muted fw-semibold">Budget Ertrag (${targetYear})</div>
+          <div class="fs-5 fw-bold text-success font-monospace" id="bhm-kpi-ertrag">CHF 0.00</div>
+          <div class="small text-muted font-monospace" id="bhm-kpi-ertrag-prev">Vorjahr Ist (${prevYear}): CHF 0.00</div>
         </div>
-        
-        <div class="modal-body p-4">
-          <!-- Toolbar with Quick Copy buttons and Column Toggle -->
-          <div class="p-3 bg-light rounded-3 border mb-4 d-flex justify-content-between align-items-center flex-wrap" style="gap: 10px;">
-            <div class="d-flex align-items-center" style="gap: 10px;">
-              <i class="fas fa-magic text-primary"></i>
-              <span class="small fw-semibold text-dark">Schnell-Übernahme von Vorjahreswerten (${prevYear}):</span>
-            </div>
-            <div class="d-flex align-items-center flex-wrap" style="gap: 8px;">
-              <button class="btn btn-sm btn-outline-primary fw-bold shadow-sm" onclick="bhCopyBudgetFromPrevActual()">
-                <i class="fas fa-copy me-1"></i> Vorjahres-Ist (${prevYear}) kopieren
-              </button>
-              <button class="btn btn-sm btn-outline-secondary fw-bold shadow-sm" onclick="bhCopyBudgetFromPrevBudget()">
-                <i class="fas fa-history me-1"></i> Vorjahres-Budget (${prevYear}) kopieren
-              </button>
-              <div id="bh-budget-matrix-col-toggle" class="d-inline-block"></div>
-            </div>
-          </div>
-
-          <!-- Table matrix -->
-          <div class="table-responsive" style="max-height: 480px;">
-            <table class="table table-hover align-middle bh-table mb-0" id="bh-budget-matrix-table">
-              <thead>
-                <tr>
-                  <th data-col-id="konto" class="tk-col-konto" style="width: 80px;">Konto</th>
-                  <th data-col-id="bezeichnung" class="tk-col-bezeichnung">Bezeichnung / Klasse</th>
-                  <th data-col-id="prev-actual" class="tk-col-prev-actual text-end" style="width: 150px;">Vorjahres-Ist (${prevYear})</th>
-                  <th data-col-id="prev-budget" class="tk-col-prev-budget text-end" style="width: 150px;">Vorjahres-Budget (${prevYear})</th>
-                  <th data-col-id="curr-budget" class="tk-col-curr-budget text-end" style="width: 200px;">Budget (${currentYear})</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${rowsHtml.length > 0 ? rowsHtml : '<tr><td colspan="5" class="text-center text-muted py-4">Keine Erfolgsrechnungskonten gefunden.</td></tr>'}
-              </tbody>
-            </table>
-          </div>
+      </div>
+      <div class="col-md-4">
+        <div class="border rounded-3 p-2.5 px-3 bg-white shadow-sm border-start border-danger border-4 h-100">
+          <div class="small text-muted fw-semibold">Budget Aufwand (${targetYear})</div>
+          <div class="fs-5 fw-bold text-danger font-monospace" id="bhm-kpi-aufwand">CHF 0.00</div>
+          <div class="small text-muted font-monospace" id="bhm-kpi-aufwand-prev">Vorjahr Ist (${prevYear}): CHF 0.00</div>
         </div>
-
-        <div class="modal-footer bg-light border-0 py-3 rounded-bottom-4 justify-content-between">
-          <button type="button" class="btn btn-secondary btn-sm fw-bold px-3 shadow-sm" data-bs-dismiss="modal">Abbrechen</button>
-          <button type="button" class="btn btn-success fw-bold px-4 py-2 shadow-sm" id="bhm-save-btn" onclick="bhSaveAllBudgets()">
-            <i class="fas fa-save me-1.5"></i> Gesamtes Budget ${currentYear} speichern
-          </button>
+      </div>
+      <div class="col-md-4">
+        <div class="border rounded-3 p-2.5 px-3 bg-white shadow-sm border-start border-primary border-4 h-100" id="bhm-kpi-result-card">
+          <div class="small text-muted fw-semibold" id="bhm-kpi-result-label">Budgetiertes Ergebnis (${targetYear})</div>
+          <div class="fs-5 fw-bold text-primary font-monospace" id="bhm-kpi-result">CHF 0.00</div>
+          <div class="small text-muted font-monospace" id="bhm-kpi-result-prev">Vorjahr Ist (${prevYear}): CHF 0.00</div>
         </div>
       </div>
     </div>
+
+    <!-- Toolbar mit Suche, Filtern & Schnell-Übernahme -->
+    <div class="p-3 bg-light rounded-3 border mb-3">
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+        <div class="d-flex align-items-center flex-wrap gap-2">
+          <div class="input-group input-group-sm" style="width: 240px;">
+            <span class="input-group-text bg-white"><i class="fas fa-search text-muted"></i></span>
+            <input type="text" class="form-control" id="bhm-search-input" placeholder="Konto oder Text suchen..." value="${searchVal}" oninput="bhSetBudgetMatrixSearch(this.value)">
+          </div>
+          <div class="btn-group btn-group-sm" role="group" aria-label="Filter">
+            <button type="button" class="btn btn-outline-secondary bhm-filter-btn ${filterMode === 'all' ? 'active' : ''}" data-filter="all" onclick="bhSetBudgetMatrixFilter('all')">Alle</button>
+            <button type="button" class="btn btn-outline-secondary bhm-filter-btn ${filterMode === 'nonzero' ? 'active' : ''}" data-filter="nonzero" onclick="bhSetBudgetMatrixFilter('nonzero')">Nur &ne; 0</button>
+            <button type="button" class="btn btn-outline-success bhm-filter-btn ${filterMode === 'ertrag' ? 'active' : ''}" data-filter="ertrag" onclick="bhSetBudgetMatrixFilter('ertrag')">Erträge</button>
+            <button type="button" class="btn btn-outline-danger bhm-filter-btn ${filterMode === 'aufwand' ? 'active' : ''}" data-filter="aufwand" onclick="bhSetBudgetMatrixFilter('aufwand')">Aufwände</button>
+          </div>
+        </div>
+        <div class="d-flex align-items-center flex-wrap gap-2">
+          <button type="button" class="btn btn-sm btn-outline-primary fw-bold shadow-sm" onclick="bhCopyBudgetFromPrevActual()">
+            <i class="fas fa-copy me-1"></i> Vorjahres-Ist (${prevYear}) kopieren
+          </button>
+          <button type="button" class="btn btn-sm btn-outline-secondary fw-bold shadow-sm" onclick="bhCopyBudgetFromPrevBudget()">
+            <i class="fas fa-history me-1"></i> Vorjahres-Budget (${prevYear}) kopieren
+          </button>
+          <div id="bh-budget-matrix-col-toggle" class="d-inline-block"></div>
+        </div>
+      </div>
+      <div class="small text-muted">
+        <i class="fas fa-info-circle me-1"></i>Filter blenden Zeilen nur optisch aus – beim Speichern werden immer alle ${successAccounts.length} Erfolgsrechnungskonten für <strong>${targetYear}</strong> übernommen.
+      </div>
+    </div>
+
+    <!-- Table matrix -->
+    <div class="table-responsive" style="max-height: 460px;">
+      <table class="table table-hover align-middle bh-table mb-0" id="bh-budget-matrix-table">
+        <thead>
+          <tr>
+            <th data-col-id="konto" class="tk-col-konto" style="width: 80px;">Konto</th>
+            <th data-col-id="bezeichnung" class="tk-col-bezeichnung">Bezeichnung / Klasse</th>
+            <th data-col-id="prev-actual" class="tk-col-prev-actual text-end" style="width: 150px;">Vorjahres-Ist (${prevYear})</th>
+            <th data-col-id="prev-budget" class="tk-col-prev-budget text-end" style="width: 150px;">Vorjahres-Budget (${prevYear})</th>
+            <th data-col-id="curr-budget" class="tk-col-curr-budget text-end" style="width: 225px;">Budget (${targetYear})</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${ertragAccounts.length > 0 ? `
+            <tr class="table-success bhm-group-header" data-group="Ertrag">
+              <td colspan="5" class="fw-bold text-success small text-uppercase py-2">
+                <i class="fas fa-arrow-trend-up me-1.5"></i>Erträge (Einnahmen) – ${ertragAccounts.length} Konten
+              </td>
+            </tr>
+            ${ertragRowsHtml}
+            <tr class="bh-subtotal-row bhm-subtotal-row bg-light" data-group="Ertrag">
+              <td colspan="2" class="fw-bold text-success ps-3">Zwischensumme Erträge</td>
+              <td class="text-end fw-bold text-muted font-monospace tk-col-prev-actual" id="bhm-subtotal-ertrag-prev-act">CHF 0.00</td>
+              <td class="text-end fw-bold text-secondary font-monospace tk-col-prev-budget" id="bhm-subtotal-ertrag-prev-bud">CHF 0.00</td>
+              <td class="text-end fw-bold text-success font-monospace tk-col-curr-budget" id="bhm-subtotal-ertrag-curr">CHF 0.00</td>
+            </tr>
+          ` : ''}
+          ${aufwandAccounts.length > 0 ? `
+            <tr class="table-danger bhm-group-header" data-group="Aufwand">
+              <td colspan="5" class="fw-bold text-danger small text-uppercase py-2">
+                <i class="fas fa-arrow-trend-down me-1.5"></i>Aufwände (Kosten) – ${aufwandAccounts.length} Konten
+              </td>
+            </tr>
+            ${aufwandRowsHtml}
+            <tr class="bh-subtotal-row bhm-subtotal-row bg-light" data-group="Aufwand">
+              <td colspan="2" class="fw-bold text-danger ps-3">Zwischensumme Aufwände</td>
+              <td class="text-end fw-bold text-muted font-monospace tk-col-prev-actual" id="bhm-subtotal-aufwand-prev-act">CHF 0.00</td>
+              <td class="text-end fw-bold text-secondary font-monospace tk-col-prev-budget" id="bhm-subtotal-aufwand-prev-bud">CHF 0.00</td>
+              <td class="text-end fw-bold text-danger font-monospace tk-col-curr-budget" id="bhm-subtotal-aufwand-curr">CHF 0.00</td>
+            </tr>
+          ` : ''}
+          ${successAccounts.length === 0 ? '<tr><td colspan="5" class="text-center text-muted py-4">Keine Erfolgsrechnungskonten gefunden.</td></tr>' : ''}
+        </tbody>
+      </table>
+    </div>
   `;
 
-  const modal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
-  modal.show();
+  window.bhUpdateBudgetMatrixTotals();
+  window.bhApplyBudgetMatrixFilter();
 
   if (window.TableKit && typeof window.TableKit.setupColumnToggle === 'function') {
     setTimeout(() => {
+      const toggleContainer = document.getElementById('bh-budget-matrix-col-toggle');
+      if (toggleContainer) toggleContainer.innerHTML = '';
       window.TableKit.setupColumnToggle('#bh-budget-matrix-table', {
-        container: document.getElementById('bh-budget-matrix-col-toggle'),
+        container: toggleContainer,
         storageKey: 'tk_cols_bh_budget_matrix'
       });
     }, 50);
   }
 };
 
+window.bhUpdateBudgetMatrixTotals = function() {
+  const rows = document.querySelectorAll('#bhModalBudgetMatrix tbody tr.bhm-data-row');
+  const targetYear = Number(window._bhmTargetYear || window._bhYear || new Date().getFullYear());
+  const prevYear = targetYear - 1;
+
+  let ertragPrevAct = 0, ertragPrevBud = 0, ertragCurr = 0;
+  let aufwandPrevAct = 0, aufwandPrevBud = 0, aufwandCurr = 0;
+
+  rows.forEach(tr => {
+    const cat = tr.getAttribute('data-cat');
+    const prevAct = Number(tr.getAttribute('data-prev-actual') || 0);
+    const prevBud = Number(tr.getAttribute('data-prev-budget') || 0);
+    const inp = tr.querySelector('.bhm-budget-input');
+    const currVal = inp ? Number(inp.value || 0) : 0;
+
+    if (cat === 'Ertrag') {
+      ertragPrevAct += prevAct;
+      ertragPrevBud += prevBud;
+      ertragCurr += currVal;
+    } else if (cat === 'Aufwand') {
+      aufwandPrevAct += prevAct;
+      aufwandPrevBud += prevBud;
+      aufwandCurr += currVal;
+    }
+  });
+
+  const resultCurr = ertragCurr - aufwandCurr;
+  const resultPrevAct = ertragPrevAct - aufwandPrevAct;
+
+  const setText = (id, text) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  };
+
+  setText('bhm-subtotal-ertrag-prev-act', window.fmtChf(ertragPrevAct));
+  setText('bhm-subtotal-ertrag-prev-bud', window.fmtChf(ertragPrevBud));
+  setText('bhm-subtotal-ertrag-curr', window.fmtChf(ertragCurr));
+
+  setText('bhm-subtotal-aufwand-prev-act', window.fmtChf(aufwandPrevAct));
+  setText('bhm-subtotal-aufwand-prev-bud', window.fmtChf(aufwandPrevBud));
+  setText('bhm-subtotal-aufwand-curr', window.fmtChf(aufwandCurr));
+
+  setText('bhm-kpi-ertrag', window.fmtChf(ertragCurr));
+  setText('bhm-kpi-ertrag-prev', `Vorjahr Ist (${prevYear}): ${window.fmtChf(ertragPrevAct)}`);
+
+  setText('bhm-kpi-aufwand', window.fmtChf(aufwandCurr));
+  setText('bhm-kpi-aufwand-prev', `Vorjahr Ist (${prevYear}): ${window.fmtChf(aufwandPrevAct)}`);
+
+  const resEl = document.getElementById('bhm-kpi-result');
+  const resCard = document.getElementById('bhm-kpi-result-card');
+  const resLabel = document.getElementById('bhm-kpi-result-label');
+  if (resEl) {
+    resEl.textContent = (resultCurr >= 0 ? '+ ' : '') + window.fmtChf(resultCurr);
+    resEl.className = `fs-5 fw-bold font-monospace ${resultCurr >= 0 ? 'text-success' : 'text-danger'}`;
+  }
+  if (resCard) {
+    resCard.className = `border rounded-3 p-2.5 px-3 bg-white shadow-sm border-start border-4 h-100 ${resultCurr >= 0 ? 'border-success' : 'border-danger'}`;
+  }
+  if (resLabel) {
+    resLabel.textContent = resultCurr >= 0
+      ? `Budgetierter Gewinn (${targetYear})`
+      : `Budgetierter Verlust (${targetYear})`;
+  }
+  setText('bhm-kpi-result-prev', `Vorjahr Ist (${prevYear}): ${resultPrevAct >= 0 ? '+ ' : ''}${window.fmtChf(resultPrevAct)}`);
+};
+
+window.bhSetBudgetMatrixFilter = function(mode) {
+  window._bhmFilterMode = mode || 'all';
+  document.querySelectorAll('#bhModalBudgetMatrix .bhm-filter-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-filter') === window._bhmFilterMode);
+  });
+  window.bhApplyBudgetMatrixFilter();
+};
+
+window.bhSetBudgetMatrixSearch = function(query) {
+  window._bhmSearch = String(query || '');
+  window.bhApplyBudgetMatrixFilter();
+};
+
+window.bhApplyBudgetMatrixFilter = function() {
+  const rows = document.querySelectorAll('#bhModalBudgetMatrix tbody tr.bhm-data-row');
+  const mode = window._bhmFilterMode || 'all';
+  const q = String(window._bhmSearch || '').toLowerCase().trim();
+
+  let totalCount = 0;
+  let visibleCount = 0;
+  const visiblePerGroup = { Ertrag: 0, Aufwand: 0 };
+
+  rows.forEach(tr => {
+    totalCount++;
+    const cat = tr.getAttribute('data-cat');
+    const searchStr = tr.getAttribute('data-search') || '';
+    const prevAct = Number(tr.getAttribute('data-prev-actual') || 0);
+    const prevBud = Number(tr.getAttribute('data-prev-budget') || 0);
+    const inp = tr.querySelector('.bhm-budget-input');
+    const currVal = inp ? Number(inp.value || 0) : 0;
+
+    let visible = true;
+    if (mode === 'ertrag' && cat !== 'Ertrag') visible = false;
+    else if (mode === 'aufwand' && cat !== 'Aufwand') visible = false;
+    else if (mode === 'nonzero' && prevAct === 0 && prevBud === 0 && currVal === 0) visible = false;
+
+    if (visible && q && !searchStr.includes(q)) visible = false;
+
+    tr.classList.toggle('d-none', !visible);
+    if (visible) {
+      visibleCount++;
+      if (visiblePerGroup[cat] !== undefined) visiblePerGroup[cat]++;
+    }
+  });
+
+  ['Ertrag', 'Aufwand'].forEach(grp => {
+    const showGroup = visiblePerGroup[grp] > 0;
+    document.querySelectorAll(`#bhModalBudgetMatrix tbody tr[data-group="${grp}"]`).forEach(el => {
+      el.classList.toggle('d-none', !showGroup);
+    });
+  });
+
+  const visLabel = document.getElementById('bhm-visible-count');
+  if (visLabel) {
+    visLabel.textContent = visibleCount === totalCount
+      ? `${totalCount} Konten`
+      : `${visibleCount} von ${totalCount} sichtbar`;
+  }
+};
+
+// Übernimmt Vorjahres-Ist für eine einzelne Zeile
+window.bhCopySingleBudgetFromPrevActual = function(kCode) {
+  const tr = document.querySelector(`#bhModalBudgetMatrix tbody tr.bhm-data-row[data-konto="${kCode}"]`);
+  if (!tr) return;
+  const prevAct = tr.getAttribute('data-prev-actual') || 0;
+  const inp = tr.querySelector('.bhm-budget-input');
+  if (inp) inp.value = prevAct;
+  window.bhUpdateBudgetMatrixTotals();
+};
+
 // Übernimmt Vorjahres-Ist für alle Eingabefelder
 window.bhCopyBudgetFromPrevActual = function() {
-  const rows = document.querySelectorAll('#bhModalBudgetMatrix tbody tr');
+  const rows = document.querySelectorAll('#bhModalBudgetMatrix tbody tr.bhm-data-row');
   rows.forEach(tr => {
     const prevAct = tr.getAttribute('data-prev-actual') || 0;
     const input = tr.querySelector('.bhm-budget-input');
     if (input) input.value = prevAct;
   });
+  window.bhUpdateBudgetMatrixTotals();
+  window.bhApplyBudgetMatrixFilter();
   if (typeof showToast === 'function') showToast("📋 Vorjahres-Ist in alle Budgetfelder übernommen!", "info");
 };
 
 // Übernimmt Vorjahres-Budget für alle Eingabefelder
 window.bhCopyBudgetFromPrevBudget = function() {
-  const rows = document.querySelectorAll('#bhModalBudgetMatrix tbody tr');
+  const rows = document.querySelectorAll('#bhModalBudgetMatrix tbody tr.bhm-data-row');
   rows.forEach(tr => {
     const prevBud = tr.getAttribute('data-prev-budget') || 0;
     const input = tr.querySelector('.bhm-budget-input');
     if (input) input.value = prevBud;
   });
+  window.bhUpdateBudgetMatrixTotals();
+  window.bhApplyBudgetMatrixFilter();
   if (typeof showToast === 'function') showToast("📋 Vorjahres-Budget in alle Budgetfelder übernommen!", "info");
 };
 
-// Speichert alle Budgetwerte im Backend
+// Speichert alle Budgetwerte im Backend (inkl. ausgeblendeter Zeilen)
 window.bhSaveAllBudgets = async function() {
   if (!window.bhCanWrite || !window.bhCanWrite()) {
     if (window.bhAlert) await window.bhAlert('Keine Berechtigung', 'Du hast keine Berechtigung zum Speichern des Budgets.', 'warning');
@@ -6147,15 +6452,17 @@ window.bhSaveAllBudgets = async function() {
   }
 
   const runSave = async () => {
-    const inputs = document.querySelectorAll('.bhm-budget-input');
-    const currentYear = window._bhYear;
+    const inputs = document.querySelectorAll('#bhModalBudgetMatrix .bhm-budget-input');
+    const targetYear = parseInt(window._bhmTargetYear || window._bhYear || new Date().getFullYear(), 10);
     const records = [];
+    const newInitial = {};
     inputs.forEach(inp => {
       const kCode = inp.getAttribute('data-konto');
       const val = Number(inp.value || 0);
+      newInitial[kCode] = String(val);
       records.push({
         konto: kCode,
-        jahr: parseInt(currentYear, 10),
+        jahr: targetYear,
         betrag: val,
         updated_at: new Date().toISOString()
       });
@@ -6171,11 +6478,12 @@ window.bhSaveAllBudgets = async function() {
       throw new Error(sbErr.message || 'Fehler beim Speichern des Budgets in Supabase.');
     }
 
+    window._bhmInitialValues = newInitial;
     const successCount = records.length;
     if (typeof showToast === 'function') {
-      showToast(`🎉 Budget ${currentYear} für ${successCount} Konten erfolgreich gespeichert!`, 'success');
+      showToast(`🎉 Budget ${targetYear} für ${successCount} Konten erfolgreich gespeichert!`, 'success');
     } else if (window.bhAlert) {
-      await window.bhAlert('Gespeichert', `🎉 Budget ${currentYear} für ${successCount} Konten erfolgreich gespeichert!`, 'info');
+      await window.bhAlert('Gespeichert', `🎉 Budget ${targetYear} für ${successCount} Konten erfolgreich gespeichert!`, 'info');
     }
 
     const modalEl = document.getElementById('bhModalBudgetMatrix');

@@ -721,12 +721,17 @@ window.renderTabCockpit = function(container) {
       </div>
     </div>
 
-    <!-- Mehrjahres-Kostenstruktur-Trend (2000-2026) -->
+    <!-- Mehrjahres-Kostenstruktur-Trend -->
     <div class="row g-4 mb-4">
       <div class="col-12">
         <div class="bh-report-section shadow-sm border border-light">
           <h5 class="fw-bold text-primary mb-3">
-            <i class="fas fa-chart-line me-2"></i>Mehrjahres-Kostenstruktur-Trend (2000 - 2026)
+            <i class="fas fa-chart-line me-2"></i>Mehrjahres-Kostenstruktur-Trend (${(() => {
+              const yrs = (window._bhJournal || []).map(j => Number(j.jahr)).filter(Boolean);
+              const minYr = yrs.length ? Math.min(...yrs) : window._bhYear;
+              const maxYr = Math.max(Number(window._bhYear), ...(yrs.length ? yrs : [Number(window._bhYear)]));
+              return minYr === maxYr ? `${maxYr}` : `${minYr} – ${maxYr}`;
+            })()})
           </h5>
           <div style="position: relative; height: 320px; width: 100%;">
             <canvas id="bhYoYCostChart"></canvas>

@@ -25,7 +25,7 @@ window.renderBuchhaltung = function () {
       </div>
       <div class="col-md-4">
         <div class="bh-metric-card success shadow-sm" id="bh-kpi-profit-card">
-          <div class="small text-muted fw-semibold" id="bh-kpi-profit-label">Netto-Gewinn (2026)</div>
+          <div class="small text-muted fw-semibold" id="bh-kpi-profit-label">Netto-Gewinn (${window._bhYear})</div>
           <h2 class="fw-bold mt-1 mb-0 text-success" id="bh-kpi-profit">CHF 0.00</h2>
         </div>
       </div>
@@ -58,9 +58,7 @@ window.renderBuchhaltung = function () {
       </div>
       <div class="d-flex align-items-center mb-2 mb-md-0 flex-wrap" style="gap: 8px;">
         <select class="form-select form-select-sm" id="bh-year-select" onchange="bhChangeYear(this.value)" style="width: auto;">
-          <option value="2026" ${window._bhYear === 2026 ? 'selected' : ''}>Jahr: 2026</option>
-          <option value="2025" ${window._bhYear === 2025 ? 'selected' : ''}>Jahr: 2025</option>
-          <option value="2024" ${window._bhYear === 2024 ? 'selected' : ''}>Jahr: 2024</option>
+          ${(window.bhGetAvailableYears ? window.bhGetAvailableYears() : [new Date().getFullYear() + 1, new Date().getFullYear(), new Date().getFullYear() - 1]).map(yr => `<option value="${yr}" ${Number(window._bhYear) === yr ? 'selected' : ''}>Jahr: ${yr}</option>`).join('')}
         </select>
         ${(typeof window.bhCanWrite === 'function' ? window.bhCanWrite() : (typeof hasWriteAccess === 'function' ? hasWriteAccess('buchhaltung') : false)) ? `
         <button class="btn btn-sm btn-outline-warning text-dark fw-bold shadow-sm" onclick="if (typeof jmOpenGruppengewinneModal === 'function') jmOpenGruppengewinneModal();" title="Gruppengewinne (Konto 1301) verwalten & abrechnen">
@@ -254,7 +252,16 @@ window.renderTabBerichte = function (container) {
   const sumErtrag = getClassTotal('Ertrag');
   const sumAufwand = getClassTotal('Aufwand');
   const gewinnVerlust = sumErtrag - sumAufwand;
-  const totalPassiven = getClassTotal('Passiven') + gewinnVerlust;
+  const eqSummary = window.bhGetEquityResultSummary ? window.bhGetEquityResultSummary(window._bhYear) : {
+    year: window._bhYear,
+    netIncome: gewinnVerlust,
+    bookedResult: 0,
+    hasClosingEntries: false,
+    currentUnbookedResult: gewinnVerlust,
+    priorUnbookedResult: 0,
+    unclosedPriorYears: []
+  };
+  const totalPassiven = getClassTotal('Passiven') + eqSummary.priorUnbookedResult + eqSummary.currentUnbookedResult;
 
   function renderClassHTML(mainClass) {
     let html = '';
@@ -287,22 +294,68 @@ window.renderTabBerichte = function (container) {
       });
 
       if (mainClass === 'Passiven' && sub === 'Eigenkapital') {
-        const proMemoriaJahresgewinn = `
-          <tr class="bh-detail-row bh-account-row italic">
-            <td class="ps-4 text-muted font-monospace" style="width: 80px;">2990</td>
-            <td class="ps-3 fw-bold ${gewinnVerlust >= 0 ? 'text-success' : 'text-danger'}">
-              <i class="fas ${gewinnVerlust >= 0 ? 'fa-arrow-trend-up' : 'fa-arrow-trend-down'} me-1.5"></i>
-              Jahresergebnis (Erfolgsrechnung)
-            </td>
-            <td class="text-end fw-bold ${gewinnVerlust >= 0 ? 'text-success' : 'text-danger'}">${fmtChf(gewinnVerlust)}</td>
-          </tr>
-          <tr class="bh-subtotal-row">
-            <td colspan="2" class="ps-3 text-muted italic">Ergebnis-Übertrag</td>
-            <td class="text-end fw-bold ${gewinnVerlust >= 0 ? 'text-success' : 'text-danger'}">${fmtChf(gewinnVerlust)}</td>
-          </tr>
-        `;
-        html += proMemoriaJahresgewinn;
-        subSum += gewinnVerlust;
+        let equityExtraHTML = '';
+        let equityExtraSum = 0;
+
+        if (Math.abs(eqSummary.priorUnbookedResult) >= 0.01) {
+          const priorYearsLabel = eqSummary.unclosedPriorYears.map(p => p.year).join(', ');
+          const priorClass = eqSummary.priorUnbookedResult >= 0 ? 'text-success' : 'text-danger';
+          equityExtraHTML += `
+            <tr class="bh-detail-row bh-account-row italic">
+              <td class="ps-4 text-muted font-monospace" style="width: 80px;">2970</td>
+              <td class="ps-3 fw-semibold ${priorClass}">
+                <i class="fas fa-clock-rotate-left me-1.5"></i>
+                Vorjahres-Ergebnisvortrag (noch nicht verbucht: ${bhEscHtml(priorYearsLabel)})
+              </td>
+              <td class="text-end fw-bold ${priorClass}">${fmtChf(eqSummary.priorUnbookedResult)}</td>
+            </tr>
+          `;
+          equityExtraSum += eqSummary.priorUnbookedResult;
+        }
+
+        if (eqSummary.hasClosingEntries) {
+          equityExtraHTML += `
+            <tr class="bh-detail-row bh-account-row italic">
+              <td class="ps-4 text-muted font-monospace" style="width: 80px;">9200</td>
+              <td class="ps-3 text-muted small">
+                <i class="fas fa-check-circle text-success me-1.5"></i>
+                Abschlussbuchung bereits ins Vereinskapital verbucht (nicht doppelt addiert)
+              </td>
+              <td class="text-end text-muted small">${fmtChf(eqSummary.bookedResult)}</td>
+            </tr>
+          `;
+        }
+
+        if (Math.abs(eqSummary.currentUnbookedResult) >= 0.01) {
+          const curVal = eqSummary.currentUnbookedResult;
+          const curClass = curVal >= 0 ? 'text-success' : 'text-danger';
+          const curLabel = eqSummary.hasClosingEntries
+            ? 'Noch nicht verbuchte Ergebnis-Differenz (Nachbuchungen)'
+            : 'Jahresergebnis (Erfolgsrechnung)';
+          equityExtraHTML += `
+            <tr class="bh-detail-row bh-account-row italic">
+              <td class="ps-4 text-muted font-monospace" style="width: 80px;">2990</td>
+              <td class="ps-3 fw-bold ${curClass}">
+                <i class="fas ${curVal >= 0 ? 'fa-arrow-trend-up' : 'fa-arrow-trend-down'} me-1.5"></i>
+                ${curLabel}
+              </td>
+              <td class="text-end fw-bold ${curClass}">${fmtChf(curVal)}</td>
+            </tr>
+          `;
+          equityExtraSum += curVal;
+        }
+
+        if (equityExtraHTML) {
+          const totalClass = equityExtraSum >= 0 ? 'text-success' : 'text-danger';
+          equityExtraHTML += `
+            <tr class="bh-subtotal-row">
+              <td colspan="2" class="ps-3 text-muted italic">Ergebnis-Übertrag (pro Memoria)</td>
+              <td class="text-end fw-bold ${totalClass}">${fmtChf(equityExtraSum)}</td>
+            </tr>
+          `;
+          html += equityExtraHTML;
+          subSum += equityExtraSum;
+        }
       }
 
       html += `
@@ -372,6 +425,17 @@ window.renderTabBerichte = function (container) {
             <h4 class="fw-bold text-primary mb-0"><i class="fas fa-balance-scale me-2"></i>Live-Bilanz (${window._bhYear})</h4>
             <span class="badge bg-primary px-3 py-1.5 fs-7 rounded-pill">Doppelte Buchhaltung</span>
           </div>
+          ${eqSummary.unclosedPriorYears && eqSummary.unclosedPriorYears.length > 0 ? `
+            <div class="alert alert-warning py-2 px-3 mb-4 small border-0 shadow-sm d-flex align-items-start gap-2">
+              <i class="fas fa-exclamation-triangle mt-1 text-warning"></i>
+              <div>
+                <strong>Hinweis zum Jahresabschluss:</strong> Folgende Vorjahre sind noch nicht vollständig per Abschlussbuchung (<code>9200 &harr; 2810</code>) ins Vereinskapital übertragen worden und werden unten pro Memoria unter <strong>2970</strong> ausgewiesen, damit deine Bilanz ausgeglichen bleibt:
+                <div class="mt-1">
+                  ${eqSummary.unclosedPriorYears.map(p => `<span class="badge bg-white text-dark border me-1 mb-1">${p.year}: ${fmtChf(p.unbooked)}</span>`).join('')}
+                </div>
+              </div>
+            </div>
+          ` : ''}
           
           <div class="row g-4">
             <!-- Aktiven links -->
@@ -1407,8 +1471,12 @@ window.renderTabKontenrahmen = function (container) {
       valA = Number(a._dynamicEroeffnungssaldo || 0);
       valB = Number(b._dynamicEroeffnungssaldo || 0);
     } else if (col === 'budget') {
-      const budA = window._bhBudget.find(x => String(x.konto).trim() === String(a.konto).trim());
-      const budB = window._bhBudget.find(x => String(x.konto).trim() === String(b.konto).trim());
+      const catA = bhGetAccountCategory(a);
+      const catB = bhGetAccountCategory(b);
+      const isSuccessA = catA.main === 'Ertrag' || catA.main === 'Aufwand';
+      const isSuccessB = catB.main === 'Ertrag' || catB.main === 'Aufwand';
+      const budA = isSuccessA ? window._bhBudget.find(x => String(x.konto).trim() === String(a.konto).trim()) : null;
+      const budB = isSuccessB ? window._bhBudget.find(x => String(x.konto).trim() === String(b.konto).trim()) : null;
       valA = Number(budA ? (budA['budget_' + window._bhYear] || 0) : 0);
       valB = Number(budB ? (budB['budget_' + window._bhYear] || 0) : 0);
     } else if (col === 'konto') {
@@ -1424,10 +1492,11 @@ window.renderTabKontenrahmen = function (container) {
     return 0;
   });
 
-  const tableRows = sortedKonten.map(acc => {
-    const bud = window._bhBudget.find(b => String(b.konto).trim() === String(acc.konto).trim());
-    const budgetVal = bud ? Number(bud['budget_' + window._bhYear] || 0) : 0;
+  let totalBudgetErtrag = 0;
+  let totalBudgetAufwand = 0;
+  let hasAnyBudget = false;
 
+  const tableRows = sortedKonten.map(acc => {
     let classLabel = 'Aktiven';
     let classColor = 'bg-primary';
     const cat = bhGetAccountCategory(acc);
@@ -1435,6 +1504,15 @@ window.renderTabKontenrahmen = function (container) {
     if (cat.main === 'Ertrag') { classLabel = 'Ertrag'; classColor = 'bg-success'; }
     if (cat.main === 'Aufwand') { classLabel = 'Aufwand'; classColor = 'bg-danger'; }
     if (cat.main === 'Abschluss') { classLabel = 'Abschluss'; classColor = 'bg-dark'; }
+
+    const isSuccessAccount = (cat.main === 'Ertrag' || cat.main === 'Aufwand');
+    const bud = isSuccessAccount ? window._bhBudget.find(b => String(b.konto).trim() === String(acc.konto).trim()) : null;
+    const budgetVal = bud ? Number(bud['budget_' + window._bhYear] || 0) : 0;
+    if (isSuccessAccount && budgetVal !== 0) {
+      hasAnyBudget = true;
+      if (cat.main === 'Ertrag') totalBudgetErtrag += budgetVal;
+      if (cat.main === 'Aufwand') totalBudgetAufwand += budgetVal;
+    }
 
     const safeKonto = bhEscHtml(acc.konto);
     const safeKontoJs = bhEscJs(acc.konto);
@@ -1449,7 +1527,7 @@ window.renderTabKontenrahmen = function (container) {
           ${acc._veraenderung >= 0 ? '+' : ''}${fmtChf(acc._veraenderung)}
         </td>
         <td data-col-id="endsaldo" class="text-end fw-bold text-primary tk-col-endsaldo">${fmtChf(acc._endsaldo)}</td>
-        <td data-col-id="budget" class="text-end fw-semibold text-secondary tk-col-budget">${budgetVal > 0 ? fmtChf(budgetVal) : '–'}</td>
+        <td data-col-id="budget" class="text-end fw-semibold text-secondary tk-col-budget">${isSuccessAccount && budgetVal !== 0 ? fmtChf(budgetVal) : '–'}</td>
         <td data-col-id="aktionen" class="text-end tk-col-aktionen" style="white-space: nowrap;">
           ${canWrite ? `
           <button class="bh-edit-btn" onclick="event.stopPropagation(); bhOpenKontoModal('${safeKontoJs}', ${acc._rowIndex || 'null'})" title="Konto bearbeiten">
@@ -1488,7 +1566,7 @@ window.renderTabKontenrahmen = function (container) {
         </div>
       </div>
 
-      <div class="alert alert-light border d-flex justify-content-between align-items-center py-2 px-3 mb-3 rounded-2 shadow-xs" style="background-color: #f8fafc;">
+      <div class="alert alert-light border d-flex justify-content-between align-items-center py-2 px-3 mb-2 rounded-2 shadow-xs" style="background-color: #f8fafc;">
         <div class="small text-muted d-flex align-items-center flex-wrap gap-2">
           <span><i class="fas fa-boxes text-primary me-1"></i><strong>Inventar-Kontierung:</strong></span>
           <span>Verkauf (Ertrag): <span class="badge bg-white text-dark border font-monospace">${escapeHtml(invVkKonto)}</span></span>
@@ -1499,6 +1577,29 @@ window.renderTabKontenrahmen = function (container) {
           <i class="fas fa-external-link-alt me-1"></i>In Inventar anpassen
         </button>
       </div>
+
+      ${(() => {
+        const budgetResult = totalBudgetErtrag - totalBudgetAufwand;
+        const resultClass = budgetResult >= 0 ? 'text-success' : 'text-danger';
+        return `
+      <div class="alert alert-light border d-flex justify-content-between align-items-center py-2 px-3 mb-3 rounded-2 shadow-xs flex-wrap gap-2" style="background-color: #f8fafc;">
+        <div class="small d-flex align-items-center flex-wrap gap-3">
+          <span class="text-muted"><i class="fas fa-calculator text-success me-1"></i><strong>Budget ${window._bhYear}:</strong></span>
+          ${hasAnyBudget ? `
+            <span>Ertrag: <strong class="text-success font-monospace">${fmtChf(totalBudgetErtrag)}</strong></span>
+            <span>Aufwand: <strong class="text-danger font-monospace">${fmtChf(totalBudgetAufwand)}</strong></span>
+            <span>Ergebnis: <strong class="${resultClass} font-monospace">${budgetResult >= 0 ? '+' : ''}${fmtChf(budgetResult)}</strong></span>
+          ` : `
+            <span class="text-muted fst-italic">Für ${window._bhYear} ist noch kein Budget erfasst.</span>
+          `}
+        </div>
+        ${canWrite ? `
+        <button class="btn btn-sm btn-outline-success py-0 px-2 fw-semibold" style="font-size: 11px;" onclick="bhOpenBudgetMatrixModal(${Number(window._bhYear)})" title="Budget-Matrix Editor für ${window._bhYear} öffnen">
+          <i class="fas fa-edit me-1"></i>${hasAnyBudget ? 'Budget bearbeiten' : `Budget ${window._bhYear} erstellen`}
+        </button>
+        ` : ''}
+      </div>`;
+      })()}
       
       <div class="table-responsive">
         <table id="bh-konten-table" class="table table-hover align-middle bh-table mb-0">
