@@ -663,9 +663,20 @@
         }
       });
 
-      // 4. FUNKTIONEN-VERGLEICH
+      // 4. FUNKTIONEN-VERGLEICH (manuelle Vereinsfunktionen sind quellgeschützt gegen SSV-Import!)
+      const lokFnManualActiveCats = new Set(
+        (fnMap[pn] || [])
+          .filter(f => {
+            if (String(f.import_quelle || '').trim().toLowerCase() !== 'manual') return false;
+            const exitIso = normalizeDateValue(f.OfficialFunctionExitDate || f.official_function_exit_date);
+            return !exitIso || isFutureDate(exitIso);
+          })
+          .map(f => String(f.OfficialFunctionCategory || f.official_function_category || '').trim().toLowerCase())
+          .filter(Boolean)
+      );
       const ssvFunktionenAktiv = extractActiveFunctions(rows);
       const lokFnAktiv = (fnMap[pn] || []).filter(f => {
+        if (String(f.import_quelle || '').trim().toLowerCase() === 'manual') return false;
         const exitIso = normalizeDateValue(f.OfficialFunctionExitDate || f.official_function_exit_date);
         return !exitIso || isFutureDate(exitIso);
       });
@@ -677,11 +688,13 @@
         return acc;
       }, {});
 
-      // Funktionen neu
+      // Funktionen neu (keine Kollision mit aktiven manuellen Vereinsfunktionen erzeugen)
       ssvFunktionenAktiv.forEach(fn => {
+        const catNorm = String(fn.OfficialFunctionCategory || '').trim().toLowerCase();
+        if (lokFnManualActiveCats.has(catNorm)) return;
         const k = [fn.OfficialFunctionCategory, normalizeDateValue(fn.OfficialFunctionEntryDate)].join('|');
         if (!lokFnMap[k]) {
-          const entscheidung = String(fn.OfficialFunctionCategory).toLowerCase().includes('hausmeister') ? 'Verworfen' : 'Update';
+          const entscheidung = catNorm.includes('hausmeister') ? 'Verworfen' : 'Update';
           diffRows.push([
             importId, pn, fullName, 'memberfunctions', 'OfficialFunctionCategory',
             '', fn.OfficialFunctionCategory, 'FUNKTIONNEU', entscheidung,

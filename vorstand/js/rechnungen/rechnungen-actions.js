@@ -1867,21 +1867,26 @@ window.rnInitPositionsTableResizable = rnInitPositionsTableResizable;
 // ---------------------------------------------------------------------
 window.rnIsVorstandMember = function(m) {
   if (!m) return false;
+  if (m._istVorstand === true) return true;
   const pn = String(m.PersonNumber || m.person_number || '').trim();
+  const isBoardFn = (f) => typeof window.mglIsBoardFunction === 'function'
+    ? window.mglIsBoardFunction(f)
+    : (String(f?.rabattkategorie || f?.rabatt_kategorie || '').trim().toUpperCase() === 'RA001'
+       || f?.UseOnBoardAndFunctionaryReport == 1
+       || f?.use_on_board_and_functionary_report === true
+       || /vorstand/i.test(String(f?.OfficialFunctionCategory || f?.official_function_category || '')));
   // 1. Aus Funktionen-Cache
   if (window._mglFunktionenCache && window._mglFunktionenCache[pn]) {
     const activeFns = window._mglFunktionenCache[pn].filter(f => typeof mglIsFunctionActive === 'function' ? mglIsFunctionActive(f) : !f.OfficialFunctionExitDate);
-    const hasBoardFn = activeFns.some(f => {
-      const cat = String(f.OfficialFunctionCategory || '').toLowerCase();
-      return !cat.includes('hauswart') && !cat.includes('hausmeister');
-    });
-    if (hasBoardFn) return true;
+    if (activeFns.some(isBoardFn)) return true;
+    return false;
   }
-  // 2. Aus Badge / Zähler
-  if (Number(m._aktiveFunktionenCount || 0) > 0) return true;
-  // 3. Aus Textfeldern
+  // 2. Aus Textfeldern (nur explizite Vorstandsämter, keine Revisoren/Trainer/Fähnrich)
   const fnStr = String(m.Function || m.funktion || m.Funktion || m.OfficialFunctionCategory || m.Rolle_extern || m.rolle_extern || '').toLowerCase();
-  if (fnStr.includes('vorstand') || fnStr.includes('präsident') || fnStr.includes('kassier') || fnStr.includes('leiter') || fnStr.includes('aktuar') || fnStr.includes('beirat')) {
+  if (fnStr.includes('revisor') || fnStr.includes('hauswart') || fnStr.includes('hausmeister') || fnStr.includes('trainer') || fnStr.includes('fähnrich')) {
+    return false;
+  }
+  if (fnStr.includes('vorstand') || fnStr.includes('präsident') || fnStr.includes('kassier') || fnStr.includes('aktuar') || fnStr.includes('beisitzer') || fnStr.includes('mitgliederverwalter') || fnStr.includes('schützenmeister') || fnStr.includes('juniorenleiter')) {
     return true;
   }
   return false;

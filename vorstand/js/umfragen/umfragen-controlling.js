@@ -96,16 +96,21 @@ async function initGVControllingTab() {
         const sw = document.getElementById('gv-wahljahr-switch-embedded');
         if (sw) sw.checked = gvState.is_election_year;
 
-        // Vorstandsmitglieder ermitteln
+        // Vorstandsmitglieder ermitteln (strikt über zentrale mglIsBoardFunction-Logik)
         if (window._mglData && window._mglFunktionenCache) {
           const vorstandPNs = {};
+          const checkActive = (f) => typeof window.mglIsFunctionActive === 'function'
+            ? window.mglIsFunctionActive(f)
+            : !String(f.OfficialFunctionExitDate || '').trim();
+          const checkBoard = (f) => typeof window.mglIsBoardFunction === 'function'
+            ? window.mglIsBoardFunction(f)
+            : (String(f?.rabattkategorie || '').trim().toUpperCase() === 'RA001'
+               || f?.UseOnBoardAndFunctionaryReport == 1
+               || /vorstand/i.test(String(f?.OfficialFunctionCategory || '')));
           Object.entries(window._mglFunktionenCache).forEach(([pn, funcs]) => {
             funcs.forEach(f => {
-              if (!String(f.OfficialFunctionExitDate || '').trim()) {
-                const cat = String(f.OfficialFunctionCategory || '').toLowerCase();
-                if (!cat.includes('hausmeister') && !cat.includes('hauswart')) {
-                  vorstandPNs[String(pn)] = true;
-                }
+              if (checkActive(f) && checkBoard(f)) {
+                vorstandPNs[String(pn)] = true;
               }
             });
           });

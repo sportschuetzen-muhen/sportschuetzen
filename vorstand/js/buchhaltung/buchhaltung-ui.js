@@ -423,7 +423,12 @@ window.renderTabBerichte = function (container) {
         <div class="bh-report-section shadow-sm border border-light">
           <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap" style="gap:10px;">
             <h4 class="fw-bold text-primary mb-0"><i class="fas fa-balance-scale me-2"></i>Live-Bilanz (${window._bhYear})</h4>
-            <span class="badge bg-primary px-3 py-1.5 fs-7 rounded-pill">Doppelte Buchhaltung</span>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+              <button type="button" class="btn btn-sm btn-outline-primary fw-semibold shadow-sm" onclick="window._bhActiveExportView = 'gv_auswertung'; bhSwitchTab('gvexport');" title="Bilanz, Erfolgsrechnung und Budget für die GV drucken oder als Excel exportieren">
+                <i class="fas fa-print me-1"></i> GV-Druck / Excel-Export
+              </button>
+              <span class="badge bg-primary px-3 py-1.5 fs-7 rounded-pill">Doppelte Buchhaltung</span>
+            </div>
           </div>
           ${eqSummary.unclosedPriorYears && eqSummary.unclosedPriorYears.length > 0 ? `
             <div class="alert alert-warning py-2 px-3 mb-4 small border-0 shadow-sm d-flex align-items-start gap-2">

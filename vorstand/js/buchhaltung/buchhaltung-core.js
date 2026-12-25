@@ -571,67 +571,615 @@ window.loadBuchhaltungData = async function(silent = false, forceReload = false)
 };
 
 
-// Berechnet die Salden der Konten live im Browser
-window.recalculateLiveAccountBalances = function() {
-  const selectedYear = Number(window._bhYear);
-  
-  const journalYears = window._bhJournal.map(j => Number(j.jahr || selectedYear));
+// Einzige reine Kernfunktion: Berechnet sämtliche Kontosalden, Bilanz- & ER-Summen für ein beliebiges Jahr
+// (ohne Seiteneffekte auf window._bhKontenrahmen oder window._bhYear).
+window.bhCalculateBalancesForYear = function(targetYear) {
+  const selectedYear = Number(targetYear !== undefined && targetYear !== null ? targetYear : window._bhYear);
+  const round2 = v => Math.round((Number(v) || 0) * 100) / 100;
+  const journal = window._bhJournal || [];
+  const kontenrahmen = window._bhKontenrahmen || [];
+
+  const journalYears = journal.map(j => Number(j.jahr || selectedYear)).filter(y => Number.isInteger(y));
   const minYear = journalYears.length > 0 ? Math.min(...journalYears) : selectedYear;
-  
-  window._bhKontenrahmen.forEach(acc => {
+
+  const priorJournal = selectedYear > minYear
+    ? journal.filter(j => Number(j.jahr) >= minYear && Number(j.jahr) < selectedYear)
+    : [];
+  const currentYearJournal = journal.filter(j => Number(j.jahr) === selectedYear);
+
+  const accountMap = new Map();
+  const accounts = [];
+  let totalAktiven = 0;
+  let totalPassivenOhneUebertrag = 0;
+  let totalErtrag = 0;
+  let totalAufwand = 0;
+
+  kontenrahmen.forEach(acc => {
     const accountCode = String(acc.konto).trim();
-    const cat = window.bhGetAccountCategory ? window.bhGetAccountCategory(acc) : { main: '' };
+    const cat = window.bhGetAccountCategory ? window.bhGetAccountCategory(acc) : { main: '', sub: '', detail: '' };
     const isAssetOrLiability = (cat.main === 'Aktiven' || cat.main === 'Passiven');
     const isAssetOrExpense = (cat.main === 'Aktiven' || cat.main === 'Aufwand');
 
     let dynamicOpeningBalance = 0;
-    
     if (selectedYear <= minYear) {
       dynamicOpeningBalance = Number(acc.eroeffnungssaldo || 0);
-    } else {
-      if (isAssetOrLiability) {
-        let accumulatedPriorChanges = 0;
-        const priorJournal = window._bhJournal.filter(j => Number(j.jahr) >= minYear && Number(j.jahr) < selectedYear);
-        
-        priorJournal.forEach(entry => {
-          const soll = String(entry.konto_soll).trim();
-          const haben = String(entry.konto_haben).trim();
-          const amount = Number(entry.betrag || 0);
-          
-          if (soll === accountCode) {
-            accumulatedPriorChanges += isAssetOrExpense ? amount : -amount;
-          }
-          if (haben === accountCode) {
-            accumulatedPriorChanges += isAssetOrExpense ? -amount : amount;
-          }
-        });
-        
-        dynamicOpeningBalance = Number(acc.eroeffnungssaldo || 0) + accumulatedPriorChanges;
-      } else {
-        dynamicOpeningBalance = 0;
-      }
+    } else if (isAssetOrLiability) {
+      let accumulatedPriorChanges = 0;
+      priorJournal.forEach(entry => {
+        const soll = String(entry.konto_soll).trim();
+        const haben = String(entry.konto_haben).trim();
+        const amount = Number(entry.betrag || 0);
+        if (soll === accountCode) accumulatedPriorChanges += isAssetOrExpense ? amount : -amount;
+        if (haben === accountCode) accumulatedPriorChanges += isAssetOrExpense ? -amount : amount;
+      });
+      dynamicOpeningBalance = Number(acc.eroeffnungssaldo || 0) + accumulatedPriorChanges;
     }
-    
+
     let currentYearChange = 0;
-    const currentYearJournal = window._bhJournal.filter(j => Number(j.jahr) === selectedYear);
-    
     currentYearJournal.forEach(entry => {
       const soll = String(entry.konto_soll).trim();
       const haben = String(entry.konto_haben).trim();
       const amount = Number(entry.betrag || 0);
-      
-      if (soll === accountCode) {
-        currentYearChange += isAssetOrExpense ? amount : -amount;
-      }
-      if (haben === accountCode) {
-        currentYearChange += isAssetOrExpense ? -amount : amount;
-      }
+      if (soll === accountCode) currentYearChange += isAssetOrExpense ? amount : -amount;
+      if (haben === accountCode) currentYearChange += isAssetOrExpense ? -amount : amount;
     });
-    
-    acc._dynamicEroeffnungssaldo = dynamicOpeningBalance;
-    acc._veraenderung = currentYearChange;
-    acc._endsaldo = dynamicOpeningBalance + currentYearChange;
+
+    const eroeffnung = round2(dynamicOpeningBalance);
+    const veraenderung = round2(currentYearChange);
+    const endsaldo = round2(eroeffnung + veraenderung);
+
+    const calcAcc = {
+      konto: accountCode,
+      bezeichnung: acc.bezeichnung || '',
+      klasse: acc.klasse || '',
+      cat,
+      eroeffnungssaldo: eroeffnung,
+      veraenderung,
+      endsaldo
+    };
+    accounts.push(calcAcc);
+    accountMap.set(accountCode, calcAcc);
+
+    if (cat.main === 'Aktiven') totalAktiven += endsaldo;
+    else if (cat.main === 'Passiven') totalPassivenOhneUebertrag += endsaldo;
+    else if (cat.main === 'Ertrag') totalErtrag += endsaldo;
+    else if (cat.main === 'Aufwand') totalAufwand += endsaldo;
   });
+
+  totalAktiven = round2(totalAktiven);
+  totalPassivenOhneUebertrag = round2(totalPassivenOhneUebertrag);
+  totalErtrag = round2(totalErtrag);
+  totalAufwand = round2(totalAufwand);
+
+  const netIncome = round2(totalErtrag - totalAufwand);
+  const equitySummary = window.bhGetEquityResultSummary
+    ? window.bhGetEquityResultSummary(selectedYear)
+    : {
+        year: selectedYear,
+        totalRev: totalErtrag,
+        totalExp: totalAufwand,
+        netIncome,
+        bookedResult: 0,
+        hasClosingEntries: false,
+        currentUnbookedResult: netIncome,
+        priorUnbookedResult: 0,
+        unclosedPriorYears: []
+      };
+
+  const totalPassiven = round2(totalPassivenOhneUebertrag + equitySummary.priorUnbookedResult + equitySummary.currentUnbookedResult);
+  const proMemoriaGewehreCount = Number(window._bhProMemoriaGewehreCount || 0);
+  const proMemoriaGewehreValue = round2(proMemoriaGewehreCount * 0.5);
+
+  return {
+    year: selectedYear,
+    accounts,
+    accountMap,
+    equitySummary,
+    totalAktiven,
+    totalPassivenOhneUebertrag,
+    totalPassiven,
+    totalErtrag,
+    totalAufwand,
+    netIncome,
+    proMemoriaGewehreCount,
+    proMemoriaGewehreValue
+  };
+};
+
+// Delegiert strikt an bhCalculateBalancesForYear (keine doppelte Berechnungslogik!)
+window.recalculateLiveAccountBalances = function() {
+  const res = window.bhCalculateBalancesForYear(window._bhYear);
+  (window._bhKontenrahmen || []).forEach(acc => {
+    const calc = res.accountMap.get(String(acc.konto).trim());
+    if (calc) {
+      acc._dynamicEroeffnungssaldo = calc.eroeffnungssaldo;
+      acc._veraenderung = calc.veraenderung;
+      acc._endsaldo = calc.endsaldo;
+    }
+  });
+  return res;
+};
+
+// Lädt Funktionsträger (Kassier, Revisoren, Ersatzrevisoren) read-only für GV-Unterschriften
+window.bhLoadFunctionariesForGV = async function(forceReload = false) {
+  if (!forceReload && Array.isArray(window._bhFunctionariesCache) && window._bhFunctionariesCache.length > 0) {
+    return window._bhFunctionariesCache;
+  }
+
+  // Vorhandener Mitglieder-Cache als Erstquelle
+  if (!forceReload && window._mglFunktionenCache && Object.keys(window._mglFunktionenCache).length > 0 && Array.isArray(window._mglData) && window._mglData.length > 0) {
+    const memberMap = new Map();
+    window._mglData.forEach(m => memberMap.set(String(m.PersonNumber), m));
+    const list = [];
+    Object.entries(window._mglFunktionenCache).forEach(([pn, funcs]) => {
+      const m = memberMap.get(String(pn));
+      (funcs || []).forEach(f => {
+        list.push({
+          id: f.id || null,
+          person_number: Number(pn),
+          first_name: m ? (m.FirstName || m.first_name || '') : '',
+          last_name: m ? (m.LastName || m.last_name || '') : '',
+          official_function_category: f.OfficialFunctionCategory || f.official_function_category || '',
+          official_function_entry_date: f.OfficialFunctionEntryDate || f.official_function_entry_date || null,
+          official_function_exit_date: f.OfficialFunctionExitDate || f.official_function_exit_date || null,
+          official_function_remark: f.OfficialFunctionRemark || f.official_function_remark || null,
+          import_quelle: f.import_quelle || null
+        });
+      });
+    });
+    window._bhFunctionariesCache = list;
+    return list;
+  }
+
+  const supa = getBuchhaltungSupabaseClient();
+  if (!supa) return window._bhFunctionariesCache || [];
+
+  const [fnRes, memRes] = await Promise.all([
+    supa.from('member_functions').select('id, person_number, official_function_category, official_function_entry_date, official_function_exit_date, official_function_remark, import_quelle'),
+    supa.from('members').select('person_number, first_name, last_name')
+  ]);
+
+  if (fnRes.error) {
+    console.warn('bhLoadFunctionariesForGV member_functions error:', fnRes.error);
+    return window._bhFunctionariesCache || [];
+  }
+  const memMap = new Map();
+  (memRes.data || []).forEach(m => memMap.set(String(m.person_number), m));
+
+  const merged = (fnRes.data || []).map(f => {
+    const m = memMap.get(String(f.person_number));
+    return {
+      ...f,
+      first_name: m ? (m.first_name || '') : '',
+      last_name: m ? (m.last_name || '') : ''
+    };
+  });
+  window._bhFunctionariesCache = merged;
+  return merged;
+};
+
+// Ordnet Kassier, Revisoren und Ersatzrevisoren historisch genau dem Geschäftsjahr Y zu.
+// Regel: Amtsperiode umfasst den 31.12.Y (entry <= Y-12-31 UND (exit IS NULL OR exit >= Y-12-31)).
+// Dadurch werden sowohl GV-Amtsjahre (03.Y–03.(Y+1)) als auch Kalenderjahre (01.01.Y–31.12.Y) abgedeckt,
+// und an der GV Y+1 gewählte Nachfolger erscheinen NICHT fälschlicherweise auf Rechnung Y.
+window.bhGetGVSignatoriesForYear = function(reportYear, customFunctions = null) {
+  const year = Number(reportYear || window._bhYear);
+  const cutoff = `${year}-12-31`;
+  const toIso = (val) => {
+    if (!val) return '';
+    const s = String(val).trim();
+    return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : '';
+  };
+
+  let sourceList = customFunctions;
+  if (!Array.isArray(sourceList)) {
+    if (Array.isArray(window._bhFunctionariesCache) && window._bhFunctionariesCache.length > 0) {
+      sourceList = window._bhFunctionariesCache;
+    } else if (window._mglFunktionenCache && Object.keys(window._mglFunktionenCache).length > 0) {
+      const memMap = new Map();
+      (window._mglData || []).forEach(m => memMap.set(String(m.PersonNumber), m));
+      sourceList = [];
+      Object.entries(window._mglFunktionenCache).forEach(([pn, funcs]) => {
+        const m = memMap.get(String(pn));
+        (funcs || []).forEach(f => {
+          sourceList.push({
+            person_number: Number(pn),
+            first_name: m ? (m.FirstName || m.first_name || '') : '',
+            last_name: m ? (m.LastName || m.last_name || '') : '',
+            official_function_category: f.OfficialFunctionCategory || f.official_function_category || '',
+            official_function_entry_date: f.OfficialFunctionEntryDate || f.official_function_entry_date || null,
+            official_function_exit_date: f.OfficialFunctionExitDate || f.official_function_exit_date || null,
+            import_quelle: f.import_quelle || null
+          });
+        });
+      });
+    } else {
+      sourceList = [];
+    }
+  }
+
+  const eligible = sourceList.filter(f => {
+    const entryIso = toIso(f.official_function_entry_date || f.OfficialFunctionEntryDate);
+    const exitIso = toIso(f.official_function_exit_date || f.OfficialFunctionExitDate);
+    const startedOk = !entryIso || entryIso <= cutoff;
+    const endedOk = !exitIso || exitIso >= cutoff;
+    return startedOk && endedOk;
+  });
+
+  const toPerson = (f) => {
+    const name = `${f.first_name || ''} ${f.last_name || ''}`.trim() || `Person #${f.person_number}`;
+    return {
+      person_number: Number(f.person_number),
+      name,
+      category: String(f.official_function_category || f.OfficialFunctionCategory || '').trim(),
+      entry_date: toIso(f.official_function_entry_date || f.OfficialFunctionEntryDate) || null,
+      exit_date: toIso(f.official_function_exit_date || f.OfficialFunctionExitDate) || null,
+      import_quelle: f.import_quelle || null
+    };
+  };
+
+  const sortByEntryThenName = (a, b) => {
+    const eCmp = String(a.entry_date || '').localeCompare(String(b.entry_date || ''));
+    if (eCmp !== 0) return eCmp;
+    return a.name.localeCompare(b.name, 'de-CH');
+  };
+
+  const kassier = eligible
+    .filter(f => /kassier/i.test(String(f.official_function_category || f.OfficialFunctionCategory || '')))
+    .map(toPerson)
+    .sort(sortByEntryThenName);
+
+  const revisoren = eligible
+    .filter(f => {
+      const cat = String(f.official_function_category || f.OfficialFunctionCategory || '');
+      return /revisor/i.test(cat) && !/ersatz/i.test(cat);
+    })
+    .map(toPerson)
+    .sort(sortByEntryThenName);
+
+  const ersatzrevisoren = eligible
+    .filter(f => {
+      const cat = String(f.official_function_category || f.OfficialFunctionCategory || '');
+      return /revisor/i.test(cat) && /ersatz/i.test(cat);
+    })
+    .map(toPerson)
+    .sort(sortByEntryThenName);
+
+  const hasMissingRevisoren = revisoren.length === 0;
+  const hint = hasMissingRevisoren
+    ? `Für das Geschäftsjahr ${year} sind noch keine regulären Revisoren in den Mitgliederfunktionen hinterlegt. Bitte erfasse sie im Mitglieder-Detailmodal (Tab «Funktionen») oder trage sie nur für diesen Ausdruck manuell ein.`
+    : (revisoren.length < 2
+        ? `Für das Geschäftsjahr ${year} ist erst 1 regulärer Revisor hinterlegt.`
+        : null);
+
+  return {
+    year,
+    cutoff,
+    kassier,
+    revisoren,
+    ersatzrevisoren,
+    hasMissingRevisoren,
+    hint
+  };
+};
+
+// Einheitliches GV-Datenmodell (gemeinsame Datenbasis für Vorschau, PDF und XLSX in Meilenstein 2)
+window.bhBuildGVReportData = function(reportYear) {
+  const year = Number(reportYear || window._bhYear);
+  const prevYear = year - 1;
+  const nextYear = year + 1;
+  const round2 = v => Math.round((Number(v) || 0) * 100) / 100;
+
+  const curr = window.bhCalculateBalancesForYear(year);
+  const prev = window.bhCalculateBalancesForYear(prevYear);
+
+  // Hilfsfunktion: Bilanz-Gruppen für Aktiven oder Passiven erstellen
+  const buildBalanceSide = (mainClass) => {
+    const subOrder = (sub) => {
+      if (sub.includes('Umlauf')) return 1;
+      if (sub.includes('Anlage')) return 2;
+      if (sub.includes('Kurzfristig')) return 1;
+      if (sub.includes('Langfristig')) return 2;
+      if (sub.includes('Eigenkapital')) return 3;
+      return 9;
+    };
+
+    const tree = {};
+    const allCodes = new Set();
+    curr.accounts.forEach(a => { if (a.cat.main === mainClass) allCodes.add(a.konto); });
+    prev.accounts.forEach(a => { if (a.cat.main === mainClass) allCodes.add(a.konto); });
+
+    allCodes.forEach(code => {
+      const cAcc = curr.accountMap.get(code);
+      const pAcc = prev.accountMap.get(code);
+      const ref = cAcc || pAcc;
+      const prevSaldo = pAcc ? pAcc.endsaldo : 0;
+      const currSaldo = cAcc ? cAcc.endsaldo : 0;
+      const isProMemoria1510 = code === '1510' && curr.proMemoriaGewehreCount > 0;
+      if (Math.abs(prevSaldo) < 0.005 && Math.abs(currSaldo) < 0.005 && !isProMemoria1510) return;
+
+      const sub = ref.cat.sub || 'Sonstige';
+      const detail = ref.cat.detail || 'Sonstige Konten';
+      if (!tree[sub]) tree[sub] = {};
+      if (!tree[sub][detail]) tree[sub][detail] = [];
+
+      tree[sub][detail].push({
+        konto: code,
+        bezeichnung: ref.bezeichnung,
+        prevSaldo: round2(prevSaldo),
+        currSaldo: round2(currSaldo),
+        diff: round2(currSaldo - prevSaldo),
+        isProMemoria: false,
+        proMemoriaNote: isProMemoria1510
+          ? `Pro Memoria (Inventar): ${curr.proMemoriaGewehreCount} Gewehre à CHF 0.50 = ${window.fmtChf ? window.fmtChf(curr.proMemoriaGewehreValue) : ('CHF ' + curr.proMemoriaGewehreValue.toFixed(2))}`
+          : null
+      });
+    });
+
+    const groups = Object.keys(tree).sort((a, b) => subOrder(a) - subOrder(b) || a.localeCompare(b, 'de-CH')).map(sub => {
+      const details = Object.keys(tree[sub]).sort((a, b) => {
+        const minA = Math.min(...tree[sub][a].map(r => parseInt(r.konto, 10) || 999999));
+        const minB = Math.min(...tree[sub][b].map(r => parseInt(r.konto, 10) || 999999));
+        return minA - minB;
+      }).map(detail => {
+        const rows = tree[sub][detail].sort((a, b) => (parseInt(a.konto, 10) || 0) - (parseInt(b.konto, 10) || 0));
+        return {
+          title: detail,
+          rows,
+          prevTotal: round2(rows.reduce((s, r) => s + r.prevSaldo, 0)),
+          currTotal: round2(rows.reduce((s, r) => s + r.currSaldo, 0)),
+          diffTotal: round2(rows.reduce((s, r) => s + r.diff, 0))
+        };
+      });
+
+      let extraRows = [];
+      let extraPrevSum = 0;
+      let extraCurrSum = 0;
+
+      if (mainClass === 'Passiven' && sub === 'Eigenkapital') {
+        const pEq = prev.equitySummary;
+        const cEq = curr.equitySummary;
+
+        if (Math.abs(pEq.priorUnbookedResult) >= 0.01 || Math.abs(cEq.priorUnbookedResult) >= 0.01) {
+          extraRows.push({
+            konto: '2970',
+            bezeichnung: 'Vorjahres-Ergebnisvortrag (noch nicht verbucht)',
+            prevSaldo: round2(pEq.priorUnbookedResult),
+            currSaldo: round2(cEq.priorUnbookedResult),
+            diff: round2(cEq.priorUnbookedResult - pEq.priorUnbookedResult),
+            isProMemoria: true,
+            includeInSum: true
+          });
+          extraPrevSum += pEq.priorUnbookedResult;
+          extraCurrSum += cEq.priorUnbookedResult;
+        }
+
+        if (pEq.hasClosingEntries || cEq.hasClosingEntries) {
+          extraRows.push({
+            konto: '9200',
+            bezeichnung: 'Abschlussbuchung bereits ins Vereinskapital verbucht (informativ)',
+            prevSaldo: round2(pEq.bookedResult),
+            currSaldo: round2(cEq.bookedResult),
+            diff: round2(cEq.bookedResult - pEq.bookedResult),
+            isProMemoria: true,
+            includeInSum: false
+          });
+        }
+
+        if (Math.abs(pEq.currentUnbookedResult) >= 0.01 || Math.abs(cEq.currentUnbookedResult) >= 0.01) {
+          extraRows.push({
+            konto: '2990',
+            bezeichnung: 'Jahresergebnis (Erfolgsrechnung, unverbucht)',
+            prevSaldo: round2(pEq.currentUnbookedResult),
+            currSaldo: round2(cEq.currentUnbookedResult),
+            diff: round2(cEq.currentUnbookedResult - pEq.currentUnbookedResult),
+            isProMemoria: true,
+            includeInSum: true
+          });
+          extraPrevSum += pEq.currentUnbookedResult;
+          extraCurrSum += cEq.currentUnbookedResult;
+        }
+      }
+
+      const prevTotal = round2(details.reduce((s, d) => s + d.prevTotal, 0) + extraPrevSum);
+      const currTotal = round2(details.reduce((s, d) => s + d.currTotal, 0) + extraCurrSum);
+      return {
+        title: sub,
+        details,
+        extraRows,
+        prevTotal,
+        currTotal,
+        diffTotal: round2(currTotal - prevTotal)
+      };
+    });
+
+    // Falls Eigenkapital noch keine regulären Zeilen hat, aber Ergebnisvorträge existieren
+    if (mainClass === 'Passiven' && !groups.some(g => g.title === 'Eigenkapital')) {
+      const pSum = round2(prev.equitySummary.priorUnbookedResult + prev.equitySummary.currentUnbookedResult);
+      const cSum = round2(curr.equitySummary.priorUnbookedResult + curr.equitySummary.currentUnbookedResult);
+      if (Math.abs(pSum) >= 0.01 || Math.abs(cSum) >= 0.01) {
+        groups.push({
+          title: 'Eigenkapital',
+          details: [],
+          extraRows: [{
+            konto: '2990',
+            bezeichnung: 'Jahresergebnis / Ergebnisvortrag (unverbucht)',
+            prevSaldo: pSum,
+            currSaldo: cSum,
+            diff: round2(cSum - pSum),
+            isProMemoria: true,
+            includeInSum: true
+          }],
+          prevTotal: pSum,
+          currTotal: cSum,
+          diffTotal: round2(cSum - pSum)
+        });
+      }
+    }
+
+    const totalPrev = round2(groups.reduce((s, g) => s + g.prevTotal, 0));
+    const totalCurr = round2(groups.reduce((s, g) => s + g.currTotal, 0));
+    return {
+      groups,
+      prevTotal: totalPrev,
+      currTotal: totalCurr,
+      diffTotal: round2(totalCurr - totalPrev)
+    };
+  };
+
+  const aktiven = buildBalanceSide('Aktiven');
+  const passiven = buildBalanceSide('Passiven');
+  const ekGroup = passiven.groups.find(g => g.title === 'Eigenkapital');
+  const vermoegensveraenderung = ekGroup ? ekGroup.diffTotal : 0;
+
+  // KMU-Erfolgsrechnung mit Budgetvergleich (Ist Y | Budget Y | Abweichung | Budget Y+1)
+  const budgetMap = new Map();
+  (window._bhBudget || []).forEach(b => {
+    budgetMap.set(String(b.konto).trim(), b);
+  });
+
+  const buildPnlSide = (mainClass) => {
+    const allCodes = new Set();
+    curr.accounts.forEach(a => { if (a.cat.main === mainClass) allCodes.add(a.konto); });
+    budgetMap.forEach((b, code) => {
+      const dummyCat = window.bhGetAccountCategory ? window.bhGetAccountCategory({ konto: code, bezeichnung: b.bezeichnung || '' }) : { main: '' };
+      if (dummyCat.main === mainClass) allCodes.add(code);
+    });
+
+    const tree = {};
+    allCodes.forEach(code => {
+      const cAcc = curr.accountMap.get(code);
+      const bud = budgetMap.get(code);
+      const istY = cAcc ? cAcc.endsaldo : 0;
+      const budgetY = bud ? round2(Number(bud['budget_' + year] || 0)) : 0;
+      const budgetNext = bud ? round2(Number(bud['budget_' + nextYear] || 0)) : 0;
+
+      // Zeige jedes Konto mit Ist Y ≠ 0 ODER Budget Y ≠ 0 ODER Budget Y+1 ≠ 0
+      if (Math.abs(istY) < 0.005 && Math.abs(budgetY) < 0.005 && Math.abs(budgetNext) < 0.005) return;
+
+      const bezeichnung = cAcc ? cAcc.bezeichnung : (bud?.bezeichnung || `Konto ${code}`);
+      const cat = cAcc ? cAcc.cat : (window.bhGetAccountCategory ? window.bhGetAccountCategory({ konto: code, bezeichnung }) : { main: mainClass, sub: 'Sonstige', detail: 'Sonstige Konten' });
+      const detail = cat.detail || 'Sonstige Konten';
+      if (!tree[detail]) tree[detail] = [];
+
+      const abweichung = round2(istY - budgetY);
+      tree[detail].push({
+        konto: code,
+        bezeichnung,
+        istY: round2(istY),
+        budgetY,
+        abweichung,
+        abweichungIsPositive: mainClass === 'Ertrag' ? abweichung >= 0 : abweichung <= 0,
+        budgetNext
+      });
+    });
+
+    const groups = Object.keys(tree)
+      .sort((a, b) => {
+        const minA = Math.min(...tree[a].map(r => parseInt(r.konto, 10) || 999999));
+        const minB = Math.min(...tree[b].map(r => parseInt(r.konto, 10) || 999999));
+        return minA - minB;
+      })
+      .map(detail => {
+        const rows = tree[detail].sort((a, b) => (parseInt(a.konto, 10) || 0) - (parseInt(b.konto, 10) || 0));
+        const istY = round2(rows.reduce((s, r) => s + r.istY, 0));
+        const budgetY = round2(rows.reduce((s, r) => s + r.budgetY, 0));
+        const budgetNext = round2(rows.reduce((s, r) => s + r.budgetNext, 0));
+        const abweichung = round2(istY - budgetY);
+        return {
+          title: detail,
+          rows,
+          totals: { istY, budgetY, abweichung, budgetNext }
+        };
+      });
+
+    const totalIstY = round2(groups.reduce((s, g) => s + g.totals.istY, 0));
+    const totalBudgetY = round2(groups.reduce((s, g) => s + g.totals.budgetY, 0));
+    const totalBudgetNext = round2(groups.reduce((s, g) => s + g.totals.budgetNext, 0));
+    return {
+      groups,
+      totals: {
+        istY: totalIstY,
+        budgetY: totalBudgetY,
+        abweichung: round2(totalIstY - totalBudgetY),
+        budgetNext: totalBudgetNext
+      }
+    };
+  };
+
+  const ertrag = buildPnlSide('Ertrag');
+  const aufwand = buildPnlSide('Aufwand');
+  const resultTotals = {
+    istY: round2(ertrag.totals.istY - aufwand.totals.istY),
+    budgetY: round2(ertrag.totals.budgetY - aufwand.totals.budgetY),
+    abweichung: round2((ertrag.totals.istY - aufwand.totals.istY) - (ertrag.totals.budgetY - aufwand.totals.budgetY)),
+    budgetNext: round2(ertrag.totals.budgetNext - aufwand.totals.budgetNext)
+  };
+
+  // Transitkonten (13xx / 119x)
+  const yearJournal = (window._bhJournal || []).filter(j => Number(j.jahr) === year);
+  const transitMap = new Map();
+  (window._bhKontenrahmen || []).forEach(acc => {
+    const code = String(acc.konto || '').trim();
+    if (code.startsWith('13') || code.startsWith('119')) {
+      transitMap.set(code, { konto: code, bezeichnung: acc.bezeichnung || `Transitkonto ${code}` });
+    }
+  });
+  yearJournal.forEach(entry => {
+    const s = String(entry.konto_soll || '').trim();
+    const h = String(entry.konto_haben || '').trim();
+    if ((s.startsWith('13') || s.startsWith('119')) && !transitMap.has(s)) {
+      transitMap.set(s, { konto: s, bezeichnung: `Transitkonto ${s}` });
+    }
+    if ((h.startsWith('13') || h.startsWith('119')) && !transitMap.has(h)) {
+      transitMap.set(h, { konto: h, bezeichnung: `Transitkonto ${h}` });
+    }
+  });
+
+  const transit = Array.from(transitMap.values())
+    .sort((a, b) => a.konto.localeCompare(b.konto, undefined, { numeric: true }))
+    .map(tAcc => {
+      let inflow = 0;
+      let outflow = 0;
+      yearJournal.forEach(entry => {
+        const amount = Number(entry.betrag || 0);
+        if (String(entry.konto_haben || '').trim() === tAcc.konto) inflow += amount;
+        if (String(entry.konto_soll || '').trim() === tAcc.konto) outflow += amount;
+      });
+      const rIn = round2(inflow);
+      const rOut = round2(outflow);
+      return {
+        konto: tAcc.konto,
+        bezeichnung: tAcc.bezeichnung,
+        inflow: rIn,
+        outflow: rOut,
+        balance: round2(rOut - rIn)
+      };
+    });
+
+  return {
+    reportYear: year,
+    prevYear,
+    nextYear,
+    generatedAt: new Date().toISOString(),
+    bilanz: {
+      aktiven,
+      passiven,
+      vermoegensveraenderung: round2(vermoegensveraenderung),
+      diffAktPasPrev: round2(aktiven.prevTotal - passiven.prevTotal),
+      diffAktPasCurr: round2(aktiven.currTotal - passiven.currTotal),
+      unclosedPriorYearsCurr: curr.equitySummary.unclosedPriorYears,
+      proMemoriaGewehreCount: curr.proMemoriaGewehreCount,
+      proMemoriaGewehreValue: curr.proMemoriaGewehreValue
+    },
+    erfolgsrechnung: {
+      ertrag,
+      aufwand,
+      resultTotals
+    },
+    transit,
+    signatories: window.bhGetGVSignatoriesForYear(year)
+  };
 };
 
 // Dynamische Jahresliste für Dropdown & Budget-Editor (inkl. Folgejahr)

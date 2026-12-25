@@ -127,7 +127,7 @@ function jbGetMemberCategories(m, r) {
   }
 
   // 2. Vorstand (RA001 = Vorstandsrabatt)
-  if (m?._istVorstand || (m?._aktiveFunktionenCount > 0) || posKeys.has('RA001')) {
+  if (m?._istVorstand || posKeys.has('RA001')) {
     addCat('Vorstand');
   }
 

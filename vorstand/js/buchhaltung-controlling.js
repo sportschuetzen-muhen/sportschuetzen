@@ -788,30 +788,133 @@ window.renderTabCockpit = function(container) {
   }, 100);
 };
 
+// Dokumentlokale Metadaten & Abschnittsauswahl für GV-Export (rein im RAM, niemals DB-Write nach member_functions)
+window._bhGvSections = window._bhGvSections || { bilanz: true, er: true, transit: true };
+window._bhGvDocMetaByYear = window._bhGvDocMetaByYear || {};
+window._bhGvFnLoading = false;
+
+window.bhGetGvDocMeta = function(year, signatories) {
+  const yr = Number(year || window._bhYear);
+  const sig = signatories || { kassier: [], revisoren: [], ersatzrevisoren: [] };
+  const hasCache = Array.isArray(window._bhFunctionariesCache) && window._bhFunctionariesCache.length > 0;
+  const todayDisplay = window.bhFmtDate
+    ? window.bhFmtDate(new Date().toISOString().slice(0, 10))
+    : new Date().toLocaleDateString('de-CH');
+
+  if (!window._bhGvDocMetaByYear[yr]) {
+    window._bhGvDocMetaByYear[yr] = {
+      ortDatum: `Muhen, ${todayDisplay}`,
+      kassier: (sig.kassier || []).map(p => p.name).join(' / '),
+      revisor1: (sig.revisoren && sig.revisoren[0] ? sig.revisoren[0].name : ''),
+      revisor2: (sig.revisoren && sig.revisoren[1] ? sig.revisoren[1].name : ''),
+      _edited: false,
+      _sourceSynced: hasCache
+    };
+  } else {
+    const meta = window._bhGvDocMetaByYear[yr];
+    if (!meta._edited && !meta._sourceSynced && hasCache) {
+      meta.kassier = (sig.kassier || []).map(p => p.name).join(' / ');
+      meta.revisor1 = (sig.revisoren && sig.revisoren[0] ? sig.revisoren[0].name : '');
+      meta.revisor2 = (sig.revisoren && sig.revisoren[1] ? sig.revisoren[1].name : '');
+      meta._sourceSynced = true;
+    }
+  }
+  return window._bhGvDocMetaByYear[yr];
+};
+
+window.bhToggleGvSection = function(key, checked) {
+  window._bhGvSections = window._bhGvSections || { bilanz: true, er: true, transit: true };
+  window._bhGvSections[key] = Boolean(checked);
+  const content = document.getElementById('bh-tab-content-container');
+  if (content && window.renderTabGVExport) window.renderTabGVExport(content);
+};
+
+window.bhUpdateGvDocMeta = function(field, val) {
+  const yr = Number(window._bhYear);
+  const meta = window.bhGetGvDocMeta(yr, null);
+  meta[field] = String(val || '');
+  meta._edited = true;
+};
+
+window.bhResetGvDocMeta = async function() {
+  const yr = Number(window._bhYear);
+  delete window._bhGvDocMetaByYear[yr];
+  if (typeof window.bhLoadFunctionariesForGV === 'function') {
+    await window.bhLoadFunctionariesForGV(true);
+  }
+  const content = document.getElementById('bh-tab-content-container');
+  if (content && window.renderTabGVExport) window.renderTabGVExport(content);
+};
+
+window.bhApplyErsatzrevisorToDoc = function(name, slot) {
+  const yr = Number(window._bhYear);
+  const meta = window.bhGetGvDocMeta(yr, null);
+  if (slot === 1) meta.revisor1 = name;
+  else meta.revisor2 = name;
+  meta._edited = true;
+  const content = document.getElementById('bh-tab-content-container');
+  if (content && window.renderTabGVExport) window.renderTabGVExport(content);
+};
+
 window.renderTabGVExport = function(container) {
   if (!container) return;
-  
-  // Set default export view
-  window._bhActiveExportView = window._bhActiveExportView || 'full_journal';
+
+  // Standard: komplettes GV-Berichtspaket (Bilanz, Erfolgsrechnung & Budget Y+1, Transit)
+  window._bhActiveExportView = window._bhActiveExportView || 'gv_auswertung';
   window._bhRevisorenHideTransit = window._bhRevisorenHideTransit !== undefined ? window._bhRevisorenHideTransit : true;
-  
-  const selectedYear = window._bhYear;
-  const filteredJournal = window._bhJournal.filter(j => Number(j.jahr) === Number(selectedYear));
-  
+  window._bhGvSections = window._bhGvSections || { bilanz: true, er: true, transit: true };
+
+  // Funktionsträger für historische GV-Unterschriften einmalig im Hintergrund nachladen
+  if (typeof window.bhLoadFunctionariesForGV === 'function'
+      && (!Array.isArray(window._bhFunctionariesCache) || window._bhFunctionariesCache.length === 0)
+      && !window._bhGvFnLoading) {
+    window._bhGvFnLoading = true;
+    window.bhLoadFunctionariesForGV(false)
+      .then(() => {
+        window._bhGvFnLoading = false;
+        const c = document.getElementById('bh-tab-content-container');
+        if (c && window._bhActiveTab === 'gvexport') {
+          window.renderTabGVExport(c);
+        }
+      })
+      .catch(() => { window._bhGvFnLoading = false; });
+  }
+
+  const selectedYear = Number(window._bhYear);
+  const prevYear = selectedYear - 1;
+  const nextYear = selectedYear + 1;
+  const filteredJournal = (window._bhJournal || []).filter(j => Number(j.jahr) === selectedYear);
+  const sections = window._bhGvSections;
+  const esc = s => (typeof window.bhEscHtml === 'function' ? window.bhEscHtml(s) : String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'));
+  const escJs = s => (typeof window.bhEscJs === 'function' ? window.bhEscJs(s) : String(s || '').replace(/\\/g,'\\\\').replace(/'/g,"\\'"));
+
   let reportTitle = '';
   let reportHtml = '';
-  
-  if (window._bhActiveExportView === 'full_journal') {
-    reportTitle = 'Vollständiges Journal';
-    reportHtml = renderFullJournalReport(filteredJournal);
+  let gvData = null;
+  let docMeta = null;
+
+  if (window._bhActiveExportView === 'gv_auswertung') {
+    if (typeof window.bhBuildGVReportData === 'function') {
+      gvData = window.bhBuildGVReportData(selectedYear);
+      docMeta = window.bhGetGvDocMeta(selectedYear, gvData.signatories);
+      reportTitle = `GV-Jahresrechnung ${selectedYear} & Budget ${nextYear}`;
+      reportHtml = renderGVAuswertungReport(gvData, sections);
+    } else {
+      reportTitle = 'GV-Jahresrechnung & Budget';
+      reportHtml = `<div class="alert alert-danger">Berechnungsgrundlage <code>bhBuildGVReportData</code> ist nicht geladen.</div>`;
+    }
   } else if (window._bhActiveExportView === 'revisoren_journal') {
+    const sig = typeof window.bhGetGVSignatoriesForYear === 'function' ? window.bhGetGVSignatoriesForYear(selectedYear) : { kassier: [], revisoren: [], ersatzrevisoren: [] };
+    docMeta = window.bhGetGvDocMeta(selectedYear, sig);
     reportTitle = 'Revisoren-Journal';
     reportHtml = renderRevisorenJournalReport(filteredJournal, window._bhRevisorenHideTransit);
-  } else if (window._bhActiveExportView === 'gv_auswertung') {
-    reportTitle = 'GV-Auswertung (Erfolgsrechnung & Transit)';
-    reportHtml = renderGVAuswertungReport(filteredJournal);
+  } else {
+    const sig = typeof window.bhGetGVSignatoriesForYear === 'function' ? window.bhGetGVSignatoriesForYear(selectedYear) : { kassier: [], revisoren: [], ersatzrevisoren: [] };
+    docMeta = window.bhGetGvDocMeta(selectedYear, sig);
+    reportTitle = 'Vollständiges Journal';
+    reportHtml = renderFullJournalReport(filteredJournal);
   }
-  
+
   container.innerHTML = `
     <div class="row g-4 mb-4 animate__animated animate__fadeIn">
       <div class="col-12">
@@ -819,34 +922,103 @@ window.renderTabGVExport = function(container) {
           <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap" style="gap: 15px;">
             <div>
               <h5 class="fw-bold text-primary mb-1">
-                <i class="fas fa-file-export me-2"></i>GV-Export & Berichtswesen (${selectedYear})
+                <i class="fas fa-file-export me-2"></i>GV-Export &amp; Berichtswesen (${selectedYear})
               </h5>
-              <p class="text-muted small mb-0">Erstelle Berichte und Exporte formatiert für Revisoren, den Vorstand oder die Generalversammlung.</p>
+              <p class="text-muted small mb-0">Erstelle druckfertige A4-Berichte (PDF) und echte Excel-Arbeitsmappen (.xlsx) aus derselben Datenbasis für Revisoren und Generalversammlung.</p>
             </div>
-            
-            <div class="d-flex align-items-center" style="gap: 10px;">
+
+            <div class="d-flex align-items-center flex-wrap" style="gap: 10px;">
               <button class="btn btn-sm btn-outline-primary fw-bold px-3 py-2 shadow-sm" onclick="bhPrintGVReport()" style="border-radius: 6px;">
-                <i class="fas fa-print me-1.5"></i>Bericht drucken (PDF)
+                <i class="fas fa-print me-1.5"></i>Bericht drucken (A4 / PDF)
               </button>
               <button class="btn btn-sm btn-outline-success fw-bold px-3 py-2 shadow-sm" onclick="bhExportJournalToExcel()" style="border-radius: 6px;">
-                <i class="fas fa-file-excel me-1.5"></i>CSV / Excel Export
+                <i class="fas fa-file-excel me-1.5"></i>Excel-Export (.xlsx)
               </button>
             </div>
           </div>
-          
+
           <!-- View Selector Button Group -->
           <div class="btn-group w-100 shadow-sm border border-light rounded-3 overflow-hidden" role="group" style="border-radius: 8px;">
-            <button type="button" class="btn btn-outline-primary py-2.5 fw-bold ${window._bhActiveExportView === 'full_journal' ? 'active' : ''}" onclick="bhSwitchExportView('full_journal')">
-              <i class="fas fa-receipt me-1.5"></i>A) Vollständiges Journal
+            <button type="button" class="btn btn-outline-primary py-2.5 fw-bold ${window._bhActiveExportView === 'gv_auswertung' ? 'active' : ''}" onclick="bhSwitchExportView('gv_auswertung')">
+              <i class="fas fa-file-invoice-dollar me-1.5"></i>A) GV-Jahresrechnung &amp; Budget ${nextYear}
             </button>
             <button type="button" class="btn btn-outline-primary py-2.5 fw-bold ${window._bhActiveExportView === 'revisoren_journal' ? 'active' : ''}" onclick="bhSwitchExportView('revisoren_journal')">
               <i class="fas fa-user-check me-1.5"></i>B) Revisoren-Journal
             </button>
-            <button type="button" class="btn btn-outline-primary py-2.5 fw-bold ${window._bhActiveExportView === 'gv_auswertung' ? 'active' : ''}" onclick="bhSwitchExportView('gv_auswertung')">
-              <i class="fas fa-file-invoice-dollar me-1.5"></i>C) GV-Auswertung (ER & Transit)
+            <button type="button" class="btn btn-outline-primary py-2.5 fw-bold ${window._bhActiveExportView === 'full_journal' ? 'active' : ''}" onclick="bhSwitchExportView('full_journal')">
+              <i class="fas fa-receipt me-1.5"></i>C) Vollständiges Journal
             </button>
           </div>
-          
+
+          <!-- Abschnitte & Unterschriften für GV-Jahresrechnung & Budget -->
+          ${window._bhActiveExportView === 'gv_auswertung' && gvData && docMeta ? `
+            <div class="mt-3 p-3 bg-white rounded-3 border">
+              <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 pb-2 mb-3 border-bottom">
+                <span class="small fw-bold text-dark"><i class="fas fa-layer-group text-primary me-1.5"></i>Enthaltene Abschnitte für Vorschau, PDF &amp; Excel:</span>
+                <div class="d-flex align-items-center flex-wrap gap-3">
+                  <div class="form-check form-check-inline mb-0">
+                    <input class="form-check-input" type="checkbox" id="bh-gv-sec-bilanz" ${sections.bilanz ? 'checked' : ''} onchange="bhToggleGvSection('bilanz', this.checked)">
+                    <label class="form-check-label small fw-semibold" for="bh-gv-sec-bilanz">Bilanz (${prevYear} vs. ${selectedYear})</label>
+                  </div>
+                  <div class="form-check form-check-inline mb-0">
+                    <input class="form-check-input" type="checkbox" id="bh-gv-sec-er" ${sections.er ? 'checked' : ''} onchange="bhToggleGvSection('er', this.checked)">
+                    <label class="form-check-label small fw-semibold" for="bh-gv-sec-er">Erfolgsrechnung &amp; Budget ${nextYear}</label>
+                  </div>
+                  <div class="form-check form-check-inline mb-0">
+                    <input class="form-check-input" type="checkbox" id="bh-gv-sec-transit" ${sections.transit ? 'checked' : ''} onchange="bhToggleGvSection('transit', this.checked)">
+                    <label class="form-check-label small fw-semibold" for="bh-gv-sec-transit">Transitkonten</label>
+                  </div>
+                </div>
+              </div>
+
+              <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                <span class="small fw-bold text-dark"><i class="fas fa-signature text-primary me-1.5"></i>Unterschriftenblock <span class="text-muted fw-normal">(Änderungen gelten nur für dieses Exportdokument)</span></span>
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size: 11px;" onclick="bhResetGvDocMeta()" title="Kassier und Revisoren des Geschäftsjahrs ${selectedYear} neu aus den Mitgliedern laden">
+                  <i class="fas fa-sync-alt me-1"></i>Aus Mitgliedern laden
+                </button>
+              </div>
+
+              ${gvData.signatories.hint ? `
+                <div class="alert ${gvData.signatories.hasMissingRevisoren ? 'alert-warning' : 'alert-info'} py-2 px-3 mb-2 small border-0 d-flex align-items-start gap-2">
+                  <i class="fas ${gvData.signatories.hasMissingRevisoren ? 'fa-exclamation-triangle' : 'fa-info-circle'} mt-0.5"></i>
+                  <span>${esc(gvData.signatories.hint)}</span>
+                </div>
+              ` : ''}
+
+              <div class="row g-2">
+                <div class="col-md-3">
+                  <label class="form-label small text-muted fw-semibold mb-1">Ort &amp; Datum</label>
+                  <input type="text" class="form-control form-control-sm" value="${esc(docMeta.ortDatum)}" oninput="bhUpdateGvDocMeta('ortDatum', this.value)">
+                </div>
+                <div class="col-md-3">
+                  <label class="form-label small text-muted fw-semibold mb-1">Kassier</label>
+                  <input type="text" class="form-control form-control-sm" value="${esc(docMeta.kassier)}" placeholder="Leer für Unterschriftslinie" oninput="bhUpdateGvDocMeta('kassier', this.value)">
+                </div>
+                <div class="col-md-3">
+                  <label class="form-label small text-muted fw-semibold mb-1">Revisor 1</label>
+                  <input type="text" class="form-control form-control-sm" value="${esc(docMeta.revisor1)}" placeholder="Leer für Unterschriftslinie" oninput="bhUpdateGvDocMeta('revisor1', this.value)">
+                </div>
+                <div class="col-md-3">
+                  <label class="form-label small text-muted fw-semibold mb-1">Revisor 2</label>
+                  <input type="text" class="form-control form-control-sm" value="${esc(docMeta.revisor2)}" placeholder="Leer für Unterschriftslinie" oninput="bhUpdateGvDocMeta('revisor2', this.value)">
+                </div>
+              </div>
+
+              ${gvData.signatories.ersatzrevisoren && gvData.signatories.ersatzrevisoren.length > 0 ? `
+                <div class="small text-muted mt-2 d-flex align-items-center flex-wrap gap-2">
+                  <span><i class="fas fa-user-shield me-1"></i>Ersatzrevisoren (${selectedYear}, nicht automatisch eingetragen):</span>
+                  ${gvData.signatories.ersatzrevisoren.map(er => `
+                    <span class="badge bg-light text-dark border">
+                      ${esc(er.name)}
+                      <a href="#" class="ms-1 text-primary text-decoration-none" title="Für dieses Dokument als Revisor 1 übernehmen" onclick="event.preventDefault(); bhApplyErsatzrevisorToDoc('${escJs(er.name)}', 1);">→R1</a>
+                      <a href="#" class="ms-1 text-primary text-decoration-none" title="Für dieses Dokument als Revisor 2 übernehmen" onclick="event.preventDefault(); bhApplyErsatzrevisorToDoc('${escJs(er.name)}', 2);">→R2</a>
+                    </span>
+                  `).join('')}
+                </div>
+              ` : ''}
+            </div>
+          ` : ''}
+
           <!-- Additional filters based on view -->
           ${window._bhActiveExportView === 'revisoren_journal' ? `
             <div class="mt-3 p-3 bg-light rounded-3 border d-flex align-items-center justify-content-between">
@@ -863,16 +1035,16 @@ window.renderTabGVExport = function(container) {
         </div>
       </div>
     </div>
-    
+
     <!-- Report Preview Area -->
     <div class="row">
       <div class="col-12 animate__animated animate__fadeIn">
         <div class="bh-report-section shadow-sm border border-light bg-white p-4">
           <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
-            <h5 class="fw-extrabold text-dark mb-0">${reportTitle} (${selectedYear})</h5>
-            <span class="text-muted small italic">Vorschau für den Ausdruck</span>
+            <h5 class="fw-extrabold text-dark mb-0">${esc(reportTitle)}</h5>
+            <span class="text-muted small italic">Vorschau (identische Datenbasis wie A4-PDF &amp; Excel)</span>
           </div>
-          
+
           <div id="bh-export-report-preview-container">
             ${reportHtml}
           </div>
@@ -1060,192 +1232,245 @@ function renderRevisorenJournalReport(journal, hideTransit) {
   `;
 }
 
-function renderGVAuswertungReport(journal) {
-  const activeBudgetCol = `budget_${window._bhYear}`;
-  
-  // Erfolgsrechnung Konten holen
-  const successAccounts = window._bhKontenrahmen.filter(acc => {
-    const cat = bhGetAccountCategory(acc);
-    return (cat.main === 'Ertrag' || cat.main === 'Aufwand') && Number(acc._endsaldo || 0) !== 0;
-  });
-  
-  const revenues = successAccounts.filter(acc => bhGetAccountCategory(acc).main === 'Ertrag');
-  const expenses = successAccounts.filter(acc => bhGetAccountCategory(acc).main === 'Aufwand');
-  
-  const totalRevenues = revenues.reduce((sum, acc) => sum + Number(acc._endsaldo || 0), 0);
-  const totalExpenses = expenses.reduce((sum, acc) => sum + Number(acc._endsaldo || 0), 0);
-  const netResult = totalRevenues - totalExpenses;
-  
-  const totalBudgetRevenues = revenues.reduce((sum, acc) => {
-    const bud = window._bhBudget.find(b => String(b.konto).trim() === String(acc.konto).trim());
-    return sum + (bud ? Number(bud[activeBudgetCol] || 0) : 0);
-  }, 0);
+function renderGVAuswertungReport(gvData, sections) {
+  const sec = sections || { bilanz: true, er: true, transit: true };
+  if (!sec.bilanz && !sec.er && !sec.transit) {
+    return `<div class="alert alert-warning mb-0"><i class="fas fa-info-circle me-2"></i>Bitte aktiviere mindestens einen Abschnitt (Bilanz, Erfolgsrechnung &amp; Budget oder Transitkonten).</div>`;
+  }
 
-  const totalBudgetExpenses = expenses.reduce((sum, acc) => {
-    const bud = window._bhBudget.find(b => String(b.konto).trim() === String(acc.konto).trim());
-    return sum + (bud ? Number(bud[activeBudgetCol] || 0) : 0);
-  }, 0);
-  
-  const transitAccounts = getTransitAccountsList(journal);
-  
-  const revenueRows = revenues.map(acc => {
-    const bud = window._bhBudget.find(b => String(b.konto).trim() === String(acc.konto).trim());
-    const budgetVal = bud ? Number(bud[activeBudgetCol] || 0) : 0;
-    const istVal = Number(acc._endsaldo || 0);
-    const diff = istVal - budgetVal;
-    const diffColor = diff >= 0 ? 'text-success' : 'text-danger';
-    const diffSign = diff >= 0 ? '+' : '';
+  const esc = s => (typeof window.bhEscHtml === 'function' ? window.bhEscHtml(s) : String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'));
+  const fmt = v => (typeof window.fmtChf === 'function' ? window.fmtChf(v) : `CHF ${Number(v || 0).toFixed(2)}`);
+  const fmtSigned = v => (Number(v || 0) > 0 ? '+' : '') + fmt(v);
+  const year = gvData.reportYear;
+  const prevYear = gvData.prevYear;
+  const nextYear = gvData.nextYear;
+
+  const renderBalanceSidePreview = (side, label, titleClass) => {
+    let rowsHtml = '';
+    side.groups.forEach(g => {
+      rowsHtml += `<tr class="bh-sub-header"><td colspan="5"><i class="fas fa-folder-open me-1.5 text-primary"></i>${esc(g.title)}</td></tr>`;
+      g.details.forEach(d => {
+        rowsHtml += `<tr class="table-light"><td colspan="5" class="ps-3 fw-bold text-muted small">${esc(d.title)}</td></tr>`;
+        d.rows.forEach(r => {
+          rowsHtml += `
+            <tr class="bh-account-row" style="cursor:pointer;" onclick="bhOpenKontoauszugModal('${esc(r.konto)}')" title="Kontoblatt für ${esc(r.konto)} öffnen">
+              <td class="ps-4 font-monospace" style="width:68px;"><span class="bh-konto-badge clickable">${esc(r.konto)}</span></td>
+              <td class="small">${esc(r.bezeichnung)}${r.proMemoriaNote ? `<div class="text-muted fst-italic" style="font-size:11px;">${esc(r.proMemoriaNote)}</div>` : ''}</td>
+              <td class="text-end text-muted font-monospace small" style="width:115px;">${fmt(r.prevSaldo)}</td>
+              <td class="text-end fw-semibold font-monospace small" style="width:115px;">${fmt(r.currSaldo)}</td>
+              <td class="text-end font-monospace small ${r.diff === 0 ? 'text-muted' : (r.diff > 0 ? 'text-success' : 'text-danger')}" style="width:110px;">${r.diff === 0 ? '–' : fmtSigned(r.diff)}</td>
+            </tr>`;
+        });
+        rowsHtml += `
+          <tr class="bh-subtotal-row">
+            <td colspan="2" class="ps-3 text-muted">Subtotal ${esc(d.title)}</td>
+            <td class="text-end font-monospace text-muted">${fmt(d.prevTotal)}</td>
+            <td class="text-end font-monospace">${fmt(d.currTotal)}</td>
+            <td class="text-end font-monospace text-muted">${d.diffTotal === 0 ? '–' : fmtSigned(d.diffTotal)}</td>
+          </tr>`;
+      });
+      (g.extraRows || []).forEach(r => {
+        rowsHtml += `
+          <tr class="fst-italic ${r.includeInSum ? '' : 'text-muted'}">
+            <td class="ps-4 font-monospace text-muted" style="width:68px;">${esc(r.konto)}</td>
+            <td class="small">${esc(r.bezeichnung)}</td>
+            <td class="text-end font-monospace small">${fmt(r.prevSaldo)}</td>
+            <td class="text-end font-monospace small fw-semibold">${fmt(r.currSaldo)}</td>
+            <td class="text-end font-monospace small">${r.diff === 0 ? '–' : fmtSigned(r.diff)}</td>
+          </tr>`;
+      });
+      rowsHtml += `
+        <tr class="bh-subtotal-row bg-light" style="border-top:1.5px solid #6c757d;">
+          <td colspan="2" class="fw-bold ps-2 text-primary">Total ${esc(g.title)}</td>
+          <td class="text-end fw-bold font-monospace text-muted">${fmt(g.prevTotal)}</td>
+          <td class="text-end fw-bold font-monospace text-primary">${fmt(g.currTotal)}</td>
+          <td class="text-end fw-bold font-monospace text-primary">${g.diffTotal === 0 ? '–' : fmtSigned(g.diffTotal)}</td>
+        </tr>`;
+    });
 
     return `
-      <tr class="bh-account-row cursor-pointer" style="cursor: pointer;" onclick="bhOpenKontoauszugModal('${acc.konto}')" title="Kontoblatt für Konto ${acc.konto} (${escapeHtml(acc.bezeichnung || '')}) öffnen">
-        <td class="font-monospace" style="width: 70px;">
-          <span class="bh-konto-badge clickable" style="cursor: pointer;" onclick="event.stopPropagation(); bhOpenKontoauszugModal('${acc.konto}')" title="Kontoblatt öffnen">${acc.konto}</span>
-        </td>
-        <td class="fw-semibold text-dark">${acc.bezeichnung}</td>
-        <td class="text-end fw-bold text-success">${fmtChf(istVal)}</td>
-        <td class="text-end text-muted">${budgetVal > 0 ? fmtChf(budgetVal) : '–'}</td>
-        <td class="text-end fw-bold ${diffColor}">${budgetVal > 0 ? diffSign + fmtChf(diff) : '–'}</td>
-      </tr>
-    `;
-  }).join('');
-  
-  const expenseRows = expenses.map(acc => {
-    const bud = window._bhBudget.find(b => String(b.konto).trim() === String(acc.konto).trim());
-    const budgetVal = bud ? Number(bud[activeBudgetCol] || 0) : 0;
-    const istVal = Number(acc._endsaldo || 0);
-    const diff = istVal - budgetVal;
-    const diffColor = diff <= 0 ? 'text-success' : 'text-danger';
-    const diffSign = diff >= 0 ? '+' : '';
-
-    return `
-      <tr class="bh-account-row cursor-pointer" style="cursor: pointer;" onclick="bhOpenKontoauszugModal('${acc.konto}')" title="Kontoblatt für Konto ${acc.konto} (${escapeHtml(acc.bezeichnung || '')}) öffnen">
-        <td class="font-monospace" style="width: 70px;">
-          <span class="bh-konto-badge clickable" style="cursor: pointer;" onclick="event.stopPropagation(); bhOpenKontoauszugModal('${acc.konto}')" title="Kontoblatt öffnen">${acc.konto}</span>
-        </td>
-        <td class="fw-semibold text-dark">${acc.bezeichnung}</td>
-        <td class="text-end fw-bold text-danger">${fmtChf(istVal)}</td>
-        <td class="text-end text-muted">${budgetVal > 0 ? fmtChf(budgetVal) : '–'}</td>
-        <td class="text-end fw-bold ${diffColor}">${budgetVal > 0 ? diffSign + fmtChf(diff) : '–'}</td>
-      </tr>
-    `;
-  }).join('');
-  
-  return `
-    <div class="row g-4">
-      <!-- Erfolgsrechnung -->
-      <div class="col-lg-6">
-        <h6 class="fw-bold text-success border-bottom pb-2 mb-3">
-          <i class="fas fa-arrow-trend-up me-2"></i>Erträge (Verein)
-        </h6>
-        <table class="table table-sm table-hover align-middle mb-4" style="font-size: 13px;">
-          <thead>
-            <tr>
-              <th>Konto</th>
-              <th>Ertragskonto</th>
-              <th class="text-end" style="width: 110px;">Rechnung (Ist)</th>
-              <th class="text-end" style="width: 110px;">Budget (Soll)</th>
-              <th class="text-end" style="width: 110px;">Abweichung</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${revenueRows.length > 0 ? revenueRows : '<tr><td colspan="5" class="text-center text-muted">Keine Erträge.</td></tr>'}
-            <tr class="table-light fw-bold" style="border-top: 1.5px solid #198754;">
-              <td colspan="2" class="text-success">Total Einnahmen / Erträge</td>
-              <td class="text-end text-success">${fmtChf(totalRevenues)}</td>
-              <td class="text-end text-muted">${totalBudgetRevenues > 0 ? fmtChf(totalBudgetRevenues) : '–'}</td>
-              <td class="text-end ${totalRevenues >= totalBudgetRevenues ? 'text-success' : 'text-danger'}">${totalBudgetRevenues > 0 ? (totalRevenues >= totalBudgetRevenues ? '+' : '') + fmtChf(totalRevenues - totalBudgetRevenues) : '–'}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      
-      <div class="col-lg-6">
-        <h6 class="fw-bold text-danger border-bottom pb-2 mb-3">
-          <i class="fas fa-arrow-trend-down me-2"></i>Aufwände (Verein)
-        </h6>
-        <table class="table table-sm table-hover align-middle mb-4" style="font-size: 13px;">
-          <thead>
-            <tr>
-              <th>Konto</th>
-              <th>Aufwandskonto</th>
-              <th class="text-end" style="width: 110px;">Rechnung (Ist)</th>
-              <th class="text-end" style="width: 110px;">Budget (Soll)</th>
-              <th class="text-end" style="width: 110px;">Abweichung</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${expenseRows.length > 0 ? expenseRows : '<tr><td colspan="5" class="text-center text-muted">Keine Aufwände.</td></tr>'}
-            <tr class="table-light fw-bold" style="border-top: 1.5px solid #dc3545;">
-              <td colspan="2" class="text-danger">Total Ausgaben / Aufwände</td>
-              <td class="text-end text-danger">${fmtChf(totalExpenses)}</td>
-              <td class="text-end text-muted">${totalBudgetExpenses > 0 ? fmtChf(totalBudgetExpenses) : '–'}</td>
-              <td class="text-end ${totalExpenses <= totalBudgetExpenses ? 'text-success' : 'text-danger'}">${totalBudgetExpenses > 0 ? (totalExpenses >= totalBudgetExpenses ? '+' : '') + fmtChf(totalExpenses - totalBudgetExpenses) : '–'}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      
-      <!-- Erfolgs-Zusammenfassung -->
-      <div class="col-12">
-        <div class="p-3 rounded-3 d-flex justify-content-between align-items-center border shadow-sm mb-4" style="background-color: rgba(15,58,93,0.02); gap: 15px;">
-          <div>
-            <span class="text-muted fw-semibold small">Ordentliches Vereinsergebnis:</span>
-            <h5 class="fw-bold mb-0 text-dark">
-              ${fmtChf(totalRevenues)} (Erträge) &minus; ${fmtChf(totalExpenses)} (Aufwände)
-            </h5>
-          </div>
-          <div class="text-end">
-            <span class="text-muted fw-semibold small">Vereins-Ergebnis (${window._bhYear}):</span>
-            <h4 class="fw-extrabold mb-0 ${netResult >= 0 ? 'text-success' : 'text-danger'}">
-              <i class="fas ${netResult >= 0 ? 'fa-check-circle' : 'fa-exclamation-circle'} me-1.5"></i>
-              ${netResult >= 0 ? 'Reingewinn' : 'Reinverlust'}: ${fmtChf(Math.abs(netResult))}
-            </h4>
-          </div>
-        </div>
-      </div>
-      
-      <!-- Transitkonten separat -->
-      <div class="col-12">
-        <h6 class="fw-bold text-primary border-bottom pb-2 mb-3">
-          <i class="fas fa-arrows-alt-h me-2"></i>Transitkonten (Nicht in Erfolgsrechnung enthalten)
-        </h6>
+      <div class="col-12 mb-3">
+        <h6 class="fw-bold ${titleClass} border-bottom pb-2 mb-2">${esc(label)}</h6>
         <div class="table-responsive">
-          <table class="table table-bordered align-middle mb-0" style="font-size: 13px;">
+          <table class="table table-sm table-hover align-middle mb-0" style="font-size:13px;">
             <thead class="table-light">
               <tr>
-                <th style="width: 80px;">Konto</th>
-                <th>Durchlaufposten / Transitkonten</th>
-                <th class="text-end" style="width: 150px;">Eingang (Credits)</th>
-                <th class="text-end" style="width: 150px;">Ausgang (Debits)</th>
-                <th class="text-end" style="width: 150px;">Netto-Saldo</th>
+                <th style="width:68px;">Konto</th>
+                <th>Bezeichnung</th>
+                <th class="text-end" style="width:125px;">${prevYear}</th>
+                <th class="text-end" style="width:125px;">${year}</th>
+                <th class="text-end" style="width:125px;">Veränderung</th>
               </tr>
             </thead>
             <tbody>
-              ${transitAccounts.length > 0 ? transitAccounts.map(tAcc => {
-                const stats = calculateTransitStats(journal, tAcc.konto);
-                return `
-                  <tr>
-                    <td class="font-monospace text-muted fw-bold">${tAcc.konto}</td>
-                    <td><strong>${tAcc.bezeichnung}</strong></td>
-                    <td class="text-end text-success">${fmtChf(stats.inflow)}</td>
-                    <td class="text-end text-danger">${fmtChf(stats.outflow)}</td>
-                    <td class="text-end fw-bold ${stats.balance === 0 ? 'text-dark' : 'text-primary'}">${fmtChf(stats.balance)}</td>
-                  </tr>
-                `;
-              }).join('') : `
-                <tr>
-                  <td colspan="5" class="text-center text-muted py-3">Keine aktiven Durchlauf- oder Transitkonten (13xx) im Kontenrahmen/Journal vorhanden.</td>
-                </tr>
-              `}
+              ${rowsHtml}
+              <tr class="bh-main-total-row">
+                <td colspan="2">TOTAL ${esc(label.toUpperCase())}</td>
+                <td class="text-end font-monospace">${fmt(side.prevTotal)}</td>
+                <td class="text-end font-monospace">${fmt(side.currTotal)}</td>
+                <td class="text-end font-monospace">${fmtSigned(side.diffTotal)}</td>
+              </tr>
             </tbody>
           </table>
         </div>
-        <div class="form-text text-muted small mt-2">
-          * Transit-Durchlaufposten stellen keinen wirksamen Gewinn oder Verlust des Vereins dar und werden daher in der Erfolgsrechnung nicht ausgewiesen.
+      </div>`;
+  };
+
+  const renderPnlSidePreview = (side, title, headerColor, isRevenue) => {
+    let rowsHtml = '';
+    side.groups.forEach(g => {
+      rowsHtml += `<tr class="table-light"><td colspan="6" class="fw-bold text-dark small"><i class="fas fa-folder-open me-1.5 ${headerColor}"></i>${esc(g.title)}</td></tr>`;
+      g.rows.forEach(r => {
+        const abwClass = (Math.abs(r.budgetY) < 0.005 && Math.abs(r.istY) < 0.005)
+          ? 'text-muted'
+          : (r.abweichungIsPositive ? 'text-success' : 'text-danger');
+        rowsHtml += `
+          <tr class="bh-account-row" style="cursor:pointer;" onclick="bhOpenKontoauszugModal('${esc(r.konto)}')" title="Kontoblatt für ${esc(r.konto)} öffnen">
+            <td class="font-monospace" style="width:68px;"><span class="bh-konto-badge clickable">${esc(r.konto)}</span></td>
+            <td class="small">${esc(r.bezeichnung)}</td>
+            <td class="text-end font-monospace fw-semibold ${headerColor}" style="width:125px;">${fmt(r.istY)}</td>
+            <td class="text-end font-monospace text-muted" style="width:120px;">${r.budgetY !== 0 ? fmt(r.budgetY) : '–'}</td>
+            <td class="text-end font-monospace fw-semibold ${abwClass}" style="width:120px;">${(r.budgetY !== 0 || r.istY !== 0) ? fmtSigned(r.abweichung) : '–'}</td>
+            <td class="text-end font-monospace fw-semibold text-primary" style="width:125px;">${r.budgetNext !== 0 ? fmt(r.budgetNext) : '–'}</td>
+          </tr>`;
+      });
+      const subAbwClass = (isRevenue ? g.totals.abweichung >= 0 : g.totals.abweichung <= 0) ? 'text-success' : 'text-danger';
+      rowsHtml += `
+        <tr class="bh-subtotal-row">
+          <td colspan="2" class="ps-3 text-muted">Subtotal ${esc(g.title)}</td>
+          <td class="text-end font-monospace">${fmt(g.totals.istY)}</td>
+          <td class="text-end font-monospace text-muted">${fmt(g.totals.budgetY)}</td>
+          <td class="text-end font-monospace ${subAbwClass}">${fmtSigned(g.totals.abweichung)}</td>
+          <td class="text-end font-monospace text-primary">${fmt(g.totals.budgetNext)}</td>
+        </tr>`;
+    });
+
+    const totAbwClass = (isRevenue ? side.totals.abweichung >= 0 : side.totals.abweichung <= 0) ? 'text-success' : 'text-danger';
+    return `
+      <div class="col-12 mb-4">
+        <h6 class="fw-bold ${headerColor} border-bottom pb-2 mb-2">
+          <i class="fas ${isRevenue ? 'fa-arrow-trend-up' : 'fa-arrow-trend-down'} me-2"></i>${esc(title)}
+        </h6>
+        <div class="table-responsive">
+          <table class="table table-sm table-hover align-middle mb-0" style="font-size:13px;">
+            <thead class="table-light">
+              <tr>
+                <th style="width:68px;">Konto</th>
+                <th>Bezeichnung</th>
+                <th class="text-end" style="width:125px;">Rechnung ${year} (Ist)</th>
+                <th class="text-end" style="width:120px;">Budget ${year}</th>
+                <th class="text-end" style="width:120px;">Abweichung (Ist&minus;B.)</th>
+                <th class="text-end" style="width:125px;">Budget ${nextYear} (Antrag)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml || `<tr><td colspan="6" class="text-center text-muted py-3">Keine Konten mit Werten vorhanden.</td></tr>`}
+              <tr class="bh-main-total-row ${headerColor}">
+                <td colspan="2">TOTAL ${esc(title.toUpperCase())}</td>
+                <td class="text-end font-monospace">${fmt(side.totals.istY)}</td>
+                <td class="text-end font-monospace text-muted">${fmt(side.totals.budgetY)}</td>
+                <td class="text-end font-monospace ${totAbwClass}">${fmtSigned(side.totals.abweichung)}</td>
+                <td class="text-end font-monospace text-primary">${fmt(side.totals.budgetNext)}</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
-      </div>
-    </div>
-  `;
+      </div>`;
+  };
+
+  let html = '';
+
+  if (sec.bilanz) {
+    const vv = gvData.bilanz.vermoegensveraenderung;
+    html += `
+      <div class="mb-4">
+        <h5 class="fw-bold text-primary mb-3"><i class="fas fa-balance-scale me-2"></i>1. Bilanzvergleich (${prevYear} vs. ${year})</h5>
+        <div class="row">
+          ${renderBalanceSidePreview(gvData.bilanz.aktiven, 'Aktiven', 'text-primary')}
+          ${renderBalanceSidePreview(gvData.bilanz.passiven, 'Passiven', 'text-success')}
+        </div>
+        <div class="p-3 rounded-3 border d-flex justify-content-between align-items-center flex-wrap gap-2" style="background-color:rgba(15,58,93,0.03);">
+          <div>
+            <div class="small text-muted fw-semibold">Vermögensveränderung (Eigenkapital ${year} gegenüber ${prevYear}):</div>
+            ${Math.abs(gvData.bilanz.diffAktPasCurr) >= 0.01 ? `<div class="small text-warning"><i class="fas fa-info-circle me-1"></i>Hinweis: Bestehende Eröffnungssaldo-Differenz Aktiven &minus; Passiven: ${fmt(gvData.bilanz.diffAktPasCurr)}</div>` : ''}
+          </div>
+          <h5 class="fw-extrabold mb-0 font-monospace ${vv >= 0 ? 'text-success' : 'text-danger'}">${vv >= 0 ? 'Vermögenszunahme' : 'Vermögensabnahme'}: ${fmtSigned(vv)}</h5>
+        </div>
+      </div>`;
+  }
+
+  if (sec.er) {
+    const rt = gvData.erfolgsrechnung.resultTotals;
+    html += `
+      <div class="mb-4">
+        <h5 class="fw-bold text-primary mb-1"><i class="fas fa-chart-line me-2"></i>2. Erfolgsrechnung ${year} &amp; Budget ${nextYear}</h5>
+        <p class="small text-muted mb-3">Abweichung = Ist &minus; Budget (grün = vorteilhaft: höherer Ertrag bzw. tieferer Aufwand).</p>
+        <div class="row">
+          ${renderPnlSidePreview(gvData.erfolgsrechnung.ertrag, 'Ertrag', 'text-success', true)}
+          ${renderPnlSidePreview(gvData.erfolgsrechnung.aufwand, 'Aufwand', 'text-danger', false)}
+        </div>
+        <div class="row g-2">
+          <div class="col-md-3">
+            <div class="p-3 rounded-3 border bg-light h-100">
+              <div class="small text-muted fw-semibold">Ergebnis Rechnung ${year}</div>
+              <div class="fs-5 fw-bold font-monospace ${rt.istY >= 0 ? 'text-success' : 'text-danger'}">${rt.istY >= 0 ? '+' : ''}${fmt(rt.istY)}</div>
+            </div>
+          </div>
+          <div class="col-md-3">
+            <div class="p-3 rounded-3 border bg-light h-100">
+              <div class="small text-muted fw-semibold">Budgetiertes Ergebnis ${year}</div>
+              <div class="fs-5 fw-bold font-monospace ${rt.budgetY >= 0 ? 'text-success' : 'text-danger'}">${rt.budgetY >= 0 ? '+' : ''}${fmt(rt.budgetY)}</div>
+            </div>
+          </div>
+          <div class="col-md-3">
+            <div class="p-3 rounded-3 border bg-light h-100">
+              <div class="small text-muted fw-semibold">Abweichung (Ist &minus; Budget)</div>
+              <div class="fs-5 fw-bold font-monospace ${rt.abweichung >= 0 ? 'text-success' : 'text-danger'}">${fmtSigned(rt.abweichung)}</div>
+            </div>
+          </div>
+          <div class="col-md-3">
+            <div class="p-3 rounded-3 border border-primary bg-primary bg-opacity-10 h-100">
+              <div class="small text-primary fw-semibold">Budget ${nextYear} (Antrag Vorstand)</div>
+              <div class="fs-5 fw-bold font-monospace ${rt.budgetNext >= 0 ? 'text-success' : 'text-danger'}">${rt.budgetNext >= 0 ? '+' : ''}${fmt(rt.budgetNext)}</div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  if (sec.transit) {
+    html += `
+      <div class="mb-2">
+        <h5 class="fw-bold text-primary mb-3"><i class="fas fa-arrows-alt-h me-2"></i>3. Transitkonten (${year}, nicht erfolgswirksam)</h5>
+        <div class="table-responsive">
+          <table class="table table-bordered table-sm align-middle mb-0" style="font-size:13px;">
+            <thead class="table-light">
+              <tr>
+                <th style="width:80px;">Konto</th>
+                <th>Durchlaufposten / Transitkonto</th>
+                <th class="text-end" style="width:140px;">Eingang (Haben)</th>
+                <th class="text-end" style="width:140px;">Ausgang (Soll)</th>
+                <th class="text-end" style="width:140px;">Netto-Saldo</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${gvData.transit.length > 0 ? gvData.transit.map(t => `
+                <tr>
+                  <td class="font-monospace fw-bold"><span class="bh-konto-badge clickable" style="cursor:pointer;" onclick="bhOpenKontoauszugModal('${esc(t.konto)}')">${esc(t.konto)}</span></td>
+                  <td>${esc(t.bezeichnung)}</td>
+                  <td class="text-end font-monospace text-success">${fmt(t.inflow)}</td>
+                  <td class="text-end font-monospace text-danger">${fmt(t.outflow)}</td>
+                  <td class="text-end font-monospace fw-bold ${t.balance === 0 ? 'text-dark' : 'text-primary'}">${fmt(t.balance)}</td>
+                </tr>
+              `).join('') : `<tr><td colspan="5" class="text-center text-muted py-3">Keine aktiven Transitkonten (13xx / 119x) vorhanden.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+        <div class="form-text text-muted small mt-2">* Transitkonten sind Durchlaufposten und beeinflussen weder das Vereinsergebnis noch die Erfolgsrechnung.</div>
+      </div>`;
+  }
+
+  return html;
 }
 
 // =====================================================================
@@ -2166,107 +2391,516 @@ function bhRenderExpenseStructureChart() {
   });
 }
 
-// Kassabuch-Export: Lädt das Journal als perfekt formatiertes Excel-CSV herunter
-window.bhExportJournalToExcel = function() {
-  const selectedYear = window._bhYear;
-  const filteredJournal = window._bhJournal.filter(j => Number(j.jahr) === Number(selectedYear));
-  
-  const csvRows = [];
-  
-  if (window._bhActiveExportView === 'gv_auswertung') {
-    // Export verdichtete Erfolgsrechnung & Transitkonten
-    csvRows.push('Konto;Bezeichnung;Klasse;Eingang (Transit);Ausgang (Transit);Saldo (CHF)');
-    
-    // Erfolgsrechnung Konten
-    const successAccounts = window._bhKontenrahmen.filter(acc => {
-      const cat = bhGetAccountCategory(acc);
-      return (cat.main === 'Ertrag' || cat.main === 'Aufwand') && Number(acc._endsaldo || 0) !== 0;
-    });
-    
-    successAccounts.forEach(acc => {
-      const cat = bhGetAccountCategory(acc);
-      csvRows.push(`${acc.konto};"${acc.bezeichnung.replace(/"/g, '""')}";${cat.main};;;${Number(acc._endsaldo || 0).toFixed(2)}`);
-    });
-    
-    // Transitkonten (dynamisch 13xx / 119x)
-    const transitAccountsCsv = getTransitAccountsList(filteredJournal);
-    transitAccountsCsv.forEach(tAcc => {
-      const stats = calculateTransitStats(filteredJournal, tAcc.konto);
-      csvRows.push(`${tAcc.konto};"${(tAcc.bezeichnung || '').replace(/"/g, '""')}";Transit;${stats.inflow.toFixed(2)};${stats.outflow.toFixed(2)};${stats.balance.toFixed(2)}`);
-    });
-    
-  } else {
-    // Export Journal (Vollständig oder Revisoren)
-    let displayJournal = [...filteredJournal].sort((a, b) => Number(a.id) - Number(b.id));
-    if (window._bhActiveExportView === 'revisoren_journal' && window._bhRevisorenHideTransit) {
-      displayJournal = displayJournal.filter(item => {
-        const bType = typeof window.bhResolveItemBuchungstyp === 'function' ? window.bhResolveItemBuchungstyp(item) : (item.buchungstyp || window.getBuchungstyp(item.konto_soll, item.konto_haben));
-        return bType !== 'TRANSIT';
+// Reiner Multi-Sheet Excel-Daten-Builder (identische Datenbasis wie Vorschau & A4-PDF)
+window.bhBuildGVExcelWorkbookData = function(gvData, sections, docMeta) {
+  const sec = sections || { bilanz: true, er: true, transit: true };
+  const year = gvData.reportYear;
+  const prevYear = gvData.prevYear;
+  const nextYear = gvData.nextYear;
+  const r2 = v => Math.round((Number(v) || 0) * 100) / 100;
+  const sheets = [];
+
+  if (sec.bilanz) {
+    const rows = [
+      [`Sportschützen Muhen – Bilanzvergleich ${prevYear} / ${year}`],
+      [docMeta?.ortDatum ? `Stand: ${docMeta.ortDatum}` : `Berichtsjahr: ${year}`],
+      [],
+      ['Konto', 'Gruppe', 'Bezeichnung', `Bilanz ${prevYear} (CHF)`, `Bilanz ${year} (CHF)`, 'Veränderung (CHF)']
+    ];
+
+    const pushSide = (side, label) => {
+      rows.push(['', label.toUpperCase(), '', null, null, null]);
+      side.groups.forEach(g => {
+        rows.push(['', g.title, '', null, null, null]);
+        g.details.forEach(d => {
+          d.rows.forEach(r => {
+            rows.push([r.konto, d.title, r.bezeichnung, r2(r.prevSaldo), r2(r.currSaldo), r2(r.diff)]);
+            if (r.proMemoriaNote) {
+              rows.push(['', 'Pro Memoria', r.proMemoriaNote, null, null, null]);
+            }
+          });
+          rows.push(['', `Subtotal ${d.title}`, '', r2(d.prevTotal), r2(d.currTotal), r2(d.diffTotal)]);
+        });
+        (g.extraRows || []).forEach(r => {
+          rows.push([r.konto, 'Ergebnis-Übertrag', r.bezeichnung, r2(r.prevSaldo), r2(r.currSaldo), r2(r.diff)]);
+        });
+        rows.push(['', `Total ${g.title}`, '', r2(g.prevTotal), r2(g.currTotal), r2(g.diffTotal)]);
       });
+      rows.push(['', `TOTAL ${label.toUpperCase()}`, '', r2(side.prevTotal), r2(side.currTotal), r2(side.diffTotal)]);
+      rows.push([]);
+    };
+
+    pushSide(gvData.bilanz.aktiven, 'Aktiven');
+    pushSide(gvData.bilanz.passiven, 'Passiven');
+    rows.push(['', 'Kennzahl', `Vermögensveränderung (Eigenkapital ${year} vs. ${prevYear})`, null, r2(gvData.bilanz.vermoegensveraenderung), null]);
+    if (Math.abs(gvData.bilanz.diffAktPasCurr) >= 0.01) {
+      rows.push(['', 'Hinweis', 'Differenz Aktiven minus Passiven (Eröffnungssaldo Altbestand)', r2(gvData.bilanz.diffAktPasPrev), r2(gvData.bilanz.diffAktPasCurr), r2(gvData.bilanz.diffAktPasCurr - gvData.bilanz.diffAktPasPrev)]);
     }
-    
-    csvRows.push('ID;Beleg-Nr;Datum;Beschreibung;Soll-Konto;Soll-Bezeichnung;Haben-Konto;Haben-Bezeichnung;Betrag (CHF);Aktionstyp;Buchungstyp');
-    
-    displayJournal.forEach(item => {
-      const sollName = getAccountNameByCode(item.konto_soll);
-      const habenName = getAccountNameByCode(item.konto_haben);
-      const bType = typeof window.bhResolveItemBuchungstyp === 'function' ? window.bhResolveItemBuchungstyp(item) : (item.buchungstyp || window.getBuchungstyp(item.konto_soll, item.konto_haben));
-      
-      let desc = item.beschreibung || '';
-      if (desc.startsWith('"') && desc.endsWith('"')) {
-        desc = desc.substring(1, desc.length - 1).replace(/""/g, '"');
-      }
-      desc = `"${desc.replace(/"/g, '""')}"`;
-      
-      const row = [
-        item.id,
-        item.beleg_nr,
-        isoToDisplay(item.datum),
-        desc,
-        item.konto_soll,
-        `"${sollName.replace(/"/g, '""')}"`,
-        item.konto_haben,
-        `"${habenName.replace(/"/g, '""')}"`,
-        Number(item.betrag || 0).toFixed(2),
-        item.typ || 'Rechnung',
-        bType
-      ];
-      
-      csvRows.push(row.join(';'));
+
+    sheets.push({
+      name: 'Bilanz',
+      rows,
+      colWidths: [10, 28, 46, 18, 18, 18]
     });
   }
-  
-  const csvContent = '\ufeff' + csvRows.join('\n');
-  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  
-  const filename = window._bhActiveExportView === 'gv_auswertung' 
-    ? `gv_auswertung_sportschuetzen_muhen_${selectedYear}.csv`
-    : window._bhActiveExportView === 'revisoren_journal'
-      ? `revisoren_journal_sportschuetzen_muhen_${selectedYear}.csv`
-      : `kassabuch_journal_sportschuetzen_muhen_${selectedYear}.csv`;
-      
-  const link = document.createElement('a');
-  link.setAttribute('href', url);
-  link.setAttribute('download', filename);
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+
+  if (sec.er) {
+    const rows = [
+      [`Sportschützen Muhen – Erfolgsrechnung ${year} & Budget ${nextYear}`],
+      ['Abweichung = Ist minus Budget'],
+      [],
+      ['Konto', 'Typ', 'Gruppe', 'Bezeichnung', `Rechnung ${year} Ist (CHF)`, `Budget ${year} (CHF)`, 'Abweichung Ist-Budget (CHF)', `Budget ${nextYear} Antrag (CHF)`]
+    ];
+
+    const pushPnlSide = (side, typ) => {
+      side.groups.forEach(g => {
+        g.rows.forEach(r => {
+          rows.push([r.konto, typ, g.title, r.bezeichnung, r2(r.istY), r2(r.budgetY), r2(r.abweichung), r2(r.budgetNext)]);
+        });
+        rows.push(['', typ, `Subtotal ${g.title}`, '', r2(g.totals.istY), r2(g.totals.budgetY), r2(g.totals.abweichung), r2(g.totals.budgetNext)]);
+      });
+      rows.push(['', typ, `TOTAL ${typ.toUpperCase()}`, '', r2(side.totals.istY), r2(side.totals.budgetY), r2(side.totals.abweichung), r2(side.totals.budgetNext)]);
+      rows.push([]);
+    };
+
+    pushPnlSide(gvData.erfolgsrechnung.ertrag, 'Ertrag');
+    pushPnlSide(gvData.erfolgsrechnung.aufwand, 'Aufwand');
+    const rt = gvData.erfolgsrechnung.resultTotals;
+    rows.push(['', 'Ergebnis', 'JAHRESERGEBNIS', 'Gewinn / Verlust (Ertrag minus Aufwand)', r2(rt.istY), r2(rt.budgetY), r2(rt.abweichung), r2(rt.budgetNext)]);
+
+    sheets.push({
+      name: 'Erfolgsrechnung & Budget',
+      rows,
+      colWidths: [10, 10, 28, 44, 20, 18, 22, 22]
+    });
+  }
+
+  if (sec.transit) {
+    const rows = [
+      [`Sportschützen Muhen – Transitkonten ${year} (nicht erfolgswirksam)`],
+      [],
+      ['Konto', 'Bezeichnung', 'Eingang (CHF)', 'Ausgang (CHF)', 'Netto-Saldo (CHF)']
+    ];
+    let sumIn = 0, sumOut = 0, sumBal = 0;
+    gvData.transit.forEach(t => {
+      sumIn += t.inflow; sumOut += t.outflow; sumBal += t.balance;
+      rows.push([t.konto, t.bezeichnung, r2(t.inflow), r2(t.outflow), r2(t.balance)]);
+    });
+    rows.push(['', 'TOTAL TRANSITKONTEN', r2(sumIn), r2(sumOut), r2(sumBal)]);
+
+    sheets.push({
+      name: 'Transitkonten',
+      rows,
+      colWidths: [10, 52, 18, 18, 18]
+    });
+  }
+
+  return sheets;
+};
+
+// Excel-Export (.xlsx via SheetJS) für GV-Paket, Revisoren-Journal und Vollständiges Journal
+window.bhExportJournalToExcel = async function() {
+  if (typeof XLSX === 'undefined') {
+    if (typeof window.bhAlert === 'function') {
+      await window.bhAlert('Export nicht möglich', 'Die Excel-Bibliothek (SheetJS / XLSX) ist nicht geladen. Bitte lade die Seite neu.', 'danger');
+    }
+    return;
+  }
+
+  const selectedYear = Number(window._bhYear);
+  const filteredJournal = (window._bhJournal || []).filter(j => Number(j.jahr) === selectedYear);
+
+  const appendFormattedSheet = (wb, sheetDef) => {
+    const ws = XLSX.utils.aoa_to_sheet(sheetDef.rows);
+    Object.keys(ws).forEach(addr => {
+      if (addr.startsWith('!')) return;
+      const cell = ws[addr];
+      if (cell && cell.t === 'n' && typeof cell.v === 'number') {
+        cell.z = '#,##0.00';
+      }
+    });
+    if (Array.isArray(sheetDef.colWidths)) {
+      ws['!cols'] = sheetDef.colWidths.map(w => ({ wch: w }));
+    }
+    XLSX.utils.book_append_sheet(wb, ws, sheetDef.name.slice(0, 31));
+  };
+
+  if (window._bhActiveExportView === 'gv_auswertung') {
+    const gvData = window.bhBuildGVReportData(selectedYear);
+    const sections = window._bhGvSections || { bilanz: true, er: true, transit: true };
+    const docMeta = window.bhGetGvDocMeta(selectedYear, gvData.signatories);
+    const sheets = window.bhBuildGVExcelWorkbookData(gvData, sections, docMeta);
+    if (!sheets.length) {
+      if (typeof window.bhAlert === 'function') {
+        await window.bhAlert('Kein Abschnitt gewählt', 'Bitte aktiviere mindestens einen Abschnitt für den Excel-Export.', 'warning');
+      }
+      return;
+    }
+    const wb = XLSX.utils.book_new();
+    sheets.forEach(s => appendFormattedSheet(wb, s));
+    XLSX.writeFile(wb, `GV_Jahresrechnung_Budget_${selectedYear}_Sportschuetzen_Muhen.xlsx`);
+    return;
+  }
+
+  // Revisoren-Journal oder Vollständiges Journal als echtes .xlsx
+  let displayJournal = [...filteredJournal].sort((a, b) => Number(a.id) - Number(b.id));
+  const isRevisoren = window._bhActiveExportView === 'revisoren_journal';
+  if (isRevisoren && window._bhRevisorenHideTransit) {
+    displayJournal = displayJournal.filter(item => {
+      const bType = typeof window.bhResolveItemBuchungstyp === 'function' ? window.bhResolveItemBuchungstyp(item) : (item.buchungstyp || window.getBuchungstyp(item.konto_soll, item.konto_haben));
+      return bType !== 'TRANSIT';
+    });
+  }
+
+  const rows = [
+    ['ID', 'Beleg-Nr', 'Datum', 'Beschreibung', 'Soll-Konto', 'Soll-Bezeichnung', 'Haben-Konto', 'Haben-Bezeichnung', 'Betrag (CHF)', 'Aktionstyp', 'Buchungstyp']
+  ];
+  displayJournal.forEach(item => {
+    const bType = typeof window.bhResolveItemBuchungstyp === 'function' ? window.bhResolveItemBuchungstyp(item) : (item.buchungstyp || window.getBuchungstyp(item.konto_soll, item.konto_haben));
+    let desc = String(item.beschreibung || '');
+    if (desc.startsWith('"') && desc.endsWith('"')) desc = desc.slice(1, -1).replace(/""/g, '"');
+    rows.push([
+      Number(item.id),
+      String(item.beleg_nr || ''),
+      isoToDisplay(item.datum),
+      desc,
+      String(item.konto_soll || ''),
+      String(getAccountNameByCode(item.konto_soll) || ''),
+      String(item.konto_haben || ''),
+      String(getAccountNameByCode(item.konto_haben) || ''),
+      Math.round(Number(item.betrag || 0) * 100) / 100,
+      String(item.typ || 'Rechnung'),
+      String(bType || '')
+    ]);
+  });
+
+  const wb = XLSX.utils.book_new();
+  appendFormattedSheet(wb, {
+    name: isRevisoren ? 'Revisoren-Journal' : 'Kassabuch-Journal',
+    rows,
+    colWidths: [8, 18, 12, 42, 11, 28, 11, 28, 15, 14, 14]
+  });
+  const filename = isRevisoren
+    ? `Revisoren_Journal_${selectedYear}_Sportschuetzen_Muhen.xlsx`
+    : `Kassabuch_Journal_${selectedYear}_Sportschuetzen_Muhen.xlsx`;
+  XLSX.writeFile(wb, filename);
+};
+
+// Reiner A4-HTML-Generator für GV-Jahresrechnung & Budget (testbar ohne window.open)
+window.bhBuildGVPrintHTML = function(gvData, sections, docMeta) {
+  const sec = sections || { bilanz: true, er: true, transit: true };
+  const year = gvData.reportYear;
+  const prevYear = gvData.prevYear;
+  const nextYear = gvData.nextYear;
+  const esc = s => (typeof window.bhEscHtml === 'function' ? window.bhEscHtml(s) : String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'));
+  const fmt = v => (typeof window.fmtChf === 'function' ? window.fmtChf(v) : `CHF ${Number(v || 0).toFixed(2)}`);
+  const fmtSigned = v => (Number(v || 0) > 0 ? '+' : '') + fmt(v);
+
+  const meta = docMeta || { ortDatum: `Muhen`, kassier: '', revisor1: '', revisor2: '' };
+
+  const renderBalanceSidePrint = (side, label, accent) => {
+    let bodyRows = '';
+    side.groups.forEach(g => {
+      bodyRows += `<tr class="group-row"><td colspan="5">${esc(g.title)}</td></tr>`;
+      g.details.forEach(d => {
+        bodyRows += `<tr class="sub-header-row"><td colspan="5">${esc(d.title)}</td></tr>`;
+        d.rows.forEach(r => {
+          bodyRows += `
+            <tr class="detail-row">
+              <td class="code">${esc(r.konto)}</td>
+              <td>${esc(r.bezeichnung)}${r.proMemoriaNote ? `<div class="pm-note">${esc(r.proMemoriaNote)}</div>` : ''}</td>
+              <td class="amount muted">${fmt(r.prevSaldo)}</td>
+              <td class="amount">${fmt(r.currSaldo)}</td>
+              <td class="amount muted">${r.diff === 0 ? '–' : fmtSigned(r.diff)}</td>
+            </tr>`;
+        });
+        bodyRows += `
+          <tr class="subtotal-row">
+            <td colspan="2">Subtotal ${esc(d.title)}</td>
+            <td class="amount muted">${fmt(d.prevTotal)}</td>
+            <td class="amount">${fmt(d.currTotal)}</td>
+            <td class="amount muted">${d.diffTotal === 0 ? '–' : fmtSigned(d.diffTotal)}</td>
+          </tr>`;
+      });
+      (g.extraRows || []).forEach(r => {
+        bodyRows += `
+          <tr class="detail-row italic">
+            <td class="code">${esc(r.konto)}</td>
+            <td>${esc(r.bezeichnung)}</td>
+            <td class="amount muted">${fmt(r.prevSaldo)}</td>
+            <td class="amount">${fmt(r.currSaldo)}</td>
+            <td class="amount muted">${r.diff === 0 ? '–' : fmtSigned(r.diff)}</td>
+          </tr>`;
+      });
+      bodyRows += `
+        <tr class="group-total-row">
+          <td colspan="2">Total ${esc(g.title)}</td>
+          <td class="amount">${fmt(g.prevTotal)}</td>
+          <td class="amount">${fmt(g.currTotal)}</td>
+          <td class="amount">${g.diffTotal === 0 ? '–' : fmtSigned(g.diffTotal)}</td>
+        </tr>`;
+    });
+
+    return `
+      <div class="section-header" style="color:${accent}; border-bottom-color:${accent};">${esc(label)}</div>
+      <table class="fin-table">
+        <colgroup>
+          <col style="width:9%;">
+          <col style="width:46%;">
+          <col style="width:15%;">
+          <col style="width:15%;">
+          <col style="width:15%;">
+        </colgroup>
+        <thead>
+          <tr>
+            <th>Konto</th>
+            <th>Bezeichnung</th>
+            <th class="amount">${prevYear}</th>
+            <th class="amount">${year}</th>
+            <th class="amount">Veränderung</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${bodyRows}
+          <tr class="total-row">
+            <td colspan="2">TOTAL ${esc(label.toUpperCase())}</td>
+            <td class="amount">${fmt(side.prevTotal)}</td>
+            <td class="amount">${fmt(side.currTotal)}</td>
+            <td class="amount">${fmtSigned(side.diffTotal)}</td>
+          </tr>
+        </tbody>
+      </table>`;
+  };
+
+  const renderPnlSidePrint = (side, label, accent, isRevenue) => {
+    let bodyRows = '';
+    side.groups.forEach(g => {
+      bodyRows += `<tr class="sub-header-row"><td colspan="6">${esc(g.title)}</td></tr>`;
+      g.rows.forEach(r => {
+        const cls = (Math.abs(r.budgetY) < 0.005 && Math.abs(r.istY) < 0.005) ? 'muted' : (r.abweichungIsPositive ? 'pos' : 'neg');
+        bodyRows += `
+          <tr class="detail-row">
+            <td class="code">${esc(r.konto)}</td>
+            <td>${esc(r.bezeichnung)}</td>
+            <td class="amount">${fmt(r.istY)}</td>
+            <td class="amount muted">${r.budgetY !== 0 ? fmt(r.budgetY) : '–'}</td>
+            <td class="amount ${cls}">${(r.budgetY !== 0 || r.istY !== 0) ? fmtSigned(r.abweichung) : '–'}</td>
+            <td class="amount">${r.budgetNext !== 0 ? fmt(r.budgetNext) : '–'}</td>
+          </tr>`;
+      });
+      const sCls = (isRevenue ? g.totals.abweichung >= 0 : g.totals.abweichung <= 0) ? 'pos' : 'neg';
+      bodyRows += `
+        <tr class="subtotal-row">
+          <td colspan="2">Subtotal ${esc(g.title)}</td>
+          <td class="amount">${fmt(g.totals.istY)}</td>
+          <td class="amount muted">${fmt(g.totals.budgetY)}</td>
+          <td class="amount ${sCls}">${fmtSigned(g.totals.abweichung)}</td>
+          <td class="amount">${fmt(g.totals.budgetNext)}</td>
+        </tr>`;
+    });
+
+    const tCls = (isRevenue ? side.totals.abweichung >= 0 : side.totals.abweichung <= 0) ? 'pos' : 'neg';
+    return `
+      <div class="section-header" style="color:${accent}; border-bottom-color:${accent};">${esc(label)}</div>
+      <table class="fin-table">
+        <colgroup>
+          <col style="width:8%;">
+          <col style="width:36%;">
+          <col style="width:14%;">
+          <col style="width:14%;">
+          <col style="width:14%;">
+          <col style="width:14%;">
+        </colgroup>
+        <thead>
+          <tr>
+            <th>Konto</th>
+            <th>Bezeichnung</th>
+            <th class="amount">Ist ${year}</th>
+            <th class="amount">Budget ${year}</th>
+            <th class="amount">Abw. (Ist&minus;B.)</th>
+            <th class="amount">Budget ${nextYear}</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${bodyRows}
+          <tr class="total-row" style="color:${accent};">
+            <td colspan="2">TOTAL ${esc(label.toUpperCase())}</td>
+            <td class="amount">${fmt(side.totals.istY)}</td>
+            <td class="amount muted">${fmt(side.totals.budgetY)}</td>
+            <td class="amount ${tCls}">${fmtSigned(side.totals.abweichung)}</td>
+            <td class="amount">${fmt(side.totals.budgetNext)}</td>
+          </tr>
+        </tbody>
+      </table>`;
+  };
+
+  let contentHtml = '';
+  if (sec.bilanz) {
+    const vv = gvData.bilanz.vermoegensveraenderung;
+    contentHtml += `
+      <h3 class="doc-section-title">1. Bilanzvergleich per 31.12.${year} (Vorjahr ${prevYear})</h3>
+      ${renderBalanceSidePrint(gvData.bilanz.aktiven, 'Aktiven', '#0f3a5d')}
+      ${renderBalanceSidePrint(gvData.bilanz.passiven, 'Passiven', '#198754')}
+      <div class="result-box ${vv >= 0 ? 'box-pos' : 'box-neg'}">
+        <span>Vermögensveränderung (Eigenkapital ${year} gegenüber ${prevYear})</span>
+        <span class="amount">${vv >= 0 ? 'Vermögenszunahme' : 'Vermögensabnahme'}: ${fmtSigned(vv)}</span>
+      </div>`;
+  }
+
+  if (sec.er) {
+    const rt = gvData.erfolgsrechnung.resultTotals;
+    contentHtml += `
+      <div class="${sec.bilanz ? 'page-break' : ''}">
+        <h3 class="doc-section-title">2. Erfolgsrechnung ${year} &amp; Budget ${nextYear} (Antrag)</h3>
+        ${renderPnlSidePrint(gvData.erfolgsrechnung.ertrag, 'Ertrag', '#198754', true)}
+        ${renderPnlSidePrint(gvData.erfolgsrechnung.aufwand, 'Aufwand', '#dc3545', false)}
+        <div class="result-box ${rt.istY >= 0 ? 'box-pos' : 'box-neg'}">
+          <div>
+            <div><strong>Jahresergebnis ${year} (Ist):</strong> ${rt.istY >= 0 ? 'Reingewinn' : 'Reinverlust'} ${fmt(Math.abs(rt.istY))}</div>
+            <div class="small-note">Budget ${year}: ${fmt(rt.budgetY)} &nbsp;|&nbsp; Abweichung (Ist &minus; Budget): ${fmtSigned(rt.abweichung)}</div>
+          </div>
+          <div style="text-align:right;">
+            <div><strong>Budget ${nextYear} (Antrag Vorstand):</strong></div>
+            <div class="amount">${rt.budgetNext >= 0 ? '+' : ''}${fmt(rt.budgetNext)}</div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  if (sec.transit) {
+    contentHtml += `
+      <div class="section-header" style="color:#0f3a5d; border-bottom-color:#0f3a5d; margin-top:24px;">3. Transitkonten (${year}, nicht erfolgswirksam)</div>
+      <table class="fin-table">
+        <colgroup>
+          <col style="width:10%;">
+          <col style="width:45%;">
+          <col style="width:15%;">
+          <col style="width:15%;">
+          <col style="width:15%;">
+        </colgroup>
+        <thead>
+          <tr>
+            <th>Konto</th>
+            <th>Durchlaufposten / Transitkonto</th>
+            <th class="amount">Eingang (Haben)</th>
+            <th class="amount">Ausgang (Soll)</th>
+            <th class="amount">Netto-Saldo</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${gvData.transit.length > 0 ? gvData.transit.map(t => `
+            <tr class="detail-row">
+              <td class="code">${esc(t.konto)}</td>
+              <td>${esc(t.bezeichnung)}</td>
+              <td class="amount pos">${fmt(t.inflow)}</td>
+              <td class="amount neg">${fmt(t.outflow)}</td>
+              <td class="amount"><strong>${fmt(t.balance)}</strong></td>
+            </tr>
+          `).join('') : `<tr class="detail-row"><td colspan="5" style="text-align:center; color:#666;">Keine aktiven Transitkonten vorhanden.</td></tr>`}
+        </tbody>
+      </table>
+      <p class="small-note">* Transitkonten stellen Durchlaufposten dar und beeinflussen weder das Nettovermögen noch das ordentliche Vereinsergebnis.</p>`;
+  }
+
+  const kassierLine = meta.kassier ? esc(meta.kassier) : '&nbsp;';
+  const rev1Line = meta.revisor1 ? esc(meta.revisor1) : 'Revisor 1';
+  const rev2Line = meta.revisor2 ? esc(meta.revisor2) : 'Revisor 2';
+
+  return `<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>GV-Jahresrechnung ${year} &amp; Budget ${nextYear} – Sportschützen Muhen</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #222; margin: 0; padding: 16px; font-size: 10.5px; line-height: 1.32; }
+    .header { text-align: center; border-bottom: 2.5px double #0f3a5d; padding-bottom: 10px; margin-bottom: 14px; }
+    .header h1 { margin: 0 0 3px 0; font-size: 19px; text-transform: uppercase; letter-spacing: 0.8px; color: #0f3a5d; }
+    .header h2 { margin: 0; font-size: 12.5px; color: #555; font-weight: normal; }
+    .doc-section-title { font-size: 13px; color: #0f3a5d; margin: 12px 0 8px 0; padding-bottom: 3px; border-bottom: 1px solid #cbd5e1; text-transform: uppercase; }
+    .section-header { font-size: 11px; font-weight: bold; border-bottom: 1.5px solid #333; margin: 12px 0 4px 0; padding-bottom: 2px; text-transform: uppercase; }
+    table.fin-table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: 10px; font-size: 9.5px; }
+    thead { display: table-header-group; }
+    tr { page-break-inside: avoid; break-inside: avoid; }
+    th { border-bottom: 1.2px solid #333; text-align: left; padding: 4px 5px; font-weight: bold; background: #f8fafc; }
+    td { padding: 3px 5px; vertical-align: top; word-wrap: break-word; }
+    .group-row td { background: #eef2f7; font-weight: bold; color: #0f3a5d; border-top: 1px solid #cbd5e1; padding: 4px 5px; }
+    .sub-header-row td { background: #f8fafc; font-weight: bold; color: #475569; border-top: 0.5px solid #e2e8f0; }
+    .detail-row td { border-bottom: 0.5px solid #edf2f7; }
+    .subtotal-row td { font-weight: bold; border-top: 0.8px solid #94a3b8; border-bottom: 0.8px solid #cbd5e1; background: #fafbfc; page-break-inside: avoid; break-inside: avoid; }
+    .group-total-row td { font-weight: bold; border-top: 1.2px solid #475569; border-bottom: 1.2px solid #475569; background: #f1f5f9; page-break-inside: avoid; break-inside: avoid; }
+    .total-row td { font-weight: bold; border-top: 1.6px solid #222; border-bottom: 3px double #222; background: #e9eef5; font-size: 10px; padding: 5px; page-break-inside: avoid; break-inside: avoid; }
+    .code { font-family: monospace; color: #334155; }
+    .amount { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .muted { color: #64748b; }
+    .pos { color: #198754; }
+    .neg { color: #dc3545; }
+    .italic { font-style: italic; }
+    .pm-note { font-size: 8px; color: #64748b; font-style: italic; margin-top: 1px; }
+    .result-box { display: flex; justify-content: space-between; align-items: center; padding: 9px 12px; border-radius: 4px; border: 1.5px solid #333; margin: 12px 0 16px 0; font-size: 10.5px; font-weight: bold; page-break-inside: avoid; break-inside: avoid; }
+    .box-pos { background: #e8f5ee; border-color: #198754; color: #0f5132; }
+    .box-neg { background: #fbeaea; border-color: #dc3545; color: #842029; }
+    .small-note { font-size: 8.5px; color: #555; font-weight: normal; margin-top: 2px; }
+    .page-break { page-break-before: always; break-before: page; }
+    .signature-section { margin-top: 28px; page-break-inside: avoid; break-inside: avoid; }
+    .signature-meta { font-size: 9.5px; margin-bottom: 12px; }
+    .signature-grid { display: flex; justify-content: space-between; gap: 36px; margin-top: 28px; }
+    .signature-col { width: 48%; }
+    .signature-title { font-size: 9.5px; font-weight: bold; margin-bottom: 34px; }
+    .signature-line { border-top: 1px solid #333; padding-top: 4px; font-size: 9.5px; text-align: center; }
+    .revisor-lines { display: flex; gap: 16px; }
+    .revisor-lines .signature-line { flex: 1; }
+    @page { size: A4 portrait; margin: 1.2cm; }
+    @media print { body { padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>Sportschützen Muhen</h1>
+    <h2>Jahresrechnung ${year} &amp; Budget ${nextYear} &bull; Generalversammlung</h2>
+  </div>
+  ${contentHtml}
+  <div class="signature-section">
+    <p class="signature-meta">Dieser Bericht wurde ordnungsgemäss aus dem Hauptbuch erstellt und wird den Revisoren sowie der Generalversammlung vorgelegt.</p>
+    <p class="signature-meta"><strong>${esc(meta.ortDatum || 'Muhen')}</strong></p>
+    <div class="signature-grid">
+      <div class="signature-col">
+        <div class="signature-title">Der Kassier:</div>
+        <div class="signature-line">${kassierLine}</div>
+      </div>
+      <div class="signature-col">
+        <div class="signature-title">Die Geschäftsprüfungskommission (Revisoren):</div>
+        <div class="revisor-lines">
+          <div class="signature-line">${rev1Line}</div>
+          <div class="signature-line">${rev2Line}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>window.onload = function() { setTimeout(function() { window.print(); }, 400); };</script>
+</body>
+</html>`;
 };
 
 // PDF/Druck-Jahresrechnung für die Generalversammlung (GV) generieren
 window.bhPrintGVReport = function() {
-  const selectedYear = window._bhYear;
-  const filteredJournal = window._bhJournal.filter(j => Number(j.jahr) === Number(selectedYear));
-  
-  let reportTitle = '';
-  let contentHtml = '';
-  let customStyle = '';
-  
-  if (window._bhActiveExportView === 'full_journal' || window._bhActiveExportView === 'revisoren_journal') {
+  const selectedYear = Number(window._bhYear);
+  const filteredJournal = (window._bhJournal || []).filter(j => Number(j.jahr) === selectedYear);
+
+  let htmlDoc = '';
+
+  if (window._bhActiveExportView === 'gv_auswertung') {
+    const gvData = window.bhBuildGVReportData(selectedYear);
+    const sections = window._bhGvSections || { bilanz: true, er: true, transit: true };
+    const docMeta = window.bhGetGvDocMeta(selectedYear, gvData.signatories);
+    htmlDoc = window.bhBuildGVPrintHTML(gvData, sections, docMeta);
+  } else {
     const isRevisoren = window._bhActiveExportView === 'revisoren_journal';
-    reportTitle = isRevisoren ? `Revisoren-Journal (${selectedYear})` : `Kassabuch-Journal (${selectedYear})`;
-    
+    const reportTitle = isRevisoren ? `Revisoren-Journal (${selectedYear})` : `Kassabuch-Journal (${selectedYear})`;
+    const sig = typeof window.bhGetGVSignatoriesForYear === 'function' ? window.bhGetGVSignatoriesForYear(selectedYear) : { kassier: [], revisoren: [], ersatzrevisoren: [] };
+    const docMeta = window.bhGetGvDocMeta(selectedYear, sig);
+    const esc = s => (typeof window.bhEscHtml === 'function' ? window.bhEscHtml(s) : String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'));
+
     let displayJournal = [...filteredJournal].sort((a, b) => Number(a.id) - Number(b.id));
     if (isRevisoren && window._bhRevisorenHideTransit) {
       displayJournal = displayJournal.filter(item => {
@@ -2274,192 +2908,91 @@ window.bhPrintGVReport = function() {
         return bType !== 'TRANSIT';
       });
     }
-    
+
     const rows = displayJournal.map(item => {
       const bType = typeof window.bhResolveItemBuchungstyp === 'function' ? window.bhResolveItemBuchungstyp(item) : (item.buchungstyp || window.getBuchungstyp(item.konto_soll, item.konto_haben));
       return `
         <tr class="detail-row">
-          <td class="code" style="width:40px;">${item.id}</td>
-          <td style="width:80px;">${isoToDisplay(item.datum)}</td>
-          <td class="code" style="width:90px; font-weight:bold;">${item.beleg_nr}</td>
-          <td>${escapeHtml(item.beschreibung)}</td>
-          <td style="width:140px;">
-            <span class="code" style="background:#eee; padding:1px 4px; border-radius:3px;">${item.konto_soll}</span>
-            <span style="font-size:11px; color:#555;">${getAccountNameByCode(item.konto_soll)}</span>
-          </td>
-          <td style="width:140px;">
-            <span class="code" style="background:#eee; padding:1px 4px; border-radius:3px;">${item.konto_haben}</span>
-            <span style="font-size:11px; color:#555;">${getAccountNameByCode(item.konto_haben)}</span>
-          </td>
-          <td class="amount" style="width:100px; font-weight:bold;">${fmtChf(item.betrag)}</td>
-          <td style="width:110px;">
-            <span style="background:#0f3a5d; color:#fff; padding:1px 5px; font-size:10px; border-radius:3px; font-weight:bold;">${bType}</span>
-            <span style="background:#eee; padding:1px 4px; font-size:10px; border-radius:3px;">${item.typ || 'Rechnung'}</span>
-          </td>
-        </tr>
-      `;
+          <td class="code">${item.id}</td>
+          <td style="white-space:nowrap;">${isoToDisplay(item.datum)}</td>
+          <td class="code" style="font-weight:bold;">${esc(item.beleg_nr)}</td>
+          <td>${esc(item.beschreibung)}</td>
+          <td><span class="code">${esc(item.konto_soll)}</span> <span style="font-size:8.5px; color:#555;">${esc(getAccountNameByCode(item.konto_soll))}</span></td>
+          <td><span class="code">${esc(item.konto_haben)}</span> <span style="font-size:8.5px; color:#555;">${esc(getAccountNameByCode(item.konto_haben))}</span></td>
+          <td class="amount" style="font-weight:bold;">${fmtChf(item.betrag)}</td>
+          <td><span style="background:#0f3a5d; color:#fff; padding:1px 4px; font-size:8px; border-radius:2px; font-weight:bold;">${esc(bType)}</span></td>
+        </tr>`;
     }).join('');
-    
-    contentHtml = `
-      ${isRevisoren && window._bhRevisorenHideTransit ? `
-        <div style="background:#f0f7ff; color:#0066cc; border:1px solid #c2e0ff; padding:10px; border-radius:4px; font-size:12px; margin-bottom:15px;">
-          <strong>Hinweis:</strong> Transit-Detailbuchungen wurden ausgeblendet. Der Report zeigt nur vereinsrelevante Aufwände, Erträge und reguläre Zahlungen.
-        </div>
-      ` : ''}
-      <table>
-        <thead>
-          <tr>
-            <th class="code" style="width:40px;">ID</th>
-            <th>Datum</th>
-            <th>Beleg-Nr</th>
-            <th>Beschreibung</th>
-            <th>Soll-Konto</th>
-            <th>Haben-Konto</th>
-            <th class="amount">Betrag</th>
-            <th>Typen</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${rows.length > 0 ? rows : '<tr><td colspan="8" style="text-align:center; padding:20px; color:#666;">Keine Buchungssätze vorhanden.</td></tr>'}
-        </tbody>
-      </table>
-    `;
-    
-    customStyle = `
-      table { font-size: 11px; }
-      td { padding: 4px 6px; }
-      th { padding: 4px 6px; }
-    `;
-    
-  } else if (window._bhActiveExportView === 'gv_auswertung') {
-    reportTitle = `GV-Auswertung (Vereinsrechnung & Transit) - ${selectedYear}`;
-    
-    const successAccounts = window._bhKontenrahmen.filter(acc => {
-      const cat = bhGetAccountCategory(acc);
-      return (cat.main === 'Ertrag' || cat.main === 'Aufwand') && Number(acc._endsaldo || 0) !== 0;
-    });
-    
-    const revenues = successAccounts.filter(acc => bhGetAccountCategory(acc).main === 'Ertrag');
-    const expenses = successAccounts.filter(acc => bhGetAccountCategory(acc).main === 'Aufwand');
-    
-    const totalRevenues = revenues.reduce((sum, acc) => sum + Number(acc._endsaldo || 0), 0);
-    const totalExpenses = expenses.reduce((sum, acc) => sum + Number(acc._endsaldo || 0), 0);
-    const netResult = totalRevenues - totalExpenses;
-    
-    const transitAccountsPrint = getTransitAccountsList(filteredJournal);
-    
-    const revenueRows = revenues.map(acc => `
-      <tr class="detail-row">
-        <td class="code" style="width:80px;">${acc.konto}</td>
-        <td>${acc.bezeichnung}</td>
-        <td class="amount" style="color:#198754; font-weight:bold;">${fmtChf(acc._endsaldo)}</td>
-      </tr>
-    `).join('');
-    
-    const expenseRows = expenses.map(acc => `
-      <tr class="detail-row">
-        <td class="code" style="width:80px;">${acc.konto}</td>
-        <td>${acc.bezeichnung}</td>
-        <td class="amount" style="color:#dc3545; font-weight:bold;">${fmtChf(acc._endsaldo)}</td>
-      </tr>
-    `).join('');
-    
-    contentHtml = `
-      <div style="display: flex; gap: 30px; margin-bottom: 25px;">
-        <!-- Erträge links -->
-        <div style="width: 50%;">
-          <div class="section-header" style="color: #198754; border-bottom-color: #198754; margin-top:0;">Erträge (Vereinseinnahmen)</div>
-          <table>
-            <thead>
-              <tr>
-                <th class="code" style="width:60px;">Konto</th>
-                <th>Konto-Bezeichnung</th>
-                <th class="amount">Saldo (CHF)</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${revenueRows.length > 0 ? revenueRows : '<tr><td colspan="3" style="text-align:center; color:#666;">Keine Erträge.</td></tr>'}
-              <tr class="subtotal-row" style="color: #198754; border-top-color:#198754; border-bottom-color:#198754;">
-                <td colspan="2">Total Vereinserträge</td>
-                <td class="amount">${fmtChf(totalRevenues)}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        
-        <!-- Aufwände rechts -->
-        <div style="width: 50%;">
-          <div class="section-header" style="color: #dc3545; border-bottom-color: #dc3545; margin-top:0;">Aufwände (Vereinsausgaben)</div>
-          <table>
-            <thead>
-              <tr>
-                <th class="code" style="width:60px;">Konto</th>
-                <th>Konto-Bezeichnung</th>
-                <th class="amount">Saldo (CHF)</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${expenseRows.length > 0 ? expenseRows : '<tr><td colspan="3" style="text-align:center; color:#666;">Keine Aufwände.</td></tr>'}
-              <tr class="subtotal-row" style="color: #dc3545; border-top-color:#dc3545; border-bottom-color:#dc3545;">
-                <td colspan="2">Total Vereinsaufwände</td>
-                <td class="amount">${fmtChf(totalExpenses)}</td>
-              </tr>
-            </tbody>
-          </table>
+
+    const kassierLine = docMeta.kassier ? esc(docMeta.kassier) : '&nbsp;';
+    const rev1Line = docMeta.revisor1 ? esc(docMeta.revisor1) : 'Revisor 1';
+    const rev2Line = docMeta.revisor2 ? esc(docMeta.revisor2) : 'Revisor 2';
+
+    htmlDoc = `<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>${esc(reportTitle)}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #222; margin: 0; padding: 14px; font-size: 9.5px; }
+    .header { text-align: center; border-bottom: 2.5px double #0f3a5d; padding-bottom: 8px; margin-bottom: 12px; }
+    .header h1 { margin: 0 0 2px 0; font-size: 18px; text-transform: uppercase; color: #0f3a5d; }
+    .header h2 { margin: 0; font-size: 11px; color: #555; font-weight: normal; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 8.5px; }
+    thead { display: table-header-group; }
+    tr { page-break-inside: avoid; break-inside: avoid; }
+    th { border-bottom: 1.2px solid #333; text-align: left; padding: 4px; background: #f8fafc; }
+    td { padding: 3px 4px; border-bottom: 0.5px solid #e2e8f0; vertical-align: top; word-wrap: break-word; }
+    .code { font-family: monospace; color: #334155; }
+    .amount { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .signature-section { margin-top: 24px; page-break-inside: avoid; break-inside: avoid; }
+    .signature-grid { display: flex; justify-content: space-between; gap: 36px; margin-top: 24px; }
+    .signature-col { width: 48%; }
+    .signature-title { font-weight: bold; margin-bottom: 30px; }
+    .signature-line { border-top: 1px solid #333; padding-top: 4px; text-align: center; }
+    .revisor-lines { display: flex; gap: 16px; }
+    .revisor-lines .signature-line { flex: 1; }
+    @page { size: A4 landscape; margin: 1.0cm; }
+    @media print { body { padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>Sportschützen Muhen</h1>
+    <h2>${esc(reportTitle)} &bull; Vereinsjahr ${selectedYear}</h2>
+  </div>
+  ${isRevisoren && window._bhRevisorenHideTransit ? `<div style="background:#f0f7ff; color:#0066cc; border:1px solid #c2e0ff; padding:6px 10px; border-radius:4px; margin-bottom:10px;"><strong>Hinweis:</strong> Transit-Detailbuchungen wurden ausgeblendet.</div>` : ''}
+  <table>
+    <colgroup>
+      <col style="width:4%;"><col style="width:8%;"><col style="width:11%;"><col style="width:27%;"><col style="width:16%;"><col style="width:16%;"><col style="width:10%;"><col style="width:8%;">
+    </colgroup>
+    <thead>
+      <tr><th>ID</th><th>Datum</th><th>Beleg-Nr</th><th>Beschreibung</th><th>Soll-Konto</th><th>Haben-Konto</th><th class="amount">Betrag</th><th>Typ</th></tr>
+    </thead>
+    <tbody>${rows || '<tr><td colspan="8" style="text-align:center; padding:16px; color:#666;">Keine Buchungssätze vorhanden.</td></tr>'}</tbody>
+  </table>
+  <div class="signature-section">
+    <p><strong>${esc(docMeta.ortDatum || 'Muhen')}</strong></p>
+    <div class="signature-grid">
+      <div class="signature-col">
+        <div class="signature-title">Der Kassier:</div>
+        <div class="signature-line">${kassierLine}</div>
+      </div>
+      <div class="signature-col">
+        <div class="signature-title">Die Geschäftsprüfungskommission (Revisoren):</div>
+        <div class="revisor-lines">
+          <div class="signature-line">${rev1Line}</div>
+          <div class="signature-line">${rev2Line}</div>
         </div>
       </div>
-      
-      <!-- Netto Ergebnis-Box -->
-      <table style="margin-bottom:30px;">
-        <tbody>
-          <tr class="total-row" style="background-color: ${netResult >= 0 ? '#d1e7dd' : '#f8d7da'}; color: ${netResult >= 0 ? '#0f5132' : '#842029'}; font-size:14px;">
-            <td colspan="2" style="padding:10px;">${netResult >= 0 ? 'ORDENTLICHES VEREINSERGEBNIS (REINGEWINN)' : 'ORDENTLICHES VEREINSERGEBNIS (REINVERLUST)'}</td>
-            <td class="amount" style="padding:10px;">${fmtChf(netResult)}</td>
-          </tr>
-        </tbody>
-      </table>
-      
-      <!-- Transitkonten separat -->
-      <div class="section-header">Transitkonten (nicht erfolgswirksam)</div>
-      <table>
-        <thead>
-          <tr>
-            <th class="code" style="width:80px;">Konto</th>
-            <th>Durchlaufposten / Transitkonten</th>
-            <th class="amount" style="width:150px;">Eingang (Credits)</th>
-            <th class="amount" style="width:150px;">Ausgang (Debits)</th>
-            <th class="amount" style="width:150px;">Netto-Saldo</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${transitAccountsPrint.length > 0 ? transitAccountsPrint.map(tAcc => {
-            const stats = calculateTransitStats(filteredJournal, tAcc.konto);
-            return `
-              <tr class="detail-row">
-                <td class="code fw-bold">${tAcc.konto}</td>
-                <td><strong>${tAcc.bezeichnung}</strong></td>
-                <td class="amount" style="color:#198754;">${fmtChf(stats.inflow)}</td>
-                <td class="amount" style="color:#dc3545;">${fmtChf(stats.outflow)}</td>
-                <td class="amount" style="font-weight:bold;">${fmtChf(stats.balance)}</td>
-              </tr>
-            `;
-          }).join('') : `
-            <tr class="detail-row">
-              <td colspan="5" style="text-align:center; color:#888;">Keine aktiven Durchlauf- oder Transitkonten vorhanden.</td>
-            </tr>
-          `}
-        </tbody>
-      </table>
-      <p style="font-size:11px; color:#666; font-style:italic; margin-top:5px;">
-        * Diese Transitkonten stellen Durchlaufposten dar. Sie beeinflussen weder das Nettovermögen noch den steuerbaren Reingewinn des Vereins und werden daher nicht in der Erfolgsrechnung verbucht.
-      </p>
-    `;
-    
-    customStyle = `
-      .signature-section { margin-top: 40px; }
-    `;
+    </div>
+  </div>
+  <script>window.onload = function() { setTimeout(function() { window.print(); }, 400); };</script>
+</body>
+</html>`;
   }
-  
+
   const printWindow = window.open('', '_blank');
   if (!printWindow) {
     if (window.UIConfirmKit) {
@@ -2468,73 +3001,7 @@ window.bhPrintGVReport = function() {
     return;
   }
   printWindow.opener = null;
-  printWindow.document.write(`
-    <html>
-      <head>
-        <title>${reportTitle}</title>
-        <style>
-          body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #333; padding: 30px; line-height: 1.4; }
-          .header { text-align: center; margin-bottom: 30px; border-bottom: 3px double #333; padding-bottom: 15px; }
-          .header h1 { margin: 0 0 5px 0; font-size: 24px; text-transform: uppercase; letter-spacing: 1px; }
-          .header h2 { margin: 0; font-size: 16px; color: #555; font-weight: normal; }
-          .section-header { font-size: 16px; font-weight: bold; border-bottom: 2px solid #333; margin: 25px 0 12px 0; padding-bottom: 4px; text-transform: uppercase; }
-          table { width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 12px; }
-          th { border-bottom: 1.5px solid #333; text-align: left; padding: 5px 8px; font-weight: bold; }
-          td { padding: 5px 8px; vertical-align: top; }
-          .section-title { font-weight: bold; background-color: #f5f5f5; border-top: 1px solid #ddd; border-bottom: 1px solid #ddd; }
-          .detail-row { border-bottom: 1px solid #eee; }
-          .code { font-family: monospace; color: #444; }
-          .amount { text-align: right; font-weight: 500; }
-          .subtotal-row { font-weight: bold; border-bottom: 1.5px solid #333; border-top: 1px solid #333; }
-          .total-row { font-weight: bold; border-bottom: 3px double #333; border-top: 2px solid #333; }
-          .signature-section { margin-top: 40px; page-break-inside: avoid; }
-          .signature-grid { display: flex; justify-content: space-between; gap: 40px; margin-top: 25px; }
-          .signature-box { border-top: 1px solid #333; width: 45%; pt: 10px; font-size: 12px; text-align: center; padding-top: 8px; }
-          @media print {
-            body { padding: 0; }
-            .no-print { display: none; }
-            @page { size: A4; margin: 1.2cm; }
-          }
-          ${customStyle}
-        </style>
-      </head>
-      <body>
-        <div class="header">
-          <h1>Sportschützen Muhen</h1>
-          <h2>Jahresabschluss-Bericht &bull; Vereinsjahr ${selectedYear}</h2>
-        </div>
-        
-        <h4 style="text-align:center; text-transform:uppercase; margin-top:0; font-weight:bold; letter-spacing:0.5px;">${reportTitle}</h4>
-        
-        ${contentHtml}
-        
-        <!-- UNTERSCHRIFTEN -->
-        <div class="signature-section">
-          <p>Dieser Bericht wurde ordnungsgemäss aus dem Hauptbuch generiert und wird der Generalversammlung / den Revisoren vorgelegt.</p>
-          <div class="signature-grid">
-            <div class="signature-box">
-              <br><br>
-              <p>Der Kassier:</p>
-              <p>Daniel Hunziker</p>
-            </div>
-            <div class="signature-box">
-              <br><br>
-              <p>Die Geschäftsprüfungskommission (Revisoren):</p>
-              <p>Name Revisor 1 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Name Revisor 2</p>
-            </div>
-          </div>
-        </div>
-
-        <script>
-          window.onload = function() {
-            setTimeout(function() {
-              window.print();
-            }, 500);
-          }
-        </script>
-      </body>
-    </html>
-  `);
+  printWindow.document.write(htmlDoc);
   printWindow.document.close();
 };
 

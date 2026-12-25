@@ -19,7 +19,7 @@ function mglRenderListe(data) {
   const cntU21 = allList.filter(m => !(m.Deceased == 1 || m.Deceased === true || m.Deceased === '1') && m.IsActive && (typeof mglIsU21 === 'function' ? mglIsU21(m) : !!m._isU21)).length;
   const cntPassiv = allList.filter(m => !(m.Deceased == 1 || m.Deceased === true || m.Deceased === '1') && m._istPassiv).length;
   const cntEhren = allList.filter(m => !(m.Deceased == 1 || m.Deceased === true || m.Deceased === '1') && m._istEhren).length;
-  const cntVorstand = allList.filter(m => !(m.Deceased == 1 || m.Deceased === true || m.Deceased === '1') && Number(m._aktiveFunktionenCount || 0) > 0).length;
+  const cntVorstand = allList.filter(m => !(m.Deceased == 1 || m.Deceased === true || m.Deceased === '1') && Boolean(m._istVorstand)).length;
 
   // Aufbau der progressiv eingeblendeten Unter-Chips für Lizenzen
   const subFiltersHtml = window._mglFilterType === 'mit-lizenz' 
@@ -463,7 +463,7 @@ function mglFilter() {
     const isPassiv = !!m._istPassiv;
     const isEhren = !!m._istEhren;
     const isDeceased = m.Deceased == 1 || m.Deceased === true || m.Deceased === '1';
-    const hasFn = Number(m._aktiveFunktionenCount || 0) > 0;
+    const hasFn = Boolean(m._istVorstand);
 
     // Aufteilung der Vereinsmitglieder in exklusive Gruppen
     const matchStatus =

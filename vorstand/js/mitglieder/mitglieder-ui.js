@@ -700,7 +700,7 @@ function mglRenderAnalyse(data) {
     .sort((a, b) => String(a.HonoraryMemberSince || '').localeCompare(String(b.HonoraryMemberSince || '')));
 
   const vorstandListe = activeMembers
-    .filter(m => Number(m._aktiveFunktionenCount || 0) > 0)
+    .filter(m => Boolean(m._istVorstand))
     .sort((a, b) => String(a.LastName || '').localeCompare(String(b.LastName || '')));
 
   const passivListe = activeMembers

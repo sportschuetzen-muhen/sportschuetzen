@@ -13,7 +13,7 @@ window._mglHistoryCache = window._mglHistoryCache || {};
 
 // Globaler Singleton-Promise zur Vermeidung paralleler Anfragen
 window._mglLoadPromise = null;
-window.MGL_CACHE_SCHEMA_VERSION = 2;
+window.MGL_CACHE_SCHEMA_VERSION = 3;
 
 // Ermittelt das Alter einer Person
 function mglCalcAge(birthDate) {
@@ -228,9 +228,64 @@ function mapFunctionFromSupabase(r) {
     OfficialFunctionExitDate: r.official_function_exit_date,
     UseOnBoardAndFunctionaryReport: r.use_on_board_and_functionary_report ? 1 : 0,
     rabattkategorie: r.rabattkategorie,
+    import_quelle: r.import_quelle || null,
     show_on_website: r.show_on_website !== false
   };
 }
+
+function mglIsManualFunction(f) {
+  return String(f?.import_quelle || '').trim().toLowerCase() === 'manual';
+}
+window.mglIsManualFunction = mglIsManualFunction;
+
+// Exakt identisch zur DB-Logik (calculate_member_contributions & v_board_members_public):
+// Eine Funktion gilt nur dann als Vorstandsfunktion, wenn RA001, Board-Report-Flag oder "vorstand" im Titel gesetzt ist.
+// Revisor, Ersatzrevisor, Fähnrich oder Trainer C gelten NICHT automatisch als Vorstand.
+function mglIsBoardFunction(f) {
+  if (!f) return false;
+  const rabatt = String(f.rabattkategorie || f.rabatt_kategorie || '').trim().toUpperCase();
+  const onBoard = (f.UseOnBoardAndFunctionaryReport == 1 || f.UseOnBoardAndFunctionaryReport === true || f.use_on_board_and_functionary_report === true);
+  const cat = String(f.OfficialFunctionCategory || f.official_function_category || '');
+  return rabatt === 'RA001' || onBoard || /vorstand/i.test(cat);
+}
+window.mglIsBoardFunction = mglIsBoardFunction;
+
+// Zentrale Anreicherung für ALLE Ladepfade (Supabase-Fetch, RAM-Cache, AppCache)
+function mglEnrichMembersWithFunctions(membersList) {
+  const list = Array.isArray(membersList) ? membersList : [];
+  const lizCache = window._mglLizenzenCache || {};
+  const fnCache = window._mglFunktionenCache || {};
+
+  list.forEach(m => {
+    const pn = String(m.PersonNumber);
+    const mLics = lizCache[pn] || [];
+    const mFns = fnCache[pn] || [];
+
+    m._lizenzen = mLics;
+    m._funktionen = mFns;
+
+    m._aktiveLizenzen = mLics.filter(mglIsLicenseActive);
+    m._aktiveFunktionen = mFns.filter(mglIsFunctionActive);
+    m._aktiveVorstandFunktionen = m._aktiveFunktionen.filter(mglIsBoardFunction);
+
+    m._aktiveLizenzenCount = m._aktiveLizenzen.length;
+    m._aktiveFunktionenCount = m._aktiveFunktionen.length;
+    m._istVorstand = m._aktiveVorstandFunktionen.length > 0;
+
+    // _kategorien für andere Module & Badges befüllen
+    const kats = m._aktiveLizenzen.map(l => l.MembershipCategory).filter(Boolean);
+    if (kats.length === 0) {
+      if (m._istEhren) kats.push('Ehrenmitglied');
+      else if (m._istPassiv) kats.push('Passiv');
+      else if (m.IsActive) kats.push('Aktiv');
+    }
+    m._kategorien = kats;
+    m._kategorie = kats.join(', ');
+  });
+
+  return list;
+}
+window.mglEnrichMembersWithFunctions = mglEnrichMembersWithFunctions;
 
 function mglIsFunctionActive(f) {
   if (!f) return false;
@@ -275,6 +330,7 @@ window.ensureMitgliederLoaded = async function(forceReload = false) {
       if (cached.funktionen) window._mglFunktionenCache = cached.funktionen;
       if (cached.training) window._mglTrainingCache = cached.training;
       if (cached.historie) window._mglHistoryCache = cached.historie;
+      mglEnrichMembersWithFunctions(window._mglData);
       return window._mglData;
     }
   }
@@ -368,32 +424,8 @@ window.ensureMitgliederLoaded = async function(forceReload = false) {
       const list = Array.isArray(supaMembers) ? supaMembers : [];
       window._mglData = list.map(mapMemberFromSupabase);
 
-      // Datenanreicherung (Lizenzen, Funktionen, Kategorien, Altersklasse)
-      window._mglData.forEach(m => {
-        const pn = String(m.PersonNumber);
-        const mLics = window._mglLizenzenCache[pn] || [];
-        const mFns = window._mglFunktionenCache[pn] || [];
-
-        m._lizenzen = mLics;
-        m._funktionen = mFns;
-
-        m._aktiveLizenzen = mLics.filter(mglIsLicenseActive);
-        m._aktiveFunktionen = mFns.filter(mglIsFunctionActive);
-
-        m._aktiveLizenzenCount = m._aktiveLizenzen.length;
-        m._aktiveFunktionenCount = m._aktiveFunktionen.length;
-        m._istVorstand = Number(m._aktiveFunktionenCount || 0) > 0;
-
-        // _kategorien für andere Module & Badges befüllen
-        const kats = m._aktiveLizenzen.map(l => l.MembershipCategory).filter(Boolean);
-        if (kats.length === 0) {
-          if (m._istEhren) kats.push('Ehrenmitglied');
-          else if (m._istPassiv) kats.push('Passiv');
-          else if (m.IsActive) kats.push('Aktiv');
-        }
-        m._kategorien = kats;
-        m._kategorie = kats.join(', ');
-      });
+      // Zentrale Datenanreicherung (Lizenzen, Funktionen, Vorstand, Kategorien)
+      mglEnrichMembersWithFunctions(window._mglData);
 
       if (window.AppCache) {
         window.AppCache.set('mitglieder', {
@@ -521,7 +553,7 @@ window.syncAllMitgliederToSupabase = async function() {
       official_function_exit_date: mglFmtDateIso(f.OfficialFunctionExitDate) || null,
       use_on_board_and_functionary_report: Boolean(f.UseOnBoardAndFunctionaryReport),
       rabattkategorie: f.rabattkategorie || null,
-      import_quelle: 'Initial-Sync'
+      import_quelle: f.import_quelle || 'Initial-Sync'
     })).filter(r => !isNaN(r.person_number) && r.official_function_category);
 
     for (let i = 0; i < fnRecords.length; i += 50) {
@@ -546,6 +578,7 @@ async function loadMitgliederData(forceReload = false) {
   if (!forceReload) {
     if (window._mglData && window._mglData.length > 0) {
       console.log("⚡ loadMitgliederData: Lade aus RAM-Cache...");
+      mglEnrichMembersWithFunctions(window._mglData);
       if (container) {
         renderMitgliederView(window._mglData);
         if (typeof mglFilter === 'function') mglFilter();
@@ -559,7 +592,9 @@ async function loadMitgliederData(forceReload = false) {
         window._mglData = cached.data;
         window._mglLizenzenCache = cached.lizenzen || {};
         window._mglFunktionenCache = cached.funktionen || {};
+        window._mglTrainingCache = cached.training || {};
         window._mglHistoryCache = cached.historie || {};
+        mglEnrichMembersWithFunctions(window._mglData);
         if (container) {
           renderMitgliederView(window._mglData);
           if (typeof mglFilter === 'function') mglFilter();

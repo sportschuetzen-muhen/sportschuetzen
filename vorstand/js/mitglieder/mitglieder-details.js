@@ -135,8 +135,13 @@ function mglOpenDetail(pn) {
 
     const fnRows = fn.map(f => {
       const aktiv = typeof mglIsFunctionActive === 'function' ? mglIsFunctionActive(f) : !String(f.OfficialFunctionExitDate || '').trim();
+      const isManual = typeof window.mglIsManualFunction === 'function'
+        ? window.mglIsManualFunction(f)
+        : (String(f.import_quelle || '').trim().toLowerCase() === 'manual');
       const rabattKat = f.rabatt_kategorie || f.rabattkategorie;
-      const isBoardFn = aktiv && (String(rabattKat || '').trim() === 'RA001' || /vorstand/i.test(String(f.OfficialFunctionCategory || '')));
+      const isBoardFn = aktiv && (typeof window.mglIsBoardFunction === 'function'
+        ? window.mglIsBoardFunction(f)
+        : (String(rabattKat || '').trim() === 'RA001' || /vorstand/i.test(String(f.OfficialFunctionCategory || ''))));
       const showOnWebsite = f.show_on_website !== false;
       let homepageCell = '<span class="text-muted small" title="Nur aktive Vorstandsfunktionen erscheinen auf der Homepage">–</span>';
       if (isBoardFn) {
@@ -148,15 +153,31 @@ function mglOpenDetail(pn) {
           homepageCell = `<span class="badge ${showOnWebsite ? 'bg-info-subtle text-info-emphasis border border-info-subtle' : 'bg-light text-muted border'}">${showOnWebsite ? 'Sichtbar' : 'Ausgeblendet'}</span>`;
         }
       }
+      let actionCell = '<span class="text-muted small" title="SSV-Verbandsfunktion (wird über Verbandsimport gepflegt)">–</span>';
+      if (canEditVerein && isManual && f.id) {
+        const fnIdJs = escapeJs(String(f.id));
+        const pnJs = escapeJs(String(pn));
+        const catJs = escapeJs(String(f.OfficialFunctionCategory || ''));
+        const entryIso = escapeJs(String(f.OfficialFunctionEntryDate || '').slice(0, 10));
+        const closeBtn = !f.OfficialFunctionExitDate
+          ? `<button type="button" class="btn btn-sm btn-outline-warning py-0 px-1.5 me-1" title="Funktion beenden (Austrittsdatum setzen)" onclick="mglOpenCloseManualFunctionModal('${fnIdJs}', '${pnJs}', '${catJs}', '${entryIso}')"><i class="fas fa-calendar-times"></i></button>`
+          : '';
+        const deleteBtn = `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-1.5" title="Manuelle Funktion löschen (mit Audit-Eintrag)" onclick="mglDeleteManualFunction('${fnIdJs}', '${pnJs}', '${catJs}')"><i class="fas fa-trash-alt"></i></button>`;
+        actionCell = `${closeBtn}${deleteBtn}`;
+      }
+      const manualBadge = isManual
+        ? ` <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1" style="font-size:10px;" title="Manuell gepflegt – quellgeschützt gegen den SSV-Import">Vereinsintern</span>`
+        : '';
       return `<tr>
-        <td class="tk-col-fn">${escapeHtml(f.OfficialFunctionCategory || '–')}</td>
+        <td class="tk-col-fn">${escapeHtml(f.OfficialFunctionCategory || '–')}${manualBadge}</td>
         <td class="tk-col-eintritt">${mglFmtDate(f.OfficialFunctionEntryDate)}</td>
         <td class="tk-col-austritt">${mglFmtDate(f.OfficialFunctionExitDate)}</td>
         <td class="tk-col-rabatt">${rabattKat ? `<span class="badge bg-warning text-dark">${escapeHtml(rabattKat)}</span>` : '–'}</td>
         <td class="tk-col-status"><span class="badge ${aktiv ? 'bg-success' : 'bg-secondary'}">${aktiv ? 'aktiv' : 'ehemalig'}</span></td>
         <td class="tk-col-homepage text-center">${homepageCell}</td>
+        ${canEditVerein ? `<td class="tk-col-aktionen text-end" style="white-space:nowrap;">${actionCell}</td>` : ''}
       </tr>`;
-    }).join('') || '<tr><td colspan="6" class="text-muted text-center">Keine Funktionen</td></tr>';
+    }).join('') || `<tr><td colspan="${canEditVerein ? 7 : 6}" class="text-muted text-center">Keine Funktionen</td></tr>`;
 
     const timeline = timelineData.length
       ? timelineData.map(t => `
@@ -298,10 +319,56 @@ function mglOpenDetail(pn) {
           </div>
 
           <div class="tab-pane fade" id="mglTabFn">
-            <div class="d-flex justify-content-between align-items-center mb-2">
-              <span class="text-muted small fw-semibold">Vereinsfunktionen & Ämter</span>
-              <div id="mgl-detail-fn-col-toggle"></div>
+            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+              <span class="text-muted small fw-semibold">Vereinsfunktionen &amp; Ämter</span>
+              <div class="d-flex align-items-center gap-2">
+                ${canEditVerein ? `
+                <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" onclick="mglToggleManualFnForm()">
+                  <i class="fas fa-plus me-1"></i>Vereinsfunktion erfassen
+                </button>` : ''}
+                <div id="mgl-detail-fn-col-toggle"></div>
+              </div>
             </div>
+            ${canEditVerein ? `
+            <div class="card border border-primary-subtle bg-white shadow-xs mb-3 d-none" id="mglManualFnFormCard">
+              <div class="card-body p-3">
+                <h6 class="fw-bold text-primary small text-uppercase mb-2"><i class="fas fa-user-tag me-1"></i>Manuelle Vereinsfunktion erfassen (SSV-geschützt)</h6>
+                <form id="mglManualFnForm" onsubmit="mglCreateManualFunction(event, '${escapeJs(String(pn))}')">
+                  <div class="row g-2 align-items-end">
+                    <div class="col-md-4">
+                      <label class="form-label small fw-bold text-muted mb-1">Funktion</label>
+                      <select class="form-select form-select-sm" id="mglManualFnPreset" onchange="const w = document.getElementById('mglManualFnCustomWrap'); if (w) w.classList.toggle('d-none', this.value !== '__custom__');">
+                        <option value="Revisor">Revisor</option>
+                        <option value="Ersatzrevisor">Ersatzrevisor</option>
+                        <option value="__custom__">Sonstige vereinsinterne Funktion…</option>
+                      </select>
+                    </div>
+                    <div class="col-md-4 d-none" id="mglManualFnCustomWrap">
+                      <label class="form-label small fw-bold text-muted mb-1">Bezeichnung</label>
+                      <input type="text" class="form-control form-control-sm" id="mglManualFnCustom" placeholder="z.B. OK-Mitglied">
+                    </div>
+                    <div class="col-md-2">
+                      <label class="form-label small fw-bold text-muted mb-1">Eintritt *</label>
+                      <input type="date" class="form-control form-control-sm" id="mglManualFnEntry" required value="${new Date().toISOString().slice(0, 10)}">
+                    </div>
+                    <div class="col-md-2">
+                      <label class="form-label small fw-bold text-muted mb-1">Austritt (optional)</label>
+                      <input type="date" class="form-control form-control-sm" id="mglManualFnExit">
+                    </div>
+                    <div class="col-md-8">
+                      <label class="form-label small fw-bold text-muted mb-1">Bemerkung (optional)</label>
+                      <input type="text" class="form-control form-control-sm" id="mglManualFnRemark" placeholder="z.B. Gewählt an der GV">
+                    </div>
+                    <div class="col-md-4 text-end">
+                      <button type="button" class="btn btn-sm btn-outline-secondary me-1" onclick="mglToggleManualFnForm(false)">Abbrechen</button>
+                      <button type="submit" class="btn btn-sm btn-primary fw-bold" id="mglManualFnSaveBtn">
+                        <i class="fas fa-save me-1"></i>Speichern
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              </div>
+            </div>` : ''}
             <div class="table-responsive border rounded-2">
               <table class="table table-sm table-hover mb-0 align-middle" id="mgl-detail-fn-table">
                 <thead class="table-light sticky-top small text-muted text-uppercase" style="font-size: 11px;">
@@ -312,12 +379,14 @@ function mglOpenDetail(pn) {
                     <th data-col-id="rabatt" data-col-name="Rabatt" class="py-2">Rabatt</th>
                     <th data-col-id="status" data-col-name="Status" class="py-2">Status</th>
                     <th data-col-id="homepage" data-col-name="Homepage" class="py-2 text-center">Homepage</th>
+                    ${canEditVerein ? '<th data-col-id="aktionen" data-col-name="Aktion" class="py-2 text-end" style="width:90px;">Aktion</th>' : ''}
                   </tr>
                 </thead>
                 <tbody>${fnRows}</tbody>
               </table>
             </div>
-            <div class="small text-muted mt-2"><i class="fas fa-globe me-1"></i>Über den Schalter <strong>Homepage</strong> steuerst du, welche aktiven Funktionen auf der öffentlichen Vereinsseite angezeigt werden. Die Einstellung bleibt auch nach SSV-Importen erhalten.</div>
+            <div class="small text-muted mt-2"><i class="fas fa-shield-alt me-1 text-primary"></i>Manuell erfasste Vereinsfunktionen (z. B. <strong>Revisor</strong>, <strong>Ersatzrevisor</strong>) sind quellgeschützt gegen den SSV-Import, lösen keinen Vorstandsrabatt (<code>RA001</code>) aus und erscheinen nicht auf der öffentlichen Vorstandsliste.</div>
+            <div class="small text-muted mt-1"><i class="fas fa-globe me-1"></i>Über den Schalter <strong>Homepage</strong> steuerst du, welche aktiven Vorstandsfunktionen auf der öffentlichen Vereinsseite angezeigt werden. Die Einstellung bleibt auch nach SSV-Importen erhalten.</div>
           </div>
 
           <div class="tab-pane fade" id="mglTabTimeline">
@@ -511,7 +580,7 @@ window.mglToggleFunctionHomepage = async function(fnId, pn, checkboxEl) {
 
     if (window.AppCache && Array.isArray(window._mglData) && window._mglData.length > 0) {
       window.AppCache.set('mitglieder', {
-        schemaVersion: window.MGL_CACHE_SCHEMA_VERSION || 2,
+        schemaVersion: window.MGL_CACHE_SCHEMA_VERSION || 3,
         data: window._mglData,
         lizenzen: window._mglLizenzenCache || {},
         funktionen: window._mglFunktionenCache || {},
@@ -535,5 +604,216 @@ window.mglToggleFunctionHomepage = async function(fnId, pn, checkboxEl) {
     }
   } finally {
     checkboxEl.disabled = false;
+  }
+};
+
+// =====================================================================
+// MANUELLE VEREINSFUNKTIONEN (Revisor, Ersatzrevisor etc.) – ATOMARE RPCS
+// =====================================================================
+window.mglGetCurrentActorName = function() {
+  try {
+    if (window._currentUserProfile?.display_name) return String(window._currentUserProfile.display_name);
+    if (window.currentUser?.user_metadata?.full_name) return String(window.currentUser.user_metadata.full_name);
+    if (window.currentUser?.email) return String(window.currentUser.email);
+  } catch (_) {}
+  return 'Vorstand';
+};
+
+window.mglToggleManualFnForm = function(forceShow) {
+  const card = document.getElementById('mglManualFnFormCard');
+  if (!card) return;
+  const shouldShow = forceShow !== undefined ? Boolean(forceShow) : card.classList.contains('d-none');
+  card.classList.toggle('d-none', !shouldShow);
+};
+
+window.mglReloadMemberDetail = async function(pn, activeTabHref = '#mglTabFn') {
+  if (typeof window.ensureMitgliederLoaded === 'function') {
+    await window.ensureMitgliederLoaded(true);
+  }
+  const modalEl = document.getElementById('mglModalDetail');
+  if (modalEl && modalEl.classList.contains('show')) {
+    const existing = bootstrap.Modal.getInstance(modalEl);
+    if (existing) existing.hide();
+  }
+  mglOpenDetail(pn);
+  if (activeTabHref) {
+    setTimeout(() => {
+      const tabLink = document.querySelector(`#mglDetailTabs a[href="${activeTabHref}"]`);
+      if (tabLink && window.bootstrap?.Tab) {
+        bootstrap.Tab.getOrCreateInstance(tabLink).show();
+      }
+    }, 30);
+  }
+};
+
+window.mglCreateManualFunction = async function(event, pn) {
+  event.preventDefault();
+  const preset = document.getElementById('mglManualFnPreset')?.value || 'Revisor';
+  const customVal = (document.getElementById('mglManualFnCustom')?.value || '').trim();
+  const category = preset === '__custom__' ? customVal : preset;
+  const entryDate = document.getElementById('mglManualFnEntry')?.value || '';
+  const exitDate = document.getElementById('mglManualFnExit')?.value || '';
+  const remark = (document.getElementById('mglManualFnRemark')?.value || '').trim();
+
+  if (!category) {
+    if (window.UIConfirmKit?.alert) {
+      await window.UIConfirmKit.alert({ title: 'Bezeichnung fehlt', message: 'Bitte gib eine Funktionsbezeichnung ein.', type: 'warning' });
+    }
+    return;
+  }
+  if (!entryDate) {
+    if (window.UIConfirmKit?.alert) {
+      await window.UIConfirmKit.alert({ title: 'Eintrittsdatum fehlt', message: 'Bitte wähle ein Eintrittsdatum aus.', type: 'warning' });
+    }
+    return;
+  }
+  if (exitDate && exitDate < entryDate) {
+    if (window.UIConfirmKit?.alert) {
+      await window.UIConfirmKit.alert({ title: 'Ungültiger Zeitraum', message: 'Das Austrittsdatum darf nicht vor dem Eintrittsdatum liegen.', type: 'warning' });
+    }
+    return;
+  }
+
+  const runCreate = async () => {
+    const supa = window.getSupabaseClient ? window.getSupabaseClient() : null;
+    if (!supa) throw new Error('Keine Supabase-Verbindung verfügbar.');
+    const { data, error } = await supa.rpc('manage_manual_member_function_create', {
+      p_person_number: Number(pn),
+      p_category: category,
+      p_entry_date: entryDate,
+      p_exit_date: exitDate || null,
+      p_remark: remark || null,
+      p_actor: window.mglGetCurrentActorName()
+    });
+    if (error) throw new Error(error.message || 'Unbekannter Datenbankfehler');
+    if (typeof showSuccess === 'function') {
+      showSuccess(`Vereinsfunktion «${category}» wurde SSV-geschützt gespeichert.`);
+    }
+    await window.mglReloadMemberDetail(pn, '#mglTabFn');
+    return data;
+  };
+
+  try {
+    if (window.UIButtonKit?.withLoading) {
+      await window.UIButtonKit.withLoading('#mglManualFnSaveBtn', runCreate);
+    } else {
+      await runCreate();
+    }
+  } catch (err) {
+    if (window.UIConfirmKit?.alert) {
+      await window.UIConfirmKit.alert({ title: 'Erfassen fehlgeschlagen', message: err.message || String(err), type: 'danger' });
+    }
+  }
+};
+
+window.mglOpenCloseManualFunctionModal = function(fnId, pn, category, entryIso) {
+  let modalEl = document.getElementById('mglCloseManualFnModal');
+  if (!modalEl) {
+    modalEl = document.createElement('div');
+    modalEl.id = 'mglCloseManualFnModal';
+    modalEl.className = 'modal fade';
+    modalEl.tabIndex = -1;
+    modalEl.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(modalEl);
+  }
+  const todayIso = new Date().toISOString().slice(0, 10);
+  modalEl.innerHTML = `
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content border-0 rounded-4 shadow">
+        <div class="modal-header bg-warning text-dark border-0 py-3 rounded-top-4">
+          <h5 class="modal-title fw-bold mb-0"><i class="fas fa-calendar-times me-2"></i>Funktion beenden</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schliessen"></button>
+        </div>
+        <form onsubmit="mglSubmitCloseManualFunction(event, '${escapeJs(String(fnId))}', '${escapeJs(String(pn))}', '${escapeJs(String(entryIso || ''))}')">
+          <div class="modal-body p-4">
+            <p class="small text-muted mb-3">Du beendest die vereinsinterne Funktion <strong>${escapeHtml(category || '')}</strong>. Der Eintrag bleibt für die Historie (z. B. GV-Unterschriften früherer Jahre) erhalten.</p>
+            <div class="mb-3">
+              <label class="form-label small fw-bold text-muted">Austrittsdatum *</label>
+              <input type="date" class="form-control" id="mglCloseFnExitDate" required value="${todayIso}" ${entryIso ? `min="${escapeHtml(entryIso)}"` : ''}>
+            </div>
+            <div class="mb-1">
+              <label class="form-label small fw-bold text-muted">Bemerkung (optional)</label>
+              <input type="text" class="form-control" id="mglCloseFnRemark" placeholder="z.B. Amtsabgabe an GV">
+            </div>
+          </div>
+          <div class="modal-footer bg-light border-0 rounded-bottom-4">
+            <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Abbrechen</button>
+            <button type="submit" class="btn btn-sm btn-warning fw-bold" id="mglCloseFnSubmitBtn"><i class="fas fa-check me-1"></i>Beenden &amp; archivieren</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  `;
+  bootstrap.Modal.getOrCreateInstance(modalEl).show();
+};
+
+window.mglSubmitCloseManualFunction = async function(event, fnId, pn, entryIso) {
+  event.preventDefault();
+  const exitDate = document.getElementById('mglCloseFnExitDate')?.value || '';
+  const remark = (document.getElementById('mglCloseFnRemark')?.value || '').trim();
+  if (!exitDate) return;
+  if (entryIso && exitDate < entryIso) {
+    if (window.UIConfirmKit?.alert) {
+      await window.UIConfirmKit.alert({ title: 'Ungültiges Datum', message: 'Das Austrittsdatum darf nicht vor dem Eintrittsdatum liegen.', type: 'warning' });
+    }
+    return;
+  }
+
+  const runClose = async () => {
+    const supa = window.getSupabaseClient ? window.getSupabaseClient() : null;
+    if (!supa) throw new Error('Keine Supabase-Verbindung verfügbar.');
+    const { error } = await supa.rpc('manage_manual_member_function_close', {
+      p_function_id: fnId,
+      p_exit_date: exitDate,
+      p_remark: remark || null,
+      p_actor: window.mglGetCurrentActorName()
+    });
+    if (error) throw new Error(error.message || 'Unbekannter Datenbankfehler');
+    const modalEl = document.getElementById('mglCloseManualFnModal');
+    if (modalEl) bootstrap.Modal.getInstance(modalEl)?.hide();
+    if (typeof showSuccess === 'function') showSuccess('Vereinsfunktion beendet und in der Historie protokolliert.');
+    await window.mglReloadMemberDetail(pn, '#mglTabFn');
+  };
+
+  try {
+    if (window.UIButtonKit?.withLoading) {
+      await window.UIButtonKit.withLoading('#mglCloseFnSubmitBtn', runClose);
+    } else {
+      await runClose();
+    }
+  } catch (err) {
+    if (window.UIConfirmKit?.alert) {
+      await window.UIConfirmKit.alert({ title: 'Beenden fehlgeschlagen', message: err.message || String(err), type: 'danger' });
+    }
+  }
+};
+
+window.mglDeleteManualFunction = async function(fnId, pn, category) {
+  const confirmed = window.UIConfirmKit?.confirm
+    ? await window.UIConfirmKit.confirm({
+        title: 'Manuelle Vereinsfunktion löschen?',
+        message: `Möchtest du die Funktion <strong>${escapeHtml(category || '')}</strong> wirklich löschen? Die Löschung wird unveränderlich in der Historie protokolliert.`,
+        type: 'danger',
+        confirmText: 'Löschen',
+        cancelText: 'Abbrechen'
+      })
+    : false;
+  if (!confirmed) return;
+
+  try {
+    const supa = window.getSupabaseClient ? window.getSupabaseClient() : null;
+    if (!supa) throw new Error('Keine Supabase-Verbindung verfügbar.');
+    const { error } = await supa.rpc('manage_manual_member_function_delete', {
+      p_function_id: fnId,
+      p_reason: 'Manuell im Mitglieder-Detailmodal gelöscht',
+      p_actor: window.mglGetCurrentActorName()
+    });
+    if (error) throw new Error(error.message || 'Unbekannter Datenbankfehler');
+    if (typeof showSuccess === 'function') showSuccess('Vereinsfunktion gelöscht und in der Historie protokolliert.');
+    await window.mglReloadMemberDetail(pn, '#mglTabFn');
+  } catch (err) {
+    if (window.UIConfirmKit?.alert) {
+      await window.UIConfirmKit.alert({ title: 'Löschen fehlgeschlagen', message: err.message || String(err), type: 'danger' });
+    }
   }
 };
