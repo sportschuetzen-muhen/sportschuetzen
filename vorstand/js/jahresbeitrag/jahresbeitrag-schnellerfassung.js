@@ -255,7 +255,9 @@ async function jbEntrySelectMember(pn) {
       lg_verein: false,
       lg_ch_kniend: false,
       schuetzenhaus: defaultGe,
-      hausmeister: (m._kategorie || '').toLowerCase().includes('hausmeister')
+      hausmeister: (typeof window.mglHasRa002FunctionForYear === 'function'
+        ? window.mglHasRa002FunctionForYear(m, (typeof _jbYear !== 'undefined' && _jbYear) ? Number(_jbYear) : new Date().getFullYear())
+        : (m._kategorie || '').toLowerCase().includes('hausmeister'))
     };
 
     // Lizenz-Initialisierung anhand m._lizenzen
@@ -1538,14 +1540,18 @@ async function jbEntryResetForm(pn) {
     ? (isJunior ? 'junior' : 'verein')
     : ((m?._lizenzen || []).length > 0 ? 'fremd' : (m?._istPassiv ? 'passiv' : 'keine'));
 
+  const defaultHausmeister = m && typeof window.mglHasRa002FunctionForYear === 'function'
+    ? window.mglHasRa002FunctionForYear(m, refYear)
+    : false;
+
   _jbParticipationsState = {
     lizenz: derivedLizenz,
     events: {
       'GE001': defaultGe ? 1 : 0,
-      'RA002': 0
+      'RA002': defaultHausmeister ? 1 : 0
     },
     extras: {},
-    hausmeister: false,
+    hausmeister: defaultHausmeister,
     kk_volksschiessen: 'keine',
     ssv_dez: 'keine',
     kk_grenzland: 'keine',

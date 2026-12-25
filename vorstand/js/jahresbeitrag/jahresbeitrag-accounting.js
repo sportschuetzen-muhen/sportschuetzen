@@ -83,9 +83,9 @@ window.jbResolveAccountForPosition = function(sourceField, description, customSe
   if (sf === 'JB006' || desc.includes('schüler') || desc.includes('schueler')) return '3420'; // Schüler intern
   if (sf.startsWith('JB') || desc.includes('jahresbeitrag') || desc.includes('aktiv')) return '3410'; // Aktive
   if (sf.startsWith('LI') || desc.includes('lizenz')) return '3411'; // Lizenzen
+  if (sf === 'RA002' || desc.includes('hausmeister') || desc.includes('anlagewart')) return '6002'; // Unterhalt / Reparaturen Hausmeister / Anlagewart
   if (sf === 'GE001' || desc.includes('schützenhaus') || desc.includes('unterhalt anlage') || desc.includes('infrastruktur')) return '3413'; // Unterhalt Gebäude
   if (sf === 'RA001' || desc.includes('vorstand')) return '3410'; // Rabatt Vorstand (Erlösminderung 3410)
-  if (sf === 'RA002' || desc.includes('hausmeister')) return '6002'; // Unterhalt / Reparaturen Hausmeister
   
   // Kostenübernahme Jugend / Meisterschaften
   if (sf === 'KOSTENUEBERNAHME_JUGEND' || desc.includes('kostenübernahme') || desc.includes('kostenuebernahme') || desc.includes('jugendförderung')) {

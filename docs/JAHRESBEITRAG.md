@@ -67,13 +67,10 @@ Das Modul Jahresbeitrag steuert die jährliche Beitragsbemessung, Rechnungsstell
   - **Excel-Export:** Direkter Export der Matrix nach `.xlsx` über SheetJS (`XLSX`) unter Berücksichtigung der aktiv gefilterten Kategorien und eingeblendeten Spalten.
   - **Druckansicht:** Spezialisiertes `@media print`-Stylesheet optimiert für A4-Querformat mit wiederholten Kopf-/Fusszeilen, bei dem ausgeblendete Spalten automatisch unterdrückt werden.
 
-### 2.9 Hausmeister-Rabatt (`RA002`) über die Beitragsverwaltung (Option B)
-* **Problem:** Wird die Entschädigung «Hausmeister» als Verbandsfunktion in `member_functions` erfasst, wurde sie bei jedem SSV-Import gelöscht, da «Hausmeister» keine offizielle SSV-Funktion ist.
-* **Lösung (Option B):** Der Hausmeister-Rabatt (`RA002`: CHF -300.00) wird vollständig im Fachmodul Jahresbeitrag gesteuert:
-  - In der Schnellerfassung (`jahresbeitrag-schnellerfassung.js`) existiert ein eigener Umschalter *«Gutschrift Unterhalt Anlage (Hausmeister)»*.
-  - Die Zuweisung wird pro Jahr in `public.member_participations` (`event_key = 'RA002'`) und den Rechnungspositionen persistiert.
-  - Sowohl die Supabase RPC `calculate_member_contributions` (Migration 32) als auch die clientseitige Live-Berechnung `jbCalculateLiveTotal` unterstützen diesen Modus.
-  - Der SSV-Import greift nicht auf Jahresbeitragstabellen zu – der Rabatt bleibt damit **100% vor Überschreibungen geschützt**.
+### 2.9 Hausmeister- / Anlagewart-Gutschrift (`RA002`) via SSV & Override-Priorität (Migration 174)
+* **Integration (`Option 1`):** Die SSV-Funktion `Anlagewart / Verwalter` (sowie `Hausmeister`) wird beim SSV-Import automatisch mit `rabattkategorie = 'RA002'` und `show_on_website = false` gespeichert und löst **keinen** eigenen Vorstandsrabatt `RA001` aus (Mitglieder mit zusätzlichem Vorstandsamt behalten `RA001` + `RA002` und bleiben auf der Homepage sichtbar).
+* **2-Stufen-Priorität in DB & Live-Rechner:** Sowohl `calculate_member_contributions` (Migration `174`) als auch `jbCalculateLiveTotal` / `jahresbeitrag-schnellerfassung.js` prüfen zuerst auf einen expliziten Jahreseintrag in `public.member_participations` (`event_key = 'RA002'`: `1` = aktiv, `0` = bewusst deaktiviert); ohne Jahreseintrag greift automatisch die im Beitragsjahr aktive Funktion aus `public.member_functions`.
+* **Kontierung:** `RA002` wird prioritär auf Konto `6002` (Unterhalt / Reparaturen) kontiert.
 
 ### 2.10 Einheitlicher UIModalKit-Standard für alle Dialoge & Inspektoren
 * **Problem:** Uneinheitliche Modals ohne Drag-, Resize- und Maximier-Funktionen führten auf kleineren Bildschirmen oder beim Vergleichen von Rechnungsdetails zu schlechter Usability.

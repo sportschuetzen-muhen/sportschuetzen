@@ -238,14 +238,39 @@ function mglIsManualFunction(f) {
 }
 window.mglIsManualFunction = mglIsManualFunction;
 
+function mglIsRa002Function(f) {
+  if (!f) return false;
+  const rabatt = String(f.rabattkategorie || f.rabatt_kategorie || '').trim().toUpperCase();
+  const cat = String(f.OfficialFunctionCategory || f.official_function_category || '');
+  return rabatt === 'RA002' || /anlagewart|hausmeister|hauswart/i.test(cat);
+}
+window.mglIsRa002Function = mglIsRa002Function;
+
+function mglHasRa002FunctionForYear(member, yearNum) {
+  const yr = Number(yearNum || new Date().getFullYear());
+  const pnKey = String(member?.PersonNumber || member?.person_number || '').trim();
+  const fns = member?._funktionen || (window._mglFunktionenCache && window._mglFunktionenCache[pnKey]) || [];
+  const yStart = `${yr}-01-01`;
+  const yEnd = `${yr}-12-31`;
+  return fns.some(f => {
+    const entry = String(f.OfficialFunctionEntryDate || f.official_function_entry_date || '').slice(0, 10);
+    const exit = String(f.OfficialFunctionExitDate || f.official_function_exit_date || '').slice(0, 10);
+    if (entry && entry > yEnd) return false;
+    if (exit && exit < yStart) return false;
+    return mglIsRa002Function(f);
+  });
+}
+window.mglHasRa002FunctionForYear = mglHasRa002FunctionForYear;
+
 // Exakt identisch zur DB-Logik (calculate_member_contributions & v_board_members_public):
 // Eine Funktion gilt nur dann als Vorstandsfunktion, wenn RA001, Board-Report-Flag oder "vorstand" im Titel gesetzt ist.
-// Revisor, Ersatzrevisor, Fähnrich oder Trainer C gelten NICHT automatisch als Vorstand.
+// Revisor, Ersatzrevisor, Anlagewart / Verwalter, Hausmeister, Fähnrich oder Trainer C gelten NICHT als Vorstand (Option 1).
 function mglIsBoardFunction(f) {
   if (!f) return false;
   const cat = String(f.OfficialFunctionCategory || f.official_function_category || '');
-  if (/revisor/i.test(cat)) return false;
+  if (/revisor|anlagewart|hausmeister|hauswart/i.test(cat)) return false;
   const rabatt = String(f.rabattkategorie || f.rabatt_kategorie || '').trim().toUpperCase();
+  if (rabatt === 'RA002') return false;
   const onBoard = (f.UseOnBoardAndFunctionaryReport == 1 || f.UseOnBoardAndFunctionaryReport === true || f.use_on_board_and_functionary_report === true);
   return rabatt === 'RA001' || onBoard || /vorstand/i.test(cat);
 }

@@ -374,10 +374,18 @@ function jbCalculateLiveTotal(m, settings) {
   
   // 5. Rabatte
   let isVorstand = m._istVorstand || false;
-  let isHausmeister = (m._kategorie || '').toLowerCase().includes('hausmeister') ||
-                      Boolean(settings.hausmeister) ||
-                      Boolean(settings.events && Number(settings.events['RA002'] || 0) > 0) ||
-                      Boolean(eventsMap && Number(eventsMap['RA002'] || 0) > 0);
+  const calcRefYear = (typeof _jbYear !== 'undefined' && _jbYear) ? Number(_jbYear) : new Date().getFullYear();
+  const hasRa002Override = (settings.hausmeister !== undefined)
+    || (settings.events && Object.prototype.hasOwnProperty.call(settings.events, 'RA002'))
+    || (eventsMap && Object.prototype.hasOwnProperty.call(eventsMap, 'RA002'));
+  const autoRa002FromFn = typeof window.mglHasRa002FunctionForYear === 'function'
+    ? window.mglHasRa002FunctionForYear(m, calcRefYear)
+    : (m._kategorie || '').toLowerCase().includes('hausmeister');
+  let isHausmeister = hasRa002Override
+    ? (Boolean(settings.hausmeister) ||
+       Boolean(settings.events && Number(settings.events['RA002'] || 0) > 0) ||
+       Boolean(eventsMap && Number(eventsMap['RA002'] || 0) > 0))
+    : autoRa002FromFn;
   
   let hasRA002 = false;
   if (isVorstand && !isEhren) {

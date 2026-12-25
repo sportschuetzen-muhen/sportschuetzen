@@ -105,8 +105,10 @@ async function initGVControllingTab() {
           const checkBoard = (f) => {
             if (typeof window.mglIsBoardFunction === 'function') return window.mglIsBoardFunction(f);
             const cat = String(f?.OfficialFunctionCategory || f?.official_function_category || '');
-            if (/revisor/i.test(cat)) return false;
-            return (String(f?.rabattkategorie || '').trim().toUpperCase() === 'RA001'
+            if (/revisor|anlagewart|hausmeister|hauswart/i.test(cat)) return false;
+            const rabatt = String(f?.rabattkategorie || '').trim().toUpperCase();
+            if (rabatt === 'RA002') return false;
+            return (rabatt === 'RA001'
                || f?.UseOnBoardAndFunctionaryReport == 1
                || /vorstand/i.test(cat));
           };
