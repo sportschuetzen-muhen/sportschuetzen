@@ -11,6 +11,9 @@
 // ============================================================
 function jbGetEffectiveStatus(r) {
   if (!r) return 'berechnet';
+  if (r.status === 'teilbezahlt') {
+    return 'teilbezahlt';
+  }
   if (r.status === 'bezahlt' || (r.payment_date && r.payment_method)) {
     return 'bezahlt';
   }
@@ -442,6 +445,14 @@ function jbEnsureOverviewModals() {
               </select>
             </div>
             <div id="jbZahlungIbanBox" class="mb-3 p-3 rounded-3 bg-light border d-none">
+              <div class="mb-2">
+                <label class="form-label fw-semibold small text-secondary" for="jbZahlungBankKonto">Ausgangskonto (Bank) *</label>
+                <select class="form-select" id="jbZahlungBankKonto">
+                  <option value="1020" selected>1020 Zahlungskonto (CH06 …)</option>
+                  <option value="1021">1021 Wirtschaftskonto (CH28 …)</option>
+                  <option value="1022">1022 Sparkonto (CH81 …)</option>
+                </select>
+              </div>
               <label class="form-label fw-semibold small text-secondary">Empfänger-IBAN für Zahlungsauftrag (pain.001) *</label>
               <input type="text" class="form-control font-monospace" id="jbZahlungIban" placeholder="CH00 0000 0000 0000 0000 0">
               <div class="form-check mt-2">
@@ -449,7 +460,7 @@ function jbEnsureOverviewModals() {
                 <label class="form-check-label small text-muted" for="jbZahlungSaveIban">IBAN auch im Mitgliederstamm speichern</label>
               </div>
               <div class="form-text small text-muted mt-1">
-                Verbucht alle Beitragspositionen periodengerecht gegen Konto <code>2040</code> und legt unter <strong>Buchhaltung → Zahlungsaufträge</strong> einen pendenten Auftrag (<code>2040</code> → <code>1020</code>) an. Beim CAMT-Abgleich saldiert <code>2040</code> automatisch auf CHF 0.00.
+                Es entsteht <strong>keine</strong> vorzeitige Journalbuchung mit <code>ZA-…</code>. Alle Einzelpositionen werden im Zahlungsauftrag gespeichert und erst beim CAMT-Import als <code>B_Zahl_</code> / <code>B_Wirt_</code> / <code>B_Spar_</code> verbucht. Bis dahin bleibt der Beitrag offen («In Zahlung»).
               </div>
             </div>
             <div id="jbZahlungCarryoverHint" class="alert alert-info py-2 px-3 small d-none mb-3">
@@ -556,10 +567,13 @@ function jbRenderRows(data) {
       }
     }
 
-    // 3. Status Badges nach 4-Stufen-Workflow
+    // 3. Status Badges nach 4-Stufen-Workflow (inkl. 'In Zahlung' für pendente ZA-Aufträge)
     let statusHtml = '';
+    const hasPendingZaOrder = effStatus !== 'bezahlt' && /^ZA-/i.test(String(r.document_ref || '').trim());
     if (effStatus === 'bezahlt') {
       statusHtml = `<span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1.5 fw-bold text-uppercase" style="font-size: 11px;"><i class="fas fa-check-circle me-1"></i>Bezahlt</span>`;
+    } else if (hasPendingZaOrder) {
+      statusHtml = `<span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1.5 fw-bold text-uppercase" style="font-size: 11px;" title="Zahlungsauftrag ${typeof escapeHtml === 'function' ? escapeHtml(r.document_ref) : r.document_ref} angelegt – wird erst beim CAMT-Import als bezahlt verbucht"><i class="fas fa-clock me-1"></i>In Zahlung (${typeof escapeHtml === 'function' ? escapeHtml(r.document_ref) : r.document_ref})</span>`;
     } else if (effStatus === 'versendet') {
       statusHtml = `<span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1.5 fw-bold text-uppercase" style="font-size: 11px;"><i class="fas fa-paper-plane me-1"></i>Versendet</span>`;
     } else if (effStatus === 'entwurf') {
@@ -1004,28 +1018,8 @@ window.jbCreateCreditPaymentOrder = async function(supa, opts = {}) {
     throw new Error('Bitte gib eine gültige Empfänger-IBAN für den Zahlungsauftrag ein (z. B. CH93 0076 2011 6238 5295 7).');
   }
 
-  let orderNr = '';
-  if (typeof window.bhResolveSafePaymentOrderNr === 'function') {
-    orderNr = await window.bhResolveSafePaymentOrderNr(year, '', supa);
-  } else {
-    let maxSeq = 0;
-    const regex = new RegExp(`^ZA-${year}-(\\d+)$`, 'i');
-    const trackNr = (nr) => {
-      const match = String(nr || '').trim().toUpperCase().match(regex);
-      if (match) {
-        const num = parseInt(match[1], 10);
-        if (!isNaN(num) && num > maxSeq) maxSeq = num;
-      }
-    };
-    (window._bhPaymentOrders || []).forEach(po => trackNr(po.order_nr));
-    const { data: existingOrders, error: seqErr } = await supa
-      .from('accounting_payment_orders')
-      .select('order_nr')
-      .ilike('order_nr', `ZA-${year}-%`);
-    if (seqErr) throw new Error(`Fehler beim Ermitteln der Zahlungsauftrags-Nummer: ${seqErr.message}`);
-    (existingOrders || []).forEach(row => trackNr(row.order_nr));
-    orderNr = `ZA-${year}-${String(maxSeq + 1).padStart(3, '0')}`;
-  }
+  const bankKonto = String(opts.bankKonto || '1020').trim();
+  const validBankKonto = ['1020', '1021', '1022'].includes(bankKonto) ? bankKonto : '1020';
 
   const m = opts.member || {};
   const addr = opts.recipientAddress || {};
@@ -1041,8 +1035,21 @@ window.jbCreateCreditPaymentOrder = async function(supa, opts = {}) {
   const city = String(m.City || m.city || addr.ort || addr.city || '').trim();
   const beschreibung = String(opts.beschreibung || `Auszahlung Gutschrift ${opts.invoiceId || year}`).trim();
 
+  const orderPositions = (Array.isArray(opts.positions) && opts.positions.length > 0)
+    ? opts.positions.map(p => ({
+        text: String(p.text || beschreibung).trim(),
+        soll: String(p.soll || '2040').trim(),
+        haben: String(p.haben || validBankKonto).trim(),
+        betrag: Math.round(Math.abs(Number(p.betrag || 0)) * 100) / 100
+      }))
+    : [{ text: beschreibung, soll: '2040', haben: validBankKonto, betrag: amountAbs }];
+
+  const primaryDebitPos = orderPositions.find(p => String(p.haben) === validBankKonto && String(p.soll) !== validBankKonto) || orderPositions[0];
+  const primaryKontoSoll = String(primaryDebitPos?.soll || '2040').trim() === validBankKonto
+    ? String(primaryDebitPos?.haben || '2040').trim()
+    : String(primaryDebitPos?.soll || '2040').trim();
+
   const orderPayload = {
-    order_nr: orderNr,
     jahr: year,
     datum: datum,
     execution_date: datum,
@@ -1053,20 +1060,23 @@ window.jbCreateCreditPaymentOrder = async function(supa, opts = {}) {
     recipient_city: city,
     recipient_iban: cleanIban,
     betrag: amountAbs,
-    konto_soll: '2040',
-    konto_haben: '1020',
+    konto_soll: primaryKontoSoll,
+    konto_haben: validBankKonto,
     beschreibung: beschreibung,
-    positions: [{ text: beschreibung, soll: '2040', haben: '1020', betrag: amountAbs }],
+    positions: orderPositions,
     status: 'pendent',
-    exported_at: null
+    exported_at: null,
+    source_module: opts.sourceModule || null,
+    source_invoice_id: opts.sourceInvoiceId || opts.invoiceId || null,
+    source_contribution_id: opts.sourceContributionId || null
   };
 
-  const { data: poData, error: poErr } = await supa
-    .from('accounting_payment_orders')
-    .insert(orderPayload)
-    .select()
-    .single();
-  if (poErr) throw new Error(`Zahlungsauftrag konnte nicht gespeichert werden: ${poErr.message}`);
+  let poData = null;
+  if (typeof window.bhInsertPaymentOrderWithRetry === 'function') {
+    poData = await window.bhInsertPaymentOrderWithRetry(supa, orderPayload);
+  } else {
+    throw new Error('Atomare Zahlungsauftrags-Speicherung (bhInsertPaymentOrderWithRetry) ist nicht verfügbar.');
+  }
 
   window._bhPaymentOrders = window._bhPaymentOrders || [];
   window._bhPaymentOrders.unshift(poData);
@@ -1107,6 +1117,18 @@ function jbOpenZahlung(id, name, betrag) {
   if (isCreditEl) isCreditEl.value = isCredit ? '1' : '0';
 
   if (isCredit) {
+    const existingRow = (_jbData || []).find(x => String(x.id) === String(id));
+    if (existingRow && existingRow.status !== 'bezahlt' && /^ZA-/i.test(String(existingRow.document_ref || '').trim())) {
+      if (window.UIConfirmKit) {
+        UIConfirmKit.alert({
+          title: 'Zahlungsauftrag bereits angelegt',
+          message: `Für diese Gutschrift existiert bereits ein pendent erfasster Zahlungsauftrag (<strong>${typeof escapeHtml === 'function' ? escapeHtml(existingRow.document_ref) : existingRow.document_ref}</strong>).<br><br>Bitte prüfe den Auftrag unter <strong>Buchhaltung → Zahlungsaufträge</strong>. Falls du den Betrag oder das Bankkonto ändern möchtest, storniere zuerst den bestehenden Auftrag.`,
+          type: 'warning'
+        });
+      }
+      return;
+    }
+
     if (titleEl) titleEl.innerHTML = '<i class="fas fa-hand-holding-usd me-2"></i>Gutschrift ausgleichen';
     if (betragLabelEl) betragLabelEl.textContent = 'Guthaben zugunsten Mitglied';
     if (betragEl) {
@@ -1223,15 +1245,61 @@ async function jbSaveZahlung() {
       let settlementKonto = '2040';
       let storedMethod = 'Vortrag Folgejahr (2040)';
       let journalTyp = 'Umbuchung';
-      let docRef = String(beleg || '').trim() || `GUT-${r.invoiceId || id}`;
+      let docRef = String(beleg || '').trim();
       let createdOrder = null;
 
       if (methode === 'bank_order') {
+        const selectedBankKonto = String(document.getElementById('jbZahlungBankKonto')?.value || '1020').trim();
+        if (!['1020', '1021', '1022'].includes(selectedBankKonto)) {
+          throw new Error('Bitte wähle ein gültiges Ausgangs-Bankkonto (1020, 1021 oder 1022).');
+        }
         const rawIban = document.getElementById('jbZahlungIban')?.value || '';
         const cleanIban = String(rawIban).replace(/\s+/g, '').toUpperCase();
         if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(cleanIban)) {
           throw new Error('Bitte gib eine gültige Empfänger-IBAN für den Zahlungsauftrag ein (z. B. CH93 0076 2011 6238 5295 7).');
         }
+
+        // Alle Einzelpositionen direkt gegen das gewählte Bankkonto aufbereiten (KEINE Vorab-Journalbuchung!)
+        let orderPositions = [];
+        if (typeof window.jbGetSplitBookings === 'function') {
+          const splits = window.jbGetSplitBookings({
+            headerId: id,
+            member: member,
+            paidAmount: Number(r.Gesamt),
+            bookingDate: datum,
+            belegNr: '',
+            bankAccount: selectedBankKonto,
+            year: bookingYear
+          });
+          if (Array.isArray(splits) && splits.length > 0) {
+            orderPositions = splits.map(s => ({
+              text: String(s.beschreibung || '').trim(),
+              soll: String(s.konto_soll).trim(),
+              haben: String(s.konto_haben).trim(),
+              betrag: Math.round(Math.abs(Number(s.betrag || 0)) * 100) / 100
+            }));
+          }
+        }
+        if (orderPositions.length === 0) {
+          orderPositions = [{
+            text: `Auszahlung Gutschrift Jahresbeitrag ${bookingYear} (${r.invoiceId || r.PersonNumber})`,
+            soll: '2040',
+            haben: selectedBankKonto,
+            betrag: Math.round(absBetrag * 100) / 100
+          }];
+        }
+
+        // Exakte Summenprüfung: Netto-Bankabfluss der Positionen muss mit der Gutschrift übereinstimmen
+        let netBankOut = 0;
+        orderPositions.forEach(p => {
+          if (String(p.haben) === selectedBankKonto) netBankOut += Number(p.betrag || 0);
+          else if (String(p.soll) === selectedBankKonto) netBankOut -= Number(p.betrag || 0);
+        });
+        netBankOut = Math.round(netBankOut * 100) / 100;
+        if (Math.abs(netBankOut - absBetrag) >= 0.01) {
+          throw new Error(`Die Positionssumme des Zahlungsauftrags (CHF ${netBankOut.toFixed(2)}) stimmt nicht mit der Gutschrift (CHF ${absBetrag.toFixed(2)}) überein.`);
+        }
+
         createdOrder = await window.jbCreateCreditPaymentOrder(supa, {
           year: bookingYear,
           datum: datum,
@@ -1240,6 +1308,11 @@ async function jbSaveZahlung() {
           personNumber: r.PersonNumber,
           iban: cleanIban,
           amountAbs: absBetrag,
+          bankKonto: selectedBankKonto,
+          positions: orderPositions,
+          sourceModule: 'jahresbeitrag',
+          sourceInvoiceId: r.invoiceId || null,
+          sourceContributionId: id,
           invoiceId: r.invoiceId || id,
           beschreibung: `Auszahlung Gutschrift Jahresbeitrag ${bookingYear} (${r.invoiceId || r.PersonNumber})`
         });
@@ -1256,18 +1329,69 @@ async function jbSaveZahlung() {
           }
         }
 
-        settlementKonto = '2040';
-        storedMethod = 'Zahlungsauftrag (2040→1020)';
-        journalTyp = 'Umbuchung';
-        docRef = String(beleg || '').trim() || createdOrder.order_nr;
-      } else if (methode === 'bar_payout') {
+        storedMethod = `Zahlungsauftrag pendent (${selectedBankKonto})`;
+        docRef = createdOrder.order_nr;
+
+        // Status bleibt 'offen' (in Zahlung), bis der CAMT-Bankauszug die effektive Zahlung verbucht!
+        const { error: hdrPayErr } = await supa.from('contributions_header').update({
+          status: 'offen',
+          payment_date: null,
+          payment_method: storedMethod,
+          document_ref: docRef,
+          updated_at: nowIso
+        }).eq('id', id);
+        if (hdrPayErr) {
+          throw new Error(`Fehler beim Markieren des Beitrags als «In Zahlung»: ${hdrPayErr.message}`);
+        }
+
+        if (r.invoiceId) {
+          const { error: invErr } = await supa.from('invoices').update({
+            status: 'offen',
+            payment_date: null,
+            payment_method: storedMethod,
+            document_ref: docRef,
+            updated_at: nowIso
+          }).eq('id', r.invoiceId);
+          if (invErr) {
+            throw new Error(`Zahlungsauftrag ${docRef} erstellt, aber Rechnung (${r.invoiceId}) konnte nicht markiert werden: ${invErr.message}`);
+          }
+          const invCached = (window._invoices || window._jbAllInvoices || []).find(i => String(i.id).trim() === String(r.invoiceId).trim());
+          if (invCached) {
+            invCached.status = 'offen';
+            invCached.payment_date = null;
+            invCached.payment_method = storedMethod;
+            invCached.document_ref = docRef;
+          }
+        }
+
+        jbCleanupModals('jbModalZahlung');
+
+        const header = _jbData.find(x => String(x.id) === String(id));
+        if (header) {
+          header.status = 'offen';
+          header.payment_date = null;
+          header.payment_method = storedMethod;
+          header.document_ref = docRef;
+        }
+        if (typeof showToast === 'function') {
+          showToast(`✅ Zahlungsauftrag ${createdOrder.order_nr} (CHF ${absBetrag.toFixed(2)}, Konto ${selectedBankKonto}) angelegt – Buchung erfolgt beim CAMT-Import!`, 'success');
+        }
+        await loadJahresbeitragData(true, true);
+        if (typeof renderJahresbeitragView === 'function') {
+          renderJahresbeitragView();
+        }
+        return;
+      }
+
+      let atomicPrefix = 'GUT-';
+      if (methode === 'bar_payout') {
         settlementKonto = '1000';
         storedMethod = 'Auszahlung Bar';
         journalTyp = 'Kassa';
-        docRef = String(beleg || '').trim() || `AUS-${r.invoiceId || id}`;
+        atomicPrefix = 'Kasse_';
       }
 
-      // Splitbuchung im Finanzjournal (alle Positionen des Beitragsjahrs gegen settlementKonto)
+      // Splitbuchung im Finanzjournal (Barauszahlung mit atomarer Kasse_YYYY-xxx oder Vortrag 2040)
       if (typeof window.jbGetSplitBookings === 'function') {
         const splits = window.jbGetSplitBookings({
           headerId: id,
@@ -1279,27 +1403,37 @@ async function jbSaveZahlung() {
           year: bookingYear
         });
         if (splits && splits.length > 0) {
-          const rowsToInsert = splits.map(s => {
-            const row = {
-              jahr: bookingYear,
-              datum: datum,
-              beleg_nr: docRef,
-              beschreibung: s.beschreibung,
-              konto_soll: String(s.konto_soll).trim(),
-              konto_haben: String(s.konto_haben).trim(),
-              betrag: Math.abs(Number(s.betrag || 0)),
-              typ: journalTyp,
-              buchungstyp: s.buchungstyp || ((typeof getBuchungstyp === 'function') ? getBuchungstyp(s.konto_soll, s.konto_haben) : 'UMBUCHUNG'),
-              created_at: nowIso
-            };
-            if (typeof s.id === 'number') row.id = s.id;
-            return row;
-          });
-          const { error: journalErr } = await supa.from('accounting_journal').insert(rowsToInsert);
-          if (journalErr) {
-            throw new Error(`FiBu-Journalbuchung für Gutschrift fehlgeschlagen: ${journalErr.message}`);
+          if (typeof window.bhInsertJournalWithRetry !== 'function') {
+            throw new Error('Atomare Journalbuchung (bhInsertJournalWithRetry) ist nicht verfügbar.');
           }
+          const { baseBelegNr } = await window.bhInsertJournalWithRetry(supa, {
+            year: bookingYear,
+            prefix: atomicPrefix,
+            explicitBelegNr: docRef,
+            buildRows: (assignedBase) => splits.map((s, idx) => {
+              const suffix = splits.length > 1 && typeof window.bhFormatSplitSuffix === 'function'
+                ? window.bhFormatSplitSuffix(idx)
+                : (splits.length > 1 ? String.fromCharCode(97 + idx) : '');
+              const row = {
+                jahr: bookingYear,
+                datum: datum,
+                beleg_nr: `${assignedBase}${suffix}`,
+                beschreibung: s.beschreibung,
+                konto_soll: String(s.konto_soll).trim(),
+                konto_haben: String(s.konto_haben).trim(),
+                betrag: Math.abs(Number(s.betrag || 0)),
+                typ: journalTyp,
+                buchungstyp: s.buchungstyp || ((typeof getBuchungstyp === 'function') ? getBuchungstyp(s.konto_soll, s.konto_haben) : 'UMBUCHUNG'),
+                created_at: nowIso
+              };
+              if (typeof s.id === 'number') row.id = s.id;
+              return row;
+            })
+          });
+          docRef = baseBelegNr;
         }
+      } else if (!docRef && typeof window.bhReserveAtomicBelegNr === 'function') {
+        docRef = await window.bhReserveAtomicBelegNr(bookingYear, atomicPrefix, supa);
       }
 
       const { error: hdrPayErr } = await supa.from('contributions_header').update({

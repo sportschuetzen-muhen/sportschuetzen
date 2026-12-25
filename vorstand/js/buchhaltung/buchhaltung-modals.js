@@ -304,40 +304,136 @@ window.bhGetNextPaymentOrderNr = function(year) {
 
 // Prüft vor dem Insert gegen Supabase & lokalen Cache, ob eine ZA-Nummer bereits vergeben ist,
 // und vergibt bei Kollision automatisch die nächste freie ZA-YYYY-xxx Nummer.
-window.bhResolveSafePaymentOrderNr = async function(year, candidateNr, supaClient) {
+window.bhFormatSplitSuffix = function(index) {
+  let n = Math.max(0, Number(index) || 0);
+  let suffix = '';
+  do {
+    suffix = String.fromCharCode(97 + (n % 26)) + suffix;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return suffix;
+};
+
+window.bhGetClubBankIbanForKonto = function(konto) {
+  const c = String(konto || '1020').trim();
+  if (c === '1021') return 'CH2880808005332187861'; // Wirtschaftskonto
+  if (c === '1022') return 'CH8180808003078851299'; // Sparkonto
+  return 'CH0680808003633131892'; // Zahlungskonto (1020)
+};
+
+window.bhGetClubBankLabel = function(konto) {
+  const c = String(konto || '1020').trim();
+  if (c === '1021') return '1021 Wirtschaftskonto (CH28 …)';
+  if (c === '1022') return '1022 Sparkonto (CH81 …)';
+  return '1020 Zahlungskonto (CH06 …)';
+};
+
+window.bhIsDuplicateKeyError = function(err) {
+  if (!err) return false;
+  const code = String(err.code || err?.cause?.code || '');
+  const msg = String(err.message || err.details || '');
+  return code === '23505' || /duplicate key|unique constraint/i.test(msg);
+};
+
+window.bhReserveAtomicBelegNr = async function(year, prefix, supaClient) {
   const y = Number(year || window._bhYear || new Date().getFullYear());
-  const regex = new RegExp(`^ZA[-_]${y}[-_](\\d+)`, 'i');
-  const existingSet = new Set();
-  let maxSeq = 0;
-
-  const trackNr = (nr) => {
-    if (!nr) return;
-    const clean = String(nr).trim().toUpperCase();
-    existingSet.add(clean);
-    const m = clean.match(regex);
-    if (m) {
-      const num = parseInt(m[1], 10);
-      if (!isNaN(num) && num > maxSeq) maxSeq = num;
-    }
-  };
-
-  (window._bhPaymentOrders || []).forEach(po => trackNr(po.order_nr));
-
+  const pfx = String(prefix || 'BEL-').trim();
   const supa = supaClient || ((typeof getBuchhaltungSupabaseClient === 'function') ? getBuchhaltungSupabaseClient() : window.supabaseClient);
-  if (supa) {
-    try {
-      const { data } = await supa.from('accounting_payment_orders').select('order_nr').ilike('order_nr', `ZA-${y}-%`);
-      if (Array.isArray(data)) {
-        data.forEach(row => trackNr(row.order_nr));
-      }
-    } catch (_) {}
+  if (!supa || typeof supa.rpc !== 'function') {
+    throw new Error('Supabase RPC für atomare Belegnummernvergabe ist nicht verfügbar.');
+  }
+  const { data, error } = await supa.rpc('fn_next_accounting_beleg_nr', {
+    p_jahr: y,
+    p_prefix: pfx
+  });
+  if (error || !data) {
+    throw new Error(`Atomare Belegnummer (${pfx}${y}) konnte nicht reserviert werden: ${error?.message || 'Leere Antwort'}`);
+  }
+  return String(data).trim();
+};
+
+window.bhReserveAtomicBelegNrsBatch = async function(year, prefix, count, supaClient) {
+  const y = Number(year || window._bhYear || new Date().getFullYear());
+  const cnt = Math.max(0, Number(count) || 0);
+  if (cnt === 0) return [];
+  const pfx = String(prefix || 'BEL-').trim();
+  const supa = supaClient || ((typeof getBuchhaltungSupabaseClient === 'function') ? getBuchhaltungSupabaseClient() : window.supabaseClient);
+  if (!supa || typeof supa.rpc !== 'function') {
+    throw new Error('Supabase RPC für atomare Batch-Belegnummernvergabe ist nicht verfügbar.');
+  }
+  const { data, error } = await supa.rpc('fn_reserve_accounting_beleg_nrs', {
+    p_jahr: y,
+    p_prefix: pfx,
+    p_count: cnt
+  });
+  if (error || !Array.isArray(data) || data.length !== cnt) {
+    throw new Error(`Atomare Batch-Belegnummern (${pfx}${y}, Anzahl ${cnt}) konnten nicht reserviert werden: ${error?.message || 'Unvollständige Antwort'}`);
+  }
+  return data.map(v => String(v).trim());
+};
+
+window.bhInsertJournalWithRetry = async function(supaClient, options) {
+  const opts = options || {};
+  const supa = supaClient || ((typeof getBuchhaltungSupabaseClient === 'function') ? getBuchhaltungSupabaseClient() : window.supabaseClient);
+  if (!supa) throw new Error('Supabase-Client nicht verfügbar.');
+  const year = Number(opts.year || window._bhYear || new Date().getFullYear());
+  const prefix = String(opts.prefix || 'BEL-').trim();
+  const explicitBelegNr = String(opts.explicitBelegNr || '').trim();
+  const maxRetries = Math.max(1, Number(opts.maxRetries || 3));
+  const buildRows = opts.buildRows;
+  if (typeof buildRows !== 'function') {
+    throw new Error('bhInsertJournalWithRetry benötigt eine buildRows-Funktion.');
   }
 
-  const cand = String(candidateNr || '').trim();
-  if (cand && /^ZA[-_]/i.test(cand) && !existingSet.has(cand.toUpperCase())) {
-    return cand;
+  let lastErr = null;
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    const useExplicit = Boolean(explicitBelegNr) && attempt === 1;
+    const baseBelegNr = useExplicit
+      ? explicitBelegNr
+      : await window.bhReserveAtomicBelegNr(year, prefix, supa);
+    const rows = buildRows(baseBelegNr, attempt);
+    if (!Array.isArray(rows) || rows.length === 0) {
+      throw new Error('Keine Buchungszeilen zum Speichern übergeben.');
+    }
+    const { data, error } = await supa.from('accounting_journal').insert(rows).select();
+    if (!error) {
+      return { baseBelegNr, data: data || rows };
+    }
+    lastErr = error;
+    if (!window.bhIsDuplicateKeyError(error) || useExplicit) {
+      throw error;
+    }
+    console.warn(`[Belegnummer] SQLSTATE 23505 Kollision bei ${baseBelegNr}, Retry ${attempt}/${maxRetries}...`);
   }
-  return `ZA-${y}-${String(maxSeq + 1).padStart(3, '0')}`;
+  throw new Error(lastErr?.message || `Buchung konnte nach ${maxRetries} Versuchen wegen Belegnummern-Kollision (23505) nicht gespeichert werden.`);
+};
+
+window.bhInsertPaymentOrderWithRetry = async function(supaClient, orderPayload, maxRetries = 3) {
+  const supa = supaClient || ((typeof getBuchhaltungSupabaseClient === 'function') ? getBuchhaltungSupabaseClient() : window.supabaseClient);
+  if (!supa) throw new Error('Supabase-Client nicht verfügbar.');
+  const basePayload = { ...(orderPayload || {}) };
+  const year = Number(basePayload.jahr || window._bhYear || new Date().getFullYear());
+  const retries = Math.max(1, Number(maxRetries || 3));
+
+  let lastErr = null;
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    const orderNr = await window.bhReserveAtomicBelegNr(year, 'ZA-', supa);
+    const payload = { ...basePayload, order_nr: orderNr };
+    const { data, error } = await supa.from('accounting_payment_orders').insert(payload).select().single();
+    if (!error) {
+      return data || payload;
+    }
+    lastErr = error;
+    if (!window.bhIsDuplicateKeyError(error)) {
+      throw new Error(error.message || 'Fehler beim Speichern des Zahlungsauftrags');
+    }
+    console.warn(`[Zahlungsauftrag] SQLSTATE 23505 Kollision bei ${orderNr}, Retry ${attempt}/${retries}...`);
+  }
+  throw new Error(lastErr?.message || `Zahlungsauftrag konnte nach ${retries} Versuchen wegen Nummern-Kollision (23505) nicht gespeichert werden.`);
+};
+
+window.bhResolveSafePaymentOrderNr = async function(year, _candidateNr, supaClient) {
+  return await window.bhReserveAtomicBelegNr(year, 'ZA-', supaClient);
 };
 
 window.bhDetermineAutoBelegPrefix = function(soll, haben, typ) {
@@ -360,11 +456,12 @@ window.bhDetermineAutoBelegPrefix = function(soll, haben, typ) {
   return 'BEL-';
 };
 
-// Ermittelt den Basis-Belegstamm ohne Suffix a, b, c (z.B. Kasse_2026-004a -> Kasse_2026-004)
+// Ermittelt den Basis-Belegstamm ohne Alpha-Suffix a..z, aa..az (z.B. Kasse_2026-004a -> Kasse_2026-004, B_Zahl_2026-128aa -> B_Zahl_2026-128)
+// Sonderbelege ohne Zahlen-Suffix (z.B. "Abschluss") bleiben unverändert!
 window.bhGetSplitBaseBeleg = function(belegNr) {
   if (!belegNr) return '';
   const str = String(belegNr).trim();
-  const m = str.match(/^(.+?)[a-z]$/i);
+  const m = str.match(/^(.*?-\d+)[a-z]{1,2}$/i);
   return m ? m[1] : str;
 };
 
@@ -1539,41 +1636,23 @@ window.bhGeneratePain001Xml = function(params) {
   const now = new Date();
   const createdIso = now.toISOString().replace(/\.\d{3}Z$/, '');
   const msgId = sanitizeSwiftId(`SPM-${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}-${Date.now().toString().slice(-6)}`);
-  const debtorIban = String(params.debtorIban || 'CH0680808003633131892').replace(/\s+/g, '').toUpperCase();
   const debtorName = params.debtorName || 'Sportschützen Muhen';
   const debtorStreet = params.debtorStreet || 'Schiessanlage Hard';
   const debtorZip = params.debtorZip || '5037';
   const debtorCity = params.debtorCity || 'Muhen';
-  const execDate = params.executionDate || now.toISOString().split('T')[0];
+  const defaultExecDate = params.executionDate || now.toISOString().split('T')[0];
 
-  // Entweder params.transactions (Sammelauftrag) oder Einzelüberweisung aus params
-  let txList = [];
-  if (Array.isArray(params.transactions) && params.transactions.length > 0) {
-    txList = params.transactions;
-  } else {
-    txList = [{
-      creditorName: params.creditorName,
-      creditorStreet: params.creditorStreet,
-      creditorZip: params.creditorZip,
-      creditorCity: params.creditorCity,
-      creditorIban: params.creditorIban,
-      amount: params.amount,
-      endToEndId: params.endToEndId,
-      remittanceInfo: params.remittanceInfo
-    }];
-  }
+  const buildTxBlocks = (txList) => {
+    let groupTotal = 0;
+    const blocks = (txList || []).map((tx, idx) => {
+      const amt = Number(tx.amount || 0);
+      groupTotal += amt;
+      const safeEndToEndId = sanitizeSwiftId(tx.endToEndId || `PAY-${Date.now()}-${idx+1}`);
+      const cleanCreditorIban = String(tx.creditorIban || '').replace(/\s+/g, '').toUpperCase();
+      const cleanRemittance = String(tx.remittanceInfo || 'Rückvergütung Sportschützen Muhen').slice(0, 140);
 
-  let totalAmount = 0;
-  const txBlocks = txList.map((tx, idx) => {
-    const amt = Number(tx.amount || 0);
-    totalAmount += amt;
-    const safeEndToEndId = sanitizeSwiftId(tx.endToEndId || `PAY-${Date.now()}-${idx+1}`);
-    const cleanCreditorIban = String(tx.creditorIban || '').replace(/\s+/g, '').toUpperCase();
-    const cleanRemittance = String(tx.remittanceInfo || 'Rückvergütung Sportschützen Muhen').slice(0, 140);
-
-    let creditorAddressXml = '';
-    if (tx.creditorStreet || tx.creditorZip || tx.creditorCity) {
-      creditorAddressXml = `
+      if (tx.creditorStreet || tx.creditorZip || tx.creditorCity) {
+        return `
         <CdtTrfTxInf>
           <PmtId>
             <EndToEndId>${escapeXml(safeEndToEndId)}</EndToEndId>
@@ -1599,8 +1678,8 @@ window.bhGeneratePain001Xml = function(params) {
             <Ustrd>${escapeXml(cleanRemittance)}</Ustrd>
           </RmtInf>
         </CdtTrfTxInf>`;
-    } else {
-      creditorAddressXml = `
+      }
+      return `
         <CdtTrfTxInf>
           <PmtId>
             <EndToEndId>${escapeXml(safeEndToEndId)}</EndToEndId>
@@ -1623,35 +1702,54 @@ window.bhGeneratePain001Xml = function(params) {
             <Ustrd>${escapeXml(cleanRemittance)}</Ustrd>
           </RmtInf>
         </CdtTrfTxInf>`;
-    }
-    return creditorAddressXml;
-  });
+    });
+    return { blocks, groupTotal, count: (txList || []).length };
+  };
 
-  const totalAmtFormatted = totalAmount.toFixed(2);
-  const pmtInfId = sanitizeSwiftId(`PMT-${msgId}`);
+  let pmtGroups = [];
+  if (Array.isArray(params.pmtInfGroups) && params.pmtInfGroups.length > 0) {
+    pmtGroups = params.pmtInfGroups;
+  } else {
+    const txList = (Array.isArray(params.transactions) && params.transactions.length > 0)
+      ? params.transactions
+      : [{
+          creditorName: params.creditorName,
+          creditorStreet: params.creditorStreet,
+          creditorZip: params.creditorZip,
+          creditorCity: params.creditorCity,
+          creditorIban: params.creditorIban,
+          amount: params.amount,
+          endToEndId: params.endToEndId,
+          remittanceInfo: params.remittanceInfo
+        }];
+    pmtGroups = [{
+      debtorIban: params.debtorIban || window.bhGetClubBankIbanForKonto('1020'),
+      executionDate: defaultExecDate,
+      transactions: txList
+    }];
+  }
 
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<Document xmlns="http://www.six-interbank-clearing.com/de/pain.001.001.03.ch.02.xsd" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.six-interbank-clearing.com/de/pain.001.001.03.ch.02.xsd pain.001.001.03.ch.02.xsd">
-  <CstmrCdtTrfInitn>
-    <GrpHdr>
-      <MsgId>${escapeXml(msgId)}</MsgId>
-      <CreDtTm>${createdIso}</CreDtTm>
-      <NbOfTxs>${txList.length}</NbOfTxs>
-      <CtrlSum>${totalAmtFormatted}</CtrlSum>
-      <InitgPty>
-        <Nm>${escapeXml(debtorName)}</Nm>
-      </InitgPty>
-    </GrpHdr>
+  let totalTxCount = 0;
+  let totalAmount = 0;
+
+  const pmtInfBlocks = pmtGroups.map((grp, grpIdx) => {
+    const grpDebtorIban = String(grp.debtorIban || window.bhGetClubBankIbanForKonto('1020')).replace(/\s+/g, '').toUpperCase();
+    const grpExecDate = grp.executionDate || defaultExecDate;
+    const { blocks, groupTotal, count } = buildTxBlocks(grp.transactions || []);
+    totalTxCount += count;
+    totalAmount += groupTotal;
+    const pmtInfId = sanitizeSwiftId(pmtGroups.length > 1 ? `PMT-${msgId}-${grpIdx + 1}` : `PMT-${msgId}`);
+    return `
     <PmtInf>
       <PmtInfId>${escapeXml(pmtInfId)}</PmtInfId>
       <PmtMtd>TRF</PmtMtd>
       <BtchBookg>true</BtchBookg>
-      <NbOfTxs>${txList.length}</NbOfTxs>
-      <CtrlSum>${totalAmtFormatted}</CtrlSum>
+      <NbOfTxs>${count}</NbOfTxs>
+      <CtrlSum>${groupTotal.toFixed(2)}</CtrlSum>
       <PmtTpInf>
         <InstrPrty>NORM</InstrPrty>
       </PmtTpInf>
-      <ReqdExctnDt>${execDate}</ReqdExctnDt>
+      <ReqdExctnDt>${grpExecDate}</ReqdExctnDt>
       <Dbtr>
         <Nm>${escapeXml(debtorName)}</Nm>
         <PstlAdr>
@@ -1663,15 +1761,31 @@ window.bhGeneratePain001Xml = function(params) {
       </Dbtr>
       <DbtrAcct>
         <Id>
-          <IBAN>${debtorIban}</IBAN>
+          <IBAN>${grpDebtorIban}</IBAN>
         </Id>
       </DbtrAcct>
       <DbtrAgt>
         <FinInstnId>
           <BIC>RAIFCH22</BIC>
         </FinInstnId>
-      </DbtrAgt>${txBlocks.join('')}
-    </PmtInf>
+      </DbtrAgt>${blocks.join('')}
+    </PmtInf>`;
+  });
+
+  const totalAmtFormatted = totalAmount.toFixed(2);
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="http://www.six-interbank-clearing.com/de/pain.001.001.03.ch.02.xsd" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.six-interbank-clearing.com/de/pain.001.001.03.ch.02.xsd pain.001.001.03.ch.02.xsd">
+  <CstmrCdtTrfInitn>
+    <GrpHdr>
+      <MsgId>${escapeXml(msgId)}</MsgId>
+      <CreDtTm>${createdIso}</CreDtTm>
+      <NbOfTxs>${totalTxCount}</NbOfTxs>
+      <CtrlSum>${totalAmtFormatted}</CtrlSum>
+      <InitgPty>
+        <Nm>${escapeXml(debtorName)}</Nm>
+      </InitgPty>
+    </GrpHdr>${pmtInfBlocks.join('')}
   </CstmrCdtTrfInitn>
 </Document>`;
 };
@@ -1694,22 +1808,35 @@ window.bhDownloadPain001BatchXml = async function(orderList) {
     return false;
   }
 
-  const transactions = orderList.map(o => ({
-    creditorName: o.recipient_name,
-    creditorStreet: o.recipient_street || '',
-    creditorZip: o.recipient_zip || '',
-    creditorCity: o.recipient_city || '',
-    creditorIban: o.recipient_iban,
-    amount: Number(o.betrag || 0),
-    endToEndId: o.order_nr,
-    remittanceInfo: (o.beschreibung || `Auszahlung ${o.order_nr}`).slice(0, 140)
-  }));
-
   const now = new Date();
   const dateStr = now.toISOString().split('T')[0];
+
+  // Gruppierung nach Ausgangs-Bankkonto (1020 / 1021 / 1022), damit je ein korrekter ISO-20022 <PmtInf>-Block entsteht
+  const groupsMap = new Map();
+  orderList.forEach(o => {
+    const bankKonto = String(o.konto_haben || '1020').trim();
+    if (!groupsMap.has(bankKonto)) {
+      groupsMap.set(bankKonto, {
+        debtorIban: window.bhGetClubBankIbanForKonto(bankKonto),
+        executionDate: dateStr,
+        transactions: []
+      });
+    }
+    groupsMap.get(bankKonto).transactions.push({
+      creditorName: o.recipient_name,
+      creditorStreet: o.recipient_street || '',
+      creditorZip: o.recipient_zip || '',
+      creditorCity: o.recipient_city || '',
+      creditorIban: o.recipient_iban,
+      amount: Number(o.betrag || 0),
+      endToEndId: o.order_nr,
+      remittanceInfo: (o.beschreibung || `Auszahlung ${o.order_nr}`).slice(0, 140)
+    });
+  });
+
   const xmlContent = window.bhGeneratePain001Xml({
     executionDate: dateStr,
-    transactions: transactions
+    pmtInfGroups: Array.from(groupsMap.values())
   });
 
   const totalSum = orderList.reduce((s, o) => s + Number(o.betrag || 0), 0);
@@ -1799,9 +1926,12 @@ window.bhDownloadPain001Xml = async function(entries, recipientData) {
     }
   }
 
+  const debtorBankKonto = String(single.konto_haben || '1020').trim();
+  const debtorIban = window.bhGetClubBankIbanForKonto(debtorBankKonto);
+
   const xmlContent = window.bhGeneratePain001Xml({
     executionDate: single.datum || new Date().toISOString().split('T')[0],
-    debtorIban: 'CH0680808003633131892',
+    debtorIban: debtorIban,
     debtorName: 'Sportschützen Muhen',
     debtorStreet: 'Schiessanlage Hard',
     debtorZip: '5037',
@@ -2100,10 +2230,18 @@ window.bhOpenEntryModal = function(entryId) {
                   <div class="col-md-5">
                     <label class="form-label fw-bold small text-muted">Art / Zahlweg</label>
                     <select class="form-select form-select-sm fw-semibold" id="bh-ks-art" onchange="bhUpdateKassaSammelArt()">
-                      <option value="bank" selected>Banküberweisung (Ausgang via Bank 1020)</option>
+                      <option value="bank" selected>Banküberweisung (Zahlungsauftrag)</option>
                       <option value="ausgabe">Barausgabe (Geld aus Kasse 1000)</option>
                       <option value="einnahme">Bareinnahme (Geld in Kasse 1000)</option>
                       <option value="frei">Freie Kontierung (Soll & Haben)</option>
+                    </select>
+                  </div>
+                  <div class="col-12" id="bh-ks-bank-konto-wrap">
+                    <label class="form-label fw-bold small text-muted mb-1">Ausgangs-Bankkonto</label>
+                    <select class="form-select form-select-sm fw-semibold" id="bh-ks-bank-konto" onchange="bhUpdateKassaSammelArt()">
+                      <option value="1020" selected>1020 Zahlungskonto (CH06 8080 8003 6331 3189 2)</option>
+                      <option value="1021">1021 Wirtschaftskonto (CH28 8080 8005 3321 8786 1)</option>
+                      <option value="1022">1022 Sparkonto (CH81 8080 8003 0788 5129 9)</option>
                     </select>
                   </div>
                 </div>
@@ -2623,8 +2761,14 @@ window.bhUpdateKassaSammelArt = function() {
     xmlWrap.style.display = (art === 'bank') ? 'block' : 'none';
   }
 
+  const bankKontoWrap = document.getElementById('bh-ks-bank-konto-wrap');
+  if (bankKontoWrap) {
+    bankKontoWrap.style.display = (art === 'bank') ? 'block' : 'none';
+  }
+
+  const selectedBankKonto = document.getElementById('bh-ks-bank-konto')?.value || '1020';
   const accountInfo = (art === 'bank') 
-    ? 'Geldkonto: 1020 Bank (Vereinskonto)' 
+    ? `Geldkonto: ${window.bhGetClubBankLabel ? window.bhGetClubBankLabel(selectedBankKonto) : selectedBankKonto}` 
     : (art === 'ausgabe') 
       ? 'Kassenkonto: 1000 Kasse (Bargeldausgabe)' 
       : (art === 'einnahme') 
@@ -2897,7 +3041,7 @@ window.bhSaveKassaSammelbeleg = async function(event, printAfter = false, export
       validRows.push({
         text: r.text.trim(),
         soll: (art === 'einnahme') ? '1000' : r.konto,
-        haben: (art === 'einnahme') ? r.konto : ((art === 'bank') ? '1020' : '1000'),
+        haben: (art === 'einnahme') ? r.konto : ((art === 'bank') ? (document.getElementById('bh-ks-bank-konto')?.value || '1020') : '1000'),
         betrag: amt
       });
     }
@@ -2941,13 +3085,10 @@ window.bhSaveKassaSammelbeleg = async function(event, printAfter = false, export
 
     // FALL 1: BANK-ÜBERWEISUNG -> ALS ZAHLUNGSAUFTRAG VORMERKEN (KEINE BELEGNUMMER-BLOCKIERUNG IM JOURNAL!)
     if (art === 'bank') {
+      const selectedBankKonto = document.getElementById('bh-ks-bank-konto')?.value || '1020';
       const totalAmt = validRows.reduce((s, r) => s + r.betrag, 0);
-      const orderNr = (typeof window.bhResolveSafePaymentOrderNr === 'function')
-        ? await window.bhResolveSafePaymentOrderNr(year, baseBeleg, supa)
-        : (baseBeleg.startsWith('ZA-') ? baseBeleg : window.bhGetNextPaymentOrderNr(year));
 
       const orderPayload = {
-        order_nr: orderNr,
         jahr: year,
         datum: datum,
         execution_date: datum,
@@ -2959,27 +3100,24 @@ window.bhSaveKassaSammelbeleg = async function(event, printAfter = false, export
         recipient_iban: memberIban || '',
         betrag: totalAmt,
         konto_soll: validRows[0].soll,
-        konto_haben: '1020',
+        konto_haben: selectedBankKonto,
         beschreibung: titel,
         positions: validRows.map(vr => ({
           text: vr.text,
           soll: vr.soll,
-          haben: vr.haben,
+          haben: vr.haben || selectedBankKonto,
           betrag: vr.betrag
         })),
         status: exportXml ? 'exportiert' : 'pendent',
         exported_at: exportXml ? new Date().toISOString() : null
       };
 
-      const { data: poData, error: poErr } = await supa.from('accounting_payment_orders').insert(orderPayload).select().single();
-      if (poErr) throw new Error(poErr.message || 'Fehler beim Speichern des Zahlungsauftrags');
-
-      const savedOrder = poData || { id: Date.now(), ...orderPayload };
+      const savedOrder = await window.bhInsertPaymentOrderWithRetry(supa, orderPayload);
       window._bhPaymentOrders = window._bhPaymentOrders || [];
       window._bhPaymentOrders.unshift(savedOrder);
 
       if (typeof showSuccess === 'function') {
-        showSuccess(`🎉 Zahlungsauftrag ${savedOrder.order_nr} (CHF ${totalAmt.toFixed(2)}) erfolgreich erfasst!`);
+        showSuccess(`🎉 Zahlungsauftrag ${savedOrder.order_nr} (CHF ${totalAmt.toFixed(2)}, Konto ${selectedBankKonto}) erfolgreich erfasst!`);
       }
 
       const modalEl = document.getElementById('bhModalNewEntry');
@@ -3001,7 +3139,7 @@ window.bhSaveKassaSammelbeleg = async function(event, printAfter = false, export
           beschreibung: titel,
           betrag: totalAmt,
           konto_soll: validRows[0].soll,
-          konto_haben: '1020'
+          konto_haben: selectedBankKonto
         }], titel, recipientData);
       }
 
@@ -3010,7 +3148,8 @@ window.bhSaveKassaSammelbeleg = async function(event, printAfter = false, export
           beleg_nr: savedOrder.order_nr,
           datum: datum,
           beschreibung: titel,
-          betrag: totalAmt
+          betrag: totalAmt,
+          konto_haben: selectedBankKonto
         }], recipientData);
       }
 
@@ -3020,30 +3159,32 @@ window.bhSaveKassaSammelbeleg = async function(event, printAfter = false, export
       return;
     }
 
-    // FALL 2: KASSE / FREIE KONTEN -> DIREKT IM JOURNAL BUCHEN
-    for (let i = 0; i < validRows.length; i++) {
-      const vr = validRows[i];
-      const subSuffix = validRows.length > 1 ? String.fromCharCode(97 + i) : '';
-      const belegNr = `${baseBeleg}${subSuffix}`;
-      const desc = validRows.length > 1 ? `${titel} (${vr.text})` : `${titel} - ${vr.text}`;
+    // FALL 2: KASSE / FREIE KONTEN -> ATOMAR & RETRY-SICHER DIREKT IM JOURNAL BUCHEN
+    const journalPfx = (art === 'ausgabe' || art === 'einnahme') ? 'Kasse_' : 'BEL-';
+    const isExplicitCustomBeleg = Boolean(baseBeleg) && !/^(Kasse_|BEL-|B_Zahl_|B_Wirt_|B_Spar_|ZA-)\d{4}-\d+$/i.test(baseBeleg);
+    const { data: insertedRows } = await window.bhInsertJournalWithRetry(supa, {
+      year,
+      prefix: journalPfx,
+      explicitBelegNr: isExplicitCustomBeleg ? baseBeleg : '',
+      buildRows: (assignedBase) => validRows.map((vr, i) => {
+        const subSuffix = validRows.length > 1 ? window.bhFormatSplitSuffix(i) : '';
+        const belegNr = `${assignedBase}${subSuffix}`;
+        const desc = validRows.length > 1 ? `${titel} (${vr.text})` : `${titel} - ${vr.text}`;
+        return {
+          jahr: year,
+          datum: datum,
+          beleg_nr: belegNr,
+          beschreibung: desc,
+          konto_soll: vr.soll,
+          konto_haben: vr.haben,
+          betrag: vr.betrag,
+          typ: (art === 'einnahme' ? 'Einnahme' : 'Kassa'),
+          buchungstyp: (typeof getBuchungstyp === 'function') ? getBuchungstyp(vr.soll, vr.haben) : 'TRANSIT'
+        };
+      })
+    });
 
-      const insertPayload = {
-        jahr: year,
-        datum: datum,
-        beleg_nr: belegNr,
-        beschreibung: desc,
-        konto_soll: vr.soll,
-        konto_haben: vr.haben,
-        betrag: vr.betrag,
-        typ: (art === 'einnahme' ? 'Einnahme' : 'Kassa'),
-        buchungstyp: (typeof getBuchungstyp === 'function') ? getBuchungstyp(vr.soll, vr.haben) : 'TRANSIT'
-      };
-
-      const { data: supaData, error: supaErr } = await supa.from('accounting_journal').insert(insertPayload).select().single();
-      if (supaErr) {
-        throw new Error(supaErr.message || `Fehler bei Position #${i + 1}`);
-      }
-
+    (insertedRows || []).forEach((supaData, i) => {
       const newEntry = (supaData && supaData.id) ? {
         ...supaData,
         id: Number(supaData.id),
@@ -3051,13 +3192,12 @@ window.bhSaveKassaSammelbeleg = async function(event, printAfter = false, export
         betrag: Number(supaData.betrag)
       } : {
         id: Date.now() + i,
-        ...insertPayload
+        ...supaData
       };
-
       window._bhJournal = window._bhJournal || [];
       window._bhJournal.push(newEntry);
       savedEntries.push(newEntry);
-    }
+    });
 
     if (typeof showSuccess === 'function') {
       showSuccess(`🎉 Sammelbeleg mit ${savedEntries.length} Positionen erfolgreich gebucht!`);
@@ -3677,13 +3817,8 @@ window.bhSaveJournalEntry = async function(event, printAfter = false, exportXml 
       if (!supa) throw new Error("Supabase-Client nicht verfügbar");
 
       const year = Number(payload.jahr || window._bhYear || new Date().getFullYear());
-      const orderNr = (typeof window.bhResolveSafePaymentOrderNr === 'function')
-        ? await window.bhResolveSafePaymentOrderNr(year, payload.beleg_nr, supa)
-        : ((payload.beleg_nr && payload.beleg_nr.startsWith('ZA-')) ? payload.beleg_nr : window.bhGetNextPaymentOrderNr(year));
-
       const orderHabenKonto = (payload.konto_haben && String(payload.konto_haben).startsWith('102')) ? payload.konto_haben : '1020';
       const orderPayload = {
-        order_nr: orderNr,
         jahr: year,
         datum: payload.datum || new Date().toISOString().slice(0, 10),
         execution_date: payload.datum || new Date().toISOString().slice(0, 10),
@@ -3707,14 +3842,11 @@ window.bhSaveJournalEntry = async function(event, printAfter = false, exportXml 
         exported_at: exportXml ? new Date().toISOString() : null
       };
 
-      const { data: poData, error: poErr } = await supa.from('accounting_payment_orders').insert(orderPayload).select().single();
-      if (poErr) throw new Error(poErr.message || 'Fehler beim Speichern des Zahlungsauftrags');
-
-      const savedOrder = poData || { id: Date.now(), ...orderPayload };
+      const savedOrder = await window.bhInsertPaymentOrderWithRetry(supa, orderPayload);
       window._bhPaymentOrders = window._bhPaymentOrders || [];
       window._bhPaymentOrders.unshift(savedOrder);
 
-      showSuccess(`🎉 Zahlungsauftrag ${savedOrder.order_nr} (CHF ${Number(savedOrder.betrag).toFixed(2)}) erfolgreich erfasst!`);
+      showSuccess(`🎉 Zahlungsauftrag ${savedOrder.order_nr} (CHF ${Number(savedOrder.betrag).toFixed(2)}, Konto ${orderHabenKonto}) erfolgreich erfasst!`);
 
       const modalEl = document.getElementById('bhModalNewEntry');
       if (modalEl) {
@@ -3735,7 +3867,7 @@ window.bhSaveJournalEntry = async function(event, printAfter = false, exportXml 
           beschreibung: savedOrder.beschreibung,
           betrag: savedOrder.betrag,
           konto_soll: savedOrder.konto_soll,
-          konto_haben: '1020'
+          konto_haben: orderHabenKonto
         }], savedOrder.beschreibung, recipientData);
       }
 
@@ -3744,7 +3876,8 @@ window.bhSaveJournalEntry = async function(event, printAfter = false, exportXml 
           beleg_nr: savedOrder.order_nr,
           datum: savedOrder.datum,
           beschreibung: savedOrder.beschreibung,
-          betrag: savedOrder.betrag
+          betrag: savedOrder.betrag,
+          konto_haben: orderHabenKonto
         }], recipientData);
       }
 
@@ -3776,11 +3909,19 @@ window.bhSaveJournalEntry = async function(event, printAfter = false, exportXml 
       if (error) throw new Error(error.message || 'Fehler beim Aktualisieren des Buchungssatzes in Supabase');
       if (data) savedEntry = data;
     } else {
-      const { data, error } = await supa.from('accounting_journal').insert(jObj).select().single();
-      if (error) throw new Error(error.message || 'Fehler beim Erstellen des Buchungssatzes in Supabase');
-      if (data) {
-        savedEntry = data;
-        payload.id = data.id;
+      const autoPfx = (typeof window.bhDetermineAutoBelegPrefix === 'function')
+        ? window.bhDetermineAutoBelegPrefix(jObj.konto_soll, jObj.konto_haben, jObj.typ)
+        : 'BEL-';
+      const isAutoLike = !jObj.beleg_nr || /^(Kasse_|BEL-|B_Zahl_|B_Wirt_|B_Spar_|ZA-)\d{4}-\d+$/i.test(jObj.beleg_nr);
+      const { data: insRows } = await window.bhInsertJournalWithRetry(supa, {
+        year: jObj.jahr,
+        prefix: autoPfx,
+        explicitBelegNr: isAutoLike ? '' : jObj.beleg_nr,
+        buildRows: (assignedBelegNr) => [{ ...jObj, beleg_nr: assignedBelegNr }]
+      });
+      if (insRows && insRows[0]) {
+        savedEntry = insRows[0];
+        payload.id = insRows[0].id;
       }
     }
 
@@ -4262,6 +4403,43 @@ window.bhCascadeResetLinkedModules = async function(linkedInfo) {
 // LÖSCH-WORKFLOW & ENTSCHEIDUNGS-MODAL
 // =====================================================================
 
+// Prüft, ob Journal-IDs oder deren Split-Stammbeleg zu einem ausgeführten Zahlungsauftrag gehören
+window.bhFindExecutedPaymentOrdersForJournalEntries = async function(entries) {
+  const list = Array.isArray(entries) ? entries.filter(Boolean) : (entries ? [entries] : []);
+  if (list.length === 0) return [];
+  const idSet = new Set(list.map(e => Number(e.id)).filter(n => !isNaN(n) && n > 0));
+  const baseSet = new Set();
+  list.forEach(e => {
+    const b = window.bhGetSplitBaseBeleg ? window.bhGetSplitBaseBeleg(e.beleg_nr) : String(e.beleg_nr || '').trim();
+    if (b) baseSet.add(b.toUpperCase());
+  });
+
+  let allOrders = Array.isArray(window._bhPaymentOrders) ? window._bhPaymentOrders : [];
+  const supa = (typeof getBuchhaltungSupabaseClient === 'function') ? getBuchhaltungSupabaseClient() : window.supabaseClient;
+  if (supa) {
+    try {
+      const { data } = await supa
+        .from('accounting_payment_orders')
+        .select('id, order_nr, status, journal_id, recipient_name, betrag, konto_haben')
+        .eq('status', 'ausgefuehrt');
+      if (Array.isArray(data)) allOrders = data;
+    } catch (_) {}
+  }
+
+  const journalById = new Map((window._bhJournal || []).map(j => [Number(j.id), j]));
+  return allOrders.filter(po => {
+    if (po.status !== 'ausgefuehrt') return false;
+    const jId = Number(po.journal_id);
+    if (jId && idSet.has(jId)) return true;
+    if (jId && journalById.has(jId)) {
+      const linkedEntry = journalById.get(jId);
+      const linkedBase = window.bhGetSplitBaseBeleg ? window.bhGetSplitBaseBeleg(linkedEntry.beleg_nr) : String(linkedEntry.beleg_nr || '').trim();
+      if (linkedBase && baseSet.has(linkedBase.toUpperCase())) return true;
+    }
+    return false;
+  });
+};
+
 // Einstiegspunkt beim Klick auf den Lösch-Button einer Journalzeile
 window.bhDeleteJournalEntry = async function(entryId) {
   if (!window.bhCanWrite()) {
@@ -4275,6 +4453,18 @@ window.bhDeleteJournalEntry = async function(entryId) {
   const splitSiblings = baseBeleg ? (window._bhJournal || []).filter(j => {
     return Number(j.jahr) === Number(entry.jahr) && (window.bhGetSplitBaseBeleg ? window.bhGetSplitBaseBeleg(j.beleg_nr) === baseBeleg : false);
   }) : [];
+
+  const targetEntries = splitSiblings.length > 1 ? splitSiblings : [entry];
+  const blockingOrders = await window.bhFindExecutedPaymentOrdersForJournalEntries(targetEntries);
+  if (blockingOrders.length > 0) {
+    const orderList = blockingOrders.map(o => `<strong>${escapeHtml(o.order_nr)}</strong> (${escapeHtml(o.recipient_name || '')})`).join(', ');
+    await window.bhAlert(
+      'Löschen gesperrt',
+      `Diese Buchung ist mit dem ausgeführten Zahlungsauftrag ${orderList} verknüpft und darf nicht direkt gelöscht werden.<br><br>Bitte öffne <strong>Zahlungsaufträge</strong> und führe dort eine nachvollziehbare <strong>Stornierung mit Gegenbuchung</strong> aus.`,
+      'warning'
+    );
+    return;
+  }
 
   if (splitSiblings.length > 1) {
     await bhOpenDeleteSplitModal(entry, splitSiblings);
@@ -5130,7 +5320,7 @@ window.bhSaveSplitGroupEdit = async function(printAfter = false) {
     }
     for (let i = 0; i < validRows.length; i++) {
       const vr = validRows[i];
-      const subSuffix = validRows.length > 1 ? String.fromCharCode(97 + i) : '';
+      const subSuffix = validRows.length > 1 ? (window.bhFormatSplitSuffix ? window.bhFormatSplitSuffix(i) : String.fromCharCode(97 + i)) : '';
       const belegNr = `${baseBeleg}${subSuffix}`;
       const jRow = {
         jahr: Number(year || new Date().getFullYear()),
@@ -5160,7 +5350,7 @@ window.bhSaveSplitGroupEdit = async function(printAfter = false) {
     const updatedEntries = [];
     for (let i = 0; i < validRows.length; i++) {
       const vr = validRows[i];
-      const subSuffix = validRows.length > 1 ? String.fromCharCode(97 + i) : '';
+      const subSuffix = validRows.length > 1 ? (window.bhFormatSplitSuffix ? window.bhFormatSplitSuffix(i) : String.fromCharCode(97 + i)) : '';
       const belegNr = `${baseBeleg}${subSuffix}`;
       const savedItem = {
         id: vr.id || (Date.now() + i),
@@ -5244,6 +5434,17 @@ window.bhConfirmDeleteSelectedJournalEntries = async function() {
   const selectedEntries = (window._bhJournal || []).filter(j => window._bhSelectedJournalIds.has(Number(j.id)));
   if (selectedEntries.length === 0) {
     await window.bhAlert('Nicht gefunden', 'Keine gültigen Buchungssätze für die ausgewählten IDs gefunden.', 'warning');
+    return;
+  }
+
+  const blockingOrders = await window.bhFindExecutedPaymentOrdersForJournalEntries(selectedEntries);
+  if (blockingOrders.length > 0) {
+    const orderList = blockingOrders.map(o => `<strong>${escapeHtml(o.order_nr)}</strong> (${escapeHtml(o.recipient_name || '')})`).join(', ');
+    await window.bhAlert(
+      'Löschen gesperrt',
+      `Mindestens eine ausgewählte Buchung ist mit dem ausgeführten Zahlungsauftrag ${orderList} verknüpft und darf nicht direkt gelöscht werden.<br><br>Bitte öffne <strong>Zahlungsaufträge</strong> und führe dort eine nachvollziehbare <strong>Stornierung mit Gegenbuchung</strong> aus.`,
+      'warning'
+    );
     return;
   }
 
@@ -6566,11 +6767,13 @@ window.bhRenderPaymentOrdersModalContent = function() {
   const pendentCount = orders.filter(o => o.status === 'pendent').length;
   const exportedCount = orders.filter(o => o.status === 'exportiert').length;
   const executedCount = orders.filter(o => o.status === 'ausgefuehrt').length;
+  const cancelledCount = orders.filter(o => o.status === 'storniert').length;
 
   let filtered = orders;
   if (filter === 'pendent') filtered = orders.filter(o => o.status === 'pendent');
   else if (filter === 'exportiert') filtered = orders.filter(o => o.status === 'exportiert');
   else if (filter === 'ausgefuehrt') filtered = orders.filter(o => o.status === 'ausgefuehrt');
+  else if (filter === 'storniert') filtered = orders.filter(o => o.status === 'storniert');
 
   modalEl.innerHTML = `
     <div class="modal-dialog modal-dialog-centered modal-xl" style="max-width: 1200px;">
@@ -6602,6 +6805,9 @@ window.bhRenderPaymentOrdersModalContent = function() {
                 </button>
                 <button type="button" class="btn ${filter === 'ausgefuehrt' ? 'btn-success fw-bold' : 'btn-outline-secondary'}" onclick="bhSetPaymentOrdersFilter('ausgefuehrt')">
                   Ausgeführt (${executedCount})
+                </button>
+                <button type="button" class="btn ${filter === 'storniert' ? 'btn-secondary fw-bold' : 'btn-outline-secondary'}" onclick="bhSetPaymentOrdersFilter('storniert')">
+                  Storniert (${cancelledCount})
                 </button>
               </div>
 
@@ -6661,13 +6867,18 @@ window.bhRenderPaymentOrdersModalContent = function() {
                     const idHtml = esc(o.id);
                     const idJs = escJs(o.id);
 
+                    const posArr = Array.isArray(o.positions) ? o.positions : [];
+                    const kontoSollLabel = posArr.length > 1 ? `Split (${posArr.length})` : (o.konto_soll || '');
+                    const kontoHabenLabel = o.konto_haben || '1020';
+
                     return `
-                      <tr id="bh-po-row-${idHtml}">
+                      <tr id="bh-po-row-${idHtml}" class="${o.status === 'storniert' ? 'table-light text-muted' : ''}">
                         <td class="text-center">
                           ${canEdit ? `<input type="checkbox" class="form-check-input bh-po-row-cb" data-order-id="${idHtml}" ${isSelectable ? '' : 'disabled'} onchange="bhUpdatePaymentOrdersBatchSelection()">` : ''}
                         </td>
                         <td>
                           <span class="font-monospace fw-bold text-primary">${esc(o.order_nr)}</span>
+                          ${o.source_invoice_id ? `<div class="small text-muted font-monospace" style="font-size:10px;">${esc(o.source_invoice_id)}</div>` : ''}
                         </td>
                         <td class="text-muted small">${esc(fmtDate(o.datum || ''))}</td>
                         <td>
@@ -6681,10 +6892,12 @@ window.bhRenderPaymentOrdersModalContent = function() {
                           ${typeof fmtChf === 'function' ? fmtChf(o.betrag) : 'CHF ' + Number(o.betrag).toFixed(2)}
                         </td>
                         <td>
-                          <span class="badge bg-light text-dark border font-monospace">${esc(o.konto_soll || '')}</span>
+                          <span class="badge bg-light text-dark border font-monospace" title="Gegenkonto (Soll)">${esc(kontoSollLabel)}</span>
+                          <span class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace ms-1" title="Ausgangs-Bankkonto (Haben)">${esc(kontoHabenLabel)}</span>
                         </td>
                         <td class="small text-truncate" style="max-width: 220px;" title="${esc(o.beschreibung || '')}">
                           ${esc(o.beschreibung || '')}
+                          ${o.cancel_reason ? `<div class="text-danger small" style="font-size:10px;"><i class="fas fa-ban me-1"></i>${esc(o.cancel_reason)}</div>` : ''}
                         </td>
                         <td class="text-center">${statusBadge}</td>
                         <td class="text-center">
@@ -6692,15 +6905,19 @@ window.bhRenderPaymentOrdersModalContent = function() {
                             <button type="button" class="btn btn-light border py-0.5 px-1.5" onclick="bhPrintPaymentOrder('${idJs}')" title="Auszahlungsbeleg drucken">
                               <i class="fas fa-print text-primary"></i>
                             </button>
-                            ${canEdit ? `
+                            ${canEdit && o.status !== 'storniert' ? `
                               <button type="button" class="btn btn-light border py-0.5 px-1.5" onclick="bhDownloadSinglePaymentOrderXml('${idJs}')" title="Einzel-pain.001 XML herunterladen">
                                 <i class="fas fa-file-code text-success"></i>
                               </button>
-                              ${o.status !== 'ausgefuehrt' ? `
-                                <button type="button" class="btn btn-light border py-0.5 px-1.5" onclick="bhDeletePaymentOrder('${idJs}')" title="Auftrag stornieren / löschen">
-                                  <i class="fas fa-trash-alt text-danger"></i>
+                              ${o.status === 'ausgefuehrt' ? `
+                                <button type="button" class="btn btn-light border py-0.5 px-1.5" onclick="bhReverseExecutedPaymentOrder('${idJs}')" title="Ausgeführten Auftrag per Gegenbuchung stornieren (STO-)">
+                                  <i class="fas fa-undo-alt text-danger"></i>
                                 </button>
-                              ` : ''}
+                              ` : `
+                                <button type="button" class="btn btn-light border py-0.5 px-1.5" onclick="bhCancelOpenPaymentOrder('${idJs}')" title="Offenen Zahlungsauftrag stornieren">
+                                  <i class="fas fa-ban text-warning"></i>
+                                </button>
+                              `}
                             ` : ''}
                           </div>
                         </td>
@@ -6807,53 +7024,327 @@ window.bhPrintPaymentOrder = function(orderId) {
   bhPrintJournalBeleg([dummyEntry], order.beschreibung, recipientData);
 };
 
-window.bhDeletePaymentOrder = async function(orderId) {
+window.bhResetModulesForCancelledPaymentOrder = async function(supa, order) {
+  const warnings = [];
+  if (!supa || !order) return warnings;
+  const nowIso = new Date().toISOString();
+
+  // 1. Verknüpfte Rechnung zurücksetzen
+  if (order.source_invoice_id) {
+    try {
+      const { data: invRow, error: invSelErr } = await supa
+        .from('invoices')
+        .select('id, total_amount')
+        .eq('id', order.source_invoice_id)
+        .maybeSingle();
+      if (invSelErr) throw invSelErr;
+      if (invRow) {
+        const { error: invUpErr } = await supa
+          .from('invoices')
+          .update({
+            status: 'offen',
+            open_amount: Number(invRow.total_amount || 0),
+            payment_date: null,
+            payment_method: null,
+            document_ref: null,
+            updated_at: nowIso
+          })
+          .eq('id', order.source_invoice_id);
+        if (invUpErr) throw invUpErr;
+        const cachedInv = (window._invoices || []).find(i => String(i.id) === String(order.source_invoice_id));
+        if (cachedInv) {
+          cachedInv.status = 'offen';
+          cachedInv.open_amount = Number(invRow.total_amount || 0);
+          cachedInv.payment_date = null;
+          cachedInv.payment_method = null;
+          cachedInv.document_ref = null;
+        }
+      }
+    } catch (err) {
+      warnings.push(`Rechnung ${order.source_invoice_id}: ${err.message || err}`);
+    }
+  }
+
+  // 2. Verknüpften Jahresbeitrag zurücksetzen
+  if (order.source_contribution_id) {
+    try {
+      const { error: hdrErr } = await supa
+        .from('contributions_header')
+        .update({
+          status: 'offen',
+          payment_date: null,
+          payment_method: null,
+          document_ref: null,
+          updated_at: nowIso
+        })
+        .eq('id', order.source_contribution_id);
+      if (hdrErr) throw hdrErr;
+      const cachedHdr = (window._jbData || window._jbAllBeitraege || []).find(h => String(h.id) === String(order.source_contribution_id));
+      if (cachedHdr) {
+        cachedHdr.status = 'offen';
+        cachedHdr.payment_date = null;
+        cachedHdr.payment_method = null;
+        cachedHdr.document_ref = null;
+      }
+      if (typeof window.jbInvalidateCache === 'function') {
+        window.jbInvalidateCache({ refreshInvoices: true });
+      }
+    } catch (err) {
+      warnings.push(`Jahresbeitrag ${order.source_contribution_id}: ${err.message || err}`);
+    }
+  }
+
+  // 3. Verknüpfte Gruppengewinne freigeben
+  if (order.id) {
+    try {
+      await supa
+        .from('group_competition_members')
+        .update({
+          status: 'offen',
+          payment_order_id: null
+        })
+        .eq('payment_order_id', order.id);
+    } catch (err) {
+      warnings.push(`Gruppengewinne: ${err.message || err}`);
+    }
+  }
+
+  return warnings;
+};
+
+window.bhCancelOpenPaymentOrder = async function(orderId, explicitReason = '') {
   if (!window.bhCanWrite || !window.bhCanWrite()) {
-    if (window.bhAlert) await window.bhAlert('Keine Berechtigung', 'Du hast keine Berechtigung zum Löschen von Zahlungsaufträgen.', 'warning');
-    return;
+    if (window.bhAlert) await window.bhAlert('Keine Berechtigung', 'Du hast keine Berechtigung zum Stornieren von Zahlungsaufträgen.', 'warning');
+    return false;
   }
 
   const order = (window._bhPaymentOrders || []).find(o => String(o.id) === String(orderId));
-  if (!order) return;
+  if (!order) return false;
 
   if (order.status === 'ausgefuehrt') {
     if (window.bhAlert) {
-      await window.bhAlert('Löschen gesperrt', 'Ein bereits über die Bank ausgeführter Zahlungsauftrag kann nicht gelöscht werden.', 'warning');
+      await window.bhAlert(
+        'Stornierung mit Gegenbuchung erforderlich',
+        `Der Zahlungsauftrag ${order.order_nr} wurde bereits über die Bank ausgeführt und darf nicht gelöscht oder einfach abgebrochen werden. Bitte nutze «Stornieren (Gegenbuchung)».`,
+        'warning'
+      );
     }
-    return;
+    return false;
   }
 
-  const amtText = typeof window.fmtChf === 'function' ? window.fmtChf(order.betrag) : ('CHF ' + Number(order.betrag || 0).toFixed(2));
-  const confirmed = window.bhConfirm
-    ? await window.bhConfirm(
-        'Zahlungsauftrag löschen',
-        `Möchtest du den Zahlungsauftrag ${order.order_nr} an ${order.recipient_name} über ${amtText} wirklich unwiderruflich löschen?`,
-        { type: 'danger', confirmText: 'Auftrag löschen', cancelText: 'Abbrechen' }
-      )
-    : false;
+  if (order.status === 'storniert') {
+    if (window.bhAlert) await window.bhAlert('Bereits storniert', `Der Zahlungsauftrag ${order.order_nr} ist bereits storniert.`, 'info');
+    return false;
+  }
 
-  if (!confirmed) return;
+  let reason = String(explicitReason || '').trim();
+  if (!reason) {
+    const amtText = typeof window.fmtChf === 'function' ? window.fmtChf(order.betrag) : ('CHF ' + Number(order.betrag || 0).toFixed(2));
+    const confirmed = window.bhConfirm
+      ? await window.bhConfirm(
+          'Zahlungsauftrag stornieren',
+          `Möchtest du den offenen Zahlungsauftrag ${order.order_nr} an ${order.recipient_name} über ${amtText} wirklich stornieren? Verknüpfte Gutschriften/Rechnungen werden wieder auf «offen» zurückgesetzt.`,
+          { type: 'warning', confirmText: 'Auftrag stornieren', cancelText: 'Abbrechen' }
+        )
+      : false;
+    if (!confirmed) return false;
+    reason = 'Vor Ausführung storniert';
+  }
 
   const supa = (typeof getBuchhaltungSupabaseClient === 'function') ? getBuchhaltungSupabaseClient() : window.supabaseClient;
   if (!supa) {
     if (window.bhAlert) await window.bhAlert('Fehler', 'Keine Datenbankverbindung verfügbar.', 'danger');
-    return;
+    return false;
   }
 
   try {
-    const { error } = await supa.from('accounting_payment_orders').delete().eq('id', orderId);
+    const nowIso = new Date().toISOString();
+    const { error } = await supa
+      .from('accounting_payment_orders')
+      .update({
+        status: 'storniert',
+        cancelled_at: nowIso,
+        cancel_reason: reason
+      })
+      .eq('id', orderId);
     if (error) {
-      if (window.bhAlert) await window.bhAlert('Fehler', 'Fehler beim Löschen des Auftrags: ' + error.message, 'danger');
-      return;
+      if (window.bhAlert) await window.bhAlert('Fehler', 'Fehler beim Stornieren des Auftrags: ' + error.message, 'danger');
+      return false;
     }
-    window._bhPaymentOrders = (window._bhPaymentOrders || []).filter(o => String(o.id) !== String(orderId));
+
+    const warnings = await window.bhResetModulesForCancelledPaymentOrder(supa, order);
+    order.status = 'storniert';
+    order.cancelled_at = nowIso;
+    order.cancel_reason = reason;
+
     if (typeof showSuccess === 'function') {
-      showSuccess(`🗑️ Zahlungsauftrag ${order.order_nr} gelöscht.`);
+      showSuccess(`🚫 Zahlungsauftrag ${order.order_nr} storniert.${warnings.length ? ' Hinweis: ' + warnings.join('; ') : ''}`);
     }
     window.bhRenderPaymentOrdersModalContent();
+    return true;
   } catch (err) {
     if (window.bhAlert) await window.bhAlert('Fehler', 'Fehler: ' + err.message, 'danger');
+    return false;
   }
+};
+
+window.bhReverseExecutedPaymentOrder = async function(orderId, explicitReason = '') {
+  if (!window.bhCanWrite || !window.bhCanWrite()) {
+    if (window.bhAlert) await window.bhAlert('Keine Berechtigung', 'Du hast keine Berechtigung zum Stornieren von Zahlungsaufträgen.', 'warning');
+    return false;
+  }
+
+  const order = (window._bhPaymentOrders || []).find(o => String(o.id) === String(orderId));
+  if (!order) return false;
+
+  if (order.status !== 'ausgefuehrt') {
+    return await window.bhCancelOpenPaymentOrder(orderId, explicitReason);
+  }
+
+  const supa = (typeof getBuchhaltungSupabaseClient === 'function') ? getBuchhaltungSupabaseClient() : window.supabaseClient;
+  if (!supa) {
+    if (window.bhAlert) await window.bhAlert('Fehler', 'Keine Datenbankverbindung verfügbar.', 'danger');
+    return false;
+  }
+
+  // Zugehörige Original-Journalbuchung(en) ermitteln (inkl. Split-Geschwisterzeilen)
+  let originalEntries = [];
+  if (order.journal_id) {
+    const { data: firstRow, error: firstErr } = await supa
+      .from('accounting_journal')
+      .select('*')
+      .eq('id', Number(order.journal_id))
+      .maybeSingle();
+    if (firstErr) {
+      if (window.bhAlert) await window.bhAlert('Fehler', 'Originalbuchung konnte nicht geladen werden: ' + firstErr.message, 'danger');
+      return false;
+    }
+    if (firstRow) {
+      const baseBeleg = window.bhGetSplitBaseBeleg ? window.bhGetSplitBaseBeleg(firstRow.beleg_nr) : String(firstRow.beleg_nr || '').trim();
+      const { data: yearRows, error: sibErr } = await supa
+        .from('accounting_journal')
+        .select('*')
+        .eq('jahr', Number(firstRow.jahr))
+        .ilike('beleg_nr', `${baseBeleg}%`);
+      if (!sibErr && Array.isArray(yearRows)) {
+        originalEntries = yearRows.filter(r => {
+          const b = window.bhGetSplitBaseBeleg ? window.bhGetSplitBaseBeleg(r.beleg_nr) : String(r.beleg_nr || '').trim();
+          return b === baseBeleg;
+        });
+      }
+      if (originalEntries.length === 0) originalEntries = [firstRow];
+    }
+  }
+
+  if (originalEntries.length === 0) {
+    if (window.bhAlert) {
+      await window.bhAlert(
+        'Originalbuchung nicht gefunden',
+        `Für den ausgeführten Zahlungsauftrag ${order.order_nr} wurde keine verknüpfte Journalbuchung (journal_id) gefunden. Bitte prüfe die Buchung manuell im Journal und erfasse eine Gegenbuchung.`,
+        'warning'
+      );
+    }
+    return false;
+  }
+
+  let reason = String(explicitReason || '').trim();
+  if (!reason) {
+    const confirmed = window.bhConfirm
+      ? await window.bhConfirm(
+          'Ausgeführten Zahlungsauftrag stornieren',
+          `Für ${order.order_nr} (${order.recipient_name}) werden ${originalEntries.length} Originalbuchung(en) über einen neuen Storno-Beleg (STO-) mit getauschtem Soll/Haben gegengebucht. Die Originalzeilen bleiben revisionssicher im Journal erhalten. Möchtest du fortfahren?`,
+          { type: 'danger', confirmText: 'Gegenbuchung erstellen', cancelText: 'Abbrechen' }
+        )
+      : false;
+    if (!confirmed) return false;
+    reason = `Storno ausgeführter Zahlungsauftrag ${order.order_nr}`;
+  }
+
+  try {
+    const todayStr = new Date().toISOString().split('T')[0];
+    const nowIso = new Date().toISOString();
+    const stornoYear = Number(originalEntries[0].jahr || order.jahr || window._bhYear || new Date().getFullYear());
+
+    const { baseBelegNr, data: reversalRows } = await window.bhInsertJournalWithRetry(supa, {
+      year: stornoYear,
+      prefix: 'STO-',
+      buildRows: (assignedBase) => originalEntries.map((orig, idx) => {
+        const suffix = originalEntries.length > 1 ? window.bhFormatSplitSuffix(idx) : '';
+        const revSoll = String(orig.konto_haben).trim();
+        const revHaben = String(orig.konto_soll).trim();
+        return {
+          jahr: stornoYear,
+          datum: todayStr,
+          beleg_nr: `${assignedBase}${suffix}`,
+          beschreibung: `Storno ${orig.beleg_nr} (${order.order_nr}): ${orig.beschreibung} – Grund: ${reason}`,
+          konto_soll: revSoll,
+          konto_haben: revHaben,
+          betrag: Math.abs(Number(orig.betrag || 0)),
+          typ: 'Storno',
+          buchungstyp: (typeof getBuchungstyp === 'function') ? getBuchungstyp(revSoll, revHaben) : 'TRANSIT',
+          created_at: nowIso
+        };
+      })
+    });
+
+    const firstReversalId = reversalRows && reversalRows[0]?.id ? Number(reversalRows[0].id) : null;
+    const { error: poUpErr } = await supa
+      .from('accounting_payment_orders')
+      .update({
+        status: 'storniert',
+        cancelled_at: nowIso,
+        cancel_reason: reason,
+        reversal_journal_id: firstReversalId
+      })
+      .eq('id', orderId);
+    if (poUpErr) {
+      throw new Error(`Gegenbuchung ${baseBelegNr} erstellt, aber Auftragsstatus konnte nicht aktualisiert werden: ${poUpErr.message}`);
+    }
+
+    const warnings = await window.bhResetModulesForCancelledPaymentOrder(supa, order);
+    order.status = 'storniert';
+    order.cancelled_at = nowIso;
+    order.cancel_reason = reason;
+    order.reversal_journal_id = firstReversalId;
+
+    window._bhJournal = window._bhJournal || [];
+    (reversalRows || []).forEach(r => window._bhJournal.push(r));
+    if (typeof recalculateLiveAccountBalances === 'function') recalculateLiveAccountBalances();
+    if (typeof updateAccountingKPIs === 'function') updateAccountingKPIs();
+    if (typeof renderActiveAccountingTab === 'function') renderActiveAccountingTab();
+
+    if (typeof showSuccess === 'function') {
+      showSuccess(`↩️ Zahlungsauftrag ${order.order_nr} per Gegenbuchung ${baseBelegNr} (${originalEntries.length} Zeile(n)) storniert.${warnings.length ? ' Hinweis: ' + warnings.join('; ') : ''}`);
+    }
+    window.bhRenderPaymentOrdersModalContent();
+    return { ok: true, stornoBelegNr: baseBelegNr, reversalRows };
+  } catch (err) {
+    if (window.bhAlert) await window.bhAlert('Fehler bei Stornierung', 'Fehler: ' + (err.message || err), 'danger');
+    return false;
+  }
+};
+
+window.bhDeletePaymentOrder = async function(orderId) {
+  if (!window.bhCanWrite || !window.bhCanWrite()) {
+    if (window.bhAlert) await window.bhAlert('Keine Berechtigung', 'Du hast keine Berechtigung zum Stornieren von Zahlungsaufträgen.', 'warning');
+    return false;
+  }
+
+  const order = (window._bhPaymentOrders || []).find(o => String(o.id) === String(orderId));
+  if (!order) return false;
+
+  if (order.status === 'ausgefuehrt') {
+    if (window.bhAlert) {
+      await window.bhAlert(
+        'Löschen gesperrt',
+        `Der ausgeführte Zahlungsauftrag ${order.order_nr} darf nicht gelöscht werden. Bitte verwende den Stornierungsprozess mit Gegenbuchung (STO-).`,
+        'warning'
+      );
+    }
+    return false;
+  }
+
+  return await window.bhCancelOpenPaymentOrder(orderId);
 };
 
 

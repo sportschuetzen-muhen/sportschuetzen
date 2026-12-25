@@ -3920,23 +3920,14 @@
                     const groupAlreadyInJb = Boolean(m.contribution_position_id) && Number(m.anteil_gruppe || 0) > 0;
                     const openBankAmt = getMemberOpenAmount(m);
 
-                    // Nächste Auftrags-Nr ZA-YYYY-xxx ermitteln
-                    let nextNr = `ZA-${yr}-001`;
-                    const { data: poRows } = await supa.from('accounting_payment_orders').select('order_nr').ilike('order_nr', `ZA-${yr}-%`).order('created_at', { ascending: false }).limit(1);
-                    if (poRows && poRows.length > 0) {
-                        const match = poRows[0].order_nr.match(/(\d+)$/);
-                        if (match) {
-                            const cur = parseInt(match[1], 10);
-                            nextNr = `ZA-${yr}-${String(cur + 1).padStart(3, '0')}`;
-                        }
-                    }
-
                     const positions = [];
                     if (!groupAlreadyInJb && Number(m.anteil_gruppe || 0) > 0) {
                         positions.push({
                             text: `Anteil Gruppengewinn ${_jmCurrentEditingComp.gruppe_name} (${_jmCurrentEditingComp.anlass_name})`,
                             betrag: Number(m.anteil_gruppe),
-                            konto_soll: '1301'
+                            soll: '1301',
+                            konto_soll: '1301',
+                            haben: '1020'
                         });
                     }
                     if (Number(m.anteil_einzel || 0) > 0) {
@@ -3944,14 +3935,18 @@
                         positions.push({
                             text: `Einzelgewinn${stichSuffix} (${_jmCurrentEditingComp.anlass_name})`,
                             betrag: Number(m.anteil_einzel),
-                            konto_soll: '1301'
+                            soll: '1301',
+                            konto_soll: '1301',
+                            haben: '1020'
                         });
                     }
                     if (positions.length === 0) {
                         positions.push({
                             text: `Schützengewinn ${_jmCurrentEditingComp.anlass_name}`,
                             betrag: openBankAmt,
-                            konto_soll: '1301'
+                            soll: '1301',
+                            konto_soll: '1301',
+                            haben: '1020'
                         });
                     }
 
@@ -3960,7 +3955,6 @@
                         : `Schützengewinn ${_jmCurrentEditingComp.gruppe_name} (${_jmCurrentEditingComp.anlass_name})`;
 
                     const orderPayload = {
-                        order_nr: nextNr,
                         jahr: yr,
                         datum: todayStr,
                         execution_date: todayStr,
@@ -3972,11 +3966,16 @@
                         konto_haben: '1020',
                         beschreibung: poDesc,
                         positions: positions,
-                        status: 'pendent'
+                        status: 'pendent',
+                        source_module: 'gruppengewinne'
                     };
 
-                    const { data: insPo, error: insPoErr } = await supa.from('accounting_payment_orders').insert(orderPayload).select().single();
-                    if (insPoErr) throw insPoErr;
+                    let insPo = null;
+                    if (typeof window.bhInsertPaymentOrderWithRetry === 'function') {
+                        insPo = await window.bhInsertPaymentOrderWithRetry(supa, orderPayload);
+                    } else {
+                        throw new Error('Atomare Zahlungsauftrags-Speicherung (bhInsertPaymentOrderWithRetry) ist nicht verfügbar.');
+                    }
 
                     // Status in group_competition_members aktualisieren
                     if (m.id) {

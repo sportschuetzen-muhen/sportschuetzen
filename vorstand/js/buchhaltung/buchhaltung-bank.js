@@ -1354,8 +1354,13 @@ function bhBankRenderResults(filter) {
       statusBadge = `<span class="badge bg-success" ${assignAttr} title="✅ RECHNUNGS-TREFFER: ${escHtml(r.matchedInvoice?.id || '')} (${escHtml(r.matchedInvoice?.name || '')})."><i class="fas fa-file-invoice me-1"></i>Rechnung${editIcon}</span>`;
     } else if (r.isJahresbeitrag) {
       statusBadge = `<span class="badge bg-success" ${assignAttr} title="✅ JAHRESBEITRAG: Mitglied und offener Beitrag erkannt."><i class="fas fa-check-circle me-1"></i>Jahresbeitrag${editIcon}</span>`;
+    } else if (r.paymentOrderAmbiguous) {
+      statusBadge = `<span class="badge bg-danger text-white" ${assignAttr} title="⚠️ MEHRDEUTIG: ${escHtml(r.paymentOrderAmbiguousReason || r.matchLabel)}"><i class="fas fa-exclamation-triangle me-1"></i>Mehrdeutig${editIcon}</span>`;
     } else if (r.matchType === 'payment_order') {
-      statusBadge = `<span class="badge bg-primary text-white" ${assignAttr} title="📤 ZAHLUNGSAUFTRAG: ${escHtml(r.matchLabel)}."><i class="fas fa-file-export me-1"></i>Auszahlung${editIcon}</span>`;
+      const poBadgeCls = r.paymentOrderAmountMismatch && !r._mismatchResolved
+        ? 'bg-danger text-white'
+        : (r.paymentOrderAccountMismatch ? 'bg-warning text-dark' : 'bg-primary text-white');
+      statusBadge = `<span class="badge ${poBadgeCls}" ${assignAttr} title="📤 ZAHLUNGSAUFTRAG: ${escHtml(r.matchLabel)}."><i class="fas fa-file-export me-1"></i>${r.paymentOrderAmountMismatch && !r._mismatchResolved ? 'Abweichung ZA' : 'Auszahlung'}${editIcon}</span>`;
     } else if (r.matchType === 'rule') {
       statusBadge = `<span class="badge bg-info text-dark" ${assignAttr} title="⚡ REGEL-TREFFER: ${escHtml(r.matchRuleName)}."><i class="fas fa-magic me-1"></i>Regel${editIcon}</span>`;
     } else if (r.matchType === 'journal') {
@@ -1385,12 +1390,28 @@ function bhBankRenderResults(filter) {
         <i class="fas fa-user me-1"></i>${escHtml(m.FirstName)} ${escHtml(m.LastName)}
       </div>
       <div class="text-muted" style="font-size:10px;">Mitglieds-Nr: ${m.PersonNumber || '–'}</div>`;
+    } else if (r.paymentOrderAmbiguous) {
+      matchContent = `<div class="fw-semibold text-danger" style="font-size:12px;">
+        <i class="fas fa-exclamation-triangle me-1"></i>Mehrdeutige Zahlung – bitte manuell klären
+      </div>
+      <div class="text-muted" style="font-size:10px;">${escHtml(r.paymentOrderAmbiguousReason || r.matchLabel || 'Mehrere mögliche Zahlungsaufträge gefunden.')}</div>`;
     } else if (r.matchType === 'payment_order' && r.matchedPaymentOrder) {
       const po = r.matchedPaymentOrder;
-      matchContent = `<div class="fw-semibold text-primary" style="font-size:12px;">
+      const diffAbs = Math.abs(Number(r.paymentOrderDiff || 0));
+      const diffSign = Number(r.paymentOrderDiff || 0) >= 0 ? '+' : '-';
+      const mismatchHtml = r.paymentOrderAmountMismatch
+        ? (r._mismatchResolved
+            ? `<div class="text-success fw-semibold" style="font-size:10px;"><i class="fas fa-check-circle me-1"></i>Abweichung (${diffSign}CHF ${diffAbs.toFixed(2)}) manuell geklärt${r._keepPaymentOrderOpen ? ' · Auftrag bleibt offen' : ''}</div>`
+            : `<div class="text-danger fw-bold" style="font-size:10px;"><i class="fas fa-exclamation-triangle me-1"></i>${r.paymentOrderPartial ? 'Teilzahlung' : 'Überzahlung'}: Auftrag CHF ${Number(po.betrag || 0).toFixed(2)} vs. Bank CHF ${Number(r.amount || 0).toFixed(2)} (${diffSign}CHF ${diffAbs.toFixed(2)}) – bitte im Split-Modal klären!</div>`)
+        : '';
+      const accMismatchHtml = r.paymentOrderAccountMismatch
+        ? `<div class="text-warning-emphasis fw-semibold" style="font-size:10px;"><i class="fas fa-exchange-alt me-1"></i>Konto-Abweichung: Auftrag war ${escHtml(po.konto_haben || '1020')}, Bankauszug ist ${escHtml(bhBankGetAccountForIban(r.accountIban, '1020'))}</div>`
+        : '';
+      matchContent = `<div class="fw-semibold ${r.paymentOrderAmountMismatch && !r._mismatchResolved ? 'text-danger' : 'text-primary'}" style="font-size:12px;">
         <i class="fas fa-file-export me-1"></i>${escHtml(po.order_nr)}: ${escHtml(po.recipient_name)}
       </div>
-      <div class="text-muted" style="font-size:10px;">${escHtml(po.beschreibung || 'Auszahlung')} · CHF ${Number(po.betrag || 0).toFixed(2)}</div>`;
+      <div class="text-muted" style="font-size:10px;">${escHtml(po.beschreibung || 'Auszahlung')} · Auftrag: CHF ${Number(po.betrag || 0).toFixed(2)}</div>
+      ${mismatchHtml}${accMismatchHtml}`;
     } else {
       matchContent = `<div class="text-muted" style="font-size:11px;">${escHtml(r.matchLabel || 'Manuelle Buchung')}</div>`;
     }
@@ -1439,7 +1460,9 @@ function bhBankRenderResults(filter) {
       const isComplete = isSplitConfigured ? true : Boolean(r.suggestedSoll && r.suggestedHaben);
       const isTransitKlaerung = !isSplitConfigured && (String(r.suggestedSoll).trim() === '1090' || String(r.suggestedHaben).trim() === '1090');
       let statusBadge = '';
-      if (isSplitConfigured) {
+      if (r.paymentOrderAmountMismatch && !r._mismatchResolved) {
+        statusBadge = `<span id="bh-status-badge-${realI}" class="badge px-2 py-1.5 fw-semibold bg-danger-subtle text-danger border border-danger-subtle" title="Betragsabweichung ab CHF 0.01 – bitte öffne Split und kläre die Differenz manuell vor dem Verbuchen."><i class="fas fa-exclamation-triangle me-1"></i>Klärung nötig</span>`;
+      } else if (isSplitConfigured) {
         statusBadge = `<span id="bh-status-badge-${realI}" class="badge px-2 py-1.5 fw-semibold" style="background-color: rgba(25, 135, 84, 0.12); color: #0f5132; border: 1px solid rgba(25, 135, 84, 0.25);" title="Splitbuchung (${r.splitRows.length} Positionen) vorkontiert und bereit zur Ausführung"><i class="fas fa-columns text-primary me-1"></i>Bereit (Split ${r.splitRows.length})</span>`;
       } else if (isTransitKlaerung) {
         statusBadge = `<span id="bh-status-badge-${realI}" class="badge px-2 py-1.5 fw-semibold" style="background-color: rgba(13, 202, 240, 0.15); color: #055160; border: 1px solid rgba(13, 202, 240, 0.35);" title="Noch unklar. Wird automatisch über das Klärungskonto 1090 (Transit) verbucht, damit die Belegnummern synchron und lückenlos bleiben. Kann im Journal später umkontiert werden."><i class="fas fa-clock text-info me-1"></i>1090 Transit</span>`;
@@ -2231,8 +2254,74 @@ function bhBankMatchAll(transactions) {
   const journalGroups = bhBankBuildJournalGroups(journalHistory);
   const usedJournalIds = new Set();
   const usedGroupKeys = new Set();
+  const usedExecutedOrderIds = new Set();
 
-  const results = transactions.map(tx => {
+  // Hilfsfunktionen für strikte Eindeutigkeit beim Zahlungsauftrag-Abgleich
+  const poOrdersAll = Array.isArray(window._bhPaymentOrders) ? window._bhPaymentOrders : [];
+  const txRecipientMatchesOrder = (txObj, orderObj) => {
+    const txIban = String(txObj.partyIban || '').replace(/\s+/g, '').toUpperCase();
+    const oIban = String(orderObj.recipient_iban || '').replace(/\s+/g, '').toUpperCase();
+    if (oIban && txIban && oIban === txIban) return true;
+    const oName = normalizeString(orderObj.recipient_name || '');
+    const pName = normalizeString(txObj.partyName || '');
+    if (oName && pName) {
+      if (pName.includes(oName) || oName.includes(pName)) return true;
+      const parts = oName.split(/\s+/).filter(p => p.length >= 3);
+      if (parts.length >= 2 && parts.every(p => pName.includes(p))) return true;
+    }
+    return false;
+  };
+  const txMatchesTxSamePayment = (txA, txB) => {
+    if (Math.abs(Number(txA.amount || 0) - Number(txB.amount || 0)) >= 0.01) return false;
+    const bankA = bhBankGetAccountForIban(txA.accountIban, '1020');
+    const bankB = bhBankGetAccountForIban(txB.accountIban, '1020');
+    if (bankA !== bankB) return false;
+    if (bhBankDaysDiff(txA.bookingDate, txB.bookingDate) > 10) return false;
+    const ibanA = String(txA.partyIban || '').replace(/\s+/g, '').toUpperCase();
+    const ibanB = String(txB.partyIban || '').replace(/\s+/g, '').toUpperCase();
+    if (ibanA && ibanB && ibanA === ibanB) return true;
+    const nameA = normalizeString(txA.partyName || '');
+    const nameB = normalizeString(txB.partyName || '');
+    if (nameA && nameB && (nameA.includes(nameB) || nameB.includes(nameA))) return true;
+    return false;
+  };
+
+  // Vorab-Pass (reihenfolgeunabhängig): explizite EndToEndId-/order_nr-Treffer reservieren,
+  // damit keine Transaktion ohne EndToEndId einen explizit referenzierten Auftrag «stiehlt».
+  const primaryOrderByTxIdx = new Map();
+  const primaryReservedOrderIds = new Set();
+  const primaryReservedJournalIds = new Set();
+  const primaryReservedGroupKeys = new Set();
+  if (poOrdersAll.length > 0) {
+    transactions.forEach((t, idx) => {
+      if (t.isCredit) return;
+      const txtNorm = `${t.endToEndId || ''} ${t.remittanceInfo || ''} ${t.ustrd || ''} ${t.creditorReference || ''}`.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const matchingByNr = poOrdersAll.filter(o => {
+        if (!o.order_nr || o.status === 'storniert') return false;
+        const cleanOrder = String(o.order_nr).toLowerCase().replace(/[^a-z0-9]/g, '');
+        return cleanOrder.length >= 4 && txtNorm.includes(cleanOrder);
+      });
+      if (matchingByNr.length === 1 && !primaryReservedOrderIds.has(matchingByNr[0].id)) {
+        const resOrder = matchingByNr[0];
+        primaryOrderByTxIdx.set(idx, resOrder);
+        primaryReservedOrderIds.add(resOrder.id);
+        if (resOrder.status === 'ausgefuehrt' && resOrder.journal_id) {
+          const lj = journalHistory.find(j => Number(j.id) === Number(resOrder.journal_id));
+          if (lj) {
+            primaryReservedJournalIds.add(lj.id);
+            const base = window.bhGetSplitBaseBeleg ? window.bhGetSplitBaseBeleg(lj.beleg_nr) : String(lj.beleg_nr || '').trim();
+            const grpKey = `${lj.jahr || ''}_${base}`;
+            if (journalGroups.has(grpKey)) {
+              primaryReservedGroupKeys.add(grpKey);
+              journalGroups.get(grpKey).entryIds.forEach(id => primaryReservedJournalIds.add(id));
+            }
+          }
+        }
+      }
+    });
+  }
+
+  const results = transactions.map((tx, txLoopIdx) => {
     const cleanRemittance = (tx.remittanceInfo || '').toLowerCase();
     const cleanParty      = (tx.partyName || '').toLowerCase();
     const cleanRef        = (tx.creditorReference || '').toLowerCase();
@@ -2250,6 +2339,14 @@ function bhBankMatchAll(transactions) {
     let matchedBeitrag = null;
     let alreadyPaidJb = false;
     let matchedPaymentOrder = tx.matchedPaymentOrder || null;
+    let paymentOrderAmountMismatch = Boolean(tx.paymentOrderAmountMismatch);
+    let paymentOrderExpectedAmount = tx.paymentOrderExpectedAmount !== undefined ? Number(tx.paymentOrderExpectedAmount) : null;
+    let paymentOrderDiff = tx.paymentOrderDiff !== undefined ? Number(tx.paymentOrderDiff) : 0;
+    let paymentOrderPartial = Boolean(tx.paymentOrderPartial);
+    let paymentOrderOverpaid = Boolean(tx.paymentOrderOverpaid);
+    let paymentOrderAccountMismatch = Boolean(tx.paymentOrderAccountMismatch);
+    let paymentOrderAmbiguous = Boolean(tx.paymentOrderAmbiguous);
+    let paymentOrderAmbiguousReason = tx.paymentOrderAmbiguousReason || '';
     let matchType = 'unknown'; // 'invoice' | 'jb' | 'rule' | 'journal' | 'heuristic' | 'unknown'
     let matchRuleName = '';
     let matchRulePrefix = '';
@@ -2653,62 +2750,215 @@ function bhBankMatchAll(transactions) {
       }
     }
 
-    // 2b. STUFE: Abgleich gegen offene Zahlungsaufträge (pain.001) bei Ausgangstransaktionen
-    if (!tx.isCredit && !isJahresbeitrag && !isInvoice && matchType === 'unknown' && Array.isArray(window._bhPaymentOrders) && window._bhPaymentOrders.length > 0) {
-      const openOrders = window._bhPaymentOrders.filter(o => o.status === 'pendent' || o.status === 'exportiert');
-      
-      const foundOrder = openOrders.find(o => {
-        // 1. Match über explizite Auftragsnummer (EndToEndId, z.B. ZA-2026-001)
-        if (o.order_nr) {
-          const cleanOrder = String(o.order_nr).toLowerCase().replace(/[^a-z0-9]/g, '');
-          const allText = `${tx.endToEndId || ''} ${tx.remittanceInfo || ''} ${tx.ustrd || ''} ${tx.creditorReference || ''}`.toLowerCase().replace(/[^a-z0-9]/g, '');
-          if (cleanOrder.length >= 4 && allText.includes(cleanOrder)) return true;
-        }
+    // 2b. STUFE: Abgleich gegen Zahlungsaufträge (pain.001) bei Ausgangstransaktionen
+    if (!tx.isCredit && !isJahresbeitrag && !isInvoice && matchType === 'unknown' && poOrdersAll.length > 0) {
+      const allTextRaw = `${tx.endToEndId || ''} ${tx.remittanceInfo || ''} ${tx.ustrd || ''} ${tx.creditorReference || ''}`;
+      const explicitPrimaryOrder = primaryOrderByTxIdx.get(txLoopIdx) || null;
+      const hasUnmatchedExplicitZaRef = !explicitPrimaryOrder && /\bZA[-_]20\d{2}[-_]\d+\b/i.test(allTextRaw);
 
-        // 2. Match über Betrag + Empfänger (Name oder IBAN)
-        const amtDiff = Math.abs(Number(o.betrag || 0) - tx.amount);
-        if (amtDiff < 0.05) {
-          // IBAN-Match
-          if (o.recipient_iban && tx.partyIban) {
-            const cleanIban = String(o.recipient_iban).replace(/\s+/g, '').toUpperCase();
-            const txPartyIban = String(tx.partyIban || '').replace(/\s+/g, '').toUpperCase();
-            if (cleanIban && txPartyIban && cleanIban === txPartyIban) return true;
+      // 2b-0. Idempotenz: Verknüpfte Journalbuchung für ausgeführte Zahlungsaufträge ermitteln
+      const findLinkedJournalForOrder = (o) => {
+        if (o.journal_id) {
+          const jMatch = journalHistory.find(j => Number(j.id) === Number(o.journal_id) && !usedJournalIds.has(j.id));
+          if (jMatch) return jMatch;
+        }
+        const cleanOrder = String(o.order_nr || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (cleanOrder.length >= 4) {
+          return journalHistory.find(j => !usedJournalIds.has(j.id) && String(j.beschreibung || '').toLowerCase().replace(/[^a-z0-9]/g, '').includes(cleanOrder)) || null;
+        }
+        return null;
+      };
+
+      const markExecutedOrderConsumed = (o, linkedJ) => {
+        usedExecutedOrderIds.add(o.id);
+        if (linkedJ) {
+          usedJournalIds.add(linkedJ.id);
+          const base = window.bhGetSplitBaseBeleg ? window.bhGetSplitBaseBeleg(linkedJ.beleg_nr) : String(linkedJ.beleg_nr || '').trim();
+          const grpKey = `${linkedJ.jahr || ''}_${base}`;
+          if (journalGroups.has(grpKey)) {
+            usedGroupKeys.add(grpKey);
+            journalGroups.get(grpKey).entryIds.forEach(id => usedJournalIds.add(id));
           }
+        }
+      };
 
-          // Name-Match
-          if (o.recipient_name && cleanParty) {
-            const oName = String(o.recipient_name).toLowerCase().trim();
-            if (cleanParty.includes(oName) || oName.includes(cleanParty)) return true;
-            const parts = oName.split(/\s+/).filter(p => p.length >= 3);
-            if (parts.length >= 2 && parts.every(p => cleanParty.includes(p))) return true;
+      let alreadyExecutedOrder = null;
+      let alreadyExecutedLinkedJ = null;
+      let alreadyExecutedMatchReason = '';
+      let foundOrder = null;
+
+      if (explicitPrimaryOrder) {
+        // 1) Eindeutiger Primär-Treffer über EndToEndId / Auftragsnummer
+        if (explicitPrimaryOrder.status === 'ausgefuehrt' && !usedExecutedOrderIds.has(explicitPrimaryOrder.id)) {
+          const lj = findLinkedJournalForOrder(explicitPrimaryOrder);
+          if (lj) {
+            alreadyExecutedOrder = explicitPrimaryOrder;
+            alreadyExecutedLinkedJ = lj;
+            alreadyExecutedMatchReason = `Zahlungsauftrag ${explicitPrimaryOrder.order_nr} bereits ausgeführt`;
           }
+        } else if (explicitPrimaryOrder.status === 'pendent' || explicitPrimaryOrder.status === 'exportiert') {
+          foundOrder = explicitPrimaryOrder;
         }
-        return false;
-      });
+      } else if (!hasUnmatchedExplicitZaRef) {
+        // 2) Sekundär-Idempotenz & Attribut-Abgleich (NUR bei strikter Eindeutigkeit!)
+        const executedCandidates = poOrdersAll
+          .filter(o => {
+            if (o.status !== 'ausgefuehrt' || !o.order_nr) return false;
+            if (usedExecutedOrderIds.has(o.id) || primaryReservedOrderIds.has(o.id)) return false;
+            if (Math.abs(Number(o.betrag || 0) - Number(tx.amount || 0)) >= 0.01) return false;
+            const lj = findLinkedJournalForOrder(o);
+            if (!lj) return false;
+            const orderBankKonto = String(o.konto_haben || '').trim();
+            const journalBankMatch = String(lj.konto_haben || '').trim() === txBankKonto || String(lj.konto_soll || '').trim() === txBankKonto;
+            if (orderBankKonto !== txBankKonto && !journalBankMatch) return false;
+            const refDate = lj.datum || (o.executed_at ? String(o.executed_at).slice(0, 10) : o.datum);
+            if (bhBankDaysDiff(refDate, tx.bookingDate) > 10) return false;
+            return txRecipientMatchesOrder(tx, o);
+          })
+          .map(o => ({ order: o, linkedJ: findLinkedJournalForOrder(o) }));
 
-      if (foundOrder) {
-        matchedPaymentOrder = foundOrder;
-        matchType = 'payment_order';
-        matchScore = 3;
-        matchLabel = `Zahlungsauftrag ${foundOrder.order_nr} (${foundOrder.recipient_name})`;
-        if (!tx._customSollEdited) suggestedSoll = foundOrder.konto_soll;
-        if (!tx._customHabenEdited) suggestedHaben = foundOrder.konto_haben || txBankKonto;
+        const openCandidates = poOrdersAll.filter(o => {
+          if (o.status !== 'pendent' && o.status !== 'exportiert') return false;
+          if (primaryReservedOrderIds.has(o.id)) return false;
+          if (Math.abs(Number(o.betrag || 0) - Number(tx.amount || 0)) >= 0.01) return false;
+          const orderBankKonto = String(o.konto_haben || '').trim();
+          if (orderBankKonto && orderBankKonto !== txBankKonto) return false;
+          return txRecipientMatchesOrder(tx, o);
+        });
 
-        if (Array.isArray(foundOrder.positions) && foundOrder.positions.length > 1 && !tx._customSplitEdited) {
-          tx.isSplit = true;
-          tx.splitRows = foundOrder.positions.map(p => ({
-            beschreibung: p.text || foundOrder.beschreibung,
-            kontoSoll: p.soll,
-            kontoHaben: p.haben || txBankKonto,
-            betrag: p.betrag
-          }));
+        const competingTxCount = transactions.filter((otherTx, otherIdx) => {
+          if (otherTx.isCredit) return false;
+          if (primaryOrderByTxIdx.has(otherIdx)) return false;
+          return txMatchesTxSamePayment(tx, otherTx);
+        }).length;
+
+        const totalCandidates = executedCandidates.length + openCandidates.length;
+
+        if (totalCandidates === 1 && competingTxCount <= 1) {
+          if (executedCandidates.length === 1) {
+            alreadyExecutedOrder = executedCandidates[0].order;
+            alreadyExecutedLinkedJ = executedCandidates[0].linkedJ;
+            alreadyExecutedMatchReason = `Zahlungsauftrag ${alreadyExecutedOrder.order_nr} bereits ausgeführt (eindeutig identische Zahlung)`;
+          } else {
+            foundOrder = openCandidates[0];
+          }
+        } else if (totalCandidates > 1 || (totalCandidates === 1 && competingTxCount > 1)) {
+          // STRIKTE REGEL: Bei mehreren möglichen Aufträgen oder konkurrierenden Zahlungen
+          // KEINE automatische Markierung als alreadyBooked und KEINE beliebige Zuordnung!
+          paymentOrderAmbiguous = true;
+          matchedPaymentOrder = null;
+          alreadyBooked = false;
+          matchType = 'unknown';
+          matchScore = 0;
+          if (!tx._customSollEdited) suggestedSoll = '';
+          const candidateNrs = [
+            ...executedCandidates.map(c => c.order.order_nr),
+            ...openCandidates.map(o => o.order_nr)
+          ].join(', ');
+          if (totalCandidates > 1) {
+            paymentOrderAmbiguousReason = `Mehrere mögliche Zahlungsaufträge (${totalCandidates}): ${candidateNrs}. Bitte manuell prüfen und zuordnen.`;
+          } else {
+            paymentOrderAmbiguousReason = `${competingTxCount} identische Zahlungen ohne EndToEndId für denselben Auftrag (${candidateNrs}). Bitte manuell prüfen.`;
+          }
+          matchLabel = `Mehrdeutig – manuelle Klärung erforderlich (${candidateNrs})`;
         }
+      }
+
+      if (alreadyExecutedOrder) {
+        matchedPaymentOrder = alreadyExecutedOrder;
+        alreadyBooked = true;
+        bookedDate = bookedDate || formatSwissDate(alreadyExecutedLinkedJ?.datum || alreadyExecutedOrder.executed_at || tx.bookingDate);
+        matchType = 'journal';
+        matchScore = 4;
+        matchLabel = alreadyExecutedMatchReason;
+        if (alreadyExecutedLinkedJ) matchedJournalEntry = alreadyExecutedLinkedJ;
+        markExecutedOrderConsumed(alreadyExecutedOrder, alreadyExecutedLinkedJ);
+      } else if (foundOrder) {
+          matchedPaymentOrder = foundOrder;
+          matchType = 'payment_order';
+          matchScore = 3;
+
+          const expectedAmt = Math.round(Number(foundOrder.betrag || 0) * 100) / 100;
+          const actualAmt = Math.round(Number(tx.amount || 0) * 100) / 100;
+          const rawDiff = Math.round((actualAmt - expectedAmt) * 100) / 100;
+          const orderBankKonto = String(foundOrder.konto_haben || '1020').trim();
+
+          paymentOrderExpectedAmount = expectedAmt;
+          paymentOrderDiff = rawDiff;
+          paymentOrderAmountMismatch = Math.abs(rawDiff) >= 0.01;
+          paymentOrderPartial = rawDiff <= -0.01;
+          paymentOrderOverpaid = rawDiff >= 0.01;
+          paymentOrderAccountMismatch = orderBankKonto !== txBankKonto;
+
+          matchLabel = paymentOrderAmountMismatch
+            ? `Zahlungsauftrag ${foundOrder.order_nr} (${foundOrder.recipient_name}) – Abweichung ${rawDiff >= 0 ? '+' : ''}CHF ${rawDiff.toFixed(2)}`
+            : `Zahlungsauftrag ${foundOrder.order_nr} (${foundOrder.recipient_name})`;
+
+          if (!tx._customSollEdited) suggestedSoll = foundOrder.konto_soll;
+          if (!tx._customHabenEdited) suggestedHaben = txBankKonto;
+
+          const mapPosBankKonto = (k) => {
+            const cleanK = bhBankCleanKonto(k) || String(k || '').trim();
+            if (cleanK === orderBankKonto || cleanK === '') return txBankKonto;
+            return cleanK;
+          };
+
+          const rawPositions = Array.isArray(foundOrder.positions) ? foundOrder.positions : [];
+          if (!tx._customSplitEdited && (rawPositions.length > 1 || paymentOrderAmountMismatch)) {
+            const mappedRows = rawPositions.length > 0
+              ? rawPositions.map(p => {
+                  const pSollRaw = p.soll || p.konto_soll || foundOrder.konto_soll;
+                  const pHabenRaw = p.haben || p.konto_haben || orderBankKonto;
+                  const pSoll = (String(pSollRaw).trim() === orderBankKonto) ? txBankKonto : (bhBankCleanKonto(pSollRaw) || String(pSollRaw || '').trim());
+                  const pHaben = (String(pHabenRaw).trim() === orderBankKonto) ? txBankKonto : mapPosBankKonto(pHabenRaw);
+                  const rawText = String(p.text || foundOrder.beschreibung || '').trim();
+                  const orderTag = foundOrder.order_nr && !rawText.includes(foundOrder.order_nr) ? ` (${foundOrder.order_nr})` : '';
+                  return {
+                    beschreibung: `${rawText}${orderTag}`,
+                    kontoSoll: pSoll,
+                    kontoHaben: pHaben,
+                    betrag: Math.round(Math.abs(Number(p.betrag || 0)) * 100) / 100
+                  };
+                })
+              : [{
+                  beschreibung: foundOrder.beschreibung || `Auszahlung ${foundOrder.order_nr}`,
+                  kontoSoll: foundOrder.konto_soll,
+                  kontoHaben: txBankKonto,
+                  betrag: expectedAmt
+                }];
+
+            // Bei Betragsabweichung ab CHF 0.01: explizite Differenzzeile mit leerem Gegenkonto hinzufügen,
+            // sodass das Split-Modal eine bewusste Kontierung erzwingt!
+            if (paymentOrderAmountMismatch) {
+              const absDiff = Math.abs(rawDiff);
+              if (paymentOrderOverpaid) {
+                mappedRows.push({
+                  beschreibung: `Differenz (Überzahlung) zu ${foundOrder.order_nr} (bitte kontieren)`,
+                  kontoSoll: '',
+                  kontoHaben: txBankKonto,
+                  betrag: absDiff
+                });
+              } else {
+                mappedRows.push({
+                  beschreibung: `Differenz (Teilzahlung) zu ${foundOrder.order_nr} (bitte kontieren)`,
+                  kontoSoll: txBankKonto,
+                  kontoHaben: '',
+                  betrag: absDiff
+                });
+              }
+            }
+
+            tx.isSplit = true;
+            tx.splitRows = mappedRows;
+            if (!tx._customSollEdited) suggestedSoll = '';
+            if (!tx._customHabenEdited) suggestedHaben = txBankKonto;
+          }
       }
     }
 
     // 2c. STUFE: FALLBACK FÜR EIGENE KONTOÜBERTRÄGE / GELDTRANSIT (1099)
     // Greift nur als Sicherheitsnetz, falls keine spezifischere Benutzerregel in Stufe 2 gematcht hat
-    if (!isJahresbeitrag && !isInvoice && matchType === 'unknown') {
+    if (!paymentOrderAmbiguous && !isJahresbeitrag && !isInvoice && matchType === 'unknown') {
       const cleanPartyIban = String(tx.partyIban || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
       const isOwnPartyIban = Boolean(
         cleanPartyIban && (
@@ -2755,7 +3005,7 @@ function bhBankMatchAll(transactions) {
     // 3. STUFE: Historisches Journal-Learning
     // WICHTIGE SICHERHEIT: Ausgang (Belastung) gleicht NUR mit früheren Ausgängen ab!
     // 3. STUFE: Historie-Matching (Journal der letzten 12 Monate)
-    if (!isJahresbeitrag && !isInvoice && matchType === 'unknown' && journalHistory.length > 0) {
+    if (!paymentOrderAmbiguous && !isJahresbeitrag && !isInvoice && matchType === 'unknown' && journalHistory.length > 0) {
       // Passende Historien-Pools bilden:
       const historyPool = journalHistory.filter(j => {
         if (tx.isCredit) {
@@ -2840,13 +3090,18 @@ function bhBankMatchAll(transactions) {
     }
 
     // 2. Suche im Kassabuch-Journal (Split-Gruppen und Einzelzeilen)
-    if (journalHistory && journalHistory.length > 0) {
+    // STRIKT: Bei mehrdeutigen Zahlungsaufträgen oder primär auf einen offenen Auftrag
+    // referenzierten Transaktionen KEINE heuristische alreadyBooked-Markierung über fremde Journalzeilen!
+    const isMatchedToOpenOrder = Boolean(matchType === 'payment_order' && matchedPaymentOrder && matchedPaymentOrder.status !== 'ausgefuehrt');
+    const isJournalBlockedByPrePass = (id) => primaryReservedJournalIds.has(id);
+    const isGroupBlockedByPrePass = (key) => primaryReservedGroupKeys.has(key);
+    if (!paymentOrderAmbiguous && !isMatchedToOpenOrder && journalHistory && journalHistory.length > 0) {
       // A. Split-Gruppen im Journal abgleichen (z. B. Jahresbeiträge mit Grundbeitrag + Lizenz oder Split-Rechnungen)
       // Priorisiere starke Partei-/Referenz-Treffer sowie zeitlich nächste Buchungen (kleinstes days), statt blind id DESC zu nehmen
       if (!alreadyBooked || !matchedJournalEntry) {
         const grpCandidates = [];
         for (const [grpKey, grp] of journalGroups.entries()) {
-          if (usedGroupKeys.has(grpKey)) continue;
+          if (usedGroupKeys.has(grpKey) || isGroupBlockedByPrePass(grpKey)) continue;
           const netGrp = getGroupNetBankAmount(grp, tx.isCredit, txBankKonto);
           if (Math.abs(netGrp - tx.amount) < 0.05) {
             const days = bhBankDaysDiff(grp.datum, tx.bookingDate);
@@ -2875,7 +3130,7 @@ function bhBankMatchAll(transactions) {
       if (!alreadyBooked || !matchedJournalEntry) {
         const singleCandidates = journalHistory
           .filter(j => {
-            if (usedJournalIds.has(j.id)) return false;
+            if (usedJournalIds.has(j.id) || isJournalBlockedByPrePass(j.id)) return false;
             const amtDiff = Math.abs(Number(j.betrag || 0) - tx.amount);
             if (amtDiff >= 0.05) return false;
 
@@ -2912,7 +3167,7 @@ function bhBankMatchAll(transactions) {
       // C. Fallback für Split-Gruppen: Exakter Netto-Bankbetrag + sehr enges Datumsfenster (<= 4 Tage)
       if (!alreadyBooked || !matchedJournalEntry) {
         for (const [grpKey, grp] of journalGroups.entries()) {
-          if (usedGroupKeys.has(grpKey)) continue;
+          if (usedGroupKeys.has(grpKey) || isGroupBlockedByPrePass(grpKey)) continue;
           const netGrp = getGroupNetBankAmount(grp, tx.isCredit, txBankKonto);
           if (Math.abs(netGrp - tx.amount) < 0.05) {
             const days = bhBankDaysDiff(grp.datum, tx.bookingDate);
@@ -2955,7 +3210,7 @@ function bhBankMatchAll(transactions) {
       // D. Fallback Einzelbuchung: Exakter Betrag + sehr enges Datumsfenster (<= 4 Tage)
       if (!alreadyBooked) {
         const fallbackSingle = journalHistory.find(j => {
-          if (usedJournalIds.has(j.id)) return false;
+          if (usedJournalIds.has(j.id) || isJournalBlockedByPrePass(j.id)) return false;
           const amtDiff = Math.abs(Number(j.betrag || 0) - tx.amount);
           if (amtDiff >= 0.05) return false;
 
@@ -3041,7 +3296,8 @@ function bhBankMatchAll(transactions) {
     // LÖSUNG 1: Falls kein Gegenkonto ermittelt werden konnte (unklare Bankzahlung),
     // automatisch das Klärungskonto 1090 (Noch abzuklärende Bankzahlungen / Transit) vorschlagen!
     // Dadurch kann jede Zahlung in streng chronologischer Reihenfolge mit aufsteigender Beleg-Nr. verbucht werden.
-    if (!alreadyBooked) {
+    // STRIKT: Bei mehrdeutigen Zahlungsaufträgen KEIN automatischer 1090-Vorschlag, damit Klärung erzwungen wird!
+    if (!alreadyBooked && !paymentOrderAmbiguous) {
       if (tx.isCredit && !suggestedHaben && !tx._customHabenEdited) {
         suggestedHaben = '1090';
         if (matchType === 'unknown') {
@@ -3097,6 +3353,14 @@ function bhBankMatchAll(transactions) {
       matchedBeitrag,
       alreadyPaidJb,
       matchedPaymentOrder: tx.matchedPaymentOrder || matchedPaymentOrder,
+      paymentOrderAmountMismatch,
+      paymentOrderExpectedAmount,
+      paymentOrderDiff,
+      paymentOrderPartial,
+      paymentOrderOverpaid,
+      paymentOrderAccountMismatch,
+      paymentOrderAmbiguous,
+      paymentOrderAmbiguousReason,
       matchType: (tx.alreadyBooked || alreadyBooked) ? 'journal' : matchType,
       matchRuleName,
       matchRulePrefix,
@@ -3431,7 +3695,7 @@ window.bhBankPrepareBookingItem = function(txIdx, customBelegNr, isBatch = false
       throw new Error(`Splitbuchung #${txIdx+1} hat keine Positionen mit Betrag > 0.`);
     }
     entries = validRows.map((r, i) => {
-      const subChar = String.fromCharCode(97 + i); // a, b, c...
+      const subChar = typeof window.bhFormatSplitSuffix === 'function' ? window.bhFormatSplitSuffix(i) : String.fromCharCode(97 + i);
       const sClean = bhBankCleanKonto(r.kontoSoll) || r.kontoSoll;
       const hClean = bhBankCleanKonto(r.kontoHaben) || r.kontoHaben;
       return {
@@ -3506,6 +3770,8 @@ async function _bhProcessLinkedModulesAfterBankBooking(item, createdEntries, sb)
   const { tx, belegNr, bookingDate, matchedInvoice, matchedBeitrag, matchedPaymentOrder, isJahresbeitrag } = item;
   const warnings = [];
 
+  let invoicePayResult = null;
+
   // 1. Rechnung via RechnungsCore verbuchen (kein rohes invoices-Update-Fallback ohne invoice_payments!)
   if (matchedInvoice && matchedInvoice.id) {
     try {
@@ -3524,6 +3790,7 @@ async function _bhProcessLinkedModulesAfterBankBooking(item, createdEntries, sb)
       if (!payRes || payRes.success === false) {
         throw new Error(payRes?.error || `Zahlung für Rechnung ${matchedInvoice.id} fehlgeschlagen.`);
       }
+      invoicePayResult = payRes;
       if (Number(payRes?.overpaymentAmount || 0) > 0) {
         warnings.push(
           `Rechnung ${matchedInvoice.id}: Überzahlung von CHF ${Number(payRes.overpaymentAmount).toFixed(2)} erkannt – bitte den Überschuss separat auf Passivkonto 2040 (Guthaben Mitglieder / Überzahlungen) ausweisen.`
@@ -3601,14 +3868,22 @@ async function _bhProcessLinkedModulesAfterBankBooking(item, createdEntries, sb)
     }
   }
 
-  // 2. Jahresbeitrag im Beitragswesen als bezahlt setzen
+  // 2. Jahresbeitrag im Beitragswesen aktualisieren (Teilzahlungen niemals als 'bezahlt' markieren!)
   if (isJahresbeitrag && matchedBeitrag && matchedBeitrag.id) {
     try {
+      const targetGesamt = Number(matchedBeitrag.Gesamt ?? matchedBeitrag.gesamt ?? 0);
+      const paidAmt = Math.abs(Number(tx?.amount || 0));
+      const isPartialJb = Boolean(
+        (invoicePayResult && (invoicePayResult.newStatus === 'teilbezahlt' || Number(invoicePayResult.newOpenAmount || 0) > 0.01)) ||
+        (targetGesamt > 0 && paidAmt < (targetGesamt - 0.01))
+      );
+      const nextJbStatus = isPartialJb ? 'teilbezahlt' : 'bezahlt';
+
       if (sb) {
         const { error: jbErr } = await sb.from('contributions_header').update({
-          status: 'bezahlt',
-          payment_date: bookingDate,
-          payment_method: 'Überweisung',
+          status: nextJbStatus,
+          payment_date: isPartialJb ? null : bookingDate,
+          payment_method: isPartialJb ? 'Teilzahlung (Überweisung)' : 'Überweisung',
           document_ref: belegNr,
           updated_at: new Date().toISOString()
         }).eq('id', matchedBeitrag.id);
@@ -3616,37 +3891,170 @@ async function _bhProcessLinkedModulesAfterBankBooking(item, createdEntries, sb)
       }
       const cachedJb = (window._jbAllBeitraege || []).find(h => String(h.id) === String(matchedBeitrag.id));
       if (cachedJb) {
-        cachedJb.status = 'bezahlt';
-        cachedJb.payment_date = bookingDate;
+        cachedJb.status = nextJbStatus;
+        cachedJb.payment_date = isPartialJb ? null : bookingDate;
+        cachedJb.payment_method = isPartialJb ? 'Teilzahlung (Überweisung)' : 'Überweisung';
+        cachedJb.document_ref = belegNr;
+      }
+      if (isPartialJb) {
+        warnings.push(`Jahresbeitrag ${matchedBeitrag.id}: Teilzahlung (CHF ${paidAmt.toFixed(2)} von CHF ${targetGesamt.toFixed(2)}) – Status bleibt 'teilbezahlt'.`);
       }
     } catch (jbErr) {
       warnings.push(`Jahresbeitrag ${matchedBeitrag.id}: ${jbErr.message || jbErr}`);
     }
   }
 
-  // 3. Zahlungsauftrag (pain.001) auf 'ausgefuehrt' setzen
+  // 3. Zahlungsauftrag (pain.001) aktualisieren + verknüpfte Rechnung/Beitrag erst jetzt auf 'bezahlt' setzen
   if (matchedPaymentOrder && matchedPaymentOrder.id && sb) {
     try {
+      // Fail-safe: Teilzahlungen bleiben IMMER offen, ausser der Benutzer hat den Abschluss explizit bestätigt
+      const keepOpen = Boolean(tx?.paymentOrderPartial) && tx?._explicitClosePartialOrder !== true;
       const matchedJournalRow = (createdEntries || []).find(ce => String(ce.beleg_nr || '').startsWith(String(belegNr))) || createdEntries?.[0];
       const jId = matchedJournalRow?.id ? Number(matchedJournalRow.id) : null;
       const execIso = new Date().toISOString();
 
-      const { error: poErr } = await sb.from('accounting_payment_orders').update({
-        status: 'ausgefuehrt',
-        journal_id: jId,
-        executed_at: execIso
-      }).eq('id', matchedPaymentOrder.id);
-      if (poErr) throw poErr;
+      if (keepOpen) {
+        const { error: poErr } = await sb.from('accounting_payment_orders').update({
+          journal_id: jId || matchedPaymentOrder.journal_id || null
+        }).eq('id', matchedPaymentOrder.id);
+        if (poErr) throw poErr;
 
-      matchedPaymentOrder.status = 'ausgefuehrt';
-      matchedPaymentOrder.journal_id = jId;
-      matchedPaymentOrder.executed_at = execIso;
+        const paidOutAmt = Math.round(Math.abs(Number(tx?.amount || 0)) * 100) / 100;
 
-      const cachedPo = (window._bhPaymentOrders || []).find(o => String(o.id) === String(matchedPaymentOrder.id));
-      if (cachedPo) {
-        cachedPo.status = 'ausgefuehrt';
-        cachedPo.journal_id = jId;
-        cachedPo.executed_at = execIso;
+        // Verknüpfte Gutschrift-Rechnung auf 'teilbezahlt' setzen und offenen Restbetrag exakt fortschreiben
+        if (matchedPaymentOrder.source_invoice_id) {
+          try {
+            const { data: invRow, error: invSelErr } = await sb
+              .from('invoices')
+              .select('id, total_amount, open_amount')
+              .eq('id', matchedPaymentOrder.source_invoice_id)
+              .maybeSingle();
+            if (invSelErr) throw invSelErr;
+            if (invRow) {
+              const tot = Number(invRow.total_amount || 0);
+              const curOpen = (invRow.open_amount !== null && invRow.open_amount !== undefined) ? Number(invRow.open_amount) : tot;
+              const nextOpen = (tot < 0)
+                ? Math.min(0, Math.round((curOpen + paidOutAmt) * 100) / 100)
+                : Math.max(0, Math.round((curOpen - paidOutAmt) * 100) / 100);
+              const nextInvStatus = Math.abs(nextOpen) < 0.01 ? 'bezahlt' : 'teilbezahlt';
+
+              const { error: invUpErr } = await sb.from('invoices').update({
+                status: nextInvStatus,
+                open_amount: nextOpen,
+                payment_date: nextInvStatus === 'bezahlt' ? bookingDate : null,
+                payment_method: nextInvStatus === 'bezahlt' ? 'Überweisung (CAMT)' : 'Teilzahlung (CAMT)',
+                document_ref: belegNr,
+                updated_at: execIso
+              }).eq('id', matchedPaymentOrder.source_invoice_id);
+              if (invUpErr) throw invUpErr;
+
+              const cachedInv = (window._invoices || []).find(inv => String(inv.id) === String(matchedPaymentOrder.source_invoice_id));
+              if (cachedInv) {
+                cachedInv.status = nextInvStatus;
+                cachedInv.open_amount = nextOpen;
+                cachedInv.payment_date = nextInvStatus === 'bezahlt' ? bookingDate : null;
+                cachedInv.payment_method = nextInvStatus === 'bezahlt' ? 'Überweisung (CAMT)' : 'Teilzahlung (CAMT)';
+                cachedInv.document_ref = belegNr;
+              }
+            }
+          } catch (invSyncErr) {
+            warnings.push(`Verknüpfte Rechnung ${matchedPaymentOrder.source_invoice_id}: ${invSyncErr.message || invSyncErr}`);
+          }
+        }
+
+        // Verknüpften Jahresbeitrag auf 'teilbezahlt' setzen (NICHT 'bezahlt'!)
+        if (matchedPaymentOrder.source_contribution_id) {
+          try {
+            const { error: jbErr } = await sb.from('contributions_header').update({
+              status: 'teilbezahlt',
+              payment_date: null,
+              payment_method: 'Teilzahlung (CAMT)',
+              document_ref: belegNr,
+              updated_at: execIso
+            }).eq('id', matchedPaymentOrder.source_contribution_id);
+            if (jbErr) throw jbErr;
+
+            const cachedJb = (window._jbData || window._jbAllBeitraege || []).find(b => String(b.id) === String(matchedPaymentOrder.source_contribution_id));
+            if (cachedJb) {
+              cachedJb.status = 'teilbezahlt';
+              cachedJb.payment_date = null;
+              cachedJb.payment_method = 'Teilzahlung (CAMT)';
+              cachedJb.document_ref = belegNr;
+            }
+          } catch (jbSyncErr) {
+            warnings.push(`Verknüpfter Jahresbeitrag ${matchedPaymentOrder.source_contribution_id}: ${jbSyncErr.message || jbSyncErr}`);
+          }
+        }
+
+        warnings.push(`Zahlungsauftrag ${matchedPaymentOrder.order_nr || matchedPaymentOrder.id}: Teilzahlung verbucht – Auftrag bleibt bewusst offen.`);
+      } else {
+        const { error: poErr } = await sb.from('accounting_payment_orders').update({
+          status: 'ausgefuehrt',
+          journal_id: jId,
+          executed_at: execIso
+        }).eq('id', matchedPaymentOrder.id);
+        if (poErr) throw poErr;
+
+        matchedPaymentOrder.status = 'ausgefuehrt';
+        matchedPaymentOrder.journal_id = jId;
+        matchedPaymentOrder.executed_at = execIso;
+
+        const cachedPo = (window._bhPaymentOrders || []).find(o => String(o.id) === String(matchedPaymentOrder.id));
+        if (cachedPo) {
+          cachedPo.status = 'ausgefuehrt';
+          cachedPo.journal_id = jId;
+          cachedPo.executed_at = execIso;
+        }
+
+        // Verknüpfte Gutschrift-Rechnung erst jetzt auf 'bezahlt' setzen (mit finaler B_Zahl_/B_Wirt_/B_Spar_ Belegnummer!)
+        if (matchedPaymentOrder.source_invoice_id) {
+          try {
+            const { error: invErr } = await sb.from('invoices').update({
+              status: 'bezahlt',
+              open_amount: 0,
+              payment_date: bookingDate,
+              payment_method: 'Überweisung (CAMT)',
+              document_ref: belegNr,
+              updated_at: execIso
+            }).eq('id', matchedPaymentOrder.source_invoice_id);
+            if (invErr) throw invErr;
+
+            const cachedInv = (window._invoices || []).find(inv => String(inv.id) === String(matchedPaymentOrder.source_invoice_id));
+            if (cachedInv) {
+              cachedInv.status = 'bezahlt';
+              cachedInv.open_amount = 0;
+              cachedInv.payment_date = bookingDate;
+              cachedInv.payment_method = 'Überweisung (CAMT)';
+              cachedInv.document_ref = belegNr;
+            }
+          } catch (invSyncErr) {
+            warnings.push(`Verknüpfte Rechnung ${matchedPaymentOrder.source_invoice_id}: ${invSyncErr.message || invSyncErr}`);
+          }
+        }
+
+        // Verknüpften Jahresbeitrag erst jetzt auf 'bezahlt' setzen
+        if (matchedPaymentOrder.source_contribution_id) {
+          try {
+            const { error: jbErr } = await sb.from('contributions_header').update({
+              status: 'bezahlt',
+              payment_date: bookingDate,
+              payment_method: 'Überweisung (CAMT)',
+              document_ref: belegNr,
+              updated_at: execIso
+            }).eq('id', matchedPaymentOrder.source_contribution_id);
+            if (jbErr) throw jbErr;
+
+            const cachedJb = (window._jbData || window._jbAllBeitraege || []).find(b => String(b.id) === String(matchedPaymentOrder.source_contribution_id));
+            if (cachedJb) {
+              cachedJb.status = 'bezahlt';
+              cachedJb.payment_date = bookingDate;
+              cachedJb.payment_method = 'Überweisung (CAMT)';
+              cachedJb.document_ref = belegNr;
+            }
+          } catch (jbSyncErr) {
+            warnings.push(`Verknüpfter Jahresbeitrag ${matchedPaymentOrder.source_contribution_id}: ${jbSyncErr.message || jbSyncErr}`);
+          }
+        }
       }
     } catch (poErr) {
       warnings.push(`Zahlungsauftrag ${matchedPaymentOrder.order_nr || matchedPaymentOrder.id}: ${poErr.message || poErr}`);
@@ -3697,6 +4105,46 @@ window.bhBankBookOne = async function(txIdx, customBelegNr, isBatch = false) {
         )
       : false;
     if (!proceed) return;
+  }
+
+  // Betragsabweichungen ab CHF 0.01 bei Zahlungsaufträgen zwingend manuell klären!
+  if (tx.paymentOrderAmountMismatch && !tx._mismatchResolved) {
+    if (window.bhAlert) {
+      const diffAbs = Math.abs(Number(tx.paymentOrderDiff || 0));
+      const sign = Number(tx.paymentOrderDiff || 0) >= 0 ? '+' : '-';
+      await window.bhAlert(
+        'Betragsabweichung klären',
+        `Der Bankbetrag (CHF ${Number(tx.amount || 0).toFixed(2)}) weicht vom Zahlungsauftrag <strong>${escHtml(tx.matchedPaymentOrder?.order_nr || '')}</strong> (CHF ${Number(tx.paymentOrderExpectedAmount || 0).toFixed(2)}) um <strong>${sign}CHF ${diffAbs.toFixed(2)}</strong> ab.<br><br>Bitte öffne zuerst <strong>Split</strong>, kontiere die Differenzzeile bewusst und speichere die Aufteilung.`,
+        'warning'
+      );
+    }
+    return;
+  }
+
+  // Bei geklärter Teilzahlung explizit bestätigen, ob der Zahlungsauftrag offen bleibt (Default!) oder abgeschlossen wird
+  if (tx.paymentOrderPartial && tx._mismatchResolved && tx._explicitClosePartialOrder === undefined) {
+    const closeOrder = window.bhConfirm
+      ? await window.bhConfirm(
+          'Teilzahlung – Status Zahlungsauftrag',
+          `Dies ist eine Teilzahlung zu <strong>${escHtml(tx.matchedPaymentOrder?.order_nr || '')}</strong> (CHF ${Number(tx.amount || 0).toFixed(2)} von CHF ${Number(tx.paymentOrderExpectedAmount || 0).toFixed(2)}).<br><br>Möchtest du den Auftrag trotzdem als <strong>vollständig ausgeführt</strong> abschliessen, oder soll er <strong>offen</strong> bleiben?`,
+          { type: 'warning', confirmText: 'Trotzdem abschliessen', cancelText: 'Auftrag offen lassen' }
+        )
+      : false;
+    tx._explicitClosePartialOrder = Boolean(closeOrder);
+    tx._keepPaymentOrderOpen = !closeOrder;
+  }
+
+  // Bei geklärter Überzahlung ebenfalls explizit bestätigen
+  if (tx.paymentOrderOverpaid && tx._mismatchResolved && tx._explicitCloseOverpaidOrder === undefined) {
+    const confirmOver = window.bhConfirm
+      ? await window.bhConfirm(
+          'Überzahlung – Zahlungsauftrag abschliessen',
+          `Dies ist eine Überzahlung zu <strong>${escHtml(tx.matchedPaymentOrder?.order_nr || '')}</strong> (CHF ${Number(tx.amount || 0).toFixed(2)} statt CHF ${Number(tx.paymentOrderExpectedAmount || 0).toFixed(2)}).<br><br>Möchtest du die geklärte Split-Buchung jetzt verbuchen und den Auftrag abschliessen?`,
+          { type: 'warning', confirmText: 'Verbuchen & abschliessen', cancelText: 'Abbrechen' }
+        )
+      : false;
+    if (!confirmOver) return;
+    tx._explicitCloseOverpaidOrder = true;
   }
 
   // Sofortige Sperre gegen Mehrfachklick auf denselben Button
@@ -3767,10 +4215,18 @@ async function _bhBankBookOneInternal(txIdx, customBelegNr, isBatch = false) {
     let lastSbErr = null;
 
     if (sb) {
+      const txBankKontoForSeq = isBankKontoCode(tx.suggestedSoll)
+        ? tx.suggestedSoll
+        : (isBankKontoCode(tx.suggestedHaben) ? tx.suggestedHaben : bhBankGetAccountForIban(tx.accountIban, '1020'));
+      const bankPrefix = getBankBelegPrefix(txBankKontoForSeq);
+      const txYear = parseInt(entries[0]?.jahr || new Date().getFullYear(), 10);
+
       try {
-        const rowsToInsert = entries.map((e, eIdx) => {
-          const subSuffix = entries.length > 1 ? String.fromCharCode(97 + eIdx) : '';
-          const effectiveBelegNr = e.beleg_nr || (subSuffix ? `${belegNr}${subSuffix}` : belegNr);
+        const buildRowTemplates = (assignedBase) => entries.map((e, eIdx) => {
+          const subSuffix = entries.length > 1
+            ? (typeof window.bhFormatSplitSuffix === 'function' ? window.bhFormatSplitSuffix(eIdx) : String.fromCharCode(97 + eIdx))
+            : '';
+          const effectiveBelegNr = subSuffix ? `${assignedBase}${subSuffix}` : assignedBase;
           const row = {
             jahr: parseInt(e.jahr, 10),
             datum: bookingDate,
@@ -3787,13 +4243,18 @@ async function _bhBankBookOneInternal(txIdx, customBelegNr, isBatch = false) {
           return row;
         });
 
-        const { data: sbData, error: sbErr } = await sb.from('accounting_journal').insert(rowsToInsert).select();
-        if (sbErr) {
-          console.warn('[Buchhaltung Supabase] Insert failed:', sbErr);
-          lastSbErr = sbErr;
-        } else {
+        if (typeof window.bhInsertJournalWithRetry === 'function') {
+          const insRes = await window.bhInsertJournalWithRetry(sb, {
+            year: txYear,
+            prefix: bankPrefix,
+            explicitBelegNr: customBelegNr ? String(customBelegNr).trim() : '',
+            buildRows: buildRowTemplates
+          });
+          prepared.belegNr = insRes.baseBelegNr;
           sbSuccess = true;
-          createdEntries = sbData || rowsToInsert;
+          createdEntries = insRes.data || [];
+        } else {
+          throw new Error('Atomare Belegnummernvergabe (bhInsertJournalWithRetry) ist nicht verfügbar.');
         }
       } catch (err) {
         console.warn('[Buchhaltung Supabase] Insert exception:', err);
@@ -3887,18 +4348,27 @@ window.bhBankBookAll = async function() {
     return Boolean(r.suggestedSoll && String(r.suggestedSoll).trim() && r.suggestedHaben && String(r.suggestedHaben).trim());
   };
 
-  const toBook = unbookedRows.filter(({ r }) => isRowComplete(r));
-  const unvollstaendigList = unbookedRows.filter(({ r }) => !isRowComplete(r));
+  const toBook = unbookedRows.filter(({ r }) => isRowComplete(r) && !(r.paymentOrderAmountMismatch && !r._mismatchResolved) && !(r.paymentOrderAmbiguous && !r._customSollEdited && !r._customSplitEdited));
+  const mismatchCount = unbookedRows.filter(({ r }) => r.paymentOrderAmountMismatch && !r._mismatchResolved).length;
+  const ambiguousCount = unbookedRows.filter(({ r }) => r.paymentOrderAmbiguous && !r._customSollEdited && !r._customSplitEdited).length;
+  const unvollstaendigList = unbookedRows.filter(({ r }) => !isRowComplete(r) && !(r.paymentOrderAmountMismatch && !r._mismatchResolved) && !(r.paymentOrderAmbiguous && !r._customSollEdited && !r._customSplitEdited));
   const unvollstaendigCount = unvollstaendigList.length;
 
   if (toBook.length === 0) {
-    showToast(`⚠️ Keine vollständig kontierten Buchungen vorhanden. Bitte weise den ${unvollstaendigCount} unklaren Posten zuerst ein Gegenkonto zu.`, 'warning', 'top-end', 4500);
+    const reasonParts = [];
+    if (mismatchCount > 0) reasonParts.push(`${mismatchCount} Auszahlung(en) mit Betragsabweichung`);
+    if (ambiguousCount > 0) reasonParts.push(`${ambiguousCount} mehrdeutige Zahlung(en)`);
+    if (unvollstaendigCount > 0) reasonParts.push(`${unvollstaendigCount} unklare Posten ohne Gegenkonto`);
+    showToast(`⚠️ Keine vollständig geklärten Buchungen vorhanden (${reasonParts.join(', ') || '0 bereit'}).`, 'warning', 'top-end', 5000);
     return;
   }
 
   const transitCount = toBook.filter(({ r }) => !r.isSplit && (String(r.suggestedSoll).trim() === '1090' || String(r.suggestedHaben).trim() === '1090')).length;
 
   let confirmMsg = `${toBook.length} Bank-Buchungen jetzt in streng chronologischer Reihenfolge ins Journal eintragen?`;
+  if (mismatchCount > 0) {
+    confirmMsg += `\n\n⚠️ Wichtig: ${mismatchCount} Auszahlung(en) mit Betragsabweichung ab CHF 0.01 werden NICHT automatisch gebucht und erfordern zuerst eine manuelle Klärung im Split-Modal.`;
+  }
   if (transitCount > 0) {
     confirmMsg += `\n\nℹ️ Hinweis: ${transitCount} Zahlung(en) sind als unklar eingestuft und werden über das Klärungskonto 1090 (Transit) gebucht, damit alle Bankbelege lückenlos aufsteigend nummeriert bleiben. Du kannst sie jederzeit im Journal umkontieren.`;
   }
@@ -3932,64 +4402,63 @@ window.bhBankBookAll = async function() {
       return idxA - idxB;
     });
 
-    // 2. Belegnummern im Vorfeld lückenlos und streng chronologisch vergeben
-    // Höchste vorhandene Belegnummern im Journal je Präfix ermitteln (Single Source of Truth)
-    const maxSeqs = {};
-    (window._bhJournal || []).forEach(j => {
-      if (Number(j.jahr) === activeYear && j.beleg_nr) {
-        const m = String(j.beleg_nr).match(/^(B_Zahl_|B_Wirt_|B_Spar_|B_Geno_|BK_)\d{4}-(\d+)/i);
-        if (m) {
-          let pfx = m[1].toUpperCase();
-          if (pfx === 'B_GENO_') pfx = 'B_SPAR_';
-          const num = parseInt(m[2], 10);
-          if (!isNaN(num)) {
-            maxSeqs[pfx] = Math.max(maxSeqs[pfx] || 0, num);
+    // 2. Atomare Belegnummern-Reservierung je Bankkonto-Präfix (mit SQLSTATE 23505 Retry)
+    const sb = window.getBuchhaltungSupabaseClient ? window.getBuchhaltungSupabaseClient() : null;
+    if (!sb) {
+      throw new Error('Supabase-Client nicht verfügbar.');
+    }
+
+    const prefixBuckets = new Map();
+    toBook.forEach(item => {
+      const r = item.r;
+      const txBankKonto = isBankKontoCode(r.suggestedSoll)
+        ? r.suggestedSoll
+        : (isBankKontoCode(r.suggestedHaben)
+            ? r.suggestedHaben
+            : bhBankGetAccountForIban(r.accountIban, '1020'));
+      const pfxRaw = getBankBelegPrefix(txBankKonto);
+      if (!prefixBuckets.has(pfxRaw)) prefixBuckets.set(pfxRaw, []);
+      prefixBuckets.get(pfxRaw).push(item);
+    });
+
+    const maxRetries = 3;
+    let preparedList = [];
+    let allJournalEntries = [];
+    let createdBatchEntries = [];
+    let sbBatchSuccess = false;
+    let lastSbBatchErr = null;
+
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      // Atomar aufeinanderfolgende Nummern pro Bankkonto-Präfix reservieren
+      for (const [pfxRaw, bucket] of prefixBuckets.entries()) {
+        if (typeof window.bhReserveAtomicBelegNrsBatch !== 'function') {
+          throw new Error('Atomare Batch-Belegnummernvergabe (bhReserveAtomicBelegNrsBatch) ist nicht verfügbar.');
+        }
+        const reserved = await window.bhReserveAtomicBelegNrsBatch(activeYear, pfxRaw, bucket.length, sb);
+        bucket.forEach((item, idx) => {
+          item.r._batchBelegNr = reserved[idx];
+        });
+      }
+
+      preparedList = [];
+      allJournalEntries = [];
+      for (const { r, i } of toBook) {
+        const prepared = window.bhBankPrepareBookingItem(i, r._batchBelegNr, true);
+        if (prepared) {
+          preparedList.push(prepared);
+          allJournalEntries.push(...prepared.entries);
+          r._isBooking = true;
+          if (prepared.bookBtn) {
+            prepared.bookBtn.disabled = true;
+            prepared.bookBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status"></span>Bucht...';
           }
         }
       }
-    });
 
-    const runningSeqs = { ...maxSeqs };
-    toBook.forEach(({ r }) => {
-      const txBankKonto = isBankKontoCode(r.suggestedSoll) 
-        ? r.suggestedSoll 
-        : (isBankKontoCode(r.suggestedHaben) 
-            ? r.suggestedHaben 
-            : bhBankGetAccountForIban(r.accountIban, '1020'));
-      const pfxRaw = getBankBelegPrefix(txBankKonto);
-      const pfxKey = pfxRaw.toUpperCase();
-      runningSeqs[pfxKey] = (runningSeqs[pfxKey] || 0) + 1;
-      r._batchBelegNr = `${pfxRaw}${activeYear}-${String(runningSeqs[pfxKey]).padStart(3, '0')}`;
-    });
-
-    // 2. Alle Buchungspakete lokal im RAM zusammenstellen
-    const preparedList = [];
-    const allJournalEntries = [];
-
-    for (const { r, i } of toBook) {
-      const prepared = window.bhBankPrepareBookingItem(i, r._batchBelegNr, true);
-      if (prepared) {
-        preparedList.push(prepared);
-        allJournalEntries.push(...prepared.entries);
-        r._isBooking = true;
-        if (prepared.bookBtn) {
-          prepared.bookBtn.disabled = true;
-          prepared.bookBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status"></span>Bucht...';
-        }
+      if (allJournalEntries.length === 0) {
+        throw new Error('Keine gültigen Buchungssätze generiert.');
       }
-    }
 
-    if (allJournalEntries.length === 0) {
-      throw new Error('Keine gültigen Buchungssätze generiert.');
-    }
-
-    // 3. Sammel-Commit (Supabase PostgreSQL - Single Source of Truth)
-    const sb = window.getBuchhaltungSupabaseClient ? window.getBuchhaltungSupabaseClient() : null;
-    let sbBatchSuccess = false;
-    let createdBatchEntries = [];
-    let lastSbBatchErr = null;
-
-    if (sb) {
       if (allBtn) {
         allBtn.innerHTML = `<span class="spinner-border spinner-border-sm me-1" role="status"></span>Speichere ${allJournalEntries.length} Buchungen in Supabase...`;
       }
@@ -3998,36 +4467,36 @@ window.bhBankBookAll = async function() {
         if (span) span.textContent = `⏳ Speichere ${allJournalEntries.length} Buchungen direkt in Supabase...`;
       }
 
-      try {
-        const rowsToInsert = allJournalEntries.map((e, eIdx) => {
-          const row = {
-            jahr: parseInt(e.jahr || activeYear, 10),
-            datum: e.datum,
-            beleg_nr: e.beleg_nr,
-            beschreibung: e.beschreibung,
-            konto_soll: String(e.konto_soll).trim(),
-            konto_haben: String(e.konto_haben).trim(),
-            betrag: Number(e.betrag || 0),
-            typ: e.typ || 'Bank',
-            buchungstyp: e.buchungstyp || ((typeof getBuchungstyp === 'function') ? getBuchungstyp(e.konto_soll, e.konto_haben) : 'TRANSIT'),
-            created_at: new Date().toISOString()
-          };
-          if (typeof e.id === 'number') row.id = e.id;
-          return row;
-        });
+      const rowsToInsert = allJournalEntries.map(e => {
+        const row = {
+          jahr: parseInt(e.jahr || activeYear, 10),
+          datum: e.datum,
+          beleg_nr: e.beleg_nr,
+          beschreibung: e.beschreibung,
+          konto_soll: String(e.konto_soll).trim(),
+          konto_haben: String(e.konto_haben).trim(),
+          betrag: Number(e.betrag || 0),
+          typ: e.typ || 'Bank',
+          buchungstyp: e.buchungstyp || ((typeof getBuchungstyp === 'function') ? getBuchungstyp(e.konto_soll, e.konto_haben) : 'TRANSIT'),
+          created_at: new Date().toISOString()
+        };
+        if (typeof e.id === 'number') row.id = e.id;
+        return row;
+      });
 
-        const { data: sbData, error: sbErr } = await sb.from('accounting_journal').insert(rowsToInsert).select();
-        if (sbErr) {
-          console.error('[Buchhaltung Supabase] Batch insert error:', sbErr);
-          lastSbBatchErr = sbErr;
-        } else {
-          sbBatchSuccess = true;
-          createdBatchEntries = sbData || rowsToInsert;
-        }
-      } catch (sbEx) {
-        console.error('[Buchhaltung Supabase] Batch insert exception:', sbEx);
-        lastSbBatchErr = sbEx;
+      const { data: sbData, error: sbErr } = await sb.from('accounting_journal').insert(rowsToInsert).select();
+      if (!sbErr) {
+        sbBatchSuccess = true;
+        createdBatchEntries = sbData || rowsToInsert;
+        break;
       }
+
+      lastSbBatchErr = sbErr;
+      if (typeof window.bhIsDuplicateKeyError === 'function' && window.bhIsDuplicateKeyError(sbErr) && attempt < maxRetries) {
+        console.warn(`[Bankabgleich Batch] SQLSTATE 23505 Kollision, Retry ${attempt}/${maxRetries}...`);
+        continue;
+      }
+      break;
     }
 
     if (allBtn) {
@@ -5441,6 +5910,9 @@ window.bhBankSaveSplitBooking = async function(txIdx, andPrint = false) {
     tx.isSplit = false;
     delete tx.splitRows;
     tx._customSplitEdited = true;
+    if (tx.paymentOrderAmountMismatch) {
+      tx._mismatchResolved = true;
+    }
     tx._customSollEdited = true;
     tx._customHabenEdited = true;
     tx.suggestedSoll = single.kontoSoll;
@@ -5453,6 +5925,9 @@ window.bhBankSaveSplitBooking = async function(txIdx, andPrint = false) {
       window._bhBankTransactions[txIdx].isSplit = false;
       delete window._bhBankTransactions[txIdx].splitRows;
       window._bhBankTransactions[txIdx]._customSplitEdited = true;
+      if (tx.paymentOrderAmountMismatch) {
+        window._bhBankTransactions[txIdx]._mismatchResolved = true;
+      }
       window._bhBankTransactions[txIdx]._customSollEdited = true;
       window._bhBankTransactions[txIdx]._customHabenEdited = true;
       window._bhBankTransactions[txIdx].suggestedSoll = single.kontoSoll;
@@ -5518,6 +5993,9 @@ window.bhBankSaveSplitBooking = async function(txIdx, andPrint = false) {
   // Split auf dem Transaktionsobjekt im Speicher ablegen
   tx.isSplit = true;
   tx._customSplitEdited = true;
+  if (tx.paymentOrderAmountMismatch) {
+    tx._mismatchResolved = true;
+  }
   tx.splitRows = JSON.parse(JSON.stringify(splitRows));
 
   if (tx.isCredit) {
@@ -5531,6 +6009,9 @@ window.bhBankSaveSplitBooking = async function(txIdx, andPrint = false) {
   if (window._bhBankTransactions && window._bhBankTransactions[txIdx]) {
     window._bhBankTransactions[txIdx].isSplit = true;
     window._bhBankTransactions[txIdx]._customSplitEdited = true;
+    if (tx.paymentOrderAmountMismatch) {
+      window._bhBankTransactions[txIdx]._mismatchResolved = true;
+    }
     window._bhBankTransactions[txIdx].splitRows = JSON.parse(JSON.stringify(splitRows));
     window._bhBankTransactions[txIdx].suggestedSoll = tx.suggestedSoll;
     window._bhBankTransactions[txIdx].suggestedHaben = tx.suggestedHaben;
@@ -5547,7 +6028,7 @@ window.bhBankSaveSplitBooking = async function(txIdx, andPrint = false) {
   if (andPrint && typeof window.bhPrintJournalBeleg === 'function') {
     const baseBeleg = tx._batchBelegNr;
     const printEntries = splitRows.map((r, rIdx) => {
-      const subChar = String.fromCharCode(97 + rIdx); // a, b, c...
+      const subChar = typeof window.bhFormatSplitSuffix === 'function' ? window.bhFormatSplitSuffix(rIdx) : String.fromCharCode(97 + rIdx);
       return {
         datum: tx.bookingDate || new Date().toISOString().split('T')[0],
         beleg_nr: `${baseBeleg}${subChar}`,
