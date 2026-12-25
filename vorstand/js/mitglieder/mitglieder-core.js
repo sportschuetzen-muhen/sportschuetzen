@@ -53,6 +53,10 @@ window.mglCalcMitgliedsjahre = mglCalcMitgliedsjahre;
 const JUBILEE_MILESTONES = [10, 20, 25, 30, 40, 50, 60, 65, 70, 75, 80];
 window.JUBILEE_MILESTONES = JUBILEE_MILESTONES;
 
+// Offizielle Amts- & Funktions-Jubiläen Meilensteine (in 5er-Schritten)
+const OFFICE_JUBILEE_MILESTONES = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50];
+window.OFFICE_JUBILEE_MILESTONES = OFFICE_JUBILEE_MILESTONES;
+
 // Prüft ob in einem Zieljahr ein Jubiläum gefeiert wird
 function mglIsJubileeInYear(entryDate, targetYear = new Date().getFullYear()) {
   if (!entryDate) return null;
@@ -275,6 +279,223 @@ function mglIsBoardFunction(f) {
   return rabatt === 'RA001' || onBoard || /vorstand/i.test(cat);
 }
 window.mglIsBoardFunction = mglIsBoardFunction;
+
+// Klassifiziert eine Vereinsfunktion für die Amtsjahre- & Jubiläumsansicht.
+// Reihenfolge ist entscheidend: spezifische Nicht-Vorstandsämter zuerst prüfen.
+// Ausbildungsfunktionen wie "Trainer C" liefern null und werden bewusst ausgeschlossen.
+function mglClassifyOfficeFunction(f) {
+  if (!f) return null;
+  const cat = String(f.OfficialFunctionCategory || f.official_function_category || '').trim();
+  if (!cat) return null;
+  if (/revisor/i.test(cat)) return { key: 'revisor', label: 'Revisor', order: 2 };
+  if (/fähnrich|faehnrich/i.test(cat)) return { key: 'faehnrich', label: 'Fähnrich', order: 3 };
+  if (mglIsRa002Function(f)) return { key: 'anlagenwart', label: 'Anlagenwart', order: 4 };
+  if (mglIsBoardFunction(f)) return { key: 'vorstand', label: 'Vorstand', order: 1 };
+  return null;
+}
+window.mglClassifyOfficeFunction = mglClassifyOfficeFunction;
+
+function mglParseDateParts(dateStr) {
+  if (!dateStr) return null;
+  const s = String(dateStr).trim();
+  const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) {
+    return {
+      year: parseInt(isoMatch[1], 10),
+      month: parseInt(isoMatch[2], 10),
+      day: parseInt(isoMatch[3], 10)
+    };
+  }
+  const d = new Date(s);
+  if (!isNaN(d.getTime())) {
+    return {
+      year: d.getFullYear(),
+      month: d.getMonth() + 1,
+      day: d.getDate()
+    };
+  }
+  const yr = mglExtractYear(s);
+  return yr ? { year: yr, month: 1, day: 1 } : null;
+}
+
+// Bildet überlappungsfreie Amtszeiten pro (Mitglied, Bereich) für ein Zieljahr.
+// Parallele oder direkt aufeinanderfolgende Vorstandsämter derselben Person werden
+// zu einer Zeile zusammengeführt (keine Doppelzählung), während Revisor, Fähnrich
+// und Anlagenwart jeweils als eigene Charge erscheinen.
+function mglBuildOfficeTenureRows(membersList, targetYear = new Date().getFullYear()) {
+  const list = Array.isArray(membersList) ? membersList : [];
+  const yr = parseInt(targetYear, 10) || new Date().getFullYear();
+  const fnCache = window._mglFunktionenCache || {};
+
+  const calcMergedYears = (recs, refYear) => {
+    const intervals = [];
+    recs.forEach(f => {
+      const entryDate = f.OfficialFunctionEntryDate || f.official_function_entry_date;
+      const exitDate = f.OfficialFunctionExitDate || f.official_function_exit_date;
+      const startYear = mglExtractYear(entryDate);
+      if (!startYear || startYear <= 1900 || startYear > refYear) return;
+
+      let endYear;
+      if (exitDate && String(exitDate).trim()) {
+        const parts = mglParseDateParts(exitDate);
+        if (!parts || parts.year <= 1900) return;
+        const effectiveEnd = (parts.month === 12 && parts.day >= 28) ? parts.year + 1 : parts.year;
+        endYear = Math.min(effectiveEnd, refYear);
+      } else {
+        endYear = refYear;
+      }
+
+      if (endYear >= startYear) {
+        intervals.push([startYear, endYear]);
+      }
+    });
+
+    if (intervals.length === 0) return 0;
+    intervals.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+
+    const merged = [intervals[0].slice()];
+    for (let i = 1; i < intervals.length; i++) {
+      const cur = merged[merged.length - 1];
+      const next = intervals[i];
+      if (next[0] <= cur[1]) {
+        cur[1] = Math.max(cur[1], next[1]);
+      } else {
+        merged.push(next.slice());
+      }
+    }
+
+    return merged.reduce((sum, [s, e]) => sum + Math.max(0, e - s), 0);
+  };
+
+  const rows = [];
+
+  list.forEach(member => {
+    const pn = String(member.PersonNumber || '').trim();
+    const rawFns = Array.isArray(fnCache[pn]) ? fnCache[pn] : (Array.isArray(member._funktionen) ? member._funktionen : []);
+    if (!rawFns.length) return;
+
+    const grouped = new Map();
+    rawFns.forEach(f => {
+      const cls = mglClassifyOfficeFunction(f);
+      if (!cls) return;
+      if (!grouped.has(cls.key)) {
+        grouped.set(cls.key, { meta: cls, recs: [] });
+      }
+      grouped.get(cls.key).recs.push(f);
+    });
+
+    const isDeceased = member.Deceased == 1 || member.Deceased === true || member.Deceased === '1';
+
+    grouped.forEach(({ meta, recs }) => {
+      const startedByTarget = recs.filter(f => {
+        const entryDate = f.OfficialFunctionEntryDate || f.official_function_entry_date;
+        const startYear = mglExtractYear(entryDate);
+        return startYear && startYear > 1900 && startYear <= yr;
+      });
+      if (startedByTarget.length === 0) return;
+
+      const yearsInTarget = calcMergedYears(recs, yr);
+      const yearsInPrevYear = calcMergedYears(recs, yr - 1);
+
+      const activeRecsAll = recs.filter(mglIsFunctionActive);
+      const isActive = activeRecsAll.length > 0 && !isDeceased;
+
+      const hadTenureInTargetYear = startedByTarget.some(f => {
+        const exitDate = f.OfficialFunctionExitDate || f.official_function_exit_date;
+        if (!exitDate || !String(exitDate).trim()) return true;
+        const exitYear = mglExtractYear(exitDate);
+        return exitYear && exitYear >= yr;
+      });
+
+      const isCelebrator = hadTenureInTargetYear
+        && yearsInTarget > 0
+        && yearsInTarget > yearsInPrevYear
+        && OFFICE_JUBILEE_MILESTONES.includes(yearsInTarget);
+
+      // Frühestes Eintrittsdatum unter allen bis zum Zieljahr begonnenen Funktionen
+      const sortedByEntry = [...startedByTarget].sort((a, b) => {
+        const da = String(a.OfficialFunctionEntryDate || a.official_function_entry_date || '9999-12-31');
+        const db = String(b.OfficialFunctionEntryDate || b.official_function_entry_date || '9999-12-31');
+        return da.localeCompare(db);
+      });
+      const firstEntryDate = sortedByEntry[0].OfficialFunctionEntryDate || sortedByEntry[0].official_function_entry_date || null;
+      const firstEntryYear = mglExtractYear(firstEntryDate);
+
+      // Letztes Austrittsdatum bei ehemaligen Amtsträgern
+      let lastExitDate = null;
+      if (!isActive) {
+        const exitDates = recs
+          .map(f => f.OfficialFunctionExitDate || f.official_function_exit_date)
+          .filter(d => d && String(d).trim())
+          .sort((a, b) => String(b).localeCompare(String(a)));
+        lastExitDate = exitDates[0] || null;
+      }
+
+      // Nächstes Amtsjubiläum (nur für amtierende Personen)
+      let nextJubilee = null;
+      if (isActive) {
+        for (const ms of OFFICE_JUBILEE_MILESTONES) {
+          if (ms >= yearsInTarget) {
+            const diff = ms - yearsInTarget;
+            nextJubilee = {
+              milestone: ms,
+              inYears: diff,
+              jubileeYear: yr + diff,
+              isCurrentYear: diff === 0
+            };
+            break;
+          }
+        }
+      }
+
+      // Aktive Funktionen dedupliziert nach Kategorie
+      const activeByCat = new Map();
+      activeRecsAll.forEach(f => {
+        const cat = String(f.OfficialFunctionCategory || f.official_function_category || '').trim();
+        const key = cat.toLowerCase();
+        if (!cat) return;
+        const entry = String(f.OfficialFunctionEntryDate || f.official_function_entry_date || '');
+        const existing = activeByCat.get(key);
+        if (!existing || (entry && entry < String(existing.OfficialFunctionEntryDate || existing.official_function_entry_date || '9999-12-31'))) {
+          activeByCat.set(key, f);
+        }
+      });
+      const activeFunctions = [...activeByCat.values()].sort((a, b) =>
+        String(a.OfficialFunctionCategory || a.official_function_category || '').localeCompare(
+          String(b.OfficialFunctionCategory || b.official_function_category || '')
+        )
+      );
+
+      const formerFunctions = recs
+        .filter(f => !mglIsFunctionActive(f))
+        .sort((a, b) => {
+          const da = String(b.OfficialFunctionExitDate || b.official_function_exit_date || '');
+          const db = String(a.OfficialFunctionExitDate || a.official_function_exit_date || '');
+          return da.localeCompare(db);
+        });
+
+      rows.push({
+        member,
+        groupKey: meta.key,
+        groupLabel: meta.label,
+        groupOrder: meta.order,
+        isActive,
+        firstEntryDate,
+        firstEntryYear,
+        lastExitDate,
+        yearsInTarget,
+        isCelebrator,
+        nextJubilee,
+        activeFunctions,
+        formerFunctions,
+        allFunctions: recs
+      });
+    });
+  });
+
+  return rows;
+}
+window.mglBuildOfficeTenureRows = mglBuildOfficeTenureRows;
 
 // Zentrale Anreicherung für ALLE Ladepfade (Supabase-Fetch, RAM-Cache, AppCache)
 function mglEnrichMembersWithFunctions(membersList) {

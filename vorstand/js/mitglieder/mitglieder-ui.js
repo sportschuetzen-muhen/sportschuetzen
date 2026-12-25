@@ -284,8 +284,20 @@ function mglFormatFunctionBadge(fn) {
 
   let icon = 'fas fa-briefcase';
   let badgeClass = 'bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle';
+  let customStyle = '';
 
-  if (/präsident/i.test(name) && !/vize/i.test(name)) {
+  if (/revisor/i.test(name)) {
+    icon = 'fas fa-balance-scale';
+    badgeClass = '';
+    customStyle = 'background:#f3e8ff; color:#6b21a8; border:1px solid #d8b4fe;';
+  } else if (/fähnrich|faehnrich/i.test(name)) {
+    icon = 'fas fa-flag';
+    badgeClass = 'bg-danger-subtle text-danger-emphasis border border-danger-subtle';
+  } else if (/anlagewart|hausmeister|hauswart/i.test(name)) {
+    icon = 'fas fa-tools';
+    badgeClass = '';
+    customStyle = 'background:#ccfbf1; color:#115e59; border:1px solid #99f6e4;';
+  } else if (/präsident/i.test(name) && !/vize/i.test(name)) {
     icon = 'fas fa-crown';
     badgeClass = 'bg-warning text-dark border border-warning shadow-xs';
   } else if (/vize/i.test(name)) {
@@ -305,7 +317,7 @@ function mglFormatFunctionBadge(fn) {
     badgeClass = 'bg-info-subtle text-info-emphasis border border-info-subtle';
   }
 
-  return `<span class="badge ${badgeClass}" style="font-size: 0.72rem; padding: 3px 7px;" title="${escapeHtml(name)}"><i class="${icon} me-1"></i>${escapeHtml(name)}</span>`;
+  return `<span class="badge ${badgeClass}" style="font-size: 0.72rem; padding: 3px 7px; ${customStyle}" title="${escapeHtml(name)}"><i class="${icon} me-1"></i>${escapeHtml(name)}</span>`;
 }
 window.mglFormatFunctionBadge = mglFormatFunctionBadge;
 
@@ -917,6 +929,10 @@ function mglRenderAnalyse(data) {
 window._mglJubileeYear = window._mglJubileeYear || new Date().getFullYear();
 window._mglJubileeFilter = window._mglJubileeFilter || 'alle';
 window._mglJubileeScope = window._mglJubileeScope || 'aktiv_passiv';
+window._mglJubileeMode = window._mglJubileeMode || 'verein';
+window._mglOfficeGroupFilter = window._mglOfficeGroupFilter || 'alle';
+window._mglOfficeMilestoneFilter = window._mglOfficeMilestoneFilter || 'alle';
+window._mglOfficeIncludeFormer = Boolean(window._mglOfficeIncludeFormer);
 
 function mglSetJubileeYear(yr) {
   window._mglJubileeYear = parseInt(yr, 10) || new Date().getFullYear();
@@ -935,6 +951,69 @@ function mglSetJubileeScope(scope) {
   mglRenderJubilaeen(window._mglData);
 }
 window.mglSetJubileeScope = mglSetJubileeScope;
+
+function mglSetJubileeMode(mode) {
+  window._mglJubileeMode = mode === 'aemter' ? 'aemter' : 'verein';
+  mglRenderJubilaeen(window._mglData);
+}
+window.mglSetJubileeMode = mglSetJubileeMode;
+
+function mglSetOfficeGroupFilter(groupKey) {
+  window._mglOfficeGroupFilter = String(groupKey || 'alle');
+  mglRenderJubilaeen(window._mglData);
+}
+window.mglSetOfficeGroupFilter = mglSetOfficeGroupFilter;
+
+function mglSetOfficeMilestoneFilter(ms) {
+  window._mglOfficeMilestoneFilter = String(ms || 'alle');
+  mglRenderJubilaeen(window._mglData);
+}
+window.mglSetOfficeMilestoneFilter = mglSetOfficeMilestoneFilter;
+
+function mglSetOfficeIncludeFormer(includeFormer) {
+  window._mglOfficeIncludeFormer = Boolean(includeFormer);
+  mglRenderJubilaeen(window._mglData);
+}
+window.mglSetOfficeIncludeFormer = mglSetOfficeIncludeFormer;
+
+function mglOfficeGroupBadge(groupKey, groupLabel) {
+  const safeLabel = escapeHtml(groupLabel || groupKey || '');
+  if (groupKey === 'vorstand') {
+    return `<span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle text-nowrap"><i class="fas fa-user-tie me-1"></i>${safeLabel || 'Vorstand'}</span>`;
+  }
+  if (groupKey === 'revisor') {
+    return `<span class="badge text-nowrap" style="background:#f3e8ff; color:#6b21a8; border:1px solid #d8b4fe;"><i class="fas fa-balance-scale me-1"></i>${safeLabel || 'Revisor'}</span>`;
+  }
+  if (groupKey === 'faehnrich') {
+    return `<span class="badge bg-danger-subtle text-danger-emphasis border border-danger-subtle text-nowrap"><i class="fas fa-flag me-1"></i>${safeLabel || 'Fähnrich'}</span>`;
+  }
+  if (groupKey === 'anlagenwart') {
+    return `<span class="badge text-nowrap" style="background:#ccfbf1; color:#115e59; border:1px solid #99f6e4;"><i class="fas fa-tools me-1"></i>${safeLabel || 'Anlagenwart'}</span>`;
+  }
+  return `<span class="badge bg-light text-dark border text-nowrap">${safeLabel}</span>`;
+}
+window.mglOfficeGroupBadge = mglOfficeGroupBadge;
+
+function mglOfficeJubileeBadge(milestone, customText) {
+  const m = Number(milestone);
+  if (m >= 25) {
+    return `<span class="badge shadow-xs text-nowrap" style="background: linear-gradient(135deg, #d97706, #f59e0b); color: #fff; border: 1px solid #fbbf24;"><i class="fas fa-crown me-1"></i>${customText || `${m} Jahre im Amt`}</span>`;
+  }
+  if (m === 20) {
+    return `<span class="badge bg-primary text-white text-nowrap"><i class="fas fa-award me-1"></i>${customText || '20 Jahre im Amt'}</span>`;
+  }
+  if (m === 15) {
+    return `<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle text-nowrap"><i class="fas fa-star me-1"></i>${customText || '15 Jahre im Amt'}</span>`;
+  }
+  if (m === 10) {
+    return `<span class="badge shadow-xs text-nowrap" style="background: linear-gradient(135deg, #64748b, #94a3b8); color: #fff; border: 1px solid #cbd5e1;"><i class="fas fa-medal me-1"></i>${customText || '10 Jahre im Amt'}</span>`;
+  }
+  if (m === 5) {
+    return `<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle text-nowrap"><i class="fas fa-certificate me-1"></i>${customText || '5 Jahre im Amt'}</span>`;
+  }
+  return `<span class="badge bg-light text-dark border text-nowrap">${customText || `${m} Jahre im Amt`}</span>`;
+}
+window.mglOfficeJubileeBadge = mglOfficeJubileeBadge;
 
 function mglJubileeBadge(milestone, customText) {
   const m = Number(milestone);
@@ -968,10 +1047,18 @@ window.mglJubileeBadge = mglJubileeBadge;
 
 function mglExportJubilaeenExcel() {
   if (window.UIExportKit?.tableToExcel) {
-    window.UIExportKit.tableToExcel('#mgl-jubilaeen-table', {
-      filename: `Vereinsjubilaeen_Sportschuetzen_Muhen_${window._mglJubileeYear}`,
-      sheetName: `Jubiläen ${window._mglJubileeYear}`
-    });
+    const targetYear = window._mglJubileeYear || new Date().getFullYear();
+    if (window._mglJubileeMode === 'aemter') {
+      window.UIExportKit.tableToExcel('#mgl-aemter-table', {
+        filename: `Amtsjahre_Funktionen_Sportschuetzen_Muhen_${targetYear}`,
+        sheetName: `Ämter ${targetYear}`
+      });
+    } else {
+      window.UIExportKit.tableToExcel('#mgl-jubilaeen-table', {
+        filename: `Vereinsjubilaeen_Sportschuetzen_Muhen_${targetYear}`,
+        sheetName: `Jubiläen ${targetYear}`
+      });
+    }
   } else if (window.UIConfirmKit?.alert) {
     window.UIConfirmKit.alert({
       title: 'Export nicht bereit',
@@ -982,9 +1069,427 @@ function mglExportJubilaeenExcel() {
 }
 window.mglExportJubilaeenExcel = mglExportJubilaeenExcel;
 
+function mglGetActiveOfficeBadgesHtml(member) {
+  const pn = String(member?.PersonNumber || '').trim();
+  const fns = window._mglFunktionenCache?.[pn] || member?._funktionen || [];
+  const activeOfficeFns = fns.filter(f => {
+    const isAct = typeof mglIsFunctionActive === 'function' ? mglIsFunctionActive(f) : !f.OfficialFunctionExitDate;
+    if (!isAct) return false;
+    return typeof window.mglClassifyOfficeFunction === 'function'
+      ? Boolean(window.mglClassifyOfficeFunction(f))
+      : true;
+  });
+  if (!activeOfficeFns.length) return '';
+  return activeOfficeFns.map(f => typeof mglFormatFunctionBadge === 'function' ? mglFormatFunctionBadge(f) : escapeHtml(f.OfficialFunctionCategory || '')).join(' ');
+}
+
 function mglRenderJubilaeen(data) {
   const allList = Array.isArray(data) ? data : (Array.isArray(window._mglData) ? window._mglData : []);
   const targetYear = window._mglJubileeYear || new Date().getFullYear();
+  const mode = window._mglJubileeMode === 'aemter' ? 'aemter' : 'verein';
+  const currentCalYear = new Date().getFullYear();
+
+  // Amts- & Funktionszeilen einmalig für den Umschalter und die Ämter-Ansicht berechnen
+  const allOfficeRows = typeof window.mglBuildOfficeTenureRows === 'function'
+    ? window.mglBuildOfficeTenureRows(allList, targetYear)
+    : [];
+  const activeOfficeRows = allOfficeRows.filter(r => r.isActive);
+
+  // Gemeinsamer Umschalter + Jahr + Export
+  const headerToolbarHtml = `
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+      <div>
+        <h4 class="fw-bold mb-1 text-dark d-flex align-items-center gap-2">
+          <span class="fs-3">${mode === 'aemter' ? '👔' : '🏆'}</span> Jubiläen &amp; Vereinsjahre
+        </h4>
+        <div class="text-muted small">
+          ${mode === 'aemter'
+            ? 'Amtsjahre &amp; Funktionsjubiläen für Vorstand, Revisor, Fähnrich und Anlagenwart.'
+            : 'Ehrungen für die Generalversammlung, runde Meilensteine &amp; Bestenliste nach Vereinsjahren.'}
+        </div>
+      </div>
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <!-- Zieljahr-Auswahl -->
+        <div class="d-flex align-items-center gap-1 bg-white p-1 rounded-3 border shadow-xs">
+          <span class="small text-muted px-2 fw-semibold">Jubiläumsjahr:</span>
+          <button class="btn btn-sm ${targetYear === currentCalYear ? 'btn-primary' : 'btn-outline-secondary'} py-1 px-2" onclick="mglSetJubileeYear(${currentCalYear})">
+            ${currentCalYear} (Aktuell)
+          </button>
+          <button class="btn btn-sm ${targetYear === currentCalYear + 1 ? 'btn-primary' : 'btn-outline-secondary'} py-1 px-2" onclick="mglSetJubileeYear(${currentCalYear + 1})">
+            ${currentCalYear + 1} (Kommende GV)
+          </button>
+          <select class="form-select form-select-sm" style="width: 100px;" onchange="mglSetJubileeYear(this.value)">
+            ${[currentCalYear - 2, currentCalYear - 1, currentCalYear, currentCalYear + 1, currentCalYear + 2].map(y => `
+              <option value="${y}" ${y === targetYear ? 'selected' : ''}>${y}</option>
+            `).join('')}
+          </select>
+        </div>
+
+        <!-- Excel-Export Button -->
+        <button class="btn btn-sm btn-outline-success ms-md-2" onclick="mglExportJubilaeenExcel()" title="${mode === 'aemter' ? 'Amtsjahre und Funktionsjubiläen als Excel-Datei exportieren' : 'Jubiläumsliste und Rangliste als Excel-Datei exportieren'}">
+          <i class="fas fa-file-excel me-1"></i> Excel-Export
+        </button>
+      </div>
+    </div>
+
+    <!-- UMSCHALTER: VEREINSJAHRE | ÄMTER & FUNKTIONEN -->
+    <div class="d-flex flex-wrap align-items-center gap-2 mt-3 pt-3 border-top">
+      <div class="mgl-pill-tab ${mode === 'verein' ? 'active' : ''}" onclick="mglSetJubileeMode('verein')">
+        <i class="fas fa-award"></i> Vereinsjahre
+      </div>
+      <div class="mgl-pill-tab ${mode === 'aemter' ? 'active' : ''}" onclick="mglSetJubileeMode('aemter')">
+        <i class="fas fa-user-tie"></i> Ämter &amp; Funktionen
+        <span class="badge rounded-pill ${mode === 'aemter' ? 'bg-white text-dark' : 'bg-light text-dark'} ms-1" style="font-size:0.7rem">${activeOfficeRows.length}</span>
+      </div>
+    </div>
+  `;
+
+  if (mode === 'aemter') {
+    const includeFormer = Boolean(window._mglOfficeIncludeFormer);
+    const groupFilter = window._mglOfficeGroupFilter || 'alle';
+    const msFilter = window._mglOfficeMilestoneFilter || 'alle';
+
+    const scopedRows = includeFormer ? allOfficeRows : activeOfficeRows;
+
+    const cntVorstandAll = scopedRows.filter(r => r.groupKey === 'vorstand').length;
+    const cntRevisorAll = scopedRows.filter(r => r.groupKey === 'revisor').length;
+    const cntFaehnrichAll = scopedRows.filter(r => r.groupKey === 'faehnrich').length;
+    const cntAnlagenwartAll = scopedRows.filter(r => r.groupKey === 'anlagenwart').length;
+
+    const activeVorstandCnt = activeOfficeRows.filter(r => r.groupKey === 'vorstand').length;
+    const activeRevisorCnt = activeOfficeRows.filter(r => r.groupKey === 'revisor').length;
+    const activeFaehnrichCnt = activeOfficeRows.filter(r => r.groupKey === 'faehnrich').length;
+    const activeAnlagenwartCnt = activeOfficeRows.filter(r => r.groupKey === 'anlagenwart').length;
+    const activeOtherCnt = activeRevisorCnt + activeFaehnrichCnt + activeAnlagenwartCnt;
+
+    const groupFilteredRows = groupFilter === 'alle'
+      ? scopedRows
+      : scopedRows.filter(r => r.groupKey === groupFilter);
+
+    const allCelebratorsScope = scopedRows.filter(r => r.isCelebrator);
+    const celebratorsGroup = groupFilteredRows.filter(r => r.isCelebrator);
+    const displayCelebrators = celebratorsGroup.filter(r => {
+      if (msFilter === 'alle') return true;
+      if (msFilter === '25plus') return r.yearsInTarget >= 25;
+      return r.yearsInTarget === parseInt(msFilter, 10);
+    }).sort((a, b) =>
+      b.yearsInTarget - a.yearsInTarget ||
+      a.groupOrder - b.groupOrder ||
+      String(a.member.LastName || '').localeCompare(String(b.member.LastName || ''))
+    );
+
+    const rankingList = [...groupFilteredRows].sort((a, b) =>
+      (b.isActive ? 1 : 0) - (a.isActive ? 1 : 0) ||
+      b.yearsInTarget - a.yearsInTarget ||
+      a.groupOrder - b.groupOrder ||
+      String(a.member.LastName || '').localeCompare(String(b.member.LastName || ''))
+    );
+
+    const longestEntry = [...scopedRows].sort((a, b) => b.yearsInTarget - a.yearsInTarget || a.groupOrder - b.groupOrder)[0] || null;
+
+    document.getElementById('mglTabContent').innerHTML = `
+      <!-- HEADER & AKTIONEN -->
+      <div class="card border-0 shadow-sm mb-4" style="background: linear-gradient(135deg, rgba(15, 58, 93, 0.04) 0%, rgba(245, 158, 11, 0.06) 100%); border-radius: 14px;">
+        <div class="card-body p-3 p-md-4">
+          ${headerToolbarHtml}
+
+          <!-- STATS KARTEN -->
+          <div class="row g-2 g-md-3 mt-3">
+            <div class="col-6 col-md-3">
+              <div class="mgl-stat-card p-3 h-100 border-start border-4 border-warning">
+                <div class="mgl-stat-title text-uppercase mb-1">Amtsjubilare ${targetYear}</div>
+                <div class="mgl-stat-value text-warning">${allCelebratorsScope.length}</div>
+                <div class="small text-muted" style="font-size:0.7rem">Runde 5er-Amtsjubiläen</div>
+              </div>
+            </div>
+            <div class="col-6 col-md-3">
+              <div class="mgl-stat-card p-3 h-100 border-start border-4 border-primary">
+                <div class="mgl-stat-title text-uppercase mb-1">Vorstand (amtierend)</div>
+                <div class="mgl-stat-value text-primary">${activeVorstandCnt}</div>
+                <div class="small text-muted" style="font-size:0.7rem">Aktive Vorstandsmitglieder</div>
+              </div>
+            </div>
+            <div class="col-6 col-md-3">
+              <div class="mgl-stat-card p-3 h-100 border-start border-4 border-secondary">
+                <div class="mgl-stat-title text-uppercase mb-1">Weitere Vereinsämter</div>
+                <div class="mgl-stat-value text-secondary">${activeOtherCnt}</div>
+                <div class="small text-muted" style="font-size:0.7rem">${activeRevisorCnt} Rev. · ${activeFaehnrichCnt} Fähnr. · ${activeAnlagenwartCnt} Anl.</div>
+              </div>
+            </div>
+            <div class="col-6 col-md-3">
+              <div class="mgl-stat-card p-3 h-100 border-start border-4 border-success">
+                <div class="mgl-stat-title text-uppercase mb-1">Längste Amtszeit</div>
+                <div class="mgl-stat-value text-success">${longestEntry ? `${longestEntry.yearsInTarget} Jahre` : '0 Jahre'}</div>
+                <div class="small text-muted text-truncate" style="font-size:0.7rem">
+                  ${longestEntry ? `${escapeHtml((longestEntry.member.FirstName || '') + ' ' + (longestEntry.member.LastName || ''))} (${escapeHtml(longestEntry.groupLabel)})` : 'Keine Einträge'}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- FILTERLEISTE: BEREICH & UMFANG -->
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <div class="d-flex flex-wrap gap-1 align-items-center">
+          <span class="text-muted small me-2" style="font-weight: 600;">Bereich:</span>
+          <div class="mgl-pill-tab ${groupFilter === 'alle' ? 'active' : ''}" onclick="mglSetOfficeGroupFilter('alle')">
+            Alle Ämter <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${scopedRows.length}</span>
+          </div>
+          <div class="mgl-pill-tab ${groupFilter === 'vorstand' ? 'active' : ''}" onclick="mglSetOfficeGroupFilter('vorstand')">
+            <i class="fas fa-user-tie"></i> Vorstand <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${cntVorstandAll}</span>
+          </div>
+          <div class="mgl-pill-tab ${groupFilter === 'revisor' ? 'active' : ''}" onclick="mglSetOfficeGroupFilter('revisor')">
+            <i class="fas fa-balance-scale"></i> Revisor <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${cntRevisorAll}</span>
+          </div>
+          <div class="mgl-pill-tab ${groupFilter === 'faehnrich' ? 'active' : ''}" onclick="mglSetOfficeGroupFilter('faehnrich')">
+            <i class="fas fa-flag"></i> Fähnrich <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${cntFaehnrichAll}</span>
+          </div>
+          <div class="mgl-pill-tab ${groupFilter === 'anlagenwart' ? 'active' : ''}" onclick="mglSetOfficeGroupFilter('anlagenwart')">
+            <i class="fas fa-tools"></i> Anlagenwart <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${cntAnlagenwartAll}</span>
+          </div>
+        </div>
+
+        <div class="d-flex align-items-center gap-1">
+          <span class="text-muted small me-1">Umfang:</span>
+          <div class="btn-group btn-group-sm" role="group">
+            <button type="button" class="btn btn-outline-secondary ${!includeFormer ? 'active' : ''}" onclick="mglSetOfficeIncludeFormer(false)">Nur amtierend</button>
+            <button type="button" class="btn btn-outline-secondary ${includeFormer ? 'active' : ''}" onclick="mglSetOfficeIncludeFormer(true)">Inkl. Ehemalige</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- MEILENSTEIN-CHIPS FÜR AMTSJUBILÄEN -->
+      <div class="d-flex flex-wrap gap-1 align-items-center mb-3">
+        <span class="text-muted small me-2" style="font-weight: 600;">Amtsjubiläen ${targetYear}:</span>
+        <div class="mgl-pill-tab ${msFilter === 'alle' ? 'active' : ''}" onclick="mglSetOfficeMilestoneFilter('alle')">
+          Alle <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${celebratorsGroup.length}</span>
+        </div>
+        <div class="mgl-pill-tab ${msFilter === '5' ? 'active' : ''}" onclick="mglSetOfficeMilestoneFilter('5')">
+          5 Jahre <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${celebratorsGroup.filter(c => c.yearsInTarget === 5).length}</span>
+        </div>
+        <div class="mgl-pill-tab ${msFilter === '10' ? 'active' : ''}" onclick="mglSetOfficeMilestoneFilter('10')">
+          10 Jahre <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${celebratorsGroup.filter(c => c.yearsInTarget === 10).length}</span>
+        </div>
+        <div class="mgl-pill-tab ${msFilter === '15' ? 'active' : ''}" onclick="mglSetOfficeMilestoneFilter('15')">
+          15 Jahre <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${celebratorsGroup.filter(c => c.yearsInTarget === 15).length}</span>
+        </div>
+        <div class="mgl-pill-tab ${msFilter === '20' ? 'active' : ''}" onclick="mglSetOfficeMilestoneFilter('20')">
+          20 Jahre <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${celebratorsGroup.filter(c => c.yearsInTarget === 20).length}</span>
+        </div>
+        <div class="mgl-pill-tab ${msFilter === '25plus' ? 'active' : ''}" onclick="mglSetOfficeMilestoneFilter('25plus')">
+          25+ Jahre <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${celebratorsGroup.filter(c => c.yearsInTarget >= 25).length}</span>
+        </div>
+      </div>
+
+      <!-- SEKTION 1: AMTSJUBILARE DES JAHRES -->
+      <div class="mb-4">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <h5 class="fw-bold text-dark mb-0 d-flex align-items-center gap-2">
+            <span>🎉</span> Amtsjubilare im Jahr ${targetYear}
+            <span class="badge bg-warning text-dark fs-6">${displayCelebrators.length}</span>
+          </h5>
+          <span class="small text-muted">5er-Meilensteine in Vorstand, Revisorat, Fahnen- und Anlagewartamt</span>
+        </div>
+
+        ${displayCelebrators.length > 0 ? `
+          <div class="row g-3">
+            ${displayCelebrators.map(item => {
+              const m = item.member;
+              const pn = String(m.PersonNumber || '');
+              const name = escapeHtml((m.FirstName || '') + ' ' + (m.LastName || ''));
+              const city = escapeHtml(m.City || '');
+              const initials = `${(m.FirstName || '').charAt(0)}${(m.LastName || '').charAt(0)}`.trim() || '??';
+              const shownFns = item.activeFunctions.length > 0 ? item.activeFunctions : item.formerFunctions.slice(0, 2);
+              const fnBadgesHtml = shownFns.map(f => typeof mglFormatFunctionBadge === 'function' ? mglFormatFunctionBadge(f) : escapeHtml(f.OfficialFunctionCategory || '')).join(' ');
+
+              return `
+                <div class="col-sm-6 col-md-4 col-lg-3">
+                  <div class="card border-0 shadow-sm h-100 position-relative" style="border-radius: 12px; transition: transform 0.2s;" onmouseenter="this.style.transform='translateY(-2px)'" onmouseleave="this.style.transform='none'">
+                    <div class="card-body p-3 d-flex flex-column">
+                      <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
+                        <div class="rounded-circle text-white d-flex align-items-center justify-content-center fw-bold flex-shrink-0" style="width: 46px; height: 46px; background: linear-gradient(135deg, var(--primary) 0%, #1e4b7a 100%); font-size: 1rem; overflow: hidden;">
+                          ${m.AvatarUrl ? `<img src="${escapeHtml(m.AvatarUrl)}" alt="${name}" style="width:100%; height:100%; object-fit:cover;">` : initials}
+                        </div>
+                        <div>${mglOfficeJubileeBadge(item.yearsInTarget)}</div>
+                      </div>
+
+                      <div class="fw-bold text-dark text-truncate fs-6" title="${name}">
+                        <a href="#" class="text-dark text-decoration-none" onclick="mglOpenDetail('${escapeJs(pn)}'); return false;">${name}</a>
+                      </div>
+                      ${city ? `<div class="text-muted small" style="font-size:0.75rem;"><i class="fas fa-location-dot me-1 text-muted opacity-50"></i>${city}</div>` : ''}
+
+                      <div class="d-flex flex-wrap gap-1 my-2">
+                        ${mglOfficeGroupBadge(item.groupKey, item.groupLabel)}
+                        ${item.isActive ? '' : '<span class="badge bg-secondary">Ehemalig</span>'}
+                      </div>
+                      <div class="d-flex flex-wrap gap-1 mb-2">
+                        ${fnBadgesHtml}
+                      </div>
+
+                      <div class="mt-auto pt-2 border-top small text-muted">
+                        <div class="d-flex justify-content-between">
+                          <span>Im Amt seit:</span>
+                          <span class="fw-semibold text-dark">${mglFmtDate(item.firstEntryDate)}</span>
+                        </div>
+                        <div class="d-flex justify-content-between mt-1">
+                          <span>Amtsjahre ${targetYear}:</span>
+                          <span class="fw-bold text-primary">${item.yearsInTarget} Jahre</span>
+                        </div>
+                      </div>
+
+                      <button class="btn btn-sm btn-outline-primary mt-2 w-100" onclick="mglOpenDetail('${escapeJs(pn)}')">
+                        <i class="fas fa-eye me-1"></i> Details anzeigen
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : `
+          <div class="card border-0 shadow-sm p-4 text-center text-muted">
+            <i class="fas fa-calendar-times fa-2x mb-2 text-muted opacity-50"></i>
+            <h6 class="fw-bold text-dark">Keine Amtsjubilare für deine Auswahl im Jahr ${targetYear}</h6>
+            <p class="small mb-0">Passe den Bereich, den Meilenstein oder den Umfang an, um weitere Einträge zu sehen.</p>
+          </div>
+        `}
+      </div>
+
+      <!-- SEKTION 2: RANGLISTE NACH AMTSJAHREN -->
+      <div class="card border-0 shadow-sm mt-4">
+        <div class="card-header bg-white border-0 py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+          <div>
+            <h5 class="fw-bold text-dark mb-0 d-flex align-items-center gap-2">
+              <span>🎖️</span> Rangliste nach Amtsjahren
+              <span class="badge bg-secondary rounded-pill small">${rankingList.length}</span>
+            </h5>
+            <span class="small text-muted">Überlappungsfreie Amtszeiten pro Bereich – parallele Vorstandsämter werden nicht doppelt gezählt.</span>
+          </div>
+          <div id="mgl-aemter-col-toggle"></div>
+        </div>
+        <div class="card-body p-0">
+          <div class="table-responsive">
+            <table class="table table-hover table-sm mb-0 align-middle" id="mgl-aemter-table">
+              <thead class="table-light sticky-top small text-muted text-uppercase" style="font-size: 11px; z-index: 10;">
+                <tr>
+                  <th data-col-id="rank" data-col-name="Rang" class="py-2 text-center" style="width: 50px;">#</th>
+                  <th data-col-id="member" data-col-name="Mitglied" class="py-2">Mitglied</th>
+                  <th data-col-id="group" data-col-name="Bereich" class="py-2">Bereich</th>
+                  <th data-col-id="functions" data-col-name="Funktion(en)" class="py-2">Funktion(en)</th>
+                  <th data-col-id="status" data-col-name="Status" class="py-2">Status</th>
+                  <th data-col-id="since" data-col-name="Im Amt seit" class="py-2">Im Amt seit</th>
+                  <th data-col-id="years" data-col-name="Amtsjahre" class="py-2 text-center" style="width: 145px;">Amtsjahre (${targetYear})</th>
+                  <th data-col-id="next" data-col-name="Nächstes Amtsjubiläum" class="py-2">Nächstes Amtsjubiläum</th>
+                  <th data-col-id="actions" data-col-name="Aktionen" class="text-end py-2" style="width: 80px;"></th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rankingList.length > 0 ? rankingList.map((item, idx) => {
+                  const m = item.member;
+                  const pn = String(m.PersonNumber || '');
+                  const name = escapeHtml((m.FirstName || '') + ' ' + (m.LastName || ''));
+                  const city = escapeHtml(m.City || '');
+                  const activeFnHtml = item.activeFunctions.map(f => typeof mglFormatFunctionBadge === 'function' ? mglFormatFunctionBadge(f) : escapeHtml(f.OfficialFunctionCategory || '')).join(' ');
+                  const formerNotesHtml = item.formerFunctions.length > 0
+                    ? item.formerFunctions.map(f => {
+                        const fCat = escapeHtml(f.OfficialFunctionCategory || f.official_function_category || '');
+                        const sYr = window.mglExtractYear ? window.mglExtractYear(f.OfficialFunctionEntryDate || f.official_function_entry_date) : '';
+                        const eYr = window.mglExtractYear ? window.mglExtractYear(f.OfficialFunctionExitDate || f.official_function_exit_date) : '';
+                        const span = (sYr || eYr) ? ` (${sYr || '?'}–${eYr || '?'})` : '';
+                        return `<div class="text-muted small" style="font-size: 0.72rem;">${item.isActive ? 'ehemalig: ' : ''}${fCat}${span}</div>`;
+                      }).join('')
+                    : '';
+
+                  const endYearText = !item.isActive && item.lastExitDate
+                    ? (window.mglExtractYear ? window.mglExtractYear(item.lastExitDate) : '')
+                    : '';
+                  const sinceSub = item.isActive
+                    ? `seit ${item.firstEntryYear || '–'}`
+                    : `${item.firstEntryYear || '?'}–${endYearText || '?'}`;
+
+                  let nextHtml = '–';
+                  if (item.isCelebrator) {
+                    nextHtml = `<span class="badge bg-success shadow-xs"><i class="fas fa-award me-1"></i>Feiert ${item.yearsInTarget} Amtsjahre in ${targetYear}!</span>`;
+                  } else if (item.isActive && item.nextJubilee) {
+                    const nj = item.nextJubilee;
+                    const inText = nj.inYears === 1 ? 'nächstes Jahr' : `in ${nj.inYears} Jahren`;
+                    nextHtml = `<span class="badge bg-light text-dark border"><i class="fas fa-hourglass-half me-1 text-muted"></i>${nj.milestone} Jahre in ${nj.jubileeYear} <span class="text-muted fw-normal">(${inText})</span></span>`;
+                  } else if (!item.isActive && item.lastExitDate) {
+                    nextHtml = `<span class="text-muted small">Beendet ${mglFmtDate(item.lastExitDate)}</span>`;
+                  }
+
+                  const pct = Math.min(100, Math.round((item.yearsInTarget / 25) * 100));
+
+                  return `
+                    <tr class="${item.isActive ? '' : 'opacity-75'}">
+                      <td data-col-id="rank" class="text-center font-monospace fw-bold text-muted small">${idx + 1}</td>
+                      <td data-col-id="member">
+                        <a href="#" class="text-decoration-none fw-semibold text-dark" onclick="mglOpenDetail('${escapeJs(pn)}'); return false;">
+                          ${name}
+                        </a>
+                        ${city ? `<div class="text-muted small" style="font-size:0.74rem;"><i class="fas fa-location-dot me-1 text-muted opacity-50"></i>${city}</div>` : ''}
+                      </td>
+                      <td data-col-id="group">${mglOfficeGroupBadge(item.groupKey, item.groupLabel)}</td>
+                      <td data-col-id="functions">
+                        ${activeFnHtml ? `<div class="d-flex flex-wrap gap-1 mb-1">${activeFnHtml}</div>` : ''}
+                        ${formerNotesHtml}
+                      </td>
+                      <td data-col-id="status">
+                        ${item.isActive
+                          ? '<span class="badge bg-success">Amtierend</span>'
+                          : '<span class="badge bg-secondary">Ehemalig</span>'}
+                      </td>
+                      <td data-col-id="since" class="small text-nowrap">
+                        <div>${mglFmtDate(item.firstEntryDate)}</div>
+                        <div class="text-muted" style="font-size: 0.72rem;">${escapeHtml(sinceSub)}</div>
+                      </td>
+                      <td data-col-id="years" class="text-center">
+                        <div class="fw-bold fs-6 text-primary">${item.yearsInTarget} Jahre</div>
+                        <div class="progress" style="height: 4px; width: 80px; margin: 2px auto 0 auto;" title="${item.yearsInTarget} Jahre">
+                          <div class="progress-bar ${item.yearsInTarget >= 20 ? 'bg-warning' : (item.yearsInTarget >= 10 ? 'bg-success' : 'bg-primary')}" style="width: ${pct}%;"></div>
+                        </div>
+                      </td>
+                      <td data-col-id="next">${nextHtml}</td>
+                      <td data-col-id="actions" class="text-end text-nowrap">
+                        <button class="btn btn-outline-primary btn-sm py-0 px-2" onclick="mglOpenDetail('${escapeJs(pn)}')" title="Mitgliedsprofil öffnen">
+                          <i class="fas fa-eye"></i>
+                        </button>
+                      </td>
+                    </tr>
+                  `;
+                }).join('') : `
+                  <tr>
+                    <td colspan="9" class="text-center text-muted py-4">Keine Einträge für deine aktuelle Filterauswahl gefunden.</td>
+                  </tr>
+                `}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+
+    if (typeof window.TableKit?.initTable === 'function') {
+      window.TableKit.initTable('#mgl-aemter-table', {
+        id: 'portal_mgl_aemter_v1',
+        storageKeyWidths: 'portal_mgl_aemter_widths_v1',
+        storageKeyOrder: 'portal_mgl_aemter_order_v1',
+        storageKeyCols: 'portal_mgl_aemter_cols_v1',
+        resizable: {
+          minWidth: 50,
+          columns: {
+            rank: { minWidth: 40, defaultWidth: 50, resizable: false },
+            actions: { minWidth: 70, defaultWidth: 80, resizable: false }
+          }
+        },
+        columnToggle: '#mgl-aemter-col-toggle'
+      });
+    }
+    return;
+  }
+
+  // === MODUS: VEREINSJAHRE (bestehende Ansicht + Funktions-Spalte & -Badges) ===
   const scope = window._mglJubileeScope || 'aktiv_passiv';
   const filterMs = window._mglJubileeFilter || 'alle';
 
@@ -1042,47 +1547,13 @@ function mglRenderJubilaeen(data) {
   // Statistiken
   const countSilber = allCelebrators.filter(c => c.yearsInTarget === 25).length;
   const countGold = allCelebrators.filter(c => c.yearsInTarget === 50).length;
-  const countDiamant = allCelebrators.filter(c => c.yearsInTarget === 60).length;
   const maxYears = rankingList.length > 0 ? rankingList[0].yearsInTarget : 0;
-
-  const currentCalYear = new Date().getFullYear();
 
   document.getElementById('mglTabContent').innerHTML = `
     <!-- HEADER & AKTIONEN -->
     <div class="card border-0 shadow-sm mb-4" style="background: linear-gradient(135deg, rgba(15, 58, 93, 0.04) 0%, rgba(245, 158, 11, 0.06) 100%); border-radius: 14px;">
       <div class="card-body p-3 p-md-4">
-        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
-          <div>
-            <h4 class="fw-bold mb-1 text-dark d-flex align-items-center gap-2">
-              <span class="fs-3">🏆</span> Jubiläen &amp; Vereinsjahre
-            </h4>
-            <div class="text-muted small">
-              Ehrungen für die Generalversammlung, runde Meilensteine &amp; Bestenliste nach Vereinsjahren.
-            </div>
-          </div>
-          <div class="d-flex flex-wrap align-items-center gap-2">
-            <!-- Zieljahr-Auswahl -->
-            <div class="d-flex align-items-center gap-1 bg-white p-1 rounded-3 border shadow-xs">
-              <span class="small text-muted px-2 fw-semibold">Jubiläumsjahr:</span>
-              <button class="btn btn-sm ${targetYear === currentCalYear ? 'btn-primary' : 'btn-outline-secondary'} py-1 px-2" onclick="mglSetJubileeYear(${currentCalYear})">
-                ${currentCalYear} (Aktuell)
-              </button>
-              <button class="btn btn-sm ${targetYear === currentCalYear + 1 ? 'btn-primary' : 'btn-outline-secondary'} py-1 px-2" onclick="mglSetJubileeYear(${currentCalYear + 1})">
-                ${currentCalYear + 1} (Kommende GV)
-              </button>
-              <select class="form-select form-select-sm" style="width: 100px;" onchange="mglSetJubileeYear(this.value)">
-                ${[currentCalYear - 2, currentCalYear - 1, currentCalYear, currentCalYear + 1, currentCalYear + 2].map(y => `
-                  <option value="${y}" ${y === targetYear ? 'selected' : ''}>${y}</option>
-                `).join('')}
-              </select>
-            </div>
-
-            <!-- Excel-Export Button -->
-            <button class="btn btn-sm btn-outline-success ms-md-2" onclick="mglExportJubilaeenExcel()" title="Jubiläumsliste und Rangliste als Excel-Datei exportieren">
-              <i class="fas fa-file-excel me-1"></i> Excel-Export
-            </button>
-          </div>
-        </div>
+        ${headerToolbarHtml}
 
         <!-- STATS KARTEN -->
         <div class="row g-2 g-md-3 mt-3">
@@ -1177,6 +1648,7 @@ function mglRenderJubilaeen(data) {
             const initials = `${(m.FirstName || '').charAt(0)}${(m.LastName || '').charAt(0)}`.trim() || '??';
             const jubileeBadgeHtml = mglJubileeBadge(item.yearsInTarget);
             const statusBadgeHtml = mglStatusBadge(m);
+            const officeBadgesHtml = mglGetActiveOfficeBadgesHtml(m);
 
             return `
               <div class="col-sm-6 col-md-4 col-lg-3">
@@ -1184,7 +1656,7 @@ function mglRenderJubilaeen(data) {
                   <div class="card-body p-3 d-flex flex-column">
                     <div class="d-flex align-items-start justify-content-between mb-2">
                       <div class="rounded-circle text-white d-flex align-items-center justify-content-center fw-bold flex-shrink-0" style="width: 46px; height: 46px; background: linear-gradient(135deg, var(--primary) 0%, #1e4b7a 100%); font-size: 1rem; overflow: hidden;">
-                        ${m.AvatarUrl ? `<img src="${m.AvatarUrl}" alt="${name}" style="width:100%; height:100%; object-fit:cover;">` : initials}
+                        ${m.AvatarUrl ? `<img src="${escapeHtml(m.AvatarUrl)}" alt="${name}" style="width:100%; height:100%; object-fit:cover;">` : initials}
                       </div>
                       <div>
                         ${jubileeBadgeHtml}
@@ -1199,6 +1671,7 @@ function mglRenderJubilaeen(data) {
                     <div class="d-flex flex-wrap gap-1 my-2">
                       ${statusBadgeHtml}
                     </div>
+                    ${officeBadgesHtml ? `<div class="d-flex flex-wrap gap-1 mb-2">${officeBadgesHtml}</div>` : ''}
 
                     <div class="mt-auto pt-2 border-top small text-muted">
                       <div class="d-flex justify-content-between">
@@ -1223,7 +1696,7 @@ function mglRenderJubilaeen(data) {
       ` : `
         <div class="card border-0 shadow-sm p-4 text-center text-muted">
           <i class="fas fa-calendar-times fa-2x mb-2 text-muted opacity-50"></i>
-          <h6 class="fw-bold text-dark">Keine Jubilare für die gewählten Filter im Jahr ${targetYear}</h6>
+          <h6 class="fw-bold text-dark">Keine Jubilare für deine gewählten Filter im Jahr ${targetYear}</h6>
           <p class="small mb-0">Im Jahr ${targetYear} steht unter den gewählten Kriterien kein Meilenstein-Jubiläum an.</p>
         </div>
       `}
@@ -1249,6 +1722,7 @@ function mglRenderJubilaeen(data) {
                 <th data-col-id="rank" data-col-name="Rang" class="py-2 text-center" style="width: 50px;">#</th>
                 <th data-col-id="member" data-col-name="Mitglied" class="py-2">Mitglied</th>
                 <th data-col-id="status" data-col-name="Status" class="py-2">Status</th>
+                <th data-col-id="functions" data-col-name="Funktionen / Ämter" class="py-2">Funktionen / Ämter</th>
                 <th data-col-id="entry" data-col-name="Vereinseintritt" class="py-2">Vereinseintritt</th>
                 <th data-col-id="years" data-col-name="Vereinsjahre" class="py-2 text-center" style="width: 140px;">Vereinsjahre (${targetYear})</th>
                 <th data-col-id="next" data-col-name="Nächstes Jubiläum" class="py-2">Nächstes Jubiläum</th>
@@ -1262,6 +1736,7 @@ function mglRenderJubilaeen(data) {
                 const name = escapeHtml((m.FirstName || '') + ' ' + (m.LastName || ''));
                 const city = escapeHtml(m.City || '');
                 const statusBadgeHtml = mglStatusBadge(m);
+                const officeBadgesHtml = mglGetActiveOfficeBadgesHtml(m);
                 const next = item.nextJubilee;
                 
                 let nextHtml = '–';
@@ -1286,6 +1761,7 @@ function mglRenderJubilaeen(data) {
                       ${city ? `<div class="text-muted small" style="font-size:0.74rem;"><i class="fas fa-location-dot me-1 text-muted opacity-50"></i>${city}</div>` : ''}
                     </td>
                     <td data-col-id="status">${statusBadgeHtml}</td>
+                    <td data-col-id="functions">${officeBadgesHtml ? `<div class="d-flex flex-wrap gap-1">${officeBadgesHtml}</div>` : '<span class="text-muted small">–</span>'}</td>
                     <td data-col-id="entry" class="small text-nowrap">
                       <div>${mglFmtDate(item.entryDate)}</div>
                       <div class="text-muted" style="font-size: 0.72rem;">Eintritt ${item.entryYear}</div>
@@ -1314,10 +1790,10 @@ function mglRenderJubilaeen(data) {
 
   if (typeof window.TableKit?.initTable === 'function') {
     window.TableKit.initTable('#mgl-jubilaeen-table', {
-      id: 'portal_mgl_jubilaeen',
-      storageKeyWidths: 'portal_mgl_jubilaeen_widths',
-      storageKeyOrder: 'portal_mgl_jubilaeen_order',
-      storageKeyCols: 'portal_mgl_jubilaeen_cols',
+      id: 'portal_mgl_jubilaeen_v2',
+      storageKeyWidths: 'portal_mgl_jubilaeen_widths_v2',
+      storageKeyOrder: 'portal_mgl_jubilaeen_order_v2',
+      storageKeyCols: 'portal_mgl_jubilaeen_cols_v2',
       resizable: {
         minWidth: 50,
         columns: {
