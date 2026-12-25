@@ -215,7 +215,7 @@ BEGIN
         INSERT INTO public.member_licenses (
             person_number, membership_category, entry_date, exit_date,
             license_category, license_type, license_invoicing_club_number, license_invoicing_club_name,
-            is_active, import_quelle, show_on_website, last_updated, updated_at
+            is_active, import_quelle, last_updated, updated_at
         ) VALUES (
             (v_item->>'person_number')::INTEGER,
             v_item->>'membership_category',
