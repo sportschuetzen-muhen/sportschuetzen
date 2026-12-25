@@ -259,8 +259,7 @@ function jbCalculateLiveTotal(m, settings) {
   // Text und Gegenkonto variabel aus Gebührenconfig
   const masterSubsidy = (window._jbGebuehren || []).find(f => {
     const k = String(f.key || '').trim().toUpperCase();
-    const cKat = String(f.kategorie || '').trim().toLowerCase();
-    return k === 'KOSTENUEBERNAHME_JUGEND' || cKat === 'kostenübernahme_jugend' || cKat === 'kostenuebernahme_jugend';
+    return k === 'KOSTENUEBERNAHME_JUGEND';
   });
 
   const subsidyTitle = (masterSubsidy && (masterSubsidy.bezeichnung || masterSubsidy.bezeichnung_frontend || masterSubsidy.bezeichnungfrontend))

@@ -395,6 +395,11 @@ Wird eine Jahresbeitrags-Rechnung (`JB-26-XXXX`) im Rechnungsmodul gelöscht –
 * **Bankauszahlung (`bank_order`):** Bei Auszahlung einer Gutschrift im Jahresbeitrag kann das Ausgangs-Bankkonto (`1020`, `1021`, `1022`) frei gewählt werden. Es entsteht **keine** vorzeitige Journalbuchung mit `ZA-…`; sämtliche Einzelpositionen werden gegen das gewählte Bankkonto in `accounting_payment_orders.positions` (inklusive `source_module`, `source_invoice_id`, `source_contribution_id`) abgelegt. Beitrag und Rechnung bleiben mit `document_ref = ZA-YYYY-xxx` im Zwischenzustand «In Zahlung» (`status = 'offen'`, gegen doppelte Auftragserstellung gesperrt) und werden erst beim CAMT-Import mit der finalen Belegnummer (`B_Zahl_` / `B_Wirt_` / `B_Spar_`) auf `bezahlt` gesetzt.
 * **Barauszahlung (`bar_payout`) & Vortrag (`carryover_2040`):** Barauszahlungen vergeben fortlaufend atomare `Kasse_YYYY-xxx`-Belegnummern (inkl. Split-Suffix `a…z, aa…`) über `bhInsertJournalWithRetry` statt `AUS-…`. Der echte Jahresübertrag (`carryover_2040`) bucht weiterhin gegen Passivkonto `2040` (`GUT-YYYY-xxx`).
 
+### 8.15 Konsolidierung 50m AG DEZ (Konto 1312) & Jugendförderung (Konto 4210), Dezember 2026
+* **Gemeinsames Transitkonto `1312` für `KK002`–`KK005`:** Die vier Gebührenschlüssel der 50m AG DEZ (`KK002` 1D, `KK003` 2D, `KK004` 3D, `KK005` SV) bleiben fachlich getrennt (unterschiedliche Tarife, Matrix-Spalten und Rechnungszeilen), buchen aber buchhalterisch konsolidiert auf dasselbe Transitkonto `1312` (*«Transit KK002–005: 50m AG DEZ (alle Stellungen)»*). Die Konten `1313`–`1315` sind als Reserve markiert; bestehende 2026er-Journalbuchungen wurden auf `1312` umkontiert.
+* **Juniorenanteil auf `4210` (Jugendförderung):** Bei Verbandsrechnungen (AGSV / SSV) wird der Juniorenanteil direkt auf `4210` gebucht, da Junioren-Wettkämpfe in den Jahresbeiträgen über `KOSTENUEBERNAHME_JUGEND` auf den Transitkonten netto auf CHF 0.00 saldieren.
+* **Saubere Lookup- & Konten-Integrität:** `KOSTENUEBERNAHME_JUGEND` wird im Frontend (`jahresbeitrag-calc.js`, `jahresbeitrag-accounting.js`) strikt über den Schlüssel (nicht über die Kategorie) aufgelöst; der ungenutzte Test-/Duplikateintrag `LG011` wurde entfernt und alle Jugend-Gebühren verweisen ausschliesslich auf gültige Konten (`4210` für `LG008`–`LG010` / `KOSTENUEBERNAHME_JUGEND`, `3410` für `JB006`).
+
 
 
 

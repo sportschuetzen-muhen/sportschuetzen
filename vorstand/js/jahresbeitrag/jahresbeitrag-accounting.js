@@ -80,7 +80,7 @@ window.jbResolveAccountForPosition = function(sourceField, description, customSe
 
   // 3. Fallbacks falls gebuehrenconfig noch nicht geladen oder nicht definiert ist
   if (sf === 'JB005' || desc.includes('passiv')) return '3412'; // Passiv
-  if (sf === 'JB006' || desc.includes('schüler') || desc.includes('schueler')) return '3420'; // Schüler intern
+  if (sf === 'JB006' || desc.includes('schüler') || desc.includes('schueler')) return '3410'; // Schüler intern
   if (sf.startsWith('JB') || desc.includes('jahresbeitrag') || desc.includes('aktiv')) return '3410'; // Aktive
   if (sf.startsWith('LI') || desc.includes('lizenz')) return '3411'; // Lizenzen
   if (sf === 'RA002' || desc.includes('hausmeister') || desc.includes('anlagewart')) return '6002'; // Unterhalt / Reparaturen Hausmeister / Anlagewart
@@ -91,18 +91,18 @@ window.jbResolveAccountForPosition = function(sourceField, description, customSe
   if (sf === 'KOSTENUEBERNAHME_JUGEND' || desc.includes('kostenübernahme') || desc.includes('kostenuebernahme') || desc.includes('jugendförderung')) {
     const gK = (window._jbGebuehren || []).find(g => {
       const k = String(g.key || '').trim().toUpperCase();
-      const kat = String(g.kategorie || '').trim().toLowerCase();
-      return k === 'KOSTENUEBERNAHME_JUGEND' || kat === 'kostenübernahme_jugend' || kat === 'kostenuebernahme_jugend';
+      return k === 'KOSTENUEBERNAHME_JUGEND';
     });
     if (gK) {
-      const k = String(gK['Haben-Konto-Jahresbeitrag-Buchhaltung'] || gK.konto || '').trim();
+      const k = String(gK['Haben-Konto-Jahresbeitrag-Buchhaltung'] || gK.konto_haben || gK.konto || '').trim();
       if (k) return k;
     }
-    return '3420'; // Standard-Gegenkonto Jugendförderung
+    return '4210'; // Standard-Gegenkonto Jugendförderung
   }
 
   // Wettschiessen (10m / 50m / Volksschiessen / DEZ): Falls nicht in gebuehrenconfig konfiguriert, auf 13xx Transitkonten leiten
   if (sf.startsWith('KK')) {
+    if (['KK002', 'KK003', 'KK004', 'KK005'].includes(sf)) return '1312';
     const num = parseInt(sf.replace(/\D/g, ''), 10);
     if (!isNaN(num) && num >= 1 && num <= 20) return String(1310 + num);
     return '1310';
