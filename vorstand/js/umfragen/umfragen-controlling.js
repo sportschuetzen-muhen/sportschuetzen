@@ -102,11 +102,14 @@ async function initGVControllingTab() {
           const checkActive = (f) => typeof window.mglIsFunctionActive === 'function'
             ? window.mglIsFunctionActive(f)
             : !String(f.OfficialFunctionExitDate || '').trim();
-          const checkBoard = (f) => typeof window.mglIsBoardFunction === 'function'
-            ? window.mglIsBoardFunction(f)
-            : (String(f?.rabattkategorie || '').trim().toUpperCase() === 'RA001'
+          const checkBoard = (f) => {
+            if (typeof window.mglIsBoardFunction === 'function') return window.mglIsBoardFunction(f);
+            const cat = String(f?.OfficialFunctionCategory || f?.official_function_category || '');
+            if (/revisor/i.test(cat)) return false;
+            return (String(f?.rabattkategorie || '').trim().toUpperCase() === 'RA001'
                || f?.UseOnBoardAndFunctionaryReport == 1
-               || /vorstand/i.test(String(f?.OfficialFunctionCategory || '')));
+               || /vorstand/i.test(cat));
+          };
           Object.entries(window._mglFunktionenCache).forEach(([pn, funcs]) => {
             funcs.forEach(f => {
               if (checkActive(f) && checkBoard(f)) {

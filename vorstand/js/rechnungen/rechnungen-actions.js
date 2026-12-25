@@ -1869,12 +1869,15 @@ window.rnIsVorstandMember = function(m) {
   if (!m) return false;
   if (m._istVorstand === true) return true;
   const pn = String(m.PersonNumber || m.person_number || '').trim();
-  const isBoardFn = (f) => typeof window.mglIsBoardFunction === 'function'
-    ? window.mglIsBoardFunction(f)
-    : (String(f?.rabattkategorie || f?.rabatt_kategorie || '').trim().toUpperCase() === 'RA001'
+  const isBoardFn = (f) => {
+    if (typeof window.mglIsBoardFunction === 'function') return window.mglIsBoardFunction(f);
+    const cat = String(f?.OfficialFunctionCategory || f?.official_function_category || '');
+    if (/revisor/i.test(cat)) return false;
+    return (String(f?.rabattkategorie || f?.rabatt_kategorie || '').trim().toUpperCase() === 'RA001'
        || f?.UseOnBoardAndFunctionaryReport == 1
        || f?.use_on_board_and_functionary_report === true
-       || /vorstand/i.test(String(f?.OfficialFunctionCategory || f?.official_function_category || '')));
+       || /vorstand/i.test(cat));
+  };
   // 1. Aus Funktionen-Cache
   if (window._mglFunktionenCache && window._mglFunktionenCache[pn]) {
     const activeFns = window._mglFunktionenCache[pn].filter(f => typeof mglIsFunctionActive === 'function' ? mglIsFunctionActive(f) : !f.OfficialFunctionExitDate);

@@ -243,9 +243,10 @@ window.mglIsManualFunction = mglIsManualFunction;
 // Revisor, Ersatzrevisor, Fähnrich oder Trainer C gelten NICHT automatisch als Vorstand.
 function mglIsBoardFunction(f) {
   if (!f) return false;
+  const cat = String(f.OfficialFunctionCategory || f.official_function_category || '');
+  if (/revisor/i.test(cat)) return false;
   const rabatt = String(f.rabattkategorie || f.rabatt_kategorie || '').trim().toUpperCase();
   const onBoard = (f.UseOnBoardAndFunctionaryReport == 1 || f.UseOnBoardAndFunctionaryReport === true || f.use_on_board_and_functionary_report === true);
-  const cat = String(f.OfficialFunctionCategory || f.official_function_category || '');
   return rabatt === 'RA001' || onBoard || /vorstand/i.test(cat);
 }
 window.mglIsBoardFunction = mglIsBoardFunction;
