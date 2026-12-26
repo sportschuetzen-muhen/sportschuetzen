@@ -9,9 +9,43 @@
     let rawGM = [];
     let rawGC = [];
     let rawMannschaft = [];
+    let activeSeasonInfo = null; // von rpc/get_active_season_info (kein automatischer Sprung am 01.01.!)
 
     const SUPABASE_REST_URL = window.SUPABASE_REST_URL || "https://supabase-muhen.danfamily.uk/rest/v1";
     const SUPABASE_ANON_KEY = window.SUPABASE_ANON_KEY || "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg5ODI0MTM4LCJleHAiOjE5NDc1MDQxMzh9.N6UO60NvNYVRcYc4gcDzwNGp676PNM5SkqGcbayzY3M";
+
+    function resolveExplicitContestYear(contestType, yearParam) {
+        if (yearParam && yearParam !== 'aktuell' && yearParam !== 'current') {
+            return parseInt(yearParam, 10);
+        }
+        const cInfo = activeSeasonInfo?.contests?.[contestType];
+        // Niemals still auf 'preparation' oder new Date().getFullYear() wechseln!
+        if (cInfo?.active_year) return Number(cInfo.active_year);
+        if (cInfo?.latest_archived_year) return Number(cInfo.latest_archived_year);
+        if (activeSeasonInfo?.default_active_year) return Number(activeSeasonInfo.default_active_year);
+        return new Date().getFullYear();
+    }
+
+    async function fetchActiveSeasonInfo() {
+        try {
+            const res = await fetch(`${SUPABASE_REST_URL}/rpc/get_active_season_info`, {
+                method: 'POST',
+                headers: {
+                    'apikey': SUPABASE_ANON_KEY,
+                    'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+                    'Content-Type': 'application/json'
+                },
+                body: '{}',
+                cache: 'no-store'
+            });
+            if (res.ok) {
+                activeSeasonInfo = await res.json();
+            }
+        } catch (e) {
+            console.warn('Konnte get_active_season_info nicht laden:', e);
+        }
+        return activeSeasonInfo;
+    }
 
 // === SWR CACHING HELPER ===
 // Zeigt gecachte Daten sofort an (keine Ladezeit!) und aktualisiert im Hintergrund
@@ -58,20 +92,17 @@ async function fetchWithSWRCache(url, cacheKey, onSuccess, onError) {
     }
 }
 
-function initDashboard() {
+async function initDashboard() {
     const selectElement = document.getElementById('jahr-select');
     if (!selectElement) return;
 
-    const currentYear = new Date().getFullYear();
+    // 1. Explizite aktive Saison aus Supabase laden (kein automatischer Sprung am 01.01.!)
+    await fetchActiveSeasonInfo();
+    const activeYear = resolveExplicitContestYear('mannschaft', 'aktuell');
 
-    // 1. Initial Populate mit Standardoptionen
-    selectElement.innerHTML = `
-        <option value="aktuell">Aktuelle Saison (${currentYear})</option>
-        <option value="2025">Saison 2025</option>
-        <option value="2023">Saison 2023</option>
-    `;
+    selectElement.innerHTML = `<option value="aktuell">Aktuelle Saison (${activeYear})</option>`;
 
-    // 2. Verfügbare Saisons dynamisch aus Supabase nachladen
+    // 2. Verfügbare Archiv-Saisons dynamisch aus Supabase nachladen
     loadAvailableSeasons(selectElement);
 
     // 3. Tab switching logic mit voller ARIA-Barrierefreiheit
@@ -126,42 +157,27 @@ function initDashboard() {
 }
 
 async function loadAvailableSeasons(selectElement) {
-    const cacheKey = "res_cache_available_seasons";
+    const cacheKey = "res_cache_v3_available_seasons";
     fetchWithSWRCache(
-        `${SUPABASE_REST_URL}/jm_seasons?select=jahr,title,is_archived&order=jahr.desc`,
+        `${SUPABASE_REST_URL}/jm_seasons?select=jahr,title,is_archived,season_year&order=jahr.desc`,
         cacheKey,
         async (seasons) => {
             const currentVal = selectElement.value || "aktuell";
-            const currentYear = new Date().getFullYear();
+            const activeYear = resolveExplicitContestYear('mannschaft', 'aktuell');
 
             const yearsSet = new Set();
             if (Array.isArray(seasons)) {
-                seasons.filter(s => s.jahr !== 'current').forEach(s => yearsSet.add(s.jahr));
+                seasons.filter(s => s.jahr !== 'current' && s.is_archived).forEach(s => yearsSet.add(String(s.jahr)));
             }
 
-            // Auch Jahre aus contest_results nachladen
-            try {
-                const res = await fetch(`${SUPABASE_REST_URL}/contest_results?select=year`, {
-                    headers: {
-                        'apikey': SUPABASE_ANON_KEY,
-                        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
-                    }
+            // Nur explizit archivierte Jahre aus contest_seasons einbeziehen (niemals 'preparation'!)
+            if (activeSeasonInfo?.contests) {
+                ['mannschaft', 'gruppe', 'grenzland'].forEach(ct => {
+                    (activeSeasonInfo.contests[ct]?.archived_years || []).forEach(y => yearsSet.add(String(y)));
                 });
-                if (res.ok) {
-                    const cYears = await res.json();
-                    if (Array.isArray(cYears)) {
-                        cYears.forEach(item => {
-                            if (item.year && item.year < currentYear) {
-                                yearsSet.add(String(item.year));
-                            }
-                        });
-                    }
-                }
-            } catch (e) {
-                // Silently fallback to jm_seasons
             }
 
-            // Auch Jahre aus endschiessen_seasons nachladen
+            // Auch publizierte Endschiessen-Jahre einbeziehen
             try {
                 const resEnd = await fetch(`${SUPABASE_REST_URL}/endschiessen_seasons?is_published=eq.true&select=jahr`, {
                     headers: {
@@ -174,7 +190,7 @@ async function loadAvailableSeasons(selectElement) {
                     const eYears = await resEnd.json();
                     if (Array.isArray(eYears)) {
                         eYears.forEach(item => {
-                            if (item.jahr && item.jahr !== 'current' && String(item.jahr) !== String(currentYear)) {
+                            if (item.jahr && item.jahr !== 'current' && String(item.jahr) !== String(activeYear)) {
                                 yearsSet.add(String(item.jahr));
                             }
                         });
@@ -185,14 +201,14 @@ async function loadAvailableSeasons(selectElement) {
             }
 
             const archivedYears = Array.from(yearsSet)
-                .filter(y => String(y) !== String(currentYear))
+                .filter(y => String(y) !== String(activeYear))
                 .sort((a, b) => parseInt(b, 10) - parseInt(a, 10));
 
             selectElement.innerHTML = '';
             
             const curOpt = document.createElement('option');
             curOpt.value = 'aktuell';
-            curOpt.textContent = `Aktuelle Saison (${currentYear})`;
+            curOpt.textContent = `Aktuelle Saison (${activeYear})`;
             selectElement.appendChild(curOpt);
 
             archivedYears.forEach(y => {
@@ -281,7 +297,7 @@ async function loadJahresmeisterschaft(yearParam) {
     const API_URL = `${SUPABASE_REST_URL}/jm_shooters?select=id,jahr,name,liga,rang,total,streichresultat_prz,status,is_junior,details&jahr=eq.${encodeURIComponent(jmYear)}&order=liga.asc,rang.asc`;
     const fmt = v => isFinite(v) ? Number(v).toFixed(2) : "0.00";
     const arr = v => Array.isArray(v) ? v : [];
-    const cacheKey = `res_cache_jm_v2_${yearParam}`;
+    const cacheKey = `res_cache_jm_v3_${yearParam}`;
 
     fetchWithSWRCache(
         API_URL,
@@ -509,14 +525,14 @@ window.toggleRow = (detailRowId, triggerEl) => {
 
 // === TAB 2: GRUPPE & GRENZLAND ===
 async function loadGruppeGrenzland(yearParam) {
-    const cacheKeyGM = `res_cache_gm_${yearParam}`;
-    const cacheKeyGC = `res_cache_gc_${yearParam}`;
-    const currentYear = new Date().getFullYear();
-    const yearFilter = (yearParam === "aktuell" || yearParam === "current") ? currentYear : parseInt(yearParam, 10);
+    const gmYear = resolveExplicitContestYear('gruppe', yearParam);
+    const gcYear = resolveExplicitContestYear('grenzland', yearParam);
+    const cacheKeyGM = `res_cache_v3_gm_${gmYear}`;
+    const cacheKeyGC = `res_cache_v3_gc_${gcYear}`;
 
     const CONTEST_COLS = 'id,contest_type,year,name,stellung,r1_team,r1_p1,r1_p2,r2_team,r2_p1,r2_p2,r3_team,r3_p1,r3_p2';
     fetchWithSWRCache(
-        `${SUPABASE_REST_URL}/contest_results?select=${CONTEST_COLS}&contest_type=eq.gruppe&year=eq.${yearFilter}&order=name.asc`,
+        `${SUPABASE_REST_URL}/contest_results?select=${CONTEST_COLS}&contest_type=eq.gruppe&year=eq.${gmYear}&order=name.asc`,
         cacheKeyGM,
         (data) => {
             rawGM = (Array.isArray(data) ? data : []).map(r => ({
@@ -547,7 +563,7 @@ async function loadGruppeGrenzland(yearParam) {
     );
 
     fetchWithSWRCache(
-        `${SUPABASE_REST_URL}/contest_results?select=${CONTEST_COLS}&contest_type=eq.grenzland&year=eq.${yearFilter}&order=name.asc`,
+        `${SUPABASE_REST_URL}/contest_results?select=${CONTEST_COLS}&contest_type=eq.grenzland&year=eq.${gcYear}&order=name.asc`,
         cacheKeyGC,
         (data) => {
             rawGC = (Array.isArray(data) ? data : []).map(r => ({
@@ -713,9 +729,8 @@ async function loadMannschaft(yearParam) {
     const tbody = document.getElementById('tbody-mannschaft');
     if (!tbody) return;
 
-    const cacheKeyMS = `res_cache_ms_${yearParam}`;
-    const currentYear = new Date().getFullYear();
-    const yearFilter = (yearParam === "aktuell" || yearParam === "current") ? currentYear : parseInt(yearParam, 10);
+    const yearFilter = resolveExplicitContestYear('mannschaft', yearParam);
+    const cacheKeyMS = `res_cache_v3_ms_${yearFilter}`;
 
     const MANNSCHAFT_COLS = 'id,contest_type,year,name,stellung,r1_team,r1_p1,r2_team,r2_p1,r3_team,r3_p1,r4_team,r4_p1,r5_team,r5_p1,r6_team,r6_p1,r7_team,r7_p1';
     fetchWithSWRCache(
@@ -985,7 +1000,13 @@ async function loadEndschiessen(selectedYear) {
     if (emptyEl) emptyEl.style.display = 'none';
 
     try {
-        // Datenschutzsichere Public-RPC ohne anonymen Zugriff auf die gesamte members-Tabelle
+        // Strikt pro Jahr abfragen (kein Fallback von 2027 auf 2026!)
+        const explicitEndYear = String(
+            (selectedYear && selectedYear !== 'aktuell' && selectedYear !== 'current')
+                ? selectedYear
+                : (activeSeasonInfo?.jm_active_year || resolveExplicitContestYear('mannschaft', 'aktuell'))
+        );
+
         const resRpc = await fetch(`${SUPABASE_REST_URL}/rpc/get_endschiessen_public_results`, {
             method: 'POST',
             headers: {
@@ -994,7 +1015,7 @@ async function loadEndschiessen(selectedYear) {
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
-                p_year: (selectedYear && selectedYear !== 'aktuell') ? String(selectedYear) : null
+                p_year: explicitEndYear
             }),
             cache: 'no-store'
         });
@@ -1004,7 +1025,7 @@ async function loadEndschiessen(selectedYear) {
         }
         const rpcData = await resRpc.json();
         const seasonObj = rpcData && rpcData.published ? rpcData.season : null;
-        const targetYear = seasonObj ? seasonObj.jahr : (selectedYear && selectedYear !== 'aktuell' ? selectedYear : new Date().getFullYear().toString());
+        const targetYear = seasonObj ? seasonObj.jahr : explicitEndYear;
 
         if (!seasonObj) {
             if (loadingEl) loadingEl.style.display = 'none';

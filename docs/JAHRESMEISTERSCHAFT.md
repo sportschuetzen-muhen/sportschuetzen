@@ -175,10 +175,18 @@ Beim Starten eines neuen Jahres über das Aktionen-Menü wird ein automatisierte
    - Liga 1 behält exakt 8 Schützen; Liga 2 nimmt alle weiteren Schützen auf.
 3. **Nullung:** Sämtliche Wettkampfresultate werden zurückgesetzt und das neue Grid atomar in `current` gespeichert.
 
-### 5.2 Archiv-Snapshots & Status-Badges
-* Vor dem Saisonwechsel wird die Saison über «Jahr archivieren» in `jm_seasons` persistiert (z. B. `2026`).
-* Die Funktion `createArchivedGridWithStatus` fügt im Snapshot automatisch eine Statusspalte mit den Badges `▲ Aufstieg` und `▼ Abstieg` ein, wodurch historische Ranglisten konsistent dokumentiert bleiben.
-* Archivierte Saisons sind im Vorstandscockpit schreibgeschützt und sperren Import-Aktionen.
+### 5.2 Archiv-Snapshots, `season_year`, Optimistic Locking (`jm_version`) & Admin-Korrekturfenster
+* Vor dem Saisonwechsel wird die Saison über «Jahr archivieren» in `jm_seasons` persistiert (z. B. `2026`). `createArchivedGridWithStatus` ergänzt automatisch die Statusspalte mit den Badges `▲ Aufstieg` und `▼ Abstieg`.
+* **Explizites `season_year` & kein automatischer Datumswechsel:** `public.jm_seasons.season_year` führt für `'current'` explizit das aktive Saisonjahr (cast-sicher abgesichert). Website und PWA lesen dieses Jahr über `public.get_active_season_info()` statt über `new Date().getFullYear()` – am 1. Januar erfolgt kein automatischer Sprung auf das neue Jahr. Beim Auslösen von «Neues Jahr starten» leert `buildNewSeasonGrid()` sämtliche dynamischen Auswärtsschiessen-Spalten (≥ Spalte 41/42) und warnt vorab, falls noch kein aktuelles Archiv für das bisherige `season_year` vorliegt.
+* **Echtes Optimistic Locking (`jm_version`) & Atomarität:** Alle JM-Schreibpfade (Speichern, Import, Standblatt-Inbox, Auswärtsschiessen anlegen/löschen, Endschiessen-Sync) laufen über `public.save_jm_season_atomic` (bzw. für SMM über `public.save_smm_results_atomic`) und prüfen `jm_version`. Ein reihenfolgeunabhängiger, transaktionslokaler Guard über `jm_seasons` und `jm_shooters` erhöht `jm_version` je Transaktion exakt um `+1`.
+* **DB-seitiger Fail-Closed-Archivschutz & zeitbegrenztes Admin-Korrekturfenster:** Trigger auf `jm_seasons` und `jm_shooters` blockieren `INSERT`/`UPDATE`/`DELETE` auf archivierten Jahren serverseitig (auch für `service_role`). Korrekturen an einem Archivjahr (z. B. Aktualisieren eines veralteten Zwischenarchivs) sind ausschliesslich aktiven Administratoren über `SeasonGuardUI` / `open_season_correction_window` (Begründung ≥ 10 Zeichen, 5–120 Min., strikt auf `auth.uid()` und Jahr begrenzt, protokolliert in `season_audit_logs`) möglich.
+* **Einheitlicher SMM-Import (`vorstand/js/smm-import-shared.js`):** Der Mannschafts-Standblatt-Import (PDF/Excel) nutzt sowohl in der Jahresmeisterschaft KK als auch in *Resultate → Mannschaft* dieselbe `SMMImportEngine` und speichert atomar über `public.save_smm_results_atomic`. Importe aus der JM verändern **niemals** Team-Zuteilungen (`contest_setups`, `contest_teams`, `r1_team..r7_team`). Endschiessen, Auswärtsschiessen und sonstige JM-Wettkämpfe bleiben bei jedem SMM-Write unverändert.
+
+### 5.3 Schritt-für-Schritt-Anleitung: Saisonwechsel (Jahresmeisterschaft KK)
+1. **Endstand prüfen:** Stelle sicher, dass oben «Jahresmeisterschaft (aktuell)» ausgewählt ist und alle Resultate inkl. Endschiessen gespeichert sind.
+2. **Altes Jahr archivieren:** Wähle **«Aktionen → Archivieren (Aktuelles Jahr)»** und bestätige das abgelaufene Jahr (z. B. `2026`). *(Falls bereits ein älterer Zwischenstand archiviert wurde, öffne als Admin vorher über **«Admin-Korrektur entsperren»** im Archiv `2026` ein kurzes Korrekturfenster mit Begründung.)*
+3. **Neues Jahr starten:** Wähle **«Aktionen → Neues Jahr starten (Saisonwechsel & Auf-/Abstieg)»**, prüfe die angezeigten Auf-/Absteiger (2 hoch, 2 runter) und bestätige das neue Zieljahr (z. B. `2027`). Alte Punkte und Auswärtsschiessen-Spalten werden automatisch geleert.
+4. **Schützengewinne (1301) prüfen:** Kontrolliere im Reiter **«Schützengewinne (1301)»**, dass alle Gewinne des Vorjahres übertragen sind, und wähle im dynamischen Saison-Dropdown das neue Jahr.
 
 ---
 

@@ -142,7 +142,7 @@
 <script>
     const SUPABASE_REST_URL = "https://supabase-muhen.danfamily.uk/rest/v1";
     const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg5ODI0MTM4LCJleHAiOjE5NDc1MDQxMzh9.N6UO60NvNYVRcYc4gcDzwNGp676PNM5SkqGcbayzY3M";
-    const currentYear = new Date().getFullYear(); 
+    let resolvedYear = new Date().getFullYear();
     let raw = []; let teams = [];
     const escapeAttr = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const escapeHtml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -177,7 +177,17 @@
         const headers = { 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${SUPABASE_ANON_KEY}` };
         const MANNSCHAFT_COLS = 'id,contest_type,year,name,stellung,r1_team,r1_p1,r2_team,r2_p1,r3_team,r3_p1,r4_team,r4_p1,r5_team,r5_p1,r6_team,r6_p1,r7_team,r7_p1';
         try {
-            const response = await fetch(`${SUPABASE_REST_URL}/contest_results?select=${MANNSCHAFT_COLS}&contest_type=eq.mannschaft&year=eq.${currentYear}&order=name.asc`, { headers });
+            const infoRes = await fetch(`${SUPABASE_REST_URL}/rpc/get_active_season_info`, {
+                method: 'POST',
+                headers: { ...headers, 'Content-Type': 'application/json' },
+                body: '{}',
+                cache: 'no-store'
+            });
+            if (infoRes.ok) {
+                const info = await infoRes.json();
+                resolvedYear = info?.contests?.mannschaft?.active_year || info?.contests?.mannschaft?.latest_archived_year || resolvedYear;
+            }
+            const response = await fetch(`${SUPABASE_REST_URL}/contest_results?select=${MANNSCHAFT_COLS}&contest_type=eq.mannschaft&year=eq.${resolvedYear}&order=name.asc`, { headers });
             const data = await response.json(); 
             raw = (Array.isArray(data) ? data : []).map(r => ({
                 name: r.name,
@@ -203,7 +213,7 @@
                 return t;
             }))].sort();
 
-            document.getElementById('sub-title').textContent = 'Mannschaft – Klick für Details';
+            document.getElementById('sub-title').textContent = `Mannschaft ${resolvedYear} – Klick für Details`;
             buildTable();
         } catch {
             document.getElementById("overview").innerHTML = "<p style='padding:20px;'>Fehler beim Laden.</p>";
@@ -211,6 +221,10 @@
     }
 
     function buildTable() {
+        if (!teams || teams.length === 0) {
+            document.getElementById("overview").innerHTML = `<div style="background:#fff; padding:18px; border-radius:8px; text-align:center; color:#64748b; box-shadow:0 2px 6px rgba(0,0,0,.06);">Noch keine Resultate für ${escapeHtml(resolvedYear)}.</div>`;
+            return;
+        }
         let html = `<div class="table-wrapper"><table><thead><tr>
             <th scope="col" class="team-header">Team</th>`;
         for (let r = 1; r <= 7; r++) html += `<th scope="col" class="round">R${r}</th>`;

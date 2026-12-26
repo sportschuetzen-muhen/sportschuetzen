@@ -55,6 +55,12 @@ window.getManagerSupabaseClient = getManagerSupabaseClient;
 let appState = {
     activeModule: "grenzland",
     activeYear: new Date().getFullYear(),
+    yearInitialized: false,
+    seasonsMeta: {},
+    availableYears: [],
+    seasonStatus: 'active',
+    setupVersion: null,
+    activeCorrectionWindow: null,
     members: [],
     teams: [],
     pool: [],
@@ -534,15 +540,31 @@ async function loadContestData(moduleKey, force = false, isPreload = false) {
     }
 
     const targetModule = moduleKey || appState.activeModule;
-    const year = appState.activeYear || new Date().getFullYear();
+    const supa = getManagerSupabaseClient();
 
-    if (!force && mailWizard.cachedModules[targetModule] && appState.members.length > 0) {
+    // Aktive Saison beim allerersten Laden aus contest_seasons / get_active_season_info holen
+    if (!isPreload && !appState.yearInitialized && supa) {
+        try {
+            const { data: infoData } = await supa.rpc('get_active_season_info');
+            const cInfo = infoData?.contests?.[targetModule];
+            const resolvedYear = cInfo?.active_year || cInfo?.latest_archived_year || infoData?.default_active_year || new Date().getFullYear();
+            appState.activeYear = Number(resolvedYear);
+            appState.yearInitialized = true;
+        } catch (_) {}
+    }
+
+    const year = appState.activeYear || new Date().getFullYear();
+    const cacheKey = `${targetModule}_${year}`;
+
+    if (!force && mailWizard.cachedModules[cacheKey] && appState.members.length > 0) {
         if (!isPreload) {
             console.log("⚡ loadContestData: Lade aus lokalem Cache...");
             appState.activeModule = targetModule;
-            const cached = mailWizard.cachedModules[targetModule];
+            const cached = mailWizard.cachedModules[cacheKey];
             appState.teams = JSON.parse(JSON.stringify(cached.teams));
             appState.pool = JSON.parse(JSON.stringify(cached.pool));
+            appState.setupVersion = cached.setupVersion ?? appState.setupVersion;
+            appState.seasonStatus = cached.seasonStatus ?? appState.seasonStatus;
             appState.isDirty = false;
             window.clearUnsaved();
             window._managerOriginalState = JSON.stringify({ teams: appState.teams, pool: appState.pool });
@@ -560,6 +582,7 @@ async function loadContestData(moduleKey, force = false, isPreload = false) {
 
             const sel = document.getElementById('module-selector');
             if (sel) sel.value = appState.activeModule;
+            updateManagerYearSelectorUI();
         }
         return;
     }
@@ -585,21 +608,36 @@ async function loadContestData(moduleKey, force = false, isPreload = false) {
         }
 
         const config = CONTEST_CONFIG[targetModule];
-        const supa = getManagerSupabaseClient();
 
     // 1. PRIMÄR: SUPABASE-FIRST LADEN
     if (supa) {
         try {
             console.log(`📡 [Supabase] Lade Contest-Daten für ${targetModule} (${year})...`);
-            const [setupsRes, teamsRes, membersRes] = await Promise.allSettled([
+            const [seasonsRes, setupsRes, teamsRes, membersRes] = await Promise.allSettled([
+                supa.from('contest_seasons').select('*').eq('contest_type', targetModule).order('year', { ascending: false }),
                 supa.from('contest_setups').select('*').eq('contest_type', targetModule).eq('year', year).order('sort_order'),
                 supa.from('contest_teams').select('*').eq('contest_type', targetModule).eq('year', year).order('sort_order'),
                 supa.from('members').select('person_number, first_name, last_name, primary_email').eq('is_active', true)
             ]);
 
+            const supaSeasons = (seasonsRes.status === 'fulfilled' && !seasonsRes.value.error) ? (seasonsRes.value.data || []) : [];
             const supaSetups = (setupsRes.status === 'fulfilled' && !setupsRes.value.error) ? (setupsRes.value.data || []) : [];
             const supaTeams = (teamsRes.status === 'fulfilled' && !teamsRes.value.error) ? (teamsRes.value.data || []) : [];
             const supaMembers = (membersRes.status === 'fulfilled' && !membersRes.value.error) ? (membersRes.value.data || []) : [];
+
+            const metaMap = {};
+            supaSeasons.forEach(s => { metaMap[Number(s.year)] = s; });
+            appState.seasonsMeta = metaMap;
+            appState.availableYears = supaSeasons.map(s => Number(s.year)).sort((a, b) => b - a);
+            const curMeta = metaMap[Number(year)] || null;
+            appState.seasonStatus = curMeta ? curMeta.status : 'missing';
+            appState.setupVersion = curMeta ? curMeta.setup_version : null;
+
+            if (!isPreload && appState.seasonStatus === 'archived' && window.SeasonGuardUI) {
+                appState.activeCorrectionWindow = await window.SeasonGuardUI.getActiveWindow('manager', targetModule, year);
+            } else if (!isPreload) {
+                appState.activeCorrectionWindow = null;
+            }
 
             // Supabase nutzen wenn Mitglieder vorhanden sind und Setups oder Teams existieren
             if (supaMembers.length > 0 && (supaSetups.length > 0 || supaTeams.length > 0)) {
@@ -628,13 +666,17 @@ async function loadContestData(moduleKey, force = false, isPreload = false) {
                     configuredTeams: configuredTeams
                 }, config);
 
-                mailWizard.cachedModules[targetModule] = {
+                mailWizard.cachedModules[cacheKey] = {
                     teams: JSON.parse(JSON.stringify(appState.teams)),
-                    pool: JSON.parse(JSON.stringify(appState.pool))
+                    pool: JSON.parse(JSON.stringify(appState.pool)),
+                    setupVersion: appState.setupVersion,
+                    seasonStatus: appState.seasonStatus
                 };
                 window._managerOriginalState = JSON.stringify({ teams: appState.teams, pool: appState.pool });
 
                 if (!isPreload) {
+                    updateManagerGuardBannerUI();
+                    updateManagerYearSelectorUI();
                     renderContestUI();
                     if (typeof updateManagerSaveButtonState === 'function') updateManagerSaveButtonState(false);
                     if (typeof updateManagerBackendBadge === 'function') updateManagerBackendBadge();
@@ -649,31 +691,39 @@ async function loadContestData(moduleKey, force = false, isPreload = false) {
                     if (sel) sel.value = appState.activeModule;
                 }
 
-                console.log(`✅ [Supabase] ${targetModule} erfolgreich geladen (${supaSetups.length} Setups, ${supaTeams.length} Teams).`);
+                console.log(`✅ [Supabase] ${targetModule} (${year}) erfolgreich geladen (${supaSetups.length} Setups, ${supaTeams.length} Teams).`);
                 return;
             } else {
+                // Crash-Fix: config.defaultTeams ist eine Zahl (z.B. 3), KEIN Array!
                 console.log(`ℹ️ [Supabase] Keine Setups für ${targetModule} (${year}) vorhanden. Initialisiere leere Teamstruktur.`);
                 window._managerIsSupabase = true;
-                appState.teams = (config.defaultTeams || []).map((t, idx) => ({
-                    id: `team_${idx + 1}`,
-                    name: t.name,
-                    max: t.max || 5,
-                    members: []
+                const mappedMembers = supaMembers.map(m => ({
+                    id: String(m.person_number),
+                    vorname: m.first_name || "",
+                    nachname: m.last_name || "",
+                    email: m.primary_email || ""
                 }));
-                appState.pool = (window._mglData || []).map(m => ({
-                    id: String(m.PersonNumber || m.ID || ''),
-                    name: `${m.FirstName || ''} ${m.LastName || ''}`.trim(),
-                    status: 'available',
-                    stellung: ''
-                })).filter(p => p.name);
+                const teamCount = typeof config.defaultTeams === 'number' ? config.defaultTeams : 3;
+                const baseName = config.baseTeamName || 'Muhen';
+                const defaultTeamNames = Array.from({ length: teamCount }, (_, idx) => `${baseName} ${idx + 1}`);
 
-                mailWizard.cachedModules[targetModule] = {
+                processContestData({
+                    members: mappedMembers,
+                    contestData: [],
+                    configuredTeams: defaultTeamNames
+                }, config);
+
+                mailWizard.cachedModules[cacheKey] = {
                     teams: JSON.parse(JSON.stringify(appState.teams)),
-                    pool: JSON.parse(JSON.stringify(appState.pool))
+                    pool: JSON.parse(JSON.stringify(appState.pool)),
+                    setupVersion: appState.setupVersion,
+                    seasonStatus: appState.seasonStatus
                 };
                 window._managerOriginalState = JSON.stringify({ teams: appState.teams, pool: appState.pool });
 
                 if (!isPreload) {
+                    updateManagerGuardBannerUI();
+                    updateManagerYearSelectorUI();
                     renderContestUI();
                     if (typeof updateManagerSaveButtonState === 'function') updateManagerSaveButtonState(false);
                     if (typeof updateManagerBackendBadge === 'function') updateManagerBackendBadge();
@@ -744,6 +794,13 @@ function ensureManagerShell() {
                     <option value="mannschaft">👥 Mannschaft</option>
                     <option value="gruppe">🎯 Gruppe (SGM)</option>
                 </select>
+                <div class="d-flex align-items-center gap-1">
+                    <label for="manager-year-select" class="small text-muted fw-semibold mb-0">Saison:</label>
+                    <select id="manager-year-select" class="form-select form-select-sm fw-semibold"
+                            style="width:auto; min-width:130px;">
+                        <option value="${appState.activeYear}">${appState.activeYear}</option>
+                    </select>
+                </div>
                 ${canWrite ? `
                 <button class="btn btn-outline-secondary btn-sm" onclick="addTeamToState()" title="Neues Team">
                     <i class="fas fa-plus"></i> <span class="d-none d-sm-inline">Team</span>
@@ -764,6 +821,9 @@ function ensureManagerShell() {
                 ` : ''}
             </div>
         </div>
+
+        <!-- ARCHIV- / VORBEREITUNGS- / KORREKTURFENSTER-BANNER -->
+        <div id="manager-guard-banner"></div>
 
         <!-- MAIN CONTENT -->
         <div id="manager-inner" class="row g-3 h-100">
@@ -797,7 +857,62 @@ function ensureManagerShell() {
     `;
 
     document.getElementById('module-selector')
-        .addEventListener('change', (e) => loadContestData(e.target.value));
+        .addEventListener('change', (e) => loadContestData(e.target.value, true));
+    document.getElementById('manager-year-select')
+        ?.addEventListener('change', async (e) => {
+            if (appState.isDirty) {
+                const ok = await UIConfirmKit.confirm({
+                    title: 'Ungespeicherte Änderungen',
+                    message: 'Du hast ungespeicherte Änderungen. Möchtest du wirklich die Saison wechseln?',
+                    type: 'warning',
+                    confirmText: 'Wechseln'
+                });
+                if (!ok) {
+                    e.target.value = String(appState.activeYear);
+                    return;
+                }
+            }
+            appState.activeYear = parseInt(e.target.value, 10) || appState.activeYear;
+            appState.yearInitialized = true;
+            await loadContestData(appState.activeModule, true);
+        });
+}
+
+function updateManagerYearSelectorUI() {
+    const sel = document.getElementById('manager-year-select');
+    if (!sel) return;
+    const years = appState.availableYears && appState.availableYears.length > 0 ? appState.availableYears : [appState.activeYear];
+    sel.innerHTML = years.map(y => {
+        const meta = appState.seasonsMeta?.[Number(y)];
+        let suffix = '';
+        if (meta?.status === 'active') suffix = ' (Aktiv)';
+        else if (meta?.status === 'preparation') suffix = ' (Vorbereitung)';
+        else if (meta?.status === 'archived') suffix = ' (Archiv)';
+        else suffix = ' (Ohne Status)';
+        return `<option value="${y}" ${Number(y) === Number(appState.activeYear) ? 'selected' : ''}>${y}${suffix}</option>`;
+    }).join('');
+}
+
+function isManagerWriteLocked() {
+    if (appState.seasonStatus === 'missing') return true;
+    if (appState.seasonStatus === 'archived') return !appState.activeCorrectionWindow;
+    return false;
+}
+window.isManagerWriteLocked = isManagerWriteLocked;
+
+function updateManagerGuardBannerUI() {
+    const el = document.getElementById('manager-guard-banner');
+    if (!el || !window.SeasonGuardUI) return;
+    el.innerHTML = window.SeasonGuardUI.renderBannerHtml({
+        status: appState.seasonStatus,
+        isArchived: appState.seasonStatus === 'archived',
+        activeWindow: appState.activeCorrectionWindow,
+        moduleName: 'manager',
+        contestType: appState.activeModule,
+        year: appState.activeYear,
+        unlockFnCall: `window.SeasonGuardUI.openCorrectionWindow('manager', '${appState.activeModule}', ${Number(appState.activeYear)}, () => loadContestData(appState.activeModule, true))`,
+        lockFnCall: `window.SeasonGuardUI.closeCorrectionWindow('${appState.activeCorrectionWindow?.id || ''}', () => loadContestData(appState.activeModule, true))`
+    });
 }
 
 
@@ -806,7 +921,12 @@ function ensureManagerShell() {
 // =========================================================
 async function saveContest() {
     if (typeof hasWriteAccess === 'function' && !hasWriteAccess('manager')) {
-        alert("Keine Schreibberechtigung für das Modul Team-Manager.");
+        await UIConfirmKit.alert({ title: 'Keine Berechtigung', message: 'Keine Schreibberechtigung für das Modul Team-Manager.', type: 'danger' });
+        return;
+    }
+
+    if (isManagerWriteLocked()) {
+        await UIConfirmKit.alert({ title: 'Schreibgeschützt', message: 'Diese Saison ist archiviert oder ohne gültigen Status. Öffne als Admin bei Bedarf ein zeitbegrenztes Korrekturfenster.', type: 'warning' });
         return;
     }
 
@@ -866,85 +986,76 @@ async function saveContest() {
     const supa = getManagerSupabaseClient();
     let supaSaved = false;
 
-    // 1. SUPABASE-FIRST SPEICHERN
+    // 1. SUPABASE-FIRST ATOMAR SPEICHERN (mit setup_version Optimistic Lock)
     if (supa) {
         try {
-            console.log(`💾 [Supabase] Speichere Setups für ${targetModule} (${year})...`);
-            
-            // A. Teams sichern
+            console.log(`💾 [Supabase] Speichere Setups atomar für ${targetModule} (${year})...`);
+            const maxShooters = config.zones.reduce((sum, z) => sum + (z.limit || 0), 0) || 4;
             const teamRows = appState.teams.map((t, idx) => ({
-                id: `${targetModule}_${year}_${t.name.toLowerCase().replace(/[^a-z0-9]/g, '_')}`,
-                contest_type: targetModule,
-                year: year,
                 team_name: t.name,
-                max_shooters: config.zones.reduce((sum, z) => sum + (z.limit || 0), 0) || 4,
+                max_shooters: maxShooters,
                 sort_order: (idx + 1) * 10
             }));
-
-            // Lösche Teams, die entfernt wurden
-            const currentTeamNames = appState.teams.map(t => t.name);
-            if (currentTeamNames.length > 0) {
-                await supa.from('contest_teams')
-                    .delete()
-                    .eq('contest_type', targetModule)
-                    .eq('year', year)
-                    .not('team_name', 'in', `(${currentTeamNames.map(n => `"${n}"`).join(',')})`);
-            }
-
-            if (teamRows.length > 0) {
-                const { error: teamErr } = await supa.from('contest_teams').upsert(teamRows, {
-                    onConflict: 'contest_type,year,team_name'
-                });
-                if (teamErr) console.warn("⚠️ [Supabase] Fehler beim Speichern der Teams:", teamErr);
-            }
-
-            // B. Schützen-Zuteilungen sichern
             const supaSetups = exportData.map(s => ({
-                id: `setup_${targetModule}_${year}_${s.id}`,
-                contest_type: targetModule,
-                year: year,
                 person_number: String(s.id),
                 name: s.name,
                 team: s.team,
                 stellung: s.stellung || 'liegend',
-                sort_order: s.sort_order || 0,
-                updated_at: new Date().toISOString()
+                sort_order: s.sort_order || 0
             }));
 
-            // Zuerst bestehende Setups für diesen Contest & Jahr löschen (entfernt auch in Pool verschobene Schützen)
-            await supa.from('contest_setups')
-                .delete()
-                .eq('contest_type', targetModule)
-                .eq('year', year);
+            const { data: rpcRes, error: rpcErr } = await supa.rpc('save_contest_setup_atomic', {
+                p_contest_type: targetModule,
+                p_year: Number(year),
+                p_expected_setup_version: appState.setupVersion,
+                p_teams: teamRows,
+                p_setups: supaSetups
+            });
+            if (rpcErr) throw rpcErr;
 
-            if (supaSetups.length > 0) {
-                const { error: setupErr } = await supa.from('contest_setups').insert(supaSetups);
-                if (setupErr) throw setupErr;
+            appState.setupVersion = rpcRes?.setup_version ?? appState.setupVersion;
+            if (appState.seasonsMeta && appState.seasonsMeta[Number(year)]) {
+                appState.seasonsMeta[Number(year)].setup_version = appState.setupVersion;
             }
 
             supaSaved = true;
             window._managerIsSupabase = true;
             if (typeof updateManagerBackendBadge === 'function') updateManagerBackendBadge();
-            console.log(`✅ [Supabase] ${supaSetups.length} Schützen & ${teamRows.length} Teams erfolgreich gespeichert.`);
+            console.log(`✅ [Supabase] ${supaSetups.length} Schützen & ${teamRows.length} Teams atomar gespeichert (setup_version=${appState.setupVersion}).`);
 
         } catch (supaErr) {
             console.error("❌ [Supabase] Fehler beim Speichern der Manager-Daten:", supaErr);
-            alert("Fehler beim Speichern in Supabase: " + supaErr.message);
+            const msg = supaErr.message || String(supaErr);
+            const isConflict = msg.includes('CONFLICT_STALE_DATA') || supaErr.code === '40001';
             setError();
+            if (isConflict) {
+                const reload = await UIConfirmKit.confirm({
+                    title: 'Zwischenzeitliche Änderung erkannt',
+                    message: `Das Team-Setup wurde inzwischen von jemand anderem geändert. Bitte lade neu, um Überschreibungen zu verhindern.<br><br><small class="text-muted">${escapeHtml(msg)}</small>`,
+                    type: 'warning',
+                    confirmText: 'Neu laden',
+                    cancelText: 'Hier bleiben'
+                });
+                if (reload) await loadContestData(targetModule, true);
+            } else {
+                await UIConfirmKit.alert({ title: 'Fehler beim Speichern', message: escapeHtml(msg), type: 'danger' });
+            }
             return;
         }
     }
 
     if (!supaSaved) {
-        alert("Fehler beim Speichern: Supabase-Client nicht verfügbar.");
+        await UIConfirmKit.alert({ title: 'Fehler', message: 'Supabase-Client nicht verfügbar.', type: 'danger' });
         setError();
         return;
     }
 
     // Cache nach erfolgreichem Speichern aktualisieren
-    mailWizard.cachedModules[appState.activeModule] = {
+    mailWizard.cachedModules[`${targetModule}_${year}`] = {
         teams: JSON.parse(JSON.stringify(appState.teams)),
-        pool: JSON.parse(JSON.stringify(appState.pool))
+        pool: JSON.parse(JSON.stringify(appState.pool)),
+        setupVersion: appState.setupVersion,
+        seasonStatus: appState.seasonStatus
     };
 
     appState.isDirty = false;
@@ -1040,7 +1151,8 @@ function getManagerChangeCount() {
 window.getManagerChangeCount = getManagerChangeCount;
 
 function updateManagerSaveButtonState(isSaving = false) {
-    const canWrite = typeof hasWriteAccess === 'function' ? hasWriteAccess('manager') : true;
+    const baseCanWrite = typeof hasWriteAccess === 'function' ? hasWriteAccess('manager') : true;
+    const canWrite = baseCanWrite && !isManagerWriteLocked();
     const count = getManagerChangeCount();
     if (window.SaveButtonKit) {
         SaveButtonKit.update('btn-save-manager-desktop', {

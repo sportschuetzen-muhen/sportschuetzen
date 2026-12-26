@@ -5,7 +5,7 @@
 // ==============================================================================
 
 const EndschiessenState = {
-    currentYear: '2026',
+    currentYear: String(new Date().getFullYear()),
     seasons: [],
     currentSeason: null,
     stiche: [],
@@ -54,7 +54,7 @@ async function loadEndschiessenData(forceYear = null) {
         // Ziel-Jahr bestimmen
         let selectedYear = forceYear || EndschiessenState.currentYear;
         if (!EndschiessenState.seasons.find(s => s.jahr === selectedYear)) {
-            selectedYear = EndschiessenState.seasons[0]?.jahr || '2026';
+            selectedYear = EndschiessenState.seasons[0]?.jahr || String(new Date().getFullYear());
         }
         EndschiessenState.currentYear = selectedYear;
         EndschiessenState.currentSeason = EndschiessenState.seasons.find(s => s.jahr === selectedYear) || null;
@@ -573,46 +573,23 @@ async function syncEndschiessenToJM() {
         }
     }
 
-    // Grid zurückschreiben in aktive Zielsaison
-    const { error: updateErr } = await client
-        .from('jm_seasons')
-        .update({
-            raw_grid: grid,
-            updated_at: new Date().toISOString()
-        })
-        .eq('jahr', jmSeason.jahr);
-
-    if (updateErr) throw updateErr;
-
-    // Falls ein separates Jahr-Archiv für das gleiche Jahr existiert (z. B. '2026'), dieses ebenfalls synchron halten
-    if (jmSeason.jahr !== year) {
-        try {
-            await client
-                .from('jm_seasons')
-                .update({
-                    raw_grid: grid,
-                    updated_at: new Date().toISOString()
-                })
-                .eq('jahr', year);
-        } catch (syncYearErr) {
-            console.warn("⚠️ Zusätzliche Jahres-Aktualisierung übersprungen:", syncYearErr);
-        }
+    // Grid atomar zurückschreiben in aktive Zielsaison ('current') mit jm_version Optimistic Lock
+    // (Archivierte Jahres-Snapshots werden NIEMALS stillschweigend überschrieben!)
+    if (typeof window.saveJMSeasonAtomicClient !== 'function') {
+        throw new Error('saveJMSeasonAtomicClient ist nicht verfügbar.');
     }
-
-    // Strukturierte Schützenliste (public.jm_shooters) für Website und App aktualisieren
-    if (typeof syncJMShootersToSupabase === 'function') {
-        try {
-            await syncJMShootersToSupabase(client, jmSeason.jahr, grid, jmSeason.junior_exclusions || []);
-        } catch (shootersErr) {
-            console.warn("⚠️ syncJMShootersToSupabase Warnung:", shootersErr);
-        }
-    }
+    await window.saveJMSeasonAtomicClient(client, {
+        jahr: jmSeason.jahr,
+        expectedVersion: jmSeason.jm_version,
+        rawGrid: grid,
+        juniorExclusions: jmSeason.junior_exclusions || []
+    });
 
     return {
         success: true,
         updatedCount: updatedCount,
         columnTitle: headerRow[endschiessenColIdx],
-        targetSeason: jmSeason.jahr === 'current' ? 'Jahresmeisterschaft (aktuell)' : jmSeason.jahr
+        targetSeason: jmSeason.jahr === 'current' ? `Jahresmeisterschaft (aktuell ${jmSeason.season_year || ''})` : jmSeason.jahr
     };
 }
 window.syncEndschiessenToJM = syncEndschiessenToJM;

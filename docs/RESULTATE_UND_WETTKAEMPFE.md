@@ -97,29 +97,32 @@ Beim Auslösen von **«🔄 Aus Jahresmeisterschaft synchronisieren»** gleicht 
 
 ---
 
-## 3. Code-basiertes Archivierungs- & Saison-Konzept
+## 3. Saison-Lifecycle (`preparation` / `active` / `archived`), Archivschutz & Einheitlicher SMM-Import
 
-### 3.1 Wie wird die Archivierung ohne Google Sheets gelöst?
-In Supabase existiert kein physisches «Blatt-Kopieren» mehr. Jeder Datensatz in `public.contest_results` besitzt bereits das Attribut `year` (z. B. `2026`).
+### 3.1 Expliziter Saisonstatus (`public.contest_seasons`) & kein automatischer Jahreswechsel
+Anstelle von Datums-Heuristiken (`new Date().getFullYear()`) führt `public.contest_seasons` für jeden Wettbewerb (`mannschaft`, `gruppe`, `grenzland`) und jedes Jahr den expliziten Status:
+- **`preparation` (Vorbereitung):** Teams und Schützen können ohne Punkte vorbereitet werden (`init_contest_season`). Punkte-Eingaben, SMM-Imports und `sync_jm_to_contest_mannschaft` sind auf DB-Ebene hart gesperrt (`PREPARATION_NO_SCORES_ALLOWED`).
+- **`active` (Aktiv):** Genau **eine** Saison pro Wettbewerb darf `active` sein (partieller Unique-Index `uq_contest_seasons_single_active`). Website (`resultate.js`) und PWA (`app_mannschaft.html`, `app_gruppe.html`) lesen die aktive Saison exklusiv über `public.get_active_season_info()`; am 1. Januar findet kein automatischer Sprung statt.
+- **`archived` (Archiv):** Schreibgeschützt durch `BEFORE INSERT/UPDATE/DELETE`-Trigger auf `contest_results`, `contest_setups` und `contest_teams` (auch bei `service_role` / fehlendem Benutzerkontext **Fail-Closed**). Fehlende Einträge in `contest_seasons` werden ebenfalls strikt abgelehnt (`SEASON_METADATA_MISSING`).
 
-**Der vorgeschlagene code-basierte Workflow:**
-1. **Jahres-Umschalter im Vorstandscockpit:**
-   - Oben im Cockpit wird ein Dropdown für das Jahr ergänzt (`2026 (Aktiv)`, `2025 (Archiv)` etc.).
-   - Archivierte Jahre werden schreibgeschützt geöffnet.
-2. **Aktion «Saison archivieren & neues Jahr starten» (mit manuellem Zieljahr & Kollisionsschutz):**
-   - Wird am Ende der Saison (Oktober/November) im Aktionen-Menü ausgelöst (`openArchiveSeasonModal`).
-   - Ein übersichtliches Modal zeigt das aktuelle Quell-/Archivjahr (z. B. `2026`) und bietet ein **frei editierbares Eingabefeld für das neue Zieljahr** (z. B. `2027`).
-   - **Kollisionsprüfung:** Existieren für das gewählte Zieljahr in `contest_results` bereits Einträge, erfolgt eine explizite Warn- und Bestätigungsabfrage vor dem Überschreiben.
-   - **Code-Ablauf:**
-     1. Die Teams und Schützen-Zuordnungen werden für das neue Jahr (`targetYear`) aus der aktuellen Saison vorerfasst (Punkte auf `NULL`). Bei der SGM bleibt die Schiessstellung (`liegend`/`kniend`) strikt erhalten.
-     2. Die alte Saison bleibt unverändert in `public.contest_results` konserviert und wandert ins Archiv.
-     3. Das Cockpit schaltet automatisch auf die neu initialisierte Saison um.
-3. **Automatischer Abruf auf der Vereins-Homepage (`resultate.html`):**
-   - Das Archiv-Dropdown (`jahr-select`) auf der Homepage liest dynamisch alle vorhandenen Jahre aus Supabase (`contest_results` und `jm_seasons`).
-   - Wählt ein Besucher `2025` oder `2026`, sendet das Frontend einfach:
-     `GET /rest/v1/contest_results?contest_type=eq.gruppe&year=eq.2025`
-   - Die Gruppen-, Mannschafts- und Grenzland-Tabellen aktualisieren sich in Millisekunden aus dem Cache.
-   - **Vorteil:** Null manueller Pflegeaufwand, keine Sheet-Duplikate, 100% konsistent.
+### 3.2 Getrennter, kontrollierter Jahreswechsel (3 RPCs)
+1. **«Neue Saison vorbereiten…» (`init_contest_season`):** Legt das Zieljahr im Status `preparation` an und kopiert optional Teams, `contest_setups` und ein punktloses Gerüst in `contest_results`. Die Quellsaison bleibt unverändert.
+2. **«Saison archivieren (schreibschützen)…» (`archive_contest_season`):** Setzt die abgeschlossene Saison atomar auf `archived`.
+3. **«Vorbereitete Saison aktivieren…» (`activate_contest_season`):** Schaltet die `preparation`-Saison atomar auf `active` – jedoch erst, wenn die bisherige Saison bewusst archiviert wurde (`ACTIVE_SEASON_STILL_EXISTS`).
+
+Für begründete Korrekturen an bereits archivierten Jahren existiert ein strikt auf `(module, contest_type, year)` und den jeweiligen Admin (`auth.uid()`) begrenztes **Korrekturfenster** (`open_season_correction_window` / `close_season_correction_window`, Dauer 5–120 Min., Begründung ≥ 10 Zeichen). Alle Änderungen im Fenster werden automatisch in `public.season_audit_logs` protokolliert.
+
+### 3.3 Einheitlicher SMM-Import (`vorstand/js/smm-import-shared.js`) & Optimistic Locking
+- Beide Module (**Resultate → Mannschaft** und **Jahresmeisterschaft KK**) nutzen exakt dieselbe `SMMImportEngine` (PDF via `pdf.js`, Excel/CSV via `SheetJS`, einheitliches Vorschau-Modal mit Konflikt-Badges) und speichern atomar über **`public.save_smm_results_atomic`**.
+- **Optimistic Locking:** `contest_seasons.results_version` (für `contest_results`), `contest_seasons.setup_version` (gemeinsam für `contest_setups` & `contest_teams` via transaktionslokalem Guard) und `jm_seasons.jm_version` schützen gegen parallele Überschreibungen (`CONFLICT_STALE_DATA`).
+- **Datenhoheit:** Team-Manager-Zuteilungen (`contest_setups`, `contest_teams`) und `r1_team..r7_team` werden ausschliesslich über Team Manager / Resultate gepflegt; SMM-Writes aus der Jahresmeisterschaft ändern nur Punkte bestehender Mannschafts-Schützen.
+- **Website-Tab Endschiessen:** Die Homepage fragt `get_endschiessen_public_results(p_year)` strikt pro Jahr ab – in einer noch nicht abgeschlossenen Saison (z. B. `2027`) erscheint kein Fallback auf Vorjahresresultate.
+
+### 3.4 Benutzer-Anleitung zum Saisonwechsel (Resultate & Team Manager)
+1. **Saison vorbereiten (November/Dezember):** Öffne *Resultate* → wähle Wettbewerb → **«Aktionen → Neue Saison vorbereiten…»** → Zieljahr (`2027`) angeben und Teams/Schützen optional übernehmen. Die aktive Saison (`2026`) läuft ungestört weiter. *(Bei Grenzland-Cup empfohlen: leer lassen bis zur 1. PDF-Rangliste.)*
+2. **Teams prüfen:** Im **Team Manager** über das Saison-Dropdown die `Vorbereitung`-Saison wählen und allfällige Team-Anpassungen atomar speichern.
+3. **Alte Saison archivieren:** Sobald alle Resultate und Nachträge von `2026` final sind, im Modul *Resultate* (Saison `2026`) über **«Aktionen → Saison 2026 archivieren (schreibschützen)…»** die Saison einfrieren.
+4. **Neue Saison aktivieren:** Wechsle im Dropdown auf `2027 (Vorbereitung)` und wähle **«Aktionen → Vorbereitete Saison 2027 aktivieren…»**. Ab diesem Moment zeigen Portal, Homepage und PWA die neue Saison `2027`; `2026` bleibt vollständig im Archiv-Dropdown abrufbar.
 
 ---
 

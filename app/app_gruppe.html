@@ -120,20 +120,32 @@
 <script>
     const SUPABASE_REST_URL = "https://supabase-muhen.danfamily.uk/rest/v1";
     const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg5ODI0MTM4LCJleHAiOjE5NDc1MDQxMzh9.N6UO60NvNYVRcYc4gcDzwNGp676PNM5SkqGcbayzY3M";
-    const currentYear = new Date().getFullYear();
     let rawGM = []; 
     let rawGC = [];
+    let resolvedYearGM = new Date().getFullYear();
+    let resolvedYearGC = new Date().getFullYear();
     const escapeAttr = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const escapeHtml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
-    // --- DATEN LADEN (Supabase First) ---
+    // --- DATEN LADEN (Supabase First, explizite aktive Saison ohne Datums-Automatik) ---
     async function loadAllData() {
         const headers = { 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${SUPABASE_ANON_KEY}` };
         const CONTEST_COLS = 'id,contest_type,year,name,stellung,r1_team,r1_p1,r1_p2,r2_team,r2_p1,r2_p2,r3_team,r3_p1,r3_p2';
         try {
+            const infoRes = await fetch(`${SUPABASE_REST_URL}/rpc/get_active_season_info`, {
+                method: 'POST',
+                headers: { ...headers, 'Content-Type': 'application/json' },
+                body: '{}',
+                cache: 'no-store'
+            });
+            if (infoRes.ok) {
+                const info = await infoRes.json();
+                resolvedYearGM = info?.contests?.gruppe?.active_year || info?.contests?.gruppe?.latest_archived_year || resolvedYearGM;
+                resolvedYearGC = info?.contests?.grenzland?.active_year || info?.contests?.grenzland?.latest_archived_year || resolvedYearGC;
+            }
             const [resGM, resGC] = await Promise.all([
-                fetch(`${SUPABASE_REST_URL}/contest_results?select=${CONTEST_COLS}&contest_type=eq.gruppe&year=eq.${currentYear}&order=name.asc`, { headers }).then(r => r.json()),
-                fetch(`${SUPABASE_REST_URL}/contest_results?select=${CONTEST_COLS}&contest_type=eq.grenzland&year=eq.${currentYear}&order=name.asc`, { headers }).then(r => r.json())
+                fetch(`${SUPABASE_REST_URL}/contest_results?select=${CONTEST_COLS}&contest_type=eq.gruppe&year=eq.${resolvedYearGM}&order=name.asc`, { headers }).then(r => r.json()),
+                fetch(`${SUPABASE_REST_URL}/contest_results?select=${CONTEST_COLS}&contest_type=eq.grenzland&year=eq.${resolvedYearGC}&order=name.asc`, { headers }).then(r => r.json())
             ]);
             rawGM = (Array.isArray(resGM) ? resGM : []).map(r => ({
                 name: r.name,
@@ -168,7 +180,11 @@
 
     // --- TABELLEN BAUEN ---
     function buildTable(type, data, targetId) {
-        if(!data || data.length === 0) return;
+        if(!data || data.length === 0) {
+            const yr = type === "gm" ? resolvedYearGM : resolvedYearGC;
+            document.getElementById(targetId).innerHTML = `<div style="background:#fff; padding:18px; border-radius:8px; text-align:center; color:#64748b; box-shadow:0 2px 6px rgba(0,0,0,.06);">Noch keine Resultate für ${escapeHtml(yr)}.</div>`;
+            return;
+        }
         const teams = [...new Set(data.flatMap(r => [r.r1Team, r.r2Team, r.r3Team]).filter(Boolean))].sort();
         let html = `<div class="table-wrapper"><table><thead><tr><th scope="col" class="col-team">Team</th><th scope="col" class="col-round">R1</th><th scope="col" class="col-round">R2</th><th scope="col" class="col-round">R3</th></tr></thead><tbody>`;
         

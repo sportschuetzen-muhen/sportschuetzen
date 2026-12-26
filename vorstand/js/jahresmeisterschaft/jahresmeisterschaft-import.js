@@ -442,6 +442,12 @@ document.addEventListener('paste', async (e) => {
 async function jmHandleFileUpload(file, type) {
     if (!file) return;
 
+    // Einheitliche SMM-Import-Engine für Mannschaft (Single-Write-Path!)
+    if (type === 'mannschaft' && window.SMMImportEngine) {
+        await window.SMMImportEngine.handleFile(file, 'jahresmeisterschaft');
+        return;
+    }
+
     _jmImportState.type = type;
     _jmImportState.lastUploadedFile = file;
     const loadingElem = document.getElementById('jm-import-loading');
@@ -2849,22 +2855,17 @@ async function jmCommitImport() {
         // 2. Gesamte Jahresmeisterschaft inklusive Top 4 Mannschaft & Top 2 Auswärtige neu berechnen
         const maxPercent = recalculateJMRawGrid(grid);
 
-        // 3. Atomares Speichern nach public.jm_seasons
+        // 3. Atomares Speichern via save_jm_season_atomic (inkl. jm_version Optimistic Lock)
         const juniorList = Object.keys(jmJuniorExclusions).filter(k => jmJuniorExclusions[k] === true);
-        const { error: errSeason } = await sb
-            .from('jm_seasons')
-            .upsert({
+        if (typeof saveJMSeasonAtomicClient === 'function') {
+            await saveJMSeasonAtomicClient(sb, {
                 jahr: jmCurrentJahr,
-                raw_grid: grid,
-                junior_exclusions: juniorList,
-                updated_at: new Date().toISOString()
-            }, { onConflict: 'jahr' });
-
-        if (errSeason) throw errSeason;
-
-        // 4. Strukturierte Ranglisten synchronisieren (public.jm_shooters)
-        if (typeof syncJMShootersToSupabase === 'function') {
-            await syncJMShootersToSupabase(sb, jmCurrentJahr, grid, juniorList);
+                expectedVersion: jmCurrentVersion,
+                rawGrid: grid,
+                juniorExclusions: juniorList
+            });
+        } else {
+            throw new Error('saveJMSeasonAtomicClient ist nicht verfügbar.');
         }
 
         // 5. Bei Auswärtsschiessen: Hochgeladene Rangliste / Snip mit sauberem Titel in Supabase Storage sichern

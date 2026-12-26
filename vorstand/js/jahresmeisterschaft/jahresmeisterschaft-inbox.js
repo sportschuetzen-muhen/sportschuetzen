@@ -1005,25 +1005,20 @@ async function jmImportStandblatt(logId) {
             recalculateJMRawGrid(grid);
         }
 
-        // 5. In public.jm_seasons speichern
+        // 5. Atomar via save_jm_season_atomic speichern (inkl. jm_version Optimistic Lock)
         const juniorList = (typeof jmJuniorExclusions !== 'undefined')
             ? Object.keys(jmJuniorExclusions).filter(k => jmJuniorExclusions[k] === true)
             : [];
 
-        const { error: errSeason } = await sb
-            .from('jm_seasons')
-            .upsert({
+        if (typeof saveJMSeasonAtomicClient === 'function') {
+            await saveJMSeasonAtomicClient(sb, {
                 jahr: jmCurrentJahr || 'current',
-                raw_grid: grid,
-                junior_exclusions: juniorList,
-                updated_at: new Date().toISOString()
-            }, { onConflict: 'jahr' });
-
-        if (errSeason) throw errSeason;
-
-        // 6. Strukturierte Ranglisten synchronisieren (public.jm_shooters)
-        if (typeof syncJMShootersToSupabase === 'function') {
-            await syncJMShootersToSupabase(sb, jmCurrentJahr || 'current', grid, juniorList);
+                expectedVersion: jmCurrentVersion,
+                rawGrid: grid,
+                juniorExclusions: juniorList
+            });
+        } else {
+            throw new Error('saveJMSeasonAtomicClient ist nicht verfügbar.');
         }
 
         // 7. Status in contest_ocr_logs auf 'imported' setzen

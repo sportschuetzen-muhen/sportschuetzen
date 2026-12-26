@@ -18,21 +18,34 @@ async function loadResultateData(force = false) {
 
   const supa = getResultateSupabaseClient();
   const contestType = window._resultateContestType || "mannschaft";
-  const year = window._resultateYear || new Date().getFullYear();
 
   // 1. ZUERST SUPABASE PRÜFEN
   if (supa) {
     try {
+      // Aktive Saison beim allerersten Laden aus contest_seasons / get_active_season_info holen (kein Datums-Auto-Sprung!)
+      if (!window._resultateYearInitialized) {
+        const { data: infoData } = await supa.rpc('get_active_season_info');
+        const cInfo = infoData?.contests?.[contestType];
+        const resolvedYear = cInfo?.active_year || cInfo?.latest_archived_year || infoData?.default_active_year || new Date().getFullYear();
+        window._resultateYear = Number(resolvedYear);
+        window._resultateYearInitialized = true;
+      }
+
+      const year = window._resultateYear || new Date().getFullYear();
       console.log(`📡 [Supabase] Lade Resultate für ${contestType} (${year})...`);
       
-      // Parallel: Resultate, aktive Mitglieder (inkl. address_number für SSV-Lizenz), Teams und verfügbare Jahre
-      const [resResult, membersResult, teamsResult, yearsResult] = await Promise.allSettled([
+      // Parallel: Saison-Metadaten, JM-Version, Resultate, aktive Mitglieder, Teams
+      const [seasonsMetaRes, jmMetaRes, resResult, membersResult, teamsResult, yearsResult] = await Promise.allSettled([
+        supa.from('contest_seasons').select('*').eq('contest_type', contestType).order('year', { ascending: false }),
+        supa.from('jm_seasons').select('jahr, season_year, jm_version, is_archived').eq('jahr', 'current').maybeSingle(),
         supa.from('contest_results').select('*').eq('contest_type', contestType).eq('year', year),
         supa.from('members').select('person_number, first_name, last_name, address_number, primary_email').eq('is_active', true),
         supa.from('contest_teams').select('team_name').eq('contest_type', contestType).eq('year', year).order('sort_order'),
-        supa.from('contest_results').select('year')
+        supa.from('contest_results').select('year').eq('contest_type', contestType)
       ]);
 
+      const supaSeasonsMeta = (seasonsMetaRes.status === 'fulfilled' && !seasonsMetaRes.value.error) ? (seasonsMetaRes.value.data || []) : [];
+      const supaJmMeta = (jmMetaRes.status === 'fulfilled' && !jmMetaRes.value.error) ? (jmMetaRes.value.data || null) : null;
       const supaRows = (resResult.status === 'fulfilled' && !resResult.value.error) ? (resResult.value.data || []) : null;
       const supaMembers = (membersResult.status === 'fulfilled' && !membersResult.value.error) ? (membersResult.value.data || []) : [];
       const supaTeams = (teamsResult.status === 'fulfilled' && !teamsResult.value.error) ? (teamsResult.value.data || []).map(t => t.team_name) : [];
@@ -42,11 +55,34 @@ async function loadResultateData(force = false) {
         window._resultateIsSupabase = true;
         console.log(`✅ [Supabase] ${supaRows.length} Resultate-Zeilen geladen für ${contestType}.`);
 
-        // Verfügbare Jahre aufbauen
-        const distinctYears = [...new Set(supaYears.map(y => parseInt(y.year, 10)).filter(y => !isNaN(y)))];
-        const curY = new Date().getFullYear();
-        if (!distinctYears.includes(curY)) distinctYears.push(curY);
-        distinctYears.sort((a,b) => b - a);
+        // Saison-Metadaten aufbauen
+        const metaMap = {};
+        supaSeasonsMeta.forEach(s => { metaMap[Number(s.year)] = s; });
+        resultateState.seasonsMeta = metaMap;
+
+        const currentMeta = metaMap[Number(year)] || null;
+        resultateState.seasonStatus = currentMeta ? currentMeta.status : 'missing';
+        resultateState.resultsVersion = currentMeta ? currentMeta.results_version : null;
+        resultateState.setupVersion = currentMeta ? currentMeta.setup_version : null;
+        resultateState.jmVersion = supaJmMeta ? supaJmMeta.jm_version : null;
+        resultateState.jmSeasonYear = supaJmMeta ? supaJmMeta.season_year : null;
+
+        // Aktives Admin-Korrekturfenster prüfen (falls archiviert)
+        if (resultateState.seasonStatus === 'archived' && window.SeasonGuardUI) {
+          resultateState.activeCorrectionWindow = await window.SeasonGuardUI.getActiveWindow('resultate', contestType, year);
+        } else {
+          resultateState.activeCorrectionWindow = null;
+        }
+
+        // Verfügbare Jahre primär aus contest_seasons + ergänzend aus contest_results
+        const yearSet = new Set();
+        supaSeasonsMeta.forEach(s => { if (s.year) yearSet.add(Number(s.year)); });
+        supaYears.forEach(y => {
+          const n = parseInt(y.year, 10);
+          if (!isNaN(n)) yearSet.add(n);
+        });
+        const distinctYears = [...yearSet].sort((a, b) => b - a);
+        if (distinctYears.length === 0) distinctYears.push(Number(year));
         resultateState.availableYears = distinctYears;
 
         resultateState.members = supaMembers.map(m => ({
@@ -70,6 +106,7 @@ async function loadResultateData(force = false) {
         resultateState.isDirty = false;
         window._resultateOriginalRows = JSON.parse(JSON.stringify(resultateState.rows));
 
+        ensureResultateShell(true);
         updateYearSelectorUI();
         renderUI();
         updateBackendBadge();
@@ -103,9 +140,15 @@ function updateBackendBadge() {
   if (badge) badge.remove();
 }
 
-function switchResultateContest(type) {
-  if (resultateState.isDirty && !confirm("Du hast ungespeicherte Änderungen. Möchtest du wirklich den Wettbewerb wechseln?")) {
-    return;
+async function switchResultateContest(type) {
+  if (resultateState.isDirty) {
+    const ok = await UIConfirmKit.confirm({
+      title: 'Ungespeicherte Änderungen',
+      message: 'Du hast ungespeicherte Änderungen. Möchtest du wirklich den Wettbewerb wechseln?',
+      type: 'warning',
+      confirmText: 'Wechseln'
+    });
+    if (!ok) return;
   }
   window._resultateContestType = type;
   window._resultateActiveRound = "all"; // Reset round filter
@@ -116,12 +159,21 @@ function switchResultateContest(type) {
 window.switchResultateContest = switchResultateContest;
 
 async function onResultateYearChange(yearVal) {
-  if (resultateState.isDirty && !confirm("Du hast ungespeicherte Änderungen. Möchtest du wirklich die Saison wechseln?")) {
-    const sel = document.getElementById('resultate-year-select');
-    if (sel) sel.value = String(window._resultateYear);
-    return;
+  if (resultateState.isDirty) {
+    const ok = await UIConfirmKit.confirm({
+      title: 'Ungespeicherte Änderungen',
+      message: 'Du hast ungespeicherte Änderungen. Möchtest du wirklich die Saison wechseln?',
+      type: 'warning',
+      confirmText: 'Wechseln'
+    });
+    if (!ok) {
+      const sel = document.getElementById('resultate-year-select');
+      if (sel) sel.value = String(window._resultateYear);
+      return;
+    }
   }
   window._resultateYear = parseInt(yearVal, 10) || new Date().getFullYear();
+  window._resultateYearInitialized = true;
   resultateState.rows = [];
   ensureResultateShell(true);
   await loadResultateData(true);
@@ -141,22 +193,43 @@ function setResultateViewMode(mode) {
 }
 window.setResultateViewMode = setResultateViewMode;
 
+function isResultateWriteLocked() {
+  const status = resultateState.seasonStatus || 'missing';
+  if (status === 'missing') return true;
+  if (status === 'archived') {
+    return !resultateState.activeCorrectionWindow;
+  }
+  return false;
+}
+window.isResultateWriteLocked = isResultateWriteLocked;
+
+function isResultateScoreInputLocked() {
+  const status = resultateState.seasonStatus || 'missing';
+  if (status === 'preparation') return true;
+  return isResultateWriteLocked();
+}
+window.isResultateScoreInputLocked = isResultateScoreInputLocked;
+
 function updateYearSelectorUI() {
   const sel = document.getElementById("resultate-year-select");
   if (!sel) return;
 
-  const currentSysYear = new Date().getFullYear();
   const years = resultateState.availableYears && resultateState.availableYears.length > 0
     ? resultateState.availableYears
-    : [currentSysYear, currentSysYear - 1];
+    : [window._resultateYear || new Date().getFullYear()];
 
-  const activeY = window._resultateYear || currentSysYear;
+  const activeY = Number(window._resultateYear);
+  const metaMap = resultateState.seasonsMeta || {};
 
   sel.innerHTML = years.map(y => {
-    const isCur = (y === currentSysYear);
-    const isSel = (y === activeY);
-    const label = isCur ? `${y} (Aktiv)` : `${y} (Archiv)`;
-    return `<option value="${y}" ${isSel ? 'selected' : ''}>${label}</option>`;
+    const meta = metaMap[Number(y)];
+    let suffix = '';
+    if (meta?.status === 'active') suffix = ' (Aktiv)';
+    else if (meta?.status === 'preparation') suffix = ' (Vorbereitung)';
+    else if (meta?.status === 'archived') suffix = ' (Archiv)';
+    else suffix = ' (Ohne Status)';
+    const isSel = (Number(y) === activeY);
+    return `<option value="${y}" ${isSel ? 'selected' : ''}>${y}${suffix}</option>`;
   }).join('');
 }
 
@@ -168,11 +241,37 @@ function ensureResultateShell(forceRebuild = false) {
 
   injectStylesOnce();
 
-  const canWrite = typeof hasWriteAccess === 'function' ? hasWriteAccess('resultate') : true;
+  const baseCanWrite = typeof hasWriteAccess === 'function' ? hasWriteAccess('resultate') : true;
+  const seasonStatus = resultateState.seasonStatus || 'active';
+  const canWrite = baseCanWrite && !isResultateWriteLocked();
+  const canWriteScores = baseCanWrite && !isResultateScoreInputLocked();
   const currentContest = window._resultateContestType || "mannschaft";
   const limit = getContestLimit(currentContest);
   const activeYear = window._resultateYear || new Date().getFullYear();
-  const isHistorical = activeYear < new Date().getFullYear();
+  const isArchived = seasonStatus === 'archived';
+  const isPrep = seasonStatus === 'preparation';
+  const isMissing = seasonStatus === 'missing';
+
+  const statusBadgeHtml = isArchived
+    ? '<span class="badge bg-secondary-subtle text-secondary border"><i class="fas fa-archive me-1"></i>Archiv</span>'
+    : (isPrep
+      ? '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle"><i class="fas fa-clock me-1"></i>Vorbereitung</span>'
+      : (isMissing
+        ? '<span class="badge bg-danger-subtle text-danger border border-danger-subtle"><i class="fas fa-exclamation-triangle me-1"></i>Ohne Status</span>'
+        : '<span class="badge bg-success-subtle text-success border border-success-subtle"><i class="fas fa-check-circle me-1"></i>Aktiv</span>'));
+
+  const guardBannerHtml = window.SeasonGuardUI
+    ? window.SeasonGuardUI.renderBannerHtml({
+        status: seasonStatus,
+        isArchived,
+        activeWindow: resultateState.activeCorrectionWindow,
+        moduleName: 'resultate',
+        contestType: currentContest,
+        year: activeYear,
+        unlockFnCall: `openResultateCorrectionWindow()`,
+        lockFnCall: `closeResultateCorrectionWindow()`
+      })
+    : '';
 
   let subtitle = "";
   let contestBadge = "";
@@ -196,7 +295,7 @@ function ensureResultateShell(forceRebuild = false) {
             <div class="d-flex align-items-center gap-2">
               <h4 class="m-0 fw-bold">🏁 Resultate</h4>
               <span class="badge bg-primary-subtle text-primary border">${contestBadge}</span>
-              ${isHistorical ? '<span class="badge bg-secondary-subtle text-secondary border"><i class="fas fa-archive me-1"></i>Archiv</span>' : ''}
+              ${statusBadgeHtml}
             </div>
             <div class="small text-muted mt-0.5">${subtitle}</div>
           </div>
@@ -219,53 +318,75 @@ function ensureResultateShell(forceRebuild = false) {
 
         <!-- Rechte Werkzeugleiste (Aktionen-Dropdown + SaveButtonKit) -->
         <div class="d-flex gap-2 flex-wrap align-items-center">
-          ${canWrite ? `
+          ${baseCanWrite ? `
             <!-- Dropdown: Aktionen -->
             <div class="dropdown">
               <button class="btn btn-outline-primary btn-sm dropdown-toggle fw-semibold" type="button" id="resultateActionsDropdown" data-bs-toggle="dropdown" aria-expanded="false">
                 <i class="fas fa-bolt me-1"></i>Aktionen
               </button>
               <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0 rounded-3" aria-labelledby="resultateActionsDropdown">
-                ${currentContest === 'gruppe' ? `
+                ${canWriteScores && currentContest === 'gruppe' ? `
                   <li><a class="dropdown-item fw-bold text-success" href="#" onclick="triggerSgmExcelImport(); return false;">
                     <i class="fas fa-file-excel me-2"></i>SGM Standblatt importieren (Excel)
                   </a></li>
                   <li><hr class="dropdown-divider"></li>
                 ` : ''}
-                ${currentContest === 'mannschaft' ? `
-                  <li><a class="dropdown-item fw-bold text-success" href="#" onclick="syncJmToContestMannschaftAction(); return false;">
-                    <i class="fas fa-sync-alt me-2"></i>Aus Jahresmeisterschaft synchronisieren
+                ${canWriteScores && currentContest === 'mannschaft' ? `
+                  <li><a class="dropdown-item fw-bold text-success" href="#" onclick="window.SMMImportEngine.triggerUpload('resultate'); return false;">
+                    <i class="fas fa-file-import me-2"></i>SMM Standblatt importieren (PDF / Excel)
+                  </a></li>
+                  <li><a class="dropdown-item" href="#" onclick="syncJmToContestMannschaftAction(); return false;">
+                    <i class="fas fa-sync-alt text-primary me-2"></i>Aus Jahresmeisterschaft synchronisieren (nur Punkte)
                   </a></li>
                   <li><hr class="dropdown-divider"></li>
                 ` : ''}
-                ${currentContest === 'grenzland' ? `
+                ${canWriteScores && currentContest === 'grenzland' ? `
                   <li><a class="dropdown-item fw-bold text-success" href="#" onclick="triggerGrenzlandPdfImport(); return false;">
                     <i class="fas fa-file-pdf me-2"></i>Grenzland Rangliste importieren (PDF)
                   </a></li>
                   <li><hr class="dropdown-divider"></li>
                 ` : ''}
-                <li><a class="dropdown-item" href="#" onclick="syncSetupToResultate(); return false;">
-                  <i class="fas fa-users-cog text-info me-2"></i>Aus Team-Setup übernehmen (Teams synchronisieren)
-                </a></li>
-                <li><a class="dropdown-item" href="#" onclick="openResultateOcrModal(); return false;">
-                  <i class="fas fa-camera text-warning me-2"></i>KI-Standblattfoto einlesen (OCR)
-                </a></li>
+                ${canWrite ? `
+                  <li><a class="dropdown-item" href="#" onclick="syncSetupToResultate(); return false;">
+                    <i class="fas fa-users-cog text-info me-2"></i>Aus Team-Setup übernehmen (Teams synchronisieren)
+                  </a></li>
+                ` : ''}
+                ${canWriteScores ? `
+                  <li><a class="dropdown-item" href="#" onclick="openResultateOcrModal(); return false;">
+                    <i class="fas fa-camera text-warning me-2"></i>KI-Standblattfoto einlesen (OCR)
+                  </a></li>
+                ` : ''}
                 <li><hr class="dropdown-divider"></li>
-                <li><a class="dropdown-item text-danger" href="#" onclick="openArchiveSeasonModal(); return false;">
-                  <i class="fas fa-archive me-2"></i>Saison archivieren / Neues Jahr starten...
+                <li><a class="dropdown-item text-primary" href="#" onclick="openInitContestSeasonModal(); return false;">
+                  <i class="fas fa-calendar-plus me-2"></i>Neue Saison vorbereiten…
                 </a></li>
+                ${!isArchived && !isMissing ? `
+                  <li><a class="dropdown-item text-danger" href="#" onclick="archiveCurrentContestSeasonAction(); return false;">
+                    <i class="fas fa-lock me-2"></i>Saison ${activeYear} archivieren (schreibschützen)…
+                  </a></li>
+                ` : ''}
+                ${isPrep ? `
+                  <li><a class="dropdown-item text-success fw-bold" href="#" onclick="activateCurrentContestSeasonAction(); return false;">
+                    <i class="fas fa-rocket me-2"></i>Vorbereitete Saison ${activeYear} aktivieren…
+                  </a></li>
+                ` : ''}
               </ul>
             </div>
 
-            <!-- Modal Trigger: Schütze hinzufügen -->
-            <button class="btn btn-outline-success btn-sm fw-semibold" onclick="openAddShooterModal()" title="Neuen Schützen aus Mitgliederliste erfassen">
-              <i class="fas fa-user-plus me-1"></i>+ Schütze
-            </button>
+            ${canWrite ? `
+              <!-- Modal Trigger: Schütze hinzufügen -->
+              <button class="btn btn-outline-success btn-sm fw-semibold" onclick="openAddShooterModal()" title="Neuen Schützen aus Mitgliederliste erfassen">
+                <i class="fas fa-user-plus me-1"></i>+ Schütze
+              </button>
+            ` : ''}
           ` : ''}
 
           ${canWrite ? `<button id="btn-save-resultate" class="btn btn-sm btn-outline-secondary write-protected" disabled onclick="saveResultateData()">💾 Gespeichert</button>` : ''}
         </div>
       </div>
+
+      <!-- 1b. ARCHIV- / VORBEREITUNGS- / KORREKTURFENSTER-BANNER -->
+      <div id="resultate-guard-banner">${guardBannerHtml}</div>
 
       <!-- 2. RUNDEN-SUB-NAVIGATION & ANSICHTS-UMSCHALTER -->
       <div id="resultate-round-nav" class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2 bg-light p-2 rounded-3 border">
@@ -753,7 +874,7 @@ function renderRounds() {
 function renderMatrixView(wrap) {
   const contestType = window._resultateContestType || "mannschaft";
   const roundCount = getContestRoundCount(contestType);
-  const canWrite = typeof hasWriteAccess === 'function' ? hasWriteAccess('resultate') : true;
+  const canWriteScores = (typeof hasWriteAccess === 'function' ? hasWriteAccess('resultate') : true) && !isResultateScoreInputLocked();
 
   if (!resultateState.rows || resultateState.rows.length === 0) {
     wrap.innerHTML = `<div class="text-center p-4 text-muted">— Keine Schützen erfasst. Klicke auf "+ Schütze" oder importiere ein Standblatt. —</div>`;
@@ -802,13 +923,13 @@ function renderMatrixView(wrap) {
                 <input class="form-control form-control-sm matrix-input"
                        data-row="${rowIndex}" data-round="r${r}" data-part="p1"
                        inputmode="numeric" placeholder="P1"
-                       ${canWrite ? '' : 'disabled readonly'}
+                       ${canWriteScores ? '' : 'disabled readonly'}
                        value="${escapeHtml(p1 ?? "")}"
                        oninput="onPointsInputEvent(event)">
                 <input class="form-control form-control-sm matrix-input"
                        data-row="${rowIndex}" data-round="r${r}" data-part="p2"
                        inputmode="numeric" placeholder="P2"
-                       ${canWrite ? '' : 'disabled readonly'}
+                       ${canWriteScores ? '' : 'disabled readonly'}
                        value="${escapeHtml(p2 ?? "")}"
                        oninput="onPointsInputEvent(event)">
               </div>
@@ -826,7 +947,7 @@ function renderMatrixView(wrap) {
               <input class="form-control form-control-sm matrix-input"
                      data-row="${rowIndex}" data-round="r${r}" data-part="p1"
                      inputmode="numeric" placeholder="${contestType === 'mannschaft' ? '0-200' : '0-100'}"
-                     ${canWrite ? '' : 'disabled readonly'}
+                     ${canWriteScores ? '' : 'disabled readonly'}
                      value="${escapeHtml(p1 ?? "")}"
                      oninput="onPointsInputEvent(event)">
             </div>
@@ -989,7 +1110,9 @@ function renderRoundSection(title, roundKey, roundClass, teamsPlusPool) {
 }
 
 function renderShooterLine(rowIndex, roundKey, teamsPlusPool) {
-  const canWrite = typeof hasWriteAccess === 'function' ? hasWriteAccess('resultate') : true;
+  const baseCanWrite = typeof hasWriteAccess === 'function' ? hasWriteAccess('resultate') : true;
+  const canWrite = baseCanWrite && !isResultateWriteLocked();
+  const canWriteScores = baseCanWrite && !isResultateScoreInputLocked();
   const r = resultateState.rows[rowIndex];
   const contestType = window._resultateContestType || "grenzland";
   const teamField = `${roundKey}_team`;
@@ -1031,7 +1154,7 @@ function renderShooterLine(rowIndex, roundKey, teamsPlusPool) {
                data-part="p1"
                inputmode="numeric"
                placeholder="P1"
-               ${canWrite ? '' : 'disabled readonly'}
+               ${canWriteScores ? '' : 'disabled readonly'}
                value="${escapeHtml(r[p1Field] ?? "")}"
                oninput="onPointsInputEvent(event)">
         <input class="form-control form-control-sm points-input ${invalidP2}"
@@ -1040,7 +1163,7 @@ function renderShooterLine(rowIndex, roundKey, teamsPlusPool) {
                data-part="p2"
                inputmode="numeric"
                placeholder="P2"
-               ${canWrite ? '' : 'disabled readonly'}
+               ${canWriteScores ? '' : 'disabled readonly'}
                value="${escapeHtml(r[p2Field] ?? "")}"
                oninput="onPointsInputEvent(event)">
         <span id="sum-${roundKey}-${rowIndex}" class="badge bg-dark fw-bold text-center d-flex align-items-center justify-content-center" style="height: 31px;">${sumText}</span>
@@ -1066,7 +1189,7 @@ function renderShooterLine(rowIndex, roundKey, teamsPlusPool) {
              data-part="p1"
              inputmode="numeric"
              placeholder="${placeholder}"
-             ${canWrite ? '' : 'disabled readonly'}
+             ${canWriteScores ? '' : 'disabled readonly'}
              value="${escapeHtml(r[p1Field] ?? "")}"
              oninput="onPointsInputEvent(event)">
     </div>
@@ -1113,7 +1236,8 @@ function getResultateChangeCount() {
 window.getResultateChangeCount = getResultateChangeCount;
 
 function updateResultateSaveButtonState(isSaving = false) {
-  const canWrite = typeof hasWriteAccess === 'function' ? hasWriteAccess('resultate') : true;
+  const baseCanWrite = typeof hasWriteAccess === 'function' ? hasWriteAccess('resultate') : true;
+  const canWrite = baseCanWrite && !isResultateWriteLocked();
   const count = getResultateChangeCount();
   if (window.SaveButtonKit) {
     SaveButtonKit.update('btn-save-resultate', {

@@ -13,9 +13,17 @@ let resultateState = {
   rows: [],          // [{id, name, stellung, r1_team, r1_p1, r1_p2, ..., r7_team, r7_p1, _autoR2, _autoR3}]
   members: [],       // [{id, vorname, nachname, address_number, email}]
   teams: [],         // team strings (ohne Pool) – Pool wird UI-seitig ergänzt
-  availableYears: [],// [2026, 2025, ...]
+  availableYears: [],// [2027, 2026, ...]
+  seasonsMeta: {},   // { [year]: { contest_type, year, status, is_archived, results_version, setup_version } }
+  seasonStatus: 'active', // 'preparation' | 'active' | 'archived'
+  resultsVersion: null,
+  setupVersion: null,
+  jmVersion: null,
+  jmSeasonYear: null,
+  activeCorrectionWindow: null,
   isDirty: false
 };
+window.resultateState = resultateState;
 
 const POOL_LABEL = "Pool";
 

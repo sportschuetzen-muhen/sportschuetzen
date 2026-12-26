@@ -7,6 +7,11 @@ window.getJMRawGrid = function() {
     return jmRawGrid;
 };
 let jmCurrentJahr = "current";
+let jmCurrentSeasonYear = new Date().getFullYear();
+let jmCurrentVersion = null;
+let jmCurrentIsArchived = false;
+let jmCurrentUpdatedAt = null;
+let jmActiveCorrectionWindow = null;
 let jmPendingUpdates = [];
 let jmPendingMoves = [];
 let jmJuniorExclusions = {};
@@ -109,20 +114,35 @@ async function loadJahresmeisterschaftData(force = false, silent = false) {
             try {
             const { data: seasonsList, error: errList } = await sb
                 .from('jm_seasons')
-                .select('jahr, title, is_archived')
+                .select('jahr, title, season_year, jm_version, is_archived, updated_at')
                 .order('is_archived', { ascending: true })
                 .order('jahr', { ascending: false });
 
             if (!errList && seasonsList && seasonsList.length > 0) {
                 const { data: seasonData, error: errSeason } = await sb
                     .from('jm_seasons')
-                    .select('raw_grid, junior_exclusions')
+                    .select('raw_grid, junior_exclusions, season_year, jm_version, is_archived, updated_at')
                     .eq('jahr', jmCurrentJahr)
                     .maybeSingle();
 
                 if (!errSeason && seasonData && Array.isArray(seasonData.raw_grid) && seasonData.raw_grid.length > 5) {
                     jmRawGrid = seasonData.raw_grid;
                     window.jmRawGrid = jmRawGrid;
+                    jmCurrentSeasonYear = seasonData.season_year || (jmCurrentJahr !== 'current' ? parseInt(jmCurrentJahr, 10) : new Date().getFullYear());
+                    jmCurrentVersion = seasonData.jm_version;
+                    jmCurrentIsArchived = Boolean(seasonData.is_archived);
+                    jmCurrentUpdatedAt = seasonData.updated_at || null;
+                    window.jmCurrentSeasonYear = jmCurrentSeasonYear;
+                    window.jmCurrentVersion = jmCurrentVersion;
+                    window.jmCurrentIsArchived = jmCurrentIsArchived;
+
+                    if (jmCurrentIsArchived && window.SeasonGuardUI) {
+                        jmActiveCorrectionWindow = await window.SeasonGuardUI.getActiveWindow('jahresmeisterschaft', '', jmCurrentSeasonYear);
+                    } else {
+                        jmActiveCorrectionWindow = null;
+                    }
+                    window.jmActiveCorrectionWindow = jmActiveCorrectionWindow;
+
                     jmPendingUpdates = [];
                     jmPendingMoves = [];
                     jmJuniorExclusions = {};
@@ -420,7 +440,7 @@ async function syncJMShootersToSupabase(sb, jahr, grid, explicitExclusions = nul
 
         const seasonYear = (jahr && jahr !== 'current' && !isNaN(parseInt(jahr, 10)))
             ? parseInt(jahr, 10)
-            : new Date().getFullYear();
+            : (typeof jmCurrentSeasonYear !== 'undefined' && jmCurrentSeasonYear ? jmCurrentSeasonYear : new Date().getFullYear());
 
         const compRow = grid[2] || [];
         const headerRow = grid[4] || [];
@@ -579,12 +599,151 @@ async function syncJMShootersToSupabase(sb, jahr, grid, explicitExclusions = nul
         });
 
         const shooters = [...liga1, ...liga2];
-
-        if (shooters.length > 0) {
-            await sb.from('jm_shooters').delete().eq('jahr', jahr);
-            await sb.from('jm_shooters').insert(shooters);
-        }
+        return shooters;
     } catch (e) {
-        console.warn("Konnte jm_shooters nicht synchronisieren:", e);
+        console.warn("Konnte jm_shooters-Payload nicht erzeugen:", e);
+        return [];
     }
 }
+
+// Atomare Speicherung ueber public.save_jm_season_atomic (mit Optimistic Locking via jm_version)
+async function saveJMSeasonAtomicClient(sb, { jahr, expectedVersion, rawGrid, juniorExclusions, newSeasonYear = null }) {
+    if (!sb) throw new Error("Supabase-Client ist nicht verfügbar.");
+    const targetJahr = jahr || jmCurrentJahr || 'current';
+    const jrList = Array.isArray(juniorExclusions)
+        ? juniorExclusions
+        : Object.keys(juniorExclusions || {}).filter(k => juniorExclusions[k] === true);
+
+    if (typeof recalculateJMRawGrid === 'function') {
+        recalculateJMRawGrid(rawGrid);
+    }
+
+    const shooters = await buildJMShootersPayload(targetJahr, rawGrid, jrList, newSeasonYear);
+    const { data, error } = await sb.rpc('save_jm_season_atomic', {
+        p_jahr: targetJahr,
+        p_expected_jm_version: expectedVersion,
+        p_raw_grid: rawGrid,
+        p_junior_exclusions: jrList,
+        p_shooters: shooters,
+        p_new_season_year: newSeasonYear
+    });
+    if (error) throw error;
+
+    if (targetJahr === jmCurrentJahr) {
+        jmCurrentVersion = data?.jm_version ?? jmCurrentVersion;
+        jmCurrentSeasonYear = data?.season_year ?? jmCurrentSeasonYear;
+        jmCurrentUpdatedAt = data?.updated_at ?? jmCurrentUpdatedAt;
+        window.jmCurrentVersion = jmCurrentVersion;
+        window.jmCurrentSeasonYear = jmCurrentSeasonYear;
+    }
+    return data;
+}
+window.saveJMSeasonAtomicClient = saveJMSeasonAtomicClient;
+
+// Extrahiert die Schuetzen-Payload ohne DB-Schreibzugriff (fuer atomare RPCs)
+async function buildJMShootersPayload(jahr, grid, explicitExclusions = null, explicitSeasonYear = null) {
+    if (!grid || grid.length < 6) return [];
+    const juniorExclusionsList = jmNormalizeJuniorExclusions(explicitExclusions);
+    const seasonYear = explicitSeasonYear
+        || ((jahr && jahr !== 'current' && !isNaN(parseInt(jahr, 10))) ? parseInt(jahr, 10) : (jmCurrentSeasonYear || new Date().getFullYear()));
+    const maxPercent = (typeof recalculateJMRawGrid === 'function') ? recalculateJMRawGrid(grid) : 900;
+
+    const compRow = grid[2] || [];
+    const headerRow = grid[4] || [];
+    const colNachname = headerRow.findIndex(t => String(t || '').trim().toLowerCase() === 'nachname');
+    const colVorname = headerRow.findIndex(t => String(t || '').trim().toLowerCase() === 'vorname');
+    const colLizenz = headerRow.findIndex(t => String(t || '').trim().toLowerCase().includes('lizenz'));
+    const colJahrgang = headerRow.findIndex(t => String(t || '').trim().toLowerCase().includes('jahrgang'));
+    const colStatus = headerRow.findIndex(t => String(t || '').trim().toLowerCase() === 'status');
+    const colTotal = compRow.findIndex(t => String(t || '').toLowerCase().includes('total'));
+    const colStreich = compRow.findIndex(t => String(t || '').toLowerCase().includes('streich'));
+
+    const firstCompCol = (colStatus !== -1 ? colStatus : headerRow.findIndex(t => String(t || '').trim().toLowerCase().includes('kombination'))) + 1;
+    const competitions = [];
+    for (let c = firstCompCol; c < colTotal; c++) {
+        const name = String(compRow[c] || '').trim();
+        if (name && name.toLowerCase() !== 'leer') {
+            const checkVal = grid[0] ? grid[0][c] : null;
+            const isChecked = ['ja', 'j', 'x', '1', 'true', true, 'yes', '✓', '✔', '☑'].includes(
+                typeof checkVal === 'string' ? checkVal.trim().toLowerCase() : checkVal
+            );
+            if (isChecked) {
+                const pctCol = compRow.findIndex((t, idx) => idx > colTotal && String(t || '').trim().toLowerCase() === (name.toLowerCase() + ' %'));
+                competitions.push({ col: c, name, pctCol });
+            }
+        }
+    }
+
+    const mannschaftCols = [];
+    for (let c = colStreich + 1; c < compRow.length; c++) {
+        const name = String(compRow[c] || '').trim();
+        if (name.toLowerCase().startsWith('mannschaft #')) mannschaftCols.push({ col: c, name });
+    }
+    const lastMannschaftCol = mannschaftCols.length > 0 ? mannschaftCols[mannschaftCols.length - 1].col : colStreich;
+    const auswaertsCols = [];
+    for (let c = lastMannschaftCol + 1; c < compRow.length; c++) {
+        const name = String(compRow[c] || '').trim();
+        if (name && name.toLowerCase() !== 'leer') auswaertsCols.push({ col: c, name });
+    }
+
+    const buildDetails = (r) => {
+        const schiessen = competitions.map(comp => ({
+            name: comp.name,
+            punkte: parseFloat(grid[r][comp.col]) || 0,
+            prozent: comp.pctCol !== -1 ? (parseFloat(grid[r][comp.pctCol]) || 0) : 0
+        }));
+        const mannschaft = mannschaftCols.map(m => ({ name: m.name, punkte: parseFloat(grid[r][m.col]) || 0 }));
+        const auswaerts = auswaertsCols.map(a => ({ name: a.name, punkte: parseFloat(grid[r][a.col]) || 0 })).filter(a => a.punkte > 0);
+        const jrStats = jmComputeJuniorFromSchiessen(schiessen, juniorExclusionsList);
+        return {
+            schiessen, mannschaft, auswaerts,
+            max_total_prz: maxPercent,
+            junior_exclusions: juniorExclusionsList,
+            junior_max_total_prz: jrStats.maxPercent,
+            junior_total: jrStats.total,
+            junior_streichresultat_prz: jrStats.streich
+        };
+    };
+
+    const collectLiga = (startRow, endRow, ligaNr) => {
+        const list = [];
+        for (let r = startRow; r <= endRow; r++) {
+            if (!grid[r]) continue;
+            const nachname = String(grid[r][colNachname] || '').trim();
+            const vorname = String(grid[r][colVorname] || '').trim();
+            if (!nachname) continue;
+            const fullName = `${nachname} ${vorname}`.trim();
+            const lizenz = String(grid[r][colLizenz] || '').trim();
+            const jg = parseInt(grid[r][colJahrgang]) || null;
+            list.push({
+                id: `${jahr}_L${ligaNr}_${r}_${lizenz || fullName.replace(/\s+/g, '_')}`,
+                jahr,
+                person_number: lizenz,
+                name: fullName,
+                jahrgang: jg,
+                liga: ligaNr,
+                total: colTotal !== -1 ? (parseFloat(grid[r][colTotal]) || 0) : 0,
+                streichresultat_prz: colStreich !== -1 ? (parseFloat(grid[r][colStreich]) || 0) : 0,
+                is_junior: jg ? ((seasonYear - jg) <= 20) : false,
+                details: buildDetails(r)
+            });
+        }
+        list.sort((a, b) => b.total - a.total);
+        list.forEach((s, idx) => {
+            s.rang = idx + 1;
+            s.status = ligaNr === 1 ? (s.rang >= 7 ? 'abstieg' : 'neutral') : (s.rang <= 2 ? 'aufstieg' : 'neutral');
+        });
+        return list;
+    };
+
+    return [...collectLiga(5, Math.min(12, grid.length - 1), 1), ...collectLiga(15, grid.length - 1, 2)];
+}
+window.buildJMShootersPayload = buildJMShootersPayload;
+
+// Abwärtskompatibel: syncJMShootersToSupabase (delegiert bei Bedarf an saveJMSeasonAtomicClient)
+async function syncJMShootersToSupabase(sb, jahr, grid, explicitExclusions = null) {
+    if (!sb || !grid || grid.length < 6) return;
+    console.info('ℹ️ syncJMShootersToSupabase: Bitte saveJMSeasonAtomicClient verwenden.');
+    return buildJMShootersPayload(jahr, grid, explicitExclusions);
+}
+window.syncJMShootersToSupabase = syncJMShootersToSupabase;

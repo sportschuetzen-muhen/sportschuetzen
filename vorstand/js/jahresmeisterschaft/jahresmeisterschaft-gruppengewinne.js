@@ -465,9 +465,15 @@
                 <div class="d-flex flex-wrap align-items-center gap-2">
                     <label class="small fw-bold text-muted mb-0">Saison:</label>
                     <select id="jm-gg-year-select" class="form-select form-select-sm fw-semibold" style="width: 105px;" onchange="window.jmOnGruppengewinneYearChange(this.value)">
-                        <option value="2026">2026</option>
-                        <option value="2025">2025</option>
-                        <option value="2024">2024</option>
+                        ${(() => {
+                            const maxYr = Math.max(new Date().getFullYear() + 1, 2027);
+                            const minYr = 2024;
+                            const opts = [];
+                            for (let y = maxYr; y >= minYr; y--) {
+                                opts.push(`<option value="${y}">${y}</option>`);
+                            }
+                            return opts.join('');
+                        })()}
                     </select>
                     <div class="input-group input-group-sm" style="width: 220px;">
                         <span class="input-group-text bg-white text-muted border-end-0"><i class="fas fa-search"></i></span>

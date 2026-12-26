@@ -265,14 +265,27 @@ function renderJahresmeisterschaft(grid) {
     const isMatrixActive = (jmActiveTab === 'matrix');
     const isGruppengewinneActive = (jmActiveTab === 'gruppengewinne');
 
-    // Hinweisbanner: Archiv (schreibgeschützt) bzw. reine Leserechte
+    // Hinweisbanner: Archiv (schreibgeschützt inkl. Admin-Korrekturfenster) bzw. reine Leserechte
     let jmInfoBanner = '';
-    if (jmCurrentJahr !== "current") {
-        jmInfoBanner = `
-            <div class="alert alert-secondary d-flex align-items-start mb-3 rounded-4">
-                <i class="fas fa-lock me-3 mt-1"></i>
-                <div><strong>Archiv ${escapeHtml(jmCurrentJahr)} – schreibgeschützt.</strong> Du siehst den Stand der abgeschlossenen Saison und kannst nichts ändern. Um Resultate zu erfassen, wähle oben im Auswahlfeld «Jahresmeisterschaft (aktuell)».</div>
-            </div>`;
+    if (jmCurrentJahr !== "current" || window.jmCurrentIsArchived) {
+        if (window.SeasonGuardUI) {
+            jmInfoBanner = window.SeasonGuardUI.renderBannerHtml({
+                status: 'archived',
+                isArchived: true,
+                activeWindow: window.jmActiveCorrectionWindow,
+                moduleName: 'jahresmeisterschaft',
+                contestType: '',
+                year: window.jmCurrentSeasonYear || jmCurrentJahr,
+                unlockFnCall: `window.SeasonGuardUI.openCorrectionWindow('jahresmeisterschaft', '', ${Number(window.jmCurrentSeasonYear || jmCurrentJahr)}, () => loadJahresmeisterschaftData(true))`,
+                lockFnCall: `window.SeasonGuardUI.closeCorrectionWindow('${window.jmActiveCorrectionWindow?.id || ''}', () => loadJahresmeisterschaftData(true))`
+            });
+        } else {
+            jmInfoBanner = `
+                <div class="alert alert-secondary d-flex align-items-start mb-3 rounded-4">
+                    <i class="fas fa-lock me-3 mt-1"></i>
+                    <div><strong>Archiv ${escapeHtml(jmCurrentJahr)} – schreibgeschützt.</strong> Du siehst den Stand der abgeschlossenen Saison und kannst nichts ändern. Um Resultate zu erfassen, wähle oben im Auswahlfeld «Jahresmeisterschaft (aktuell)».</div>
+                </div>`;
+        }
     } else if (!canWrite) {
         jmInfoBanner = `
             <div class="alert alert-info d-flex align-items-start mb-3 rounded-4">

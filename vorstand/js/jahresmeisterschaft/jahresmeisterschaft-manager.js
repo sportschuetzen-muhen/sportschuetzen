@@ -42,24 +42,31 @@ async function saveJahresmeisterschaftData() {
 
         const juniorList = Object.keys(jmJuniorExclusions).filter(k => jmJuniorExclusions[k] === true);
 
-        // 3. Atomares Speichern in public.jm_seasons
-        const { error: errSb } = await sb
-            .from('jm_seasons')
-            .upsert({
-                jahr: jmCurrentJahr,
-                raw_grid: jmRawGrid,
-                junior_exclusions: juniorList,
-                updated_at: new Date().toISOString()
-            }, { onConflict: 'jahr' });
+        // 3. Atomares Speichern via save_jm_season_atomic (inkl. Optimistic Lock auf jm_version)
+        await saveJMSeasonAtomicClient(sb, {
+            jahr: jmCurrentJahr,
+            expectedVersion: jmCurrentVersion,
+            rawGrid: jmRawGrid,
+            juniorExclusions: juniorList
+        });
 
-        if (errSb) throw errSb;
-
-        // 4. Strukturierte Schützenliste für Website und App aktualisieren
-        if (typeof syncJMShootersToSupabase === 'function') {
-            await syncJMShootersToSupabase(sb, jmCurrentJahr, jmRawGrid, juniorList);
+        // Falls SMM-Rohrunden manuell editiert wurden, Resultate Mannschaft ebenfalls atomar synchronisieren
+        let hasStatusColSmm = false;
+        if (jmRawGrid[4]) hasStatusColSmm = jmRawGrid[4].some(v => String(v || '').trim().toLowerCase() === 'status');
+        const rawSmmStart = hasStatusColSmm ? 34 : 33;
+        const smmTouched = jmPendingUpdates.some(u => u.r >= 5 && u.c >= rawSmmStart && u.c <= rawSmmStart + 6);
+        if (smmTouched && jmCurrentJahr === 'current') {
+            try {
+                await sb.rpc('sync_jm_to_contest_mannschaft', { p_year: jmCurrentSeasonYear, p_sync_teams: false });
+                if (window.resultateState && window._resultateContestType === 'mannschaft') {
+                    window.resultateState.rows = [];
+                }
+            } catch (syncErr) {
+                console.warn('ℹ️ SMM-Punkteabgleich zu Resultate übersprungen:', syncErr.message);
+            }
         }
 
-        showSuccess("Erfolgreich in Supabase gespeichert!");
+        showSuccess("Erfolgreich atomar in Supabase gespeichert!");
         jmPendingUpdates = [];
         jmPendingMoves = [];
         jmExclusionsChanged = false;
@@ -71,7 +78,16 @@ async function saveJahresmeisterschaftData() {
 
     } catch (sbErr) {
         console.error("❌ Fehler beim Speichern in Supabase:", sbErr);
-        showError("Fehler beim Speichern in Supabase: " + sbErr.message);
+        const msg = sbErr.message || String(sbErr);
+        if (msg.includes('CONFLICT_STALE_DATA') || sbErr.code === '40001') {
+            await UIConfirmKit.alert({
+                title: 'Zwischenzeitliche Änderung erkannt',
+                message: `Die Jahresmeisterschaft wurde in der Zwischenzeit geändert (z. B. durch einen SMM-Import im Modul Resultate). Bitte lade die Seite neu, bevor du speicherst.<br><br><small class="text-muted">${escapeHtml(msg)}</small>`,
+                type: 'warning'
+            });
+        } else {
+            showError("Fehler beim Speichern in Supabase: " + msg);
+        }
     } finally {
         hideLoadingOverlay();
         if (typeof updateJMSaveButtonState === 'function') {
@@ -108,16 +124,16 @@ async function runJMAction(functionName, actionLabel) {
 
     try {
         if (functionName === 'archiviereJahresmeisterschaft') {
-            const defaultYear = new Date().getFullYear();
+            const defaultYear = (typeof jmCurrentSeasonYear !== 'undefined' && jmCurrentSeasonYear) ? jmCurrentSeasonYear : new Date().getFullYear();
             const archivJahr = await UIConfirmKit.prompt({
                 title: 'Saison archivieren',
-                message: 'Bitte gib das Jahr für das Archiv ein (z. B. 2025):',
+                message: `Bitte gib das Jahr für das Archiv ein (Standard: <strong>${defaultYear}</strong>):`,
                 defaultValue: String(defaultYear),
                 inputType: 'number',
                 confirmText: 'Archivieren',
                 validate: (val) => {
                     const num = parseInt(val, 10);
-                    if (!num || num < 2000 || num > 2100) return 'Bitte eine gültige vierstellige Jahreszahl (z. B. 2025) eingeben.';
+                    if (!num || num < 2000 || num > 2100) return 'Bitte eine gültige vierstellige Jahreszahl (z. B. 2026) eingeben.';
                     return null;
                 }
             });
@@ -129,25 +145,66 @@ async function runJMAction(functionName, actionLabel) {
 
             // Snapshot mit Status-Spalte und Badges erstellen
             const archivedGrid = createArchivedGridWithStatus(jmRawGrid);
-
             const juniorArchiveList = Object.keys(jmJuniorExclusions).filter(k => jmJuniorExclusions[k] === true);
-            await sb.from('jm_seasons').upsert({
-                jahr: archivJahr,
-                title: `Jahresmeisterschaft ${archivJahr}`,
-                raw_grid: archivedGrid,
-                junior_exclusions: juniorArchiveList,
-                is_archived: true,
-                updated_at: new Date().toISOString()
-            }, { onConflict: 'jahr' });
+            const archYearInt = parseInt(archivJahr, 10);
 
-            if (typeof syncJMShootersToSupabase === 'function') {
-                await syncJMShootersToSupabase(sb, archivJahr, archivedGrid, juniorArchiveList);
+            // Prüfen, ob das Archiv bereits existiert (falls ja, braucht es wegen DB-Archivschutz ein Admin-Korrekturfenster!)
+            const { data: existingArch } = await sb.from('jm_seasons').select('jahr, jm_version, is_archived').eq('jahr', String(archivJahr)).maybeSingle();
+            if (existingArch) {
+                await saveJMSeasonAtomicClient(sb, {
+                    jahr: String(archivJahr),
+                    expectedVersion: existingArch.jm_version,
+                    rawGrid: archivedGrid,
+                    juniorExclusions: juniorArchiveList
+                });
+            } else {
+                const { error: insErr } = await sb.from('jm_seasons').insert({
+                    jahr: String(archivJahr),
+                    season_year: archYearInt,
+                    title: `Jahresmeisterschaft ${archivJahr}`,
+                    raw_grid: archivedGrid,
+                    junior_exclusions: juniorArchiveList,
+                    is_archived: true,
+                    updated_at: new Date().toISOString()
+                });
+                if (insErr) throw insErr;
+
+                if (typeof buildJMShootersPayload === 'function') {
+                    const archShooters = await buildJMShootersPayload(String(archivJahr), archivedGrid, juniorArchiveList, archYearInt);
+                    if (archShooters.length > 0) {
+                        const { error: sErr } = await sb.from('jm_shooters').insert(archShooters);
+                        if (sErr) throw sErr;
+                    }
+                }
             }
 
             showSuccess(`Saison ${archivJahr} wurde erfolgreich archiviert (inkl. Auf- und Absteiger-Badges)!`);
             setTimeout(() => loadJahresmeisterschaftData(true), 800);
 
         } else if (functionName === 'jahresmeisterschaftZuruecksetzen') {
+            // 0. Prüfen, ob für das aktuelle season_year bereits ein aktuelles Archiv vorliegt
+            const curSeasonYr = (typeof jmCurrentSeasonYear !== 'undefined' && jmCurrentSeasonYear) ? jmCurrentSeasonYear : new Date().getFullYear();
+            const { data: archCheck } = await sb.from('jm_seasons').select('jahr, updated_at, is_archived').eq('jahr', String(curSeasonYr)).maybeSingle();
+            if (!archCheck) {
+                const okNoArch = await UIConfirmKit.confirm({
+                    title: `Warnung: Kein Archiv für ${curSeasonYr} gefunden`,
+                    message: `Für die laufende Saison <strong>${curSeasonYr}</strong> existiert noch kein Archiv-Snapshot!<br><br>Bitte führe zuerst <strong>«Archivieren (Aktuelles Jahr)»</strong> aus, damit keine Daten verloren gehen.<br><br>Trotzdem fortfahren?`,
+                    type: 'danger',
+                    confirmText: 'Trotzdem fortfahren'
+                });
+                if (!okNoArch) return;
+            } else if (jmCurrentUpdatedAt && archCheck.updated_at && new Date(archCheck.updated_at) < new Date(jmCurrentUpdatedAt)) {
+                const archDate = new Date(archCheck.updated_at).toLocaleDateString('de-CH');
+                const curDate = new Date(jmCurrentUpdatedAt).toLocaleDateString('de-CH');
+                const okStaleArch = await UIConfirmKit.confirm({
+                    title: `Achtung: Archiv ${curSeasonYr} ist veraltet!`,
+                    message: `Das bestehende Archiv <strong>${curSeasonYr}</strong> stammt vom <strong>${archDate}</strong>, der aktuelle Stand wurde aber zuletzt am <strong>${curDate}</strong> geändert!<br><br>Empfehlung: Aktualisiere zuerst das Archiv ${curSeasonYr} (als Admin via Korrekturfenster), bevor du das neue Jahr startest.<br><br>Möchtest du dennoch fortfahren?`,
+                    type: 'danger',
+                    confirmText: 'Trotzdem fortfahren'
+                });
+                if (!okStaleArch) return;
+            }
+
             // 1. Schützenrangliste auswerten
             const standing = analyzeJMStanding(jmRawGrid);
             if (!standing) {
@@ -158,98 +215,43 @@ async function runJMAction(functionName, actionLabel) {
             const aufsteigerNamen = standing.aufsteiger.map(s => `${s.vorname} ${s.nachname}`).join(', ') || 'Keine';
             const absteigerNamen = standing.absteiger.map(s => `${s.vorname} ${s.nachname}`).join(', ') || 'Keine';
 
-            // 2. Bestätigung mit Anzeige von Auf- und Abstieg
-            const doProceed = await UIConfirmKit.confirm({
+            // 2. Zieljahr explizit abfragen & Bestätigung mit Auf- und Abstieg
+            const nextYearRes = await UIConfirmKit.prompt({
                 title: 'Neues Jahr starten (Saisonwechsel & Auf-/Abstieg)',
                 message:
                     `Folgende Schützen wechseln die Liga:<br>` +
                     `<strong class="text-success">▲ Aufsteiger in Liga 1:</strong> ${escapeHtml(aufsteigerNamen)}<br>` +
                     `<strong class="text-danger">▼ Absteiger in Liga 2:</strong> ${escapeHtml(absteigerNamen)}<br><br>` +
-                    `<strong>Achtung:</strong> Alle Resultate werden auf 0 zurückgesetzt. Im nächsten Schritt kannst du die abgelaufene Saison vorher archivieren.<br><br>` +
-                    `Möchtest du mit dem Saisonwechsel fortfahren?`,
+                    `Alle Resultate <strong>und alle alten Auswärtsschiessen-Spalten</strong> werden zurückgesetzt. Die aktive JM wechselt auf das gewählte Zieljahr:`,
+                confirmText: `Saisonwechsel durchführen`,
                 type: 'danger',
-                confirmText: 'Weiter zum Saisonwechsel'
-            });
-            if (!doProceed) return;
-
-            // 3. Optionale automatische Archivierung vor dem Nullen
-            const doArchive = await UIConfirmKit.confirm({
-                title: 'Abgelaufene Saison archivieren?',
-                message: 'Möchtest du die abgelaufene Saison vor dem Nullen archivieren?<br><br>(Empfohlen: Sichert alle bisherigen Resultate inkl. Auf- und Absteiger-Badges.)',
-                type: 'primary',
-                confirmText: 'Ja, archivieren',
-                cancelText: 'Nein, ohne Archiv'
-            });
-
-            if (doArchive) {
-                const prevYear = new Date().getFullYear();
-                const archivJahr = await UIConfirmKit.prompt({
-                    title: 'Saison vor Neustart archivieren',
-                    message: 'Bitte gib das Jahr für das Archiv ein (z. B. 2025):',
-                    defaultValue: String(prevYear),
-                    inputType: 'number',
-                    confirmText: 'Archivieren',
-                    validate: (val) => {
-                        const num = parseInt(val, 10);
-                        if (!num || num < 2000 || num > 2100) return 'Bitte eine gültige vierstellige Jahreszahl (z. B. 2025) eingeben.';
-                        return null;
-                    }
-                });
-                if (archivJahr) {
-                    showLoadingOverlay(`Archiviere Saison ${archivJahr} in Supabase...`);
-                    const archivedGrid = createArchivedGridWithStatus(jmRawGrid);
-                    const juniorArchiveList = Object.keys(jmJuniorExclusions).filter(k => jmJuniorExclusions[k] === true);
-                    await sb.from('jm_seasons').upsert({
-                        jahr: archivJahr,
-                        title: `Jahresmeisterschaft ${archivJahr}`,
-                        raw_grid: archivedGrid,
-                        junior_exclusions: juniorArchiveList,
-                        is_archived: true,
-                        updated_at: new Date().toISOString()
-                    }, { onConflict: 'jahr' });
-
-                    if (typeof syncJMShootersToSupabase === 'function') {
-                        await syncJMShootersToSupabase(sb, archivJahr, archivedGrid, juniorArchiveList);
-                    }
-                } else {
-                    const okSkip = await UIConfirmKit.confirm({
-                        title: 'Ohne Archiv fortfahren?',
-                        message: 'Die Archivierung wurde übersprungen oder abgebrochen. Möchtest du trotzdem mit dem Nullen für das neue Jahr fortfahren? Die bisherigen Resultate gehen dann verloren.',
-                        type: 'danger',
-                        confirmText: 'Trotzdem fortfahren'
-                    });
-                    if (!okSkip) {
-                        return;
-                    }
+                fields: [{ name: 'targetYear', label: 'Neues Saisonjahr *', type: 'number', defaultValue: String(curSeasonYr + 1), required: true }],
+                validate: (vals) => {
+                    const y = parseInt(vals.targetYear, 10);
+                    if (isNaN(y) || y < 2000 || y > 2100) return 'Bitte eine gültige vierstellige Jahreszahl eingeben.';
+                    if (y === curSeasonYr) return `Das neue Saisonjahr darf nicht identisch mit ${curSeasonYr} sein.`;
+                    return null;
                 }
-            }
+            });
+            if (!nextYearRes) return;
+            const targetSeasonYear = parseInt(nextYearRes.targetYear, 10);
 
-            showLoadingOverlay("Führe Saisonwechsel & Auf-/Abstieg in Supabase aus...");
+            showLoadingOverlay(`Führe Saisonwechsel auf ${targetSeasonYear} & Auf-/Abstieg in Supabase aus...`);
 
-            // 4. Neues Grid für 'current' mit transferierten Schützen aufbauen
+            // 3. Neues Grid für 'current' mit transferierten Schützen & geleerten Auswärtsschiessen-Spalten aufbauen
             const newGrid = buildNewSeasonGrid(jmRawGrid, standing);
 
-            // 5. Grid neu durchrechnen (alles wird 0.00 %)
-            if (typeof recalculateJMRawGrid === 'function') {
-                recalculateJMRawGrid(newGrid);
-            }
-
-            // 6. In Supabase speichern
-            await sb.from('jm_seasons').upsert({
+            // 4. Atomar in Supabase speichern inkl. neuem season_year
+            await saveJMSeasonAtomicClient(sb, {
                 jahr: 'current',
-                title: 'Jahresmeisterschaft (aktuell)',
-                raw_grid: newGrid,
-                junior_exclusions: [],
-                is_archived: false,
-                updated_at: new Date().toISOString()
-            }, { onConflict: 'jahr' });
-
+                expectedVersion: jmCurrentVersion,
+                rawGrid: newGrid,
+                juniorExclusions: [],
+                newSeasonYear: targetSeasonYear
+            });
             jmRawGrid = newGrid;
-            if (typeof syncJMShootersToSupabase === 'function') {
-                await syncJMShootersToSupabase(sb, 'current', newGrid, []);
-            }
 
-            showSuccess("Neues Jahr erfolgreich gestartet! Liga 1 und 2 wurden mit Auf- und Abstieg aktualisiert.");
+            showSuccess(`Saison ${targetSeasonYear} erfolgreich gestartet! Liga 1 und 2 wurden aktualisiert und alte Auswärtsschiessen bereinigt.`);
             setTimeout(() => loadJahresmeisterschaftData(true), 800);
         }
     } catch (e) {
@@ -407,7 +409,15 @@ function buildNewSeasonGrid(grid, standing) {
     }
 
     const firstScoreCol = hasStatusCol ? 7 : 6;
+    const dynamicStartCol = hasStatusCol ? 42 : 41;
     const colLen = (grid[0] && grid[0].length) ? grid[0].length : 60;
+
+    // Alte dynamische Auswärtsschiessen-Spalten (>= Spalte 41/42) im neuen Jahr sauber leeren!
+    for (let c = dynamicStartCol; c < colLen; c++) {
+        if (newGrid[0]) newGrid[0][c] = '';
+        if (newGrid[2]) newGrid[2][c] = '';
+        if (newGrid[3]) newGrid[3][c] = '';
+    }
 
     function createEmptyRowForShooter(originalRow, targetRang) {
         const row = new Array(colLen).fill('');
@@ -595,22 +605,14 @@ async function addNewAuswaertigesSchiessen() {
             recalculateJMRawGrid(jmRawGrid);
         }
 
-        // Direkt nach Supabase speichern
+        // Direkt atomar nach Supabase speichern (inkl. jm_version Optimistic Lock)
         const juniorAddList = Object.keys(jmJuniorExclusions).filter(k => jmJuniorExclusions[k] === true);
-        const { error: errSb } = await sb
-            .from('jm_seasons')
-            .upsert({
-                jahr: jmCurrentJahr,
-                raw_grid: jmRawGrid,
-                junior_exclusions: juniorAddList,
-                updated_at: new Date().toISOString()
-            }, { onConflict: 'jahr' });
-
-        if (errSb) throw errSb;
-
-        if (typeof syncJMShootersToSupabase === 'function') {
-            await syncJMShootersToSupabase(sb, jmCurrentJahr, jmRawGrid, juniorAddList);
-        }
+        await saveJMSeasonAtomicClient(sb, {
+            jahr: jmCurrentJahr,
+            expectedVersion: jmCurrentVersion,
+            rawGrid: jmRawGrid,
+            juniorExclusions: juniorAddList
+        });
 
         showSuccess(`Auswärtsschießen '${name.trim()}' erfolgreich erstellt!`);
         renderJahresmeisterschaft(jmRawGrid);
@@ -658,25 +660,17 @@ async function deleteAuswaertigesSchiessen(colIndex) {
             recalculateJMRawGrid(jmRawGrid);
         }
 
-        // 3. Atomar nach Supabase speichern
+        // 3. Atomar nach Supabase speichern (inkl. jm_version Optimistic Lock)
         const juniorList = (typeof jmJuniorExclusions !== 'undefined')
             ? Object.keys(jmJuniorExclusions).filter(k => jmJuniorExclusions[k] === true)
             : [];
 
-        const { error: errSb } = await sb
-            .from('jm_seasons')
-            .upsert({
-                jahr: jmCurrentJahr || 'current',
-                raw_grid: jmRawGrid,
-                junior_exclusions: juniorList,
-                updated_at: new Date().toISOString()
-            }, { onConflict: 'jahr' });
-
-        if (errSb) throw errSb;
-
-        if (typeof syncJMShootersToSupabase === 'function') {
-            await syncJMShootersToSupabase(sb, jmCurrentJahr || 'current', jmRawGrid, juniorList);
-        }
+        await saveJMSeasonAtomicClient(sb, {
+            jahr: jmCurrentJahr || 'current',
+            expectedVersion: jmCurrentVersion,
+            rawGrid: jmRawGrid,
+            juniorExclusions: juniorList
+        });
 
         showSuccess(`Auswärtsschießen «${compName}» wurde erfolgreich gelöscht.`);
         renderJahresmeisterschaft(jmRawGrid);

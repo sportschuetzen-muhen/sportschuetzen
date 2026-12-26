@@ -5,7 +5,12 @@
 
 async function saveResultateData() {
   if (typeof hasWriteAccess === 'function' && !hasWriteAccess('resultate')) {
-    alert("Keine Schreibberechtigung für das Modul Resultate.");
+    await UIConfirmKit.alert({ title: 'Keine Berechtigung', message: 'Keine Schreibberechtigung für das Modul Resultate.', type: 'danger' });
+    return;
+  }
+
+  if (typeof isResultateWriteLocked === 'function' && isResultateWriteLocked()) {
+    await UIConfirmKit.alert({ title: 'Schreibgeschützt', message: 'Diese Saison ist archiviert oder ohne gültigen Status. Öffne als Admin bei Bedarf ein zeitbegrenztes Korrekturfenster.', type: 'warning' });
     return;
   }
 
@@ -18,14 +23,19 @@ async function saveResultateData() {
 
   // 1. Validierung Punkte
   for (const r of resultateState.rows) {
-    if (!r.id) return alert("Es gibt eine Zeile ohne ID / Personennummer.");
+    if (!r.id) {
+      await UIConfirmKit.alert({ title: 'Fehlende ID', message: 'Es gibt eine Zeile ohne ID / Personennummer.', type: 'warning' });
+      return;
+    }
     for (let i = 1; i <= roundCount; i++) {
       if (!isValidPoints(r[`r${i}_p1`], contestType)) {
-        return alert(`Bitte Punkte korrigieren bei ${r.name}: Runde ${i} muss zwischen 0 und ${maxPts} liegen.`);
+        await UIConfirmKit.alert({ title: 'Ungültige Punkte', message: `Bitte korrigiere die Punkte bei ${escapeHtml(r.name)}: Runde ${i} muss zwischen 0 und ${maxPts} liegen.`, type: 'warning' });
+        return;
       }
       if (contestType === "gruppe" && i <= 3) {
         if (!isValidPoints(r[`r${i}_p2`], contestType)) {
-          return alert(`Bitte Punkte korrigieren bei ${r.name}: Runde ${i} (Passe 2) muss zwischen 0 und 100 liegen.`);
+          await UIConfirmKit.alert({ title: 'Ungültige Punkte', message: `Bitte korrigiere die Punkte bei ${escapeHtml(r.name)}: Runde ${i} (Passe 2) muss zwischen 0 und 100 liegen.`, type: 'warning' });
+          return;
         }
       }
     }
@@ -37,84 +47,172 @@ async function saveResultateData() {
     const counts = new Map();
     resultateState.rows.forEach(r => {
       const t = (r[`${rk}_team`] || "").trim();
-      if (!t || t === POOL_LABEL) return; // leer oder Pool
+      if (!t || t === POOL_LABEL) return;
       counts.set(t, (counts.get(t) || 0) + 1);
     });
     for (const [team, cnt] of counts.entries()) {
       if (cnt > limit) {
-        return alert(`Runde ${i}: Team "${team}" hat ${cnt} Zuteilungen (max ${limit}). Bitte korrigieren (Pool ist unbegrenzt).`);
+        await UIConfirmKit.alert({ title: 'Team-Limit überschritten', message: `Runde ${i}: Team «${escapeHtml(team)}» hat ${cnt} Zuteilungen (max. ${limit}). Bitte korrigieren (Pool ist unbegrenzt).`, type: 'warning' });
+        return;
       }
     }
   }
 
-  const btn = document.getElementById("btn-save-resultate");
-  if (typeof updateResultateSaveButtonState === 'function') {
-    updateResultateSaveButtonState(true);
-  } else if (btn) {
-    btn.disabled = true;
-    btn.innerText = "Speichere...";
+  if (!supa) {
+    await UIConfirmKit.alert({ title: 'Fehler', message: 'Kein Supabase Client verfügbar.', type: 'danger' });
+    setStatus("Fehler beim Speichern", true);
+    return;
   }
 
-  // 3. PRIMÄR: SUPABASE UPSERT (Single Source of Truth)
-  if (supa) {
-    try {
-      const supaRows = resultateState.rows.map(r => mapContestResultToSupabase(r, contestType, year));
-      console.log(`💾 [Supabase] Speichere ${supaRows.length} Resultate-Zeilen für ${contestType} (${year})...`);
+  if (typeof updateResultateSaveButtonState === 'function') {
+    updateResultateSaveButtonState(true);
+  }
 
-      const { data, error } = await supa.from('contest_results').upsert(supaRows, {
-        onConflict: 'contest_type,year,person_number'
+  try {
+    // 3A. MANNSCHAFT (aktive Saison oder Admin-Korrekturfenster auf aktiver JM): ATOMARER SINGLE-WRITE-PATH!
+    if (contestType === 'mannschaft' && resultateState.seasonStatus !== 'preparation' && resultateState.jmSeasonYear === Number(year)) {
+      const origRows = window._resultateOriginalRows || [];
+      const changedEntries = [];
+      const touchedRounds = new Set();
+
+      resultateState.rows.forEach(r => {
+        const orig = origRows.find(o => String(o.id) === String(r.id));
+        const roundsObj = {};
+        let rowChanged = !orig || r.stellung !== orig.stellung;
+
+        for (let i = 1; i <= 7; i++) {
+          const teamVal = (r[`r${i}_team`] || '').trim() === POOL_LABEL ? '' : (r[`r${i}_team`] || '').trim();
+          const origTeam = orig ? ((orig[`r${i}_team`] || '').trim() === POOL_LABEL ? '' : (orig[`r${i}_team`] || '').trim()) : null;
+          const ptsRaw = r[`r${i}_p1`];
+          const ptsVal = (ptsRaw === '' || ptsRaw === null || ptsRaw === undefined) ? null : parseInt(String(ptsRaw), 10);
+          const origPtsRaw = orig ? orig[`r${i}_p1`] : null;
+          const origPtsVal = (origPtsRaw === '' || origPtsRaw === null || origPtsRaw === undefined) ? null : parseInt(String(origPtsRaw), 10);
+
+          if (!orig || teamVal !== origTeam || ptsVal !== origPtsVal) {
+            roundsObj[String(i)] = { team: teamVal, points: ptsVal };
+            touchedRounds.add(i);
+            rowChanged = true;
+          }
+        }
+
+        if (rowChanged) {
+          changedEntries.push({
+            person_number: String(r.id),
+            name: String(r.name || '').trim(),
+            stellung: String(r.stellung || 'liegend'),
+            is_auto_r2: r._autoR2 !== false,
+            is_auto_r3: r._autoR3 !== false,
+            rounds: roundsObj
+          });
+        }
       });
 
-      if (error) {
-        console.error("❌ [Supabase] Fehler beim Speichern der Resultate:", error);
-        throw error;
+      if (changedEntries.length === 0) {
+        resultateState.isDirty = false;
+        setStatus("✅ Gespeichert", false);
+        if (typeof updateResultateSaveButtonState === 'function') updateResultateSaveButtonState(false);
+        return;
       }
 
-      // 4. Automatische Synchronisation der Team-Zuteilungen in contest_setups (Team Manager)
-      if (supaRows.length > 0) {
-        const setupRows = resultateState.rows.map(r => {
-          const team = (r.r1_team || r.r2_team || r.r3_team || "").trim();
-          return {
-            id: `setup_${contestType}_${year}_${r.id}`,
-            contest_type: contestType,
-            year: year,
-            person_number: String(r.id),
-            name: r.name,
-            team: team === POOL_LABEL ? "" : team,
-            stellung: r.stellung || "liegend"
-          };
-        });
-        const { error: sErr } = await supa.from('contest_setups').upsert(setupRows, {
-          onConflict: 'contest_type,year,person_number'
-        });
-        if (sErr) {
-          console.warn("⚠️ [Supabase] Hinweis bei contest_setups Sync:", sErr);
-        } else {
-          console.log(`✅ [Supabase] ${setupRows.length} Schützen automatisch in Team Manager (contest_setups) synchronisiert.`);
-        }
+      const roundsArr = touchedRounds.size > 0 ? Array.from(touchedRounds).sort((a, b) => a - b) : [1];
+      const { data: rpcRes, error: rpcErr } = await supa.rpc('save_smm_results_atomic', {
+        p_year: Number(year),
+        p_source: 'resultate_save',
+        p_rounds: roundsArr,
+        p_expected_results_version: resultateState.resultsVersion,
+        p_expected_jm_version: resultateState.jmVersion,
+        p_entries: changedEntries
+      });
+
+      if (rpcErr) throw rpcErr;
+
+      resultateState.resultsVersion = rpcRes?.results_version ?? resultateState.resultsVersion;
+      resultateState.jmVersion = rpcRes?.jm_version ?? resultateState.jmVersion;
+      if (resultateState.seasonsMeta && resultateState.seasonsMeta[Number(year)]) {
+        resultateState.seasonsMeta[Number(year)].results_version = resultateState.resultsVersion;
       }
 
-      window._resultateIsSupabase = true;
-      if (typeof updateBackendBadge === 'function') updateBackendBadge();
-      console.log("✅ [Supabase] Resultate erfolgreich gesichert.");
+      // JM-Cache invalidieren, damit beim Modulwechsel frisch geladen wird
+      const jmSel = document.getElementById('jm-history-select');
+      if (jmSel) delete jmSel.dataset.loadedYear;
 
       resultateState.isDirty = false;
       window._resultateOriginalRows = JSON.parse(JSON.stringify(resultateState.rows));
-      setStatus("✅ Gespeichert", false);
+      setStatus("✅ Atomar gespeichert (inkl. JM-Sync)", false);
+      if (typeof showToast === 'function') showToast('✅ Resultate & Jahresmeisterschaft atomar gespeichert.', 'success');
       if (typeof updateResultateSaveButtonState === 'function') updateResultateSaveButtonState(false);
-    } catch (supaErr) {
-      alert("Fehler beim Speichern in Supabase: " + (supaErr.message || supaErr));
-      if (typeof updateResultateSaveButtonState === 'function') updateResultateSaveButtonState(false);
-      setStatus("Fehler beim Speichern", true);
+      return;
     }
-  } else {
-    alert("Fehler: Kein Supabase Client verfügbar.");
+
+    // 3B. GRUPPE / GRENZLAND / PREPARATION: Optimistic-Lock-Prüfung auf contest_seasons.results_version
+    const { data: curSeason, error: csErr } = await supa
+      .from('contest_seasons')
+      .select('status, results_version')
+      .eq('contest_type', contestType)
+      .eq('year', year)
+      .maybeSingle();
+
+    if (csErr) throw csErr;
+    if (!curSeason) throw new Error(`SEASON_METADATA_MISSING: Für ${contestType} (${year}) fehlen Saison-Metadaten.`);
+    if (resultateState.resultsVersion !== null && Number(curSeason.results_version) !== Number(resultateState.resultsVersion)) {
+      throw new Error(`CONFLICT_STALE_DATA: Die Resultate wurden inzwischen geändert (erwartet v${resultateState.resultsVersion}, aktuell v${curSeason.results_version}).`);
+    }
+
+    const supaRows = resultateState.rows.map(r => mapContestResultToSupabase(r, contestType, year));
+    const { error } = await supa.from('contest_results').upsert(supaRows, {
+      onConflict: 'contest_type,year,person_number'
+    });
+    if (error) throw error;
+
+    // Neue results_version nachladen
+    const { data: newSeason } = await supa
+      .from('contest_seasons')
+      .select('results_version')
+      .eq('contest_type', contestType)
+      .eq('year', year)
+      .maybeSingle();
+    if (newSeason) {
+      resultateState.resultsVersion = newSeason.results_version;
+      if (resultateState.seasonsMeta && resultateState.seasonsMeta[Number(year)]) {
+        resultateState.seasonsMeta[Number(year)].results_version = newSeason.results_version;
+      }
+    }
+
+    window._resultateIsSupabase = true;
+    resultateState.isDirty = false;
+    window._resultateOriginalRows = JSON.parse(JSON.stringify(resultateState.rows));
+    setStatus("✅ Gespeichert", false);
+    if (typeof showToast === 'function') showToast('✅ Resultate gespeichert.', 'success');
+    if (typeof updateResultateSaveButtonState === 'function') updateResultateSaveButtonState(false);
+  } catch (supaErr) {
+    const msg = supaErr.message || String(supaErr);
+    const isConflict = msg.includes('CONFLICT_STALE_DATA') || supaErr.code === '40001';
     if (typeof updateResultateSaveButtonState === 'function') updateResultateSaveButtonState(false);
     setStatus("Fehler beim Speichern", true);
+    if (isConflict) {
+      const reloadNow = await UIConfirmKit.confirm({
+        title: 'Zwischenzeitliche Änderung erkannt',
+        message: `Die Daten wurden zwischenzeitlich in einem anderen Fenster oder Modul aktualisiert. Um Überschreibungen zu verhindern, wurde nicht gespeichert.<br><br><small class="text-muted">${escapeHtml(msg)}</small><br><br>Möchtest du jetzt den aktuellen Stand neu laden?`,
+        type: 'warning',
+        confirmText: 'Neu laden',
+        cancelText: 'Hier bleiben'
+      });
+      if (reloadNow) await loadResultateData(true);
+    } else {
+      await UIConfirmKit.alert({
+        title: 'Fehler beim Speichern',
+        message: escapeHtml(msg),
+        type: 'danger'
+      });
+    }
   }
 }
 
 async function syncSetupToResultate() {
+  if (typeof isResultateWriteLocked === 'function' && isResultateWriteLocked()) {
+    await UIConfirmKit.alert({ title: 'Schreibgeschützt', message: 'Diese Saison ist archiviert oder ohne gültigen Status.', type: 'warning' });
+    return;
+  }
   const btn = document.querySelector('button[onclick="syncSetupToResultate()"]');
   const origText = btn ? btn.innerHTML : '';
   if (btn) { btn.disabled = true; btn.innerHTML = '⏳ Syncing…'; }
@@ -553,6 +651,10 @@ window.importSetupFromPreviousYearAction = importSetupFromPreviousYearAction;
  * Bereinigt bestehende Daten in contest_results und contest_setups für diese Saison.
  */
 async function leaveTeamsEmptyForPdfAction(contestType, year) {
+  if (typeof isResultateWriteLocked === 'function' && isResultateWriteLocked()) {
+    await UIConfirmKit.alert({ title: 'Schreibgeschützt', message: 'Diese Saison ist archiviert oder ohne gültigen Status.', type: 'warning' });
+    return;
+  }
   const supa = getResultateSupabaseClient();
   const contestTitle = contestType === 'grenzland' ? 'Grenzland-Cup' : (contestType === 'mannschaft' ? 'Mannschaft' : 'Gruppe (SGM)');
   const currentCount = (resultateState.rows && resultateState.rows.length) || 0;
@@ -618,164 +720,206 @@ window.leaveTeamsEmptyForPdfAction = leaveTeamsEmptyForPdfAction;
 
 async function syncJmToContestMannschaftAction() {
   const supa = getResultateSupabaseClient();
-  if (!supa) return alert("Kein Supabase-Client verfügbar.");
+  if (!supa) {
+    await UIConfirmKit.alert({ title: 'Fehler', message: 'Kein Supabase-Client verfügbar.', type: 'danger' });
+    return;
+  }
   const year = window._resultateYear || new Date().getFullYear();
-  const confirmed = confirm(
-    `Möchtest du die Resultate der Runden 1–7 für die Mannschaftsmeisterschaft aus der Jahresmeisterschaft (${year}) synchronisieren?\n\n` +
-    `Die Teams werden verbindlich mit dem Team Manager abgeglichen, damit keine Mannschaften überfüllt werden.`
-  );
+  const confirmed = await UIConfirmKit.confirm({
+    title: 'Punkte aus Jahresmeisterschaft synchronisieren',
+    message: `Möchtest du die SMM-Rundenpunkte (1–7) für <strong>${year}</strong> aus der Jahresmeisterschaft übernehmen?<br><br>Team-Zuteilungen aus dem Team Manager werden dabei <strong>nicht</strong> verändert (reiner Punkte-Abgleich).`,
+    type: 'primary',
+    confirmText: 'Punkte synchronisieren'
+  });
   if (!confirmed) return;
 
   try {
-    setStatus("Synchronisiere aus Jahresmeisterschaft…", false);
-    const { data, error } = await supa.rpc('sync_jm_to_contest_mannschaft', { p_year: year });
+    setStatus("Synchronisiere Punkte aus Jahresmeisterschaft…", false);
+    const { data, error } = await supa.rpc('sync_jm_to_contest_mannschaft', {
+      p_year: Number(year),
+      p_sync_teams: false
+    });
     if (error) throw error;
 
-    let msg = `✅ Synchronisation erfolgreich!\n\n• ${data?.updated_count || 0} Schützen-Ergebnisse wurden aktualisiert.`;
-    if (data?.setups_checked > 0) {
-      msg += `\n• Teams mit ${data.setups_checked} Schützen aus dem Team Manager abgeglichen.`;
-    }
-    if (data?.moved_to_pool_count > 0) {
-      msg += `\n• ${data.moved_to_pool_count} Schütze(n) mit Punkten in den Pool verschoben.`;
-    }
-    if (data?.deleted_count > 0) {
-      msg += `\n• ${data.deleted_count} ersetzte(r) Schütze(n) ohne Punkte bereinigt.`;
-    }
-
-    alert(msg);
+    await UIConfirmKit.alert({
+      title: 'Synchronisation erfolgreich',
+      message: `• ${data?.updated_count || 0} Schützen-Ergebnisse wurden aktualisiert.<br>• Team-Zuteilungen blieben unverändert.`,
+      type: 'info'
+    });
     await loadResultateData(true);
   } catch (err) {
     console.error("Fehler bei JM-Synchronisation:", err);
-    alert("Fehler bei der Synchronisation: " + (err.message || err));
+    await UIConfirmKit.alert({ title: 'Fehler bei der Synchronisation', message: escapeHtml(err.message || String(err)), type: 'danger' });
     setStatus("Fehler", true);
   }
 }
 window.syncJmToContestMannschaftAction = syncJmToContestMannschaftAction;
 
 async function pushOneSignalGrenzland() {
-  alert("ℹ️ Push-Mitteilungen: Das Google Apps Script Backend ist entkoppelt. Mobile Push Notifications werden über native Supabase Edge Functions verwaltet.");
+  await UIConfirmKit.alert({
+    title: 'Push-Mitteilungen',
+    message: 'Mobile Push-Mitteilungen werden über native Supabase Edge Functions verwaltet.',
+    type: 'info'
+  });
 }
 
-async function executeArchiveSeasonAction() {
+async function openResultateCorrectionWindow() {
+  const contestType = window._resultateContestType || 'mannschaft';
+  const year = window._resultateYear || new Date().getFullYear();
+  if (!window.SeasonGuardUI) return;
+  await window.SeasonGuardUI.openCorrectionWindow('resultate', contestType, year, async () => {
+    await loadResultateData(true);
+  });
+}
+window.openResultateCorrectionWindow = openResultateCorrectionWindow;
+
+async function closeResultateCorrectionWindow() {
+  const win = resultateState.activeCorrectionWindow;
+  if (!win || !window.SeasonGuardUI) return;
+  await window.SeasonGuardUI.closeCorrectionWindow(win.id, async () => {
+    await loadResultateData(true);
+  });
+}
+window.closeResultateCorrectionWindow = closeResultateCorrectionWindow;
+
+async function openInitContestSeasonModal() {
   const supa = getResultateSupabaseClient();
-  if (!supa) return alert("Kein Supabase-Client verfügbar.");
+  if (!supa) return;
+  const contestType = window._resultateContestType || 'mannschaft';
+  const sourceYear = Number(window._resultateYear || new Date().getFullYear());
+  const contestLabel = contestType === 'mannschaft' ? 'Mannschaft (SMM)' : (contestType === 'gruppe' ? 'Gruppe (SGM)' : 'Grenzland');
 
-  const contestType = window._resultateContestType || "gruppe";
-  const sourceYear = window._resultateYear || new Date().getFullYear();
+  const res = await UIConfirmKit.prompt({
+    title: `Neue Saison vorbereiten (${contestLabel})`,
+    message: `Erstellt eine neue Saison im Status <strong>Vorbereitung</strong>. Die bestehende Saison ${sourceYear} bleibt dabei vollständig unverändert.`,
+    confirmText: 'Vorbereitungssaison anlegen',
+    fields: [
+      {
+        name: 'targetYear',
+        label: 'Neues Zieljahr *',
+        type: 'number',
+        defaultValue: String(sourceYear + 1),
+        required: true
+      }
+    ],
+    validate: (vals) => {
+      const y = parseInt(vals.targetYear, 10);
+      if (isNaN(y) || y < 2000 || y > 2100) return 'Bitte gib ein gültiges Jahr zwischen 2000 und 2100 ein.';
+      if (resultateState.seasonsMeta && resultateState.seasonsMeta[y]) return `Die Saison ${y} existiert bereits.`;
+      return null;
+    }
+  });
+  if (!res) return;
 
-  const targetInput = document.getElementById("archive-target-year");
-  const targetYear = parseInt(targetInput ? targetInput.value : "", 10);
-
-  if (isNaN(targetYear) || targetYear < 2000 || targetYear > 2100) {
-    alert("Bitte gib ein gültiges Zieljahr zwischen 2000 und 2100 ein.");
-    if (targetInput) targetInput.focus();
-    return;
-  }
-
-  if (targetYear === sourceYear) {
-    alert(`Das Zieljahr (${targetYear}) darf nicht identisch mit dem bisherigen Archivjahr (${sourceYear}) sein.`);
-    if (targetInput) targetInput.focus();
-    return;
-  }
-
-  const btnConfirm = document.getElementById("btn-confirm-archive-season");
-  const origBtnHtml = btnConfirm ? btnConfirm.innerHTML : '';
-  if (btnConfirm) {
-    btnConfirm.disabled = true;
-    btnConfirm.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Initialisiere...';
-  }
+  const targetYear = parseInt(res.targetYear, 10);
+  const copyTeams = await UIConfirmKit.confirm({
+    title: 'Teams & Schützen übernehmen?',
+    message: `Möchtest du die Teams und Schützen (ohne Punkte) aus der Saison ${sourceYear} als Startgerüst in ${targetYear} übernehmen?`,
+    type: 'primary',
+    confirmText: 'Ja, Teams übernehmen',
+    cancelText: 'Nein, leer anlegen'
+  });
 
   try {
-    // 1. Duplikat-/Kollisionsprüfung in Supabase
-    const { data: existingData, error: checkErr } = await supa
-      .from('contest_results')
-      .select('person_number')
-      .eq('contest_type', contestType)
-      .eq('year', targetYear);
+    const { data, error } = await supa.rpc('init_contest_season', {
+      p_contest_type: contestType,
+      p_source_year: sourceYear,
+      p_target_year: targetYear,
+      p_copy_teams: copyTeams
+    });
+    if (error) throw error;
 
-    if (checkErr) {
-      console.warn("Fehler bei Kollisionsprüfung:", checkErr);
-    } else if (existingData && existingData.length > 0) {
-      const proceed = confirm(
-        `Achtung: Für die Saison ${targetYear} (${contestType.toUpperCase()}) existieren bereits ${existingData.length} Schützen-Einträge in der Datenbank.\n\n` +
-        `Möchtest du fortfahren? Vorhandene Schützen-Einträge für ${targetYear} werden aktualisiert.`
-      );
-      if (!proceed) {
-        if (btnConfirm) { btnConfirm.disabled = false; btnConfirm.innerHTML = origBtnHtml; }
-        return;
-      }
-    }
-
-    setStatus(`Initialisiere Saison ${targetYear}…`, false);
-
-    // 2. Daten für neues Zieljahr mappen
-    if (resultateState.rows && resultateState.rows.length > 0) {
-      const newRows = resultateState.rows.map(r => {
-        const row = {
-          id: `${contestType}_${targetYear}_${r.id}`,
-          contest_type: contestType,
-          year: targetYear,
-          person_number: String(r.id),
-          name: r.name,
-          stellung: r.stellung || "liegend",
-          is_auto_r2: true,
-          is_auto_r3: true,
-          r1_team: r.r1_team || "",
-          r2_team: r.r2_team || r.r1_team || "",
-          r3_team: r.r3_team || r.r2_team || "",
-          r1_p1: null,
-          r1_p2: null,
-          r2_p1: null,
-          r2_p2: null,
-          r3_p1: null,
-          r3_p2: null
-        };
-        for (let i = 4; i <= 7; i++) {
-          row[`r${i}_team`] = r[`r${i}_team`] || "";
-          row[`r${i}_p1`] = null;
-        }
-        return row;
-      });
-
-      const { error: insErr } = await supa.from('contest_results').upsert(newRows, {
-        onConflict: 'contest_type,year,person_number'
-      });
-      if (insErr) throw insErr;
-    }
-
-    // Modal schliessen
-    const modalEl = document.getElementById('modal-archive-resultate-season');
-    if (modalEl) {
-      const modal = bootstrap.Modal.getInstance(modalEl);
-      if (modal) modal.hide();
-    }
-
-    // Verfügbare Jahre aktualisieren & zur neuen Saison wechseln
-    if (!resultateState.availableYears.includes(targetYear)) {
-      resultateState.availableYears.push(targetYear);
-      resultateState.availableYears.sort((a, b) => b - a);
-    }
-
-    alert(`✅ Saison ${targetYear} wurde erfolgreich initialisiert! Wechsle zur neuen Saison.`);
+    await UIConfirmKit.alert({
+      title: 'Vorbereitungssaison angelegt',
+      message: `Saison <strong>${targetYear}</strong> (${escapeHtml(contestLabel)}) wurde im Status <strong>Vorbereitung</strong> erstellt.<br><br>` +
+               `• Teams kopiert: ${data?.copied_teams ?? 0}<br>• Setups kopiert: ${data?.copied_setups ?? 0}<br>• Schützen-Gerüst: ${data?.copied_results ?? 0}`,
+      type: 'info'
+    });
     window._resultateYear = targetYear;
     await loadResultateData(true);
   } catch (err) {
-    console.error("Fehler beim Archivieren/Initialisieren:", err);
-    alert("Fehler: " + (err.message || err));
-    setStatus("Fehler beim Archivieren", true);
-  } finally {
-    if (btnConfirm) {
-      btnConfirm.disabled = false;
-      btnConfirm.innerHTML = origBtnHtml;
-    }
+    await UIConfirmKit.alert({ title: 'Fehler', message: escapeHtml(err.message || String(err)), type: 'danger' });
   }
 }
-window.executeArchiveSeasonAction = executeArchiveSeasonAction;
+window.openInitContestSeasonModal = openInitContestSeasonModal;
 
-function archiveCurrentContestSeasonAction() {
-  if (typeof openArchiveSeasonModal === 'function') {
-    openArchiveSeasonModal();
+async function archiveCurrentContestSeasonAction() {
+  const supa = getResultateSupabaseClient();
+  if (!supa) return;
+  const contestType = window._resultateContestType || 'mannschaft';
+  const year = Number(window._resultateYear || new Date().getFullYear());
+  const contestLabel = contestType === 'mannschaft' ? 'Mannschaft (SMM)' : (contestType === 'gruppe' ? 'Gruppe (SGM)' : 'Grenzland');
+
+  const ok = await UIConfirmKit.confirm({
+    title: `Saison ${year} unwiderruflich archivieren?`,
+    message: `Die Saison <strong>${contestLabel} ${year}</strong> wird auf <strong>Archiv (schreibgeschützt)</strong> gesetzt.<br><br>Spätere Korrekturen sind danach nur noch über ein zeitbegrenztes, protokolliertes Admin-Korrekturfenster möglich. Es wird automatisch <strong>kein</strong> neues Jahr gestartet.`,
+    type: 'danger',
+    confirmText: `Saison ${year} archivieren`
+  });
+  if (!ok) return;
+
+  try {
+    const { error } = await supa.rpc('archive_contest_season', {
+      p_contest_type: contestType,
+      p_year: year,
+      p_reason: `Saisonabschluss ${year} via Vorstandsportal`
+    });
+    if (error) throw error;
+
+    await UIConfirmKit.alert({
+      title: 'Saison archiviert',
+      message: `Die Saison <strong>${contestLabel} ${year}</strong> ist jetzt schreibgeschützt im Archiv gespeichert.`,
+      type: 'info'
+    });
+    await loadResultateData(true);
+  } catch (err) {
+    await UIConfirmKit.alert({ title: 'Fehler beim Archivieren', message: escapeHtml(err.message || String(err)), type: 'danger' });
   }
 }
 window.archiveCurrentContestSeasonAction = archiveCurrentContestSeasonAction;
+
+async function activateCurrentContestSeasonAction() {
+  const supa = getResultateSupabaseClient();
+  if (!supa) return;
+  const contestType = window._resultateContestType || 'mannschaft';
+  const year = Number(window._resultateYear || new Date().getFullYear());
+  const contestLabel = contestType === 'mannschaft' ? 'Mannschaft (SMM)' : (contestType === 'gruppe' ? 'Gruppe (SGM)' : 'Grenzland');
+
+  const ok = await UIConfirmKit.confirm({
+    title: `Saison ${year} aktivieren?`,
+    message: `Die Vorbereitungssaison <strong>${contestLabel} ${year}</strong> wird zur <strong>aktiven Saison</strong> (für Portal, Website und App).<br><br>Falls eine frühere Saison noch aktiv ist, blockiert das System den Vorgang bis diese bewusst archiviert wurde.`,
+    type: 'warning',
+    confirmText: `Saison ${year} aktivieren`
+  });
+  if (!ok) return;
+
+  try {
+    const { error } = await supa.rpc('activate_contest_season', {
+      p_contest_type: contestType,
+      p_target_year: year,
+      p_reason: `Saisonstart ${year} via Vorstandsportal`
+    });
+    if (error) throw error;
+
+    await UIConfirmKit.alert({
+      title: 'Saison aktiviert',
+      message: `Die Saison <strong>${contestLabel} ${year}</strong> ist jetzt aktiv.`,
+      type: 'info'
+    });
+    await loadResultateData(true);
+  } catch (err) {
+    await UIConfirmKit.alert({
+      title: 'Aktivierung nicht möglich',
+      message: escapeHtml(err.message || String(err)),
+      type: 'danger'
+    });
+  }
+}
+window.activateCurrentContestSeasonAction = activateCurrentContestSeasonAction;
+
+async function executeArchiveSeasonAction() {
+  // Rückwärtskompatibilität -> leitet auf die getrennte Vorbereitungs-Aktion um
+  await openInitContestSeasonModal();
+}
+window.executeArchiveSeasonAction = executeArchiveSeasonAction;
 
