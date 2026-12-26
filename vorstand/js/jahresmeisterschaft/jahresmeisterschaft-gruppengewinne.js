@@ -232,6 +232,59 @@
     }
 
     window._jmFibu1301Cache = [];
+    let _jmActiveYearClosed = false;
+    let _jmActiveYearClosedCheckedYr = null;
+
+    /**
+     * Prüft über public.check_accounting_year_closed(p_year), ob das Buchhaltungsjahr abgeschlossen ist.
+     */
+    async function jmLoadAccountingClosedState(year) {
+        const yr = Number(year || getActiveYear());
+        const supa = getSupa();
+        if (!supa || !yr || isNaN(yr)) {
+            _jmActiveYearClosed = false;
+            _jmActiveYearClosedCheckedYr = yr;
+            return { is_closed: false, has_open_1301: false };
+        }
+        try {
+            const { data, error } = await supa.rpc('check_accounting_year_closed', { p_year: yr });
+            if (error || !data) {
+                console.warn('[Gruppengewinne] Abschlussstatus konnte nicht geprüft werden:', error?.message || error);
+                _jmActiveYearClosed = false;
+                _jmActiveYearClosedCheckedYr = yr;
+                return { is_closed: false, has_open_1301: false };
+            }
+            _jmActiveYearClosed = Boolean(data.is_closed);
+            _jmActiveYearClosedCheckedYr = yr;
+            return data;
+        } catch (err) {
+            console.warn('[Gruppengewinne] Fehler bei check_accounting_year_closed:', err);
+            _jmActiveYearClosed = false;
+            _jmActiveYearClosedCheckedYr = yr;
+            return { is_closed: false, has_open_1301: false };
+        }
+    }
+
+    /**
+     * Guard: Verhindert Schreibaktionen im UI, wenn das Buchhaltungsjahr abgeschlossen ist (zusätzlich zur DB-Sperre).
+     */
+    async function jmAssertYearWritable(year) {
+        const yr = Number(year || getActiveYear());
+        if (_jmActiveYearClosedCheckedYr !== yr) {
+            await jmLoadAccountingClosedState(yr);
+        }
+        if (_jmActiveYearClosed) {
+            if (window.UIConfirmKit) {
+                await UIConfirmKit.alert({
+                    title: `Buchhaltung ${yr} abgeschlossen`,
+                    message: `Das Buchhaltungsjahr <strong>${yr}</strong> ist bereits abgeschlossen. Schützengewinne (Konto 1301) sind deshalb schreibgeschützt und können nicht mehr verändert werden.<br><br>Du kannst weiterhin alle Daten, Ranglisten sowie PDF- und Word-Berichte einsehen und exportieren.`,
+                    type: 'warning'
+                });
+            }
+            return false;
+        }
+        return true;
+    }
 
     /**
      * Lädt die Buchungen auf Konto 1301 (und Gruppenauszahlungen auf 4410) für das gewählte Jahr aus accounting_journal.
@@ -356,10 +409,15 @@
             return ueb > 0 && !matchedCompIds.has(c.id);
         });
 
+        const soll1301 = rows.filter(r => String(r.konto_soll) === '1301' && Number(r.betrag || 0) > 0);
         const totalFibuHaben1301 = haben1301.reduce((acc, r) => acc + Number(r.betrag || 0), 0);
+        const totalFibuSoll1301 = soll1301.reduce((acc, r) => acc + Number(r.betrag || 0), 0);
+        const saldoFibu1301 = Math.round((totalFibuSoll1301 - totalFibuHaben1301) * 100) / 100;
 
         return {
             totalFibuHaben1301,
+            totalFibuSoll1301,
+            saldoFibu1301,
             compToFibuMap,
             unmatchedFibu1301,
             unmatchedComps
@@ -457,6 +515,9 @@
                 </div>
             </div>
 
+            <!-- Schreibschutz-Banner bei abgeschlossenem Buchhaltungsjahr -->
+            <div id="jm-gg-closed-banner" class="d-none mb-3"></div>
+
             <!-- Live-Abstimmungsbanner Buchhaltung Konto 1301 -->
             <div id="jm-gg-fibu-reconcile-banner" class="d-none mb-3"></div>
 
@@ -522,7 +583,7 @@
                         </ul>
                     </div>
 
-                    <button type="button" class="btn btn-sm btn-warning fw-bold shadow-xs" onclick="window.jmOpenGroupCompetitionEditor(null)">
+                    <button type="button" class="btn btn-sm btn-warning fw-bold shadow-xs" id="jm-gg-new-btn" onclick="window.jmOpenGroupCompetitionEditor(null)">
                         <i class="fas fa-plus me-1"></i> Schützengewinn erfassen
                     </button>
                 </div>
@@ -677,10 +738,25 @@
 
         tbody.innerHTML = `<tr><td colspan="7" class="text-center py-4 text-muted"><div class="spinner-border spinner-border-sm text-primary me-2"></div> Gruppengewinne & Konto 1301 werden geladen...</td></tr>`;
 
-        const [list, fibuRows] = await Promise.all([
+        const [list, fibuRows, closedState] = await Promise.all([
             jmLoadGroupCompetitions(yr),
-            jmLoadAccounting1301Entries(yr)
+            jmLoadAccounting1301Entries(yr),
+            jmLoadAccountingClosedState(yr)
         ]);
+
+        const isYearClosed = Boolean(closedState?.is_closed);
+        const closedBanner = document.getElementById('jm-gg-closed-banner');
+        if (closedBanner) {
+            if (isYearClosed) {
+                closedBanner.className = 'alert alert-warning border border-warning-subtle d-flex align-items-center gap-2 py-2 px-3 small mb-3 rounded-3 shadow-xs';
+                closedBanner.innerHTML = `<i class="fas fa-lock text-warning-emphasis fa-lg"></i><div><strong>Buchhaltung ${yr} abgeschlossen – schreibgeschützt.</strong> Du kannst alle Schützengewinne, Ranglisten und PDF-/Word-Berichte einsehen und exportieren, aber nicht mehr verändern.</div>`;
+            } else {
+                closedBanner.className = 'd-none mb-3';
+                closedBanner.innerHTML = '';
+            }
+        }
+        const newBtn = document.getElementById('jm-gg-new-btn');
+        if (newBtn) newBtn.classList.toggle('d-none', isYearClosed);
 
         const fibuReconcile = reconcileFibu1301WithCompetitions(list, fibuRows);
         await jmRefreshGruppengewinneBadge(yr);
@@ -820,9 +896,11 @@
                         <i class="fas fa-file-pdf text-danger"></i> ${escapeHtml(rf.is_group_ranking ? 'Gruppenrangliste' : 'Rangliste')} (${rf.size_kb || '?'} KB)
                     </button>
                 `).join('')
-                : `<button type="button" class="badge bg-light text-muted border fw-normal px-2 py-1 d-inline-flex align-items-center gap-1" style="font-size: 10px; cursor: pointer;" onclick="window.jmTriggerQuickRanglisteUpload('${comp.id}')" title="Rangliste (PDF oder Bild) für dieses Schiessen hochladen">
+                : (isYearClosed
+                    ? `<span class="text-muted small fst-italic">keine Rangliste</span>`
+                    : `<button type="button" class="badge bg-light text-muted border fw-normal px-2 py-1 d-inline-flex align-items-center gap-1" style="font-size: 10px; cursor: pointer;" onclick="window.jmTriggerQuickRanglisteUpload('${comp.id}')" title="Rangliste (PDF oder Bild) für dieses Schiessen hochladen">
                     <i class="fas fa-cloud-upload-alt text-secondary"></i> + Rangliste
-                </button>`;
+                </button>`);
 
             const gruppeNameDisplay = isEinzelOnly
                 ? '<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2 py-1">🎯 Einzelschützen</span>'
@@ -867,21 +945,23 @@
                     </td>
                     <td class="text-center pe-3">
                         <div class="d-flex justify-content-center gap-1 flex-wrap">
-                            ${openJbMembers.length > 0 && ueberschuss > 0 ? `
+                            ${!isYearClosed && openJbMembers.length > 0 && ueberschuss > 0 ? `
                                 <button type="button" class="btn btn-xs btn-primary fw-semibold px-2 py-1" id="jm-gg-row-jb-btn-${comp.id}" onclick="window.jmTransferSingleCompToJahresbeitrag('${comp.id}')" title="${openJbMembers.length} Schütze(n) direkt in den Jahresbeitrag ${yr} übertragen">
                                     <i class="fas fa-file-invoice-dollar me-1"></i>In JB
                                 </button>
                             ` : ''}
                             <div class="btn-group btn-group-sm">
+                                ${!isYearClosed ? `
                                 <button type="button" class="btn btn-outline-primary" onclick="window.jmOpenGroupCompetitionEditor('${comp.id}')" title="Anlass, Schützen &amp; Beträge bearbeiten">
                                     <i class="fas fa-pen"></i>
-                                </button>
+                                </button>` : ''}
                                 <button type="button" class="btn btn-outline-secondary" onclick="window.jmGenerateGruppengewinnPdf('${comp.id}')" title="Abrechnungsbeleg (PDF) drucken">
                                     <i class="fas fa-file-pdf text-danger"></i>
                                 </button>
+                                ${!isYearClosed ? `
                                 <button type="button" class="btn btn-outline-danger" onclick="window.jmDeleteGroupCompetition('${comp.id}')" title="Eintrag löschen">
                                     <i class="fas fa-trash-alt"></i>
-                                </button>
+                                </button>` : ''}
                             </div>
                         </div>
                     </td>
@@ -980,24 +1060,30 @@
         const elFibu = document.getElementById('jm-gg-kpi-fibu');
         const elFibuSub = document.getElementById('jm-gg-kpi-fibu-sub');
         const fibuTotal = fibuReconcile ? fibuReconcile.totalFibuHaben1301 : 0;
+        const fibuSoll = fibuReconcile ? (fibuReconcile.totalFibuSoll1301 || 0) : 0;
+        const fibuSaldo = fibuReconcile ? (fibuReconcile.saldoFibu1301 ?? (fibuSoll - fibuTotal)) : 0;
         if (elFibu) elFibu.textContent = fmtCurr(fibuTotal);
         if (elFibuSub && fibuReconcile) {
             const unmFibu = fibuReconcile.unmatchedFibu1301?.length || 0;
             const unmComps = fibuReconcile.unmatchedComps?.length || 0;
+            const saldoNote = Math.abs(fibuSaldo) < 0.01
+                ? `<span class="text-success fw-semibold">Saldo 1301: CHF 0.00 ✓</span>`
+                : `<span class="text-warning-emphasis fw-semibold">Soll: ${fmtCurr(fibuSoll)} · Saldo: ${fmtCurr(fibuSaldo)}</span>`;
             if (unmFibu === 0 && unmComps === 0 && Math.abs(fibuTotal - totalUeberschuss) < 0.05) {
-                elFibuSub.innerHTML = `<span class="text-success fw-semibold"><i class="fas fa-check-circle me-1"></i>100% synchron mit Buchhaltung</span>`;
+                elFibuSub.innerHTML = `<span class="text-success fw-semibold"><i class="fas fa-check-circle me-1"></i>Eingänge synchron</span> · ${saldoNote}`;
             } else {
                 const parts = [];
                 if (unmFibu > 0) parts.push(`<span class="text-danger fw-semibold">${unmFibu} in FiBu noch nicht zugewiesen</span>`);
                 if (unmComps > 0) parts.push(`<span class="text-warning-emphasis">${unmComps} ohne FiBu-Eingang</span>`);
-                elFibuSub.innerHTML = parts.join(' · ') || `Differenz: ${fmtCurr(fibuTotal - totalUeberschuss)}`;
+                parts.push(saldoNote);
+                elFibuSub.innerHTML = parts.join(' · ');
             }
         }
 
         // Sammel-Übertragsbutton steuern
         const bulkBtn = document.getElementById('jm-gg-bulk-transfer-jb-btn');
         if (bulkBtn) {
-            if (openCompsCount > 0 && totalOffen > 0) {
+            if (!_jmActiveYearClosed && openCompsCount > 0 && totalOffen > 0) {
                 bulkBtn.classList.remove('d-none');
                 bulkBtn.innerHTML = `<i class="fas fa-file-invoice-dollar me-1"></i> Alle offenen in Jahresbeitrag übertragen <span class="badge bg-white text-primary ms-1">${openCompsCount} Schiessen · ${fmtCurr(totalOffen)}</span>`;
             } else {
@@ -1056,9 +1142,10 @@
                             <span class="ms-2 badge bg-primary">Überschuss 1301: ${fmtCurr(net1301)}</span>
                             <span class="text-muted small ms-1">(Brutto ca. ${fmtCurr(estBrutto)} bei CHF 30.00 Doppel)</span>
                         </div>
+                        ${!_jmActiveYearClosed ? `
                         <button type="button" class="btn btn-xs btn-warning fw-bold shadow-xs" onclick="window.jmCreateCompFromFibuEntry(${f.id})">
                             <i class="fas fa-plus-circle me-1"></i> Jetzt als Gruppengewinn erfassen &amp; Schützen zuweisen
-                        </button>
+                        </button>` : `<span class="badge bg-secondary-subtle text-secondary border"><i class="fas fa-lock me-1"></i>Jahr abgeschlossen</span>`}
                     </div>
                 `;
             }).join('');
@@ -1098,6 +1185,7 @@
      * Übernimmt eine unzugeordnete Buchhaltungs-Buchung (Konto 1301) per 1-Klick direkt in den Gruppengewinn-Editor.
      */
     async function jmCreateCompFromFibuEntry(journalId) {
+        if (!(await jmAssertYearWritable(_jmActiveCompYear || getActiveYear()))) return;
         const entry = (window._jmFibu1301Cache || []).find(r => Number(r.id) === Number(journalId));
         if (!entry) return;
 
@@ -1212,6 +1300,7 @@
      */
     async function jmDeleteGroupCompetition(id) {
         const comp = window._jmGroupCompetitions.find(c => String(c.id) === String(id));
+        if (!(await jmAssertYearWritable(comp?.jahr || getActiveYear()))) return;
         const name = comp ? `${comp.gruppe_name} (${comp.anlass_name})` : 'diesen Gruppengewinn';
         const supa = getSupa();
         if (!supa) return;
@@ -1272,21 +1361,23 @@
                     await supa.from('contributions_positions').delete().eq('id', vm.contribution_position_id);
                     if (vm.person_number) {
                         const headId = `CH-${yr}-${vm.person_number}`;
-                        const { data: allPos } = await supa.from('contributions_positions').select('betrag').eq('header_id', headId);
+                        const { data: allPos } = await supa.from('contributions_positions').select('betrag, source_field, konto').eq('header_id', headId);
                         const newGesamt = (allPos || []).reduce((acc, p) => acc + Number(p.betrag || 0), 0);
-                        await supa.from('contributions_header').update({ gesamt: Math.max(0, newGesamt) }).eq('id', headId);
+                        const allowNegative = (allPos || []).some(p => p.source_field === 'RA002' || p.source_field === '1301' || p.konto === '1301');
+                        const finalGesamt = allowNegative ? newGesamt : Math.max(0, newGesamt);
+                        await supa.from('contributions_header').update({ gesamt: finalGesamt }).eq('id', headId);
 
                         // Ggf. Entwurfsrechnung im RechnungsCore synchronisieren
                         const { data: head } = await supa.from('contributions_header').select('invoice_id').eq('id', headId).maybeSingle();
                         if (head && head.invoice_id) {
-                            const { data: inv } = await supa.from('invoices').select('id, mail_status, total_paid').eq('id', head.invoice_id).maybeSingle();
-                            if (inv && (!inv.mail_status || inv.mail_status === 'entwurf') && (!inv.total_paid || Number(inv.total_paid) === 0)) {
+                            const { data: inv } = await supa.from('invoices').select('id, mail_status, send_date, status').eq('id', head.invoice_id).maybeSingle();
+                            if (inv && (!inv.mail_status || inv.mail_status === 'entwurf') && !inv.send_date && inv.status !== 'bezahlt' && inv.status !== 'teilbezahlt') {
                                 if (comp?.gruppe_name) {
                                     await supa.from('invoice_positions').delete().eq('invoice_id', inv.id).ilike('description', `%${comp.gruppe_name}%`);
                                 }
                                 await supa.from('invoices').update({
-                                    total_amount: Math.max(0, newGesamt),
-                                    open_amount: Math.max(0, newGesamt),
+                                    total_amount: finalGesamt,
+                                    open_amount: finalGesamt,
                                     pdf_url: null,
                                     pdf_storage_path: null,
                                     updated_at: new Date().toISOString()
@@ -1339,6 +1430,7 @@
 
         // Sicherstellen, dass bestehende Gruppengewinne des Jahres geladen sind (für Dropdown-Ausweisung)
         const targetYr = comp?.jahr || getActiveYear();
+        if (!(await jmAssertYearWritable(targetYr))) return;
         if (!window._jmGroupCompetitions || window._jmGroupCompetitions.length === 0 || Number(_jmActiveCompYear) !== Number(targetYr)) {
             await jmLoadGroupCompetitions(targetYr);
             if (typeof compOrId === 'string' && !comp) {
@@ -3247,7 +3339,6 @@
             anzahl_schuetzen: members.length,
             betrag_pro_schuetze: typ === 'einzel' ? 0 : (effectiveGroupMembers.length > 0 ? (Math.max(0, gewinn - doppel) / effectiveGroupMembers.length) : 0),
             einzel_total: Number(_jmCurrentEditingComp?.einzel_total || 0),
-            status: 'offen',
             ranglisten_files: mergedRanglisten
         };
 
@@ -3346,10 +3437,14 @@
             return true;
         } catch (err) {
             console.error("[Schützengewinne] Speicherfehler:", err);
+            const rawMsg = String(err?.message || err || '');
+            const displayMsg = rawMsg.includes('ACCOUNTING_YEAR_CLOSED')
+                ? 'Das Buchhaltungsjahr ist bereits abgeschlossen. Änderungen an Schützengewinnen (Konto 1301) sind nicht mehr zulässig.'
+                : rawMsg;
             if (window.UIConfirmKit) {
-                await UIConfirmKit.alert({ title: 'Speicherfehler', message: err.message, type: 'danger' });
+                await UIConfirmKit.alert({ title: 'Speicherfehler', message: displayMsg, type: 'danger' });
             } else {
-                alert('Fehler beim Speichern: ' + err.message);
+                alert('Fehler beim Speichern: ' + displayMsg);
             }
             return false;
         }
@@ -3364,245 +3459,74 @@
      */
     async function _transferCompMembersToJahresbeitragInternal(comp, yr) {
         const supa = getSupa();
-        if (!supa || !comp) return { successCount: 0, failedShooters: [], lockedInvoiceShooters: [] };
+        if (!supa || !comp || !comp.id) return { successCount: 0, failedShooters: [], lockedInvoiceShooters: [] };
 
         await ensureMembersLoaded();
 
-        const typ = comp.anlass_typ || 'gruppe';
-        const doppel = Number(comp.gruppendoppel || 30);
-        const gewinn = Number(comp.gruppengewinn || 0);
-        const ueberschuss = typ === 'einzel' ? 0 : Math.max(0, gewinn - doppel);
+        // Fehlende Personennummern vor dem atomaren RPC auflösen und sichern
         const allMembers = Array.isArray(comp.members) ? comp.members : [];
-        const count = allMembers.length > 0 ? allMembers.length : Number(comp.anzahl_schuetzen || 5);
-        const defaultShare = (count > 0 && ueberschuss > 0) ? (Math.round((ueberschuss / count) * 20) / 20) : 0;
-
-        let successCount = 0;
-        const failedShooters = [];
-        const lockedInvoiceShooters = [];
-
         for (const m of allMembers) {
-            const grpAmtRaw = Number(m.anteil_gruppe ?? (typ !== 'einzel' ? (m.betrag ?? defaultShare) : 0));
-            const anzEinzelRaw = Number(m.anteil_einzel ?? (typ === 'einzel' ? m.betrag : 0));
-            const shareAmt = Number(m.betrag ?? ((grpAmtRaw + anzEinzelRaw) || defaultShare) ?? 0);
-            if ((m.payout_method || 'jahresbeitrag') !== 'jahresbeitrag' || shareAmt <= 0) continue;
+            if ((m.payout_method || 'jahresbeitrag') !== 'jahresbeitrag') continue;
             if (m.status === 'ausgefuehrt' || m.status === 'in_zahlung') continue;
-
-            let pn = m.person_number;
-            if (!pn) {
+            if (!m.person_number && m.id) {
                 const found = findMemberByName(m.schuetze_name);
                 if (found) {
-                    pn = found.person_number;
-                    m.person_number = pn;
-                    if (m.id) {
-                        await supa.from('group_competition_members').update({ person_number: pn }).eq('id', m.id);
+                    m.person_number = found.person_number;
+                    const { error: pnErr } = await supa
+                        .from('group_competition_members')
+                        .update({ person_number: found.person_number })
+                        .eq('id', m.id);
+                    if (pnErr) {
+                        console.warn(`[Schützengewinne] Personennummer für ${m.schuetze_name} konnte nicht gespeichert werden:`, pnErr.message);
                     }
                 }
             }
+        }
 
-            if (!pn) {
-                console.warn(`[Schützengewinne] Schütze ${m.schuetze_name} hat keine Personennummer und wird übersprungen.`);
-                failedShooters.push(m.schuetze_name);
-                continue;
+        // Einziger atomarer, idempotenter, nebenläufigkeitssicherer RPC-Aufruf (inkl. DB-Abschlussprüfung & Status-Sync)
+        const { data: rpcRes, error: rpcErr } = await supa.rpc('transfer_group_competition_to_jahresbeitrag', {
+            p_competition_id: comp.id
+        });
+        if (rpcErr) {
+            const rawMsg = String(rpcErr.message || rpcErr);
+            if (rawMsg.includes('ACCOUNTING_YEAR_CLOSED')) {
+                throw new Error(`Das Buchhaltungsjahr ${yr} ist bereits abgeschlossen. Schützengewinne (Konto 1301) können nicht mehr übertragen werden.`);
             }
+            throw new Error(rawMsg);
+        }
 
-            const pnStr = String(pn);
-            const headId = `CH-${yr}-${pnStr}`;
+        const successCount = Number(rpcRes?.success_count || 0);
+        const failedShooters = Array.isArray(rpcRes?.failed_shooters) ? rpcRes.failed_shooters : [];
+        const lockedInvoiceShooters = Array.isArray(rpcRes?.locked_invoice_shooters) ? rpcRes.locked_invoice_shooters : [];
+        const draftInvoiceIds = Array.isArray(rpcRes?.draft_invoice_ids) ? rpcRes.draft_invoice_ids : [];
 
-            // Teil-Gutschriften bestimmen: Gruppenanteil und/oder Einzelanteil
-            const positionsToCreate = [];
-            const grpAmt = typ === 'einzel' ? 0 : (m.anteil_gruppe !== undefined && m.anteil_gruppe !== null ? Number(m.anteil_gruppe || 0) : shareAmt);
-            const anzEinzel = typ === 'gruppe' ? 0 : Number(m.anteil_einzel || (typ === 'einzel' ? shareAmt : 0));
-
-            if (typ === 'kombiniert') {
-                if (grpAmt > 0) {
-                    positionsToCreate.push({
-                        desc: `Gutschrift Gruppengewinn: ${comp.gruppe_name} (${comp.anlass_name})`,
-                        amt: -Math.abs(grpAmt)
-                    });
-                }
-                if (anzEinzel > 0) {
-                    const stichSuffix = m.stich_name ? ` (${m.stich_name})` : '';
-                    positionsToCreate.push({
-                        desc: `Gutschrift Einzelgewinn${stichSuffix}: ${comp.anlass_name}`,
-                        amt: -Math.abs(anzEinzel)
-                    });
-                }
-            } else if (typ === 'einzel') {
-                const stichSuffix = m.stich_name ? ` (${m.stich_name})` : '';
-                positionsToCreate.push({
-                    desc: `Gutschrift Einzelgewinn${stichSuffix}: ${comp.anlass_name}`,
-                    amt: -Math.abs(anzEinzel || shareAmt)
-                });
-            } else {
-                // Gruppe
-                positionsToCreate.push({
-                    desc: `Gutschrift Gruppengewinn: ${comp.gruppe_name} (${comp.anlass_name})`,
-                    amt: -Math.abs(grpAmt || shareAmt)
+        // Cache-Invalidierung & PDF-Neugenerierung im Hintergrund für betroffene Entwurfsrechnungen
+        for (const invId of draftInvoiceIds) {
+            if (window._invoicePositionsCache) {
+                delete window._invoicePositionsCache[String(invId).trim()];
+            }
+            if (window.RechnungsCore && typeof window.RechnungsCore.renderPdf === 'function') {
+                window.RechnungsCore.renderPdf(invId, { forceRecreate: true }).catch(err => {
+                    console.warn('[Schützengewinne] Hintergrund-PDF-Neugenerierung fehlgeschlagen:', err);
                 });
             }
+        }
 
-            if (positionsToCreate.length === 0) continue;
-
-            // Falls bereits als verrechnet markiert, prüfen ob alle Teilpositionen in contributions_positions sauber vorhanden sind
-            if (m.status === 'verrechnet' && m.contribution_position_id) {
-                const { data: ex1301Pos } = await supa
-                    .from('contributions_positions')
-                    .select('id, beschreibung, betrag, konto')
-                    .eq('header_id', headId)
-                    .eq('konto', '1301');
-
-                const allPresentAndMatching = positionsToCreate.every(posDef =>
-                    (ex1301Pos || []).some(ep => ep.beschreibung === posDef.desc && Math.abs(Number(ep.betrag) - Number(posDef.amt)) < 0.005)
-                );
-                if (allPresentAndMatching) {
-                    continue; // Bereits vollständig und betragsgenau vorhanden
-                }
-            }
-
-            try {
-                // Prüfen ob Header existiert
-                let { data: head } = await supa.from('contributions_header').select('*').eq('id', headId).maybeSingle();
-                if (!head) {
-                    const { data: newHead, error: nhErr } = await supa.from('contributions_header').insert({
-                        id: headId,
-                        person_number: pnStr,
-                        year: yr,
-                        status: 'offen',
-                        gesamt: 0.00
-                    }).select().single();
-                    if (nhErr) throw nhErr;
-                    head = newHead;
-                }
-
-                // Lebenszyklus-Sperre: Versendete oder bezahlte Rechnungen niemals nachträglich mutieren
-                let draftInv = null;
-                if (head && head.invoice_id) {
-                    const { data: inv } = await supa
-                        .from('invoices')
-                        .select('id, invoice_number, mail_status, status, total_paid')
-                        .eq('id', head.invoice_id)
-                        .maybeSingle();
-                    if (inv) {
-                        if (inv.mail_status === 'versendet' || inv.status === 'bezahlt' || Number(inv.total_paid || 0) > 0) {
-                            lockedInvoiceShooters.push(`${m.schuetze_name} (Rechnung ${inv.invoice_number || ''} bereits ${Number(inv.total_paid || 0) > 0 || inv.status === 'bezahlt' ? 'bezahlt' : 'versendet'})`);
-                            continue;
-                        }
-                        draftInv = inv;
-                    }
-                }
-
-                let lastPosId = null;
-
-                for (const posDef of positionsToCreate) {
-                    // Prüfen ob identische Gutschrift bereits für diesen Header existiert (Duplikatsschutz)
-                    const { data: existingSame } = await supa
-                        .from('contributions_positions')
-                        .select('id, position_nr, betrag')
-                        .eq('header_id', headId)
-                        .eq('konto', '1301')
-                        .eq('beschreibung', posDef.desc)
-                        .maybeSingle();
-
-                    let posId = existingSame?.id || null;
-                    let nextPosNr = existingSame?.position_nr || 1;
-
-                    if (!posId) {
-                        const { data: posList } = await supa
-                            .from('contributions_positions')
-                            .select('position_nr')
-                            .eq('header_id', headId)
-                            .order('position_nr', { ascending: false })
-                            .limit(1);
-                        nextPosNr = (posList && posList.length > 0) ? (posList[0].position_nr + 1) : 1;
-                        posId = `${headId}-${nextPosNr}`;
-
-                        const { error: insPosErr } = await supa.from('contributions_positions').insert({
-                            id: posId,
-                            header_id: headId,
-                            person_number: pnStr,
-                            year: yr,
-                            position_nr: nextPosNr,
-                            beschreibung: posDef.desc,
-                            betrag: posDef.amt,
-                            typ: 'Credit',
-                            source_field: '1301',
-                            konto: '1301'
-                        });
-                        if (insPosErr) throw insPosErr;
-
-                        if (draftInv) {
-                            await supa.from('invoice_positions').insert({
-                                invoice_id: draftInv.id,
-                                position_nr: nextPosNr,
-                                description: posDef.desc,
-                                quantity: 1,
-                                unit_price: posDef.amt,
-                                amount: posDef.amt,
-                                konto: '1301'
-                            });
-                        }
-                    } else if (Math.abs(Number(existingSame.betrag) - Number(posDef.amt)) > 0.005) {
-                        const { error: updPosErr } = await supa
-                            .from('contributions_positions')
-                            .update({ betrag: posDef.amt, last_upd: new Date().toISOString() })
-                            .eq('id', posId);
-                        if (updPosErr) throw updPosErr;
-
-                        if (draftInv) {
-                            await supa
-                                .from('invoice_positions')
-                                .update({ unit_price: posDef.amt, amount: posDef.amt })
-                                .eq('invoice_id', draftInv.id)
-                                .eq('description', posDef.desc);
-                        }
-                    }
-
-                    lastPosId = posId;
-                }
-
-                // Header Gesamtbetrag neu berechnen
-                const { data: allPos } = await supa.from('contributions_positions').select('betrag').eq('header_id', headId);
-                const newGesamt = (allPos || []).reduce((acc, p) => acc + Number(p.betrag || 0), 0);
-                await supa.from('contributions_header').update({ gesamt: Math.max(0, newGesamt) }).eq('id', headId);
-
-                if (draftInv) {
-                    await supa.from('invoices').update({
-                        total_amount: Math.max(0, newGesamt),
-                        open_amount: Math.max(0, newGesamt),
-                        pdf_url: null,
-                        pdf_storage_path: null,
-                        updated_at: new Date().toISOString()
-                    }).eq('id', draftInv.id);
-
-                    if (window._invoicePositionsCache) {
-                        delete window._invoicePositionsCache[String(draftInv.id).trim()];
-                    }
-
-                    if (window.RechnungsCore && typeof window.RechnungsCore.renderPdf === 'function') {
-                        window.RechnungsCore.renderPdf(draftInv.id, { forceRecreate: true }).catch(err => {
-                            console.warn('[Schützengewinne] Hintergrund-PDF-Neugenerierung fehlgeschlagen:', err);
-                        });
-                    }
-                }
-
-                // Status in group_competition_members auf verrechnet setzen
-                if (m.id) {
-                    await supa.from('group_competition_members').update({
-                        betrag: shareAmt,
-                        status: 'verrechnet',
-                        contribution_position_id: lastPosId
-                    }).eq('id', m.id);
-                }
-                m.betrag = shareAmt;
-                m.status = 'verrechnet';
-                m.contribution_position_id = lastPosId;
-                m._initialStatus = 'verrechnet';
-                m._initialEinzel = Number(m.anteil_einzel || 0);
-                m._initialStich = String(m.stich_name || '').trim();
-                successCount++;
-            } catch (pErr) {
-                console.error(`Fehler bei Übertragung für Schütze ${m.schuetze_name}:`, pErr);
-            }
+        // Lokalen Member- & Status-Stand nach atomarem RPC aktualisieren
+        if (rpcRes?.comp_status) {
+            comp.status = rpcRes.comp_status;
+        }
+        const { data: refreshedMembers } = await supa
+            .from('group_competition_members')
+            .select('*')
+            .eq('competition_id', comp.id);
+        if (Array.isArray(refreshedMembers)) {
+            refreshedMembers.forEach(rm => {
+                rm._initialStatus = rm.status || 'offen';
+                rm._initialEinzel = Number(rm.anteil_einzel || 0);
+                rm._initialStich = String(rm.stich_name || '').trim();
+            });
+            comp.members = refreshedMembers;
         }
 
         if (successCount > 0 && typeof window.jbInvalidateCache === 'function') {
@@ -3619,6 +3543,7 @@
         const btn = document.getElementById('jme-transfer-jb-btn');
         const runTransfer = async () => {
             if (!_jmCurrentEditingComp) return;
+            if (!(await jmAssertYearWritable(_jmCurrentEditingComp.jahr || getActiveYear()))) return;
 
             const saved = await _jmSaveCurrentCompInternal({ closeModal: false, silent: true });
             if (!saved || !_jmCurrentEditingComp.id) return;
@@ -3686,6 +3611,7 @@
     async function jmTransferSingleCompToJahresbeitrag(compId) {
         const comp = (window._jmGroupCompetitions || []).find(c => String(c.id) === String(compId));
         if (!comp) return;
+        if (!(await jmAssertYearWritable(comp.jahr || getActiveYear()))) return;
 
         const btn = document.getElementById(`jm-gg-row-jb-btn-${compId}`);
         const run = async () => {
@@ -3756,6 +3682,7 @@
         const btn = document.getElementById('jm-gg-bulk-transfer-jb-btn');
         const runBulk = async () => {
             const yr = getActiveYear();
+            if (!(await jmAssertYearWritable(yr))) return;
             const list = (window._jmGroupCompetitions && window._jmGroupCompetitions.length > 0)
                 ? window._jmGroupCompetitions
                 : await jmLoadGroupCompetitions(yr);
@@ -3869,6 +3796,7 @@
         const btn = document.getElementById('jme-transfer-po-btn');
         const runTransfer = async () => {
             if (!_jmCurrentEditingComp) return;
+            if (!(await jmAssertYearWritable(_jmCurrentEditingComp.jahr || getActiveYear()))) return;
 
             // Automatisch vorab in Supabase sichern
             const saved = await _jmSaveCurrentCompInternal({ closeModal: false, silent: true });
@@ -5525,9 +5453,10 @@
     /**
      * Direkt-Upload einer Rangliste aus der Haupttabelle (#jm-gg-main-table).
      */
-    function jmTriggerQuickRanglisteUpload(compId) {
+    async function jmTriggerQuickRanglisteUpload(compId) {
         const comp = (window._jmGroupCompetitions || []).find(c => String(c.id) === String(compId));
         if (!comp) return;
+        if (!(await jmAssertYearWritable(comp.jahr || getActiveYear()))) return;
 
         let tempInput = document.getElementById('jm-gg-quick-rangliste-input');
         if (!tempInput) {

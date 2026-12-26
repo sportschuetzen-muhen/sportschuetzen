@@ -4006,6 +4006,19 @@ async function _bhProcessLinkedModulesAfterBankBooking(item, createdEntries, sb)
           cachedPo.executed_at = execIso;
         }
 
+        // Verknüpfte Schützengewinne als ausgeführt markieren (DB-Trigger synchronisiert group_competitions.status)
+        if (matchedPaymentOrder.source_module === 'gruppengewinne' && matchedPaymentOrder.id) {
+          try {
+            const { error: ggExecErr } = await sb
+              .from('group_competition_members')
+              .update({ status: 'ausgefuehrt' })
+              .eq('payment_order_id', matchedPaymentOrder.id);
+            if (ggExecErr) throw ggExecErr;
+          } catch (ggSyncErr) {
+            warnings.push(`Schützengewinne (${matchedPaymentOrder.order_nr || matchedPaymentOrder.id}): ${ggSyncErr.message || ggSyncErr}`);
+          }
+        }
+
         // Verknüpfte Gutschrift-Rechnung erst jetzt auf 'bezahlt' setzen (mit finaler B_Zahl_/B_Wirt_/B_Spar_ Belegnummer!)
         if (matchedPaymentOrder.source_invoice_id) {
           try {

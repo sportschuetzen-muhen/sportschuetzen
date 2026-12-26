@@ -254,8 +254,26 @@ window.rnOnCreditMethodChange = function() {
   const method = document.getElementById('rnp-methode')?.value || '';
   const ibanBox = document.getElementById('rnp-iban-box');
   const carryoverHint = document.getElementById('rnp-carryover-hint');
+  const belegInput = document.getElementById('rnp-beleg');
+  const syncLabel = document.getElementById('rnp-sync-bookkeeping-label');
+  const syncHelp = document.getElementById('rnp-sync-bookkeeping-help');
+
   if (ibanBox) ibanBox.classList.toggle('d-none', method !== 'bank_order');
   if (carryoverHint) carryoverHint.classList.toggle('d-none', method !== 'carryover_2040');
+
+  if (method === 'bank_order') {
+    if (belegInput) belegInput.placeholder = 'Wird bei Zahlungsauftrag automatisch (ZA-YYYY-XXX) vergeben';
+    if (syncLabel) syncLabel.textContent = 'In Buchhaltung verbuchen (inkl. Zahlungsauftrag bei Bank)';
+    if (syncHelp) syncHelp.innerHTML = '<strong>Option EIN (Standard):</strong> Erzeugt den pendenten Zahlungsauftrag (ohne Vorab-Journalbuchung); Verbuchung erfolgt beim CAMT-Import.<br><span class="text-danger"><strong>Option AUS:</strong> Setzt nur den Status im Rechnungs- und Beitragsmodul auf bezahlt/ausgeglichen.</span>';
+  } else if (method === 'bar_payout') {
+    if (belegInput) belegInput.placeholder = 'Wird automatisch (Kasse_YYYY-XXX) vergeben';
+    if (syncLabel) syncLabel.textContent = 'Barauszahlung in Buchhaltung (Kassa 1000) verbuchen';
+    if (syncHelp) syncHelp.innerHTML = '<strong>Option EIN (Standard):</strong> Verbucht die Barauszahlung sofort im Journal (Kassa <code>1000</code>, Beleg <code>Kasse_YYYY-XXX</code>). Es wird kein Zahlungsauftrag erstellt.<br><span class="text-danger"><strong>Option AUS:</strong> Setzt nur den Status im Rechnungs- und Beitragsmodul auf bezahlt/ausgeglichen.</span>';
+  } else if (method === 'carryover_2040') {
+    if (belegInput) belegInput.placeholder = 'Wird automatisch (GUT-YYYY-XXX) vergeben';
+    if (syncLabel) syncLabel.textContent = 'Vortrag in Buchhaltung (Konto 2040) verbuchen';
+    if (syncHelp) syncHelp.innerHTML = '<strong>Option EIN (Standard):</strong> Verbucht das Guthaben direkt gegen Passivkonto <code>2040</code> (Beleg <code>GUT-YYYY-XXX</code>). Es wird <strong>kein</strong> Zahlungsauftrag erstellt.<br><span class="text-danger"><strong>Option AUS:</strong> Setzt nur den Status im Rechnungs- und Beitragsmodul auf bezahlt/ausgeglichen.</span>';
+  }
 };
 
 // ZAHLUNGS ERFASSUNGS MODAL WITH SYNC CHOICE (inkl. Gutschrifts-Ausgleich bei negativem Saldo)
@@ -372,11 +390,11 @@ window.rnOpenPaymentModal = function(invoiceId, amount) {
               <div class="mb-4 bg-light p-3 rounded-3 border">
                 <div class="form-check form-switch">
                   <input class="form-check-input" type="checkbox" id="rnp-sync-bookkeeping" checked>
-                  <label class="form-check-label fw-bold small text-dark" for="rnp-sync-bookkeeping">
+                  <label class="form-check-label fw-bold small text-dark" id="rnp-sync-bookkeeping-label" for="rnp-sync-bookkeeping">
                     In Buchhaltung verbuchen (inkl. Zahlungsauftrag bei Bank)
                   </label>
                 </div>
-                <div class="form-text text-muted small mt-1">
+                <div class="form-text text-muted small mt-1" id="rnp-sync-bookkeeping-help">
                   <strong>Option EIN (Standard):</strong> Erzeugt bei Bankauszahlung den pendenten Zahlungsauftrag (ohne Vorab-Journalbuchung) bzw. bucht bei Bar/Vortrag ins Journal.<br>
                   <span class="text-danger"><strong>Option AUS:</strong> Setzt nur den Status im Rechnungs- und Beitragsmodul auf bezahlt/ausgeglichen.</span>
                 </div>
@@ -392,6 +410,7 @@ window.rnOpenPaymentModal = function(invoiceId, amount) {
         </div>
       </div>
     `;
+    window.rnOnCreditMethodChange();
 
     const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
     modal.show();

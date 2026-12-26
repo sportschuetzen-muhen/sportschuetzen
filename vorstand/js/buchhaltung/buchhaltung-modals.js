@@ -7094,16 +7094,17 @@ window.bhResetModulesForCancelledPaymentOrder = async function(supa, order) {
     }
   }
 
-  // 3. Verknüpfte Gruppengewinne freigeben
+  // 3. Verknüpfte Gruppengewinne freigeben (DB-Trigger synchronisiert group_competitions.status automatisch)
   if (order.id) {
     try {
-      await supa
+      const { error: ggErr } = await supa
         .from('group_competition_members')
         .update({
           status: 'offen',
           payment_order_id: null
         })
         .eq('payment_order_id', order.id);
+      if (ggErr) throw ggErr;
     } catch (err) {
       warnings.push(`Gruppengewinne: ${err.message || err}`);
     }

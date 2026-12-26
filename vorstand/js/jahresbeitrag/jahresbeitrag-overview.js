@@ -1088,8 +1088,20 @@ function jbOnZahlungMethodeChange() {
   const method = document.getElementById('jbZahlungMethode')?.value || '';
   const ibanBox = document.getElementById('jbZahlungIbanBox');
   const carryoverHint = document.getElementById('jbZahlungCarryoverHint');
+  const belegInput = document.getElementById('jbZahlungBeleg');
   if (ibanBox) ibanBox.classList.toggle('d-none', !(isCredit && method === 'bank_order'));
   if (carryoverHint) carryoverHint.classList.toggle('d-none', !(isCredit && method === 'carryover_2040'));
+  if (belegInput) {
+    if (!isCredit) {
+      belegInput.placeholder = 'z. B. REF-2026-001 oder Bankbeleg';
+    } else if (method === 'bank_order') {
+      belegInput.placeholder = 'Wird bei Zahlungsauftrag automatisch (ZA-YYYY-XXX) vergeben';
+    } else if (method === 'bar_payout') {
+      belegInput.placeholder = 'Wird automatisch (Kasse_YYYY-XXX) vergeben';
+    } else if (method === 'carryover_2040') {
+      belegInput.placeholder = 'Wird automatisch (GUT-YYYY-XXX) vergeben';
+    }
+  }
 }
 window.jbOnZahlungMethodeChange = jbOnZahlungMethodeChange;
 
