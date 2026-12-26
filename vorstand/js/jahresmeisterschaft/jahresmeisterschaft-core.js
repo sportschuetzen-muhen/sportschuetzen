@@ -132,9 +132,11 @@ async function loadJahresmeisterschaftData(force = false, silent = false) {
                     jmCurrentVersion = seasonData.jm_version;
                     jmCurrentIsArchived = Boolean(seasonData.is_archived);
                     jmCurrentUpdatedAt = seasonData.updated_at || null;
+                    window.jmSeasonsMeta = seasonsList;
                     window.jmCurrentSeasonYear = jmCurrentSeasonYear;
                     window.jmCurrentVersion = jmCurrentVersion;
                     window.jmCurrentIsArchived = jmCurrentIsArchived;
+                    window.jmCurrentUpdatedAt = jmCurrentUpdatedAt;
 
                     if (jmCurrentIsArchived && window.SeasonGuardUI) {
                         jmActiveCorrectionWindow = await window.SeasonGuardUI.getActiveWindow('jahresmeisterschaft', '', jmCurrentSeasonYear);
@@ -635,6 +637,7 @@ async function saveJMSeasonAtomicClient(sb, { jahr, expectedVersion, rawGrid, ju
         jmCurrentUpdatedAt = data?.updated_at ?? jmCurrentUpdatedAt;
         window.jmCurrentVersion = jmCurrentVersion;
         window.jmCurrentSeasonYear = jmCurrentSeasonYear;
+        window.jmCurrentUpdatedAt = jmCurrentUpdatedAt;
     }
     return data;
 }

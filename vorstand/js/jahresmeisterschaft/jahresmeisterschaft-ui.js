@@ -105,11 +105,19 @@ function renderJahresmeisterschaft(grid) {
     const actionsMenu = document.getElementById('jm-actions-menu');
     if (actionsMenu && canWrite) {
         if (jmCurrentJahr === "current") {
+            const curYr = Number(window.jmCurrentSeasonYear || new Date().getFullYear());
+            const existingArch = (window.jmSeasonsMeta || []).find(s => String(s.jahr) === String(curYr) && s.is_archived) || null;
+            const archIsUpToDate = Boolean(existingArch && (!window.jmCurrentUpdatedAt || !existingArch.updated_at || new Date(existingArch.updated_at) >= new Date(window.jmCurrentUpdatedAt)));
+            const archiveMenuItemHtml = archIsUpToDate
+                ? `<li title="Für ${curYr} existiert bereits ein aktuelles, schreibgeschütztes Archiv. Du kannst direkt «Neues Jahr starten» ausführen."><span class="dropdown-item disabled text-success" style="pointer-events: none;"><i class="fas fa-check-circle me-2"></i>Saison ${curYr} bereits archiviert</span></li>`
+                : existingArch
+                    ? `<li title="Für ${curYr} existiert bereits ein älteres, schreibgeschütztes Archiv. Zum Aktualisieren wechsle oben ins Archiv ${curYr} und öffne dort als Admin ein Korrekturfenster."><span class="dropdown-item disabled text-warning" style="pointer-events: none;"><i class="fas fa-exclamation-triangle me-2"></i>Archiv ${curYr} vorhanden (veraltet)</span></li>`
+                    : `<li title="Speichert den aktuellen Endstand (${curYr}) inkl. Auf-/Abstieg-Badges als schreibgeschütztes Jahresarchiv. Führe dies immer vor «Neues Jahr starten» aus."><a class="dropdown-item text-warning" href="#" onclick="runJMAction('archiviereJahresmeisterschaft', 'Jahr archivieren'); return false;"><i class="fas fa-archive me-2"></i>Saison ${curYr} archivieren</a></li>`;
             actionsMenu.innerHTML = `
                 <li><a class="dropdown-item text-primary fw-semibold" href="#" onclick="openJMStandblattInboxModal()"><i class="fas fa-inbox me-2"></i>Eingereichte Standblätter...</a></li>
                 <li><a class="dropdown-item text-success fw-semibold" href="#" onclick="openJMImportModal()"><i class="fas fa-file-import me-2"></i>Resultate importieren...</a></li>
                 <li><hr class="dropdown-divider"></li>
-                <li title="Speichert den aktuellen Endstand inkl. Auf-/Abstieg-Badges als schreibgeschütztes Jahresarchiv. Führe dies immer vor «Neues Jahr starten» aus."><a class="dropdown-item text-warning" href="#" onclick="runJMAction('archiviereJahresmeisterschaft', 'Jahr archivieren')"><i class="fas fa-archive me-2"></i>Archivieren (Aktuelles Jahr)</a></li>
+                ${archiveMenuItemHtml}
                 <li title="Führt Auf- und Abstieg durch (Top 2 hoch, letzte 2 runter), setzt alle Resultate sowie alte Auswärtsschiessen-Spalten zurück und wechselt auf das neue Jahr. Vorher unbedingt archivieren!"><a class="dropdown-item text-danger" href="#" onclick="runJMAction('jahresmeisterschaftZuruecksetzen', 'Neues Jahr starten')"><i class="fas fa-calendar-plus me-2"></i>Neues Jahr starten (Saisonwechsel &amp; Auf-/Abstieg)</a></li>
             `;
         } else {
