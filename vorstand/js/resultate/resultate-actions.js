@@ -144,46 +144,87 @@ async function saveResultateData() {
       return;
     }
 
-    // 3B. GRUPPE / GRENZLAND / PREPARATION: Optimistic-Lock-Prüfung auf contest_seasons.results_version
-    const { data: curSeason, error: csErr } = await supa
-      .from('contest_seasons')
-      .select('status, results_version')
-      .eq('contest_type', contestType)
-      .eq('year', year)
-      .maybeSingle();
+    // 3B. GRUPPE / GRENZLAND: Atomare RPC public.save_contest_results_atomic (kein Client-TOCTOU-Upsert!)
+    if (contestType === 'gruppe' || contestType === 'grenzland') {
+      const origRows = window._resultateOriginalRows || [];
+      const changedEntries = [];
 
-    if (csErr) throw csErr;
-    if (!curSeason) throw new Error(`SEASON_METADATA_MISSING: Für ${contestType} (${year}) fehlen Saison-Metadaten.`);
-    if (resultateState.resultsVersion !== null && Number(curSeason.results_version) !== Number(resultateState.resultsVersion)) {
-      throw new Error(`CONFLICT_STALE_DATA: Die Resultate wurden inzwischen geändert (erwartet v${resultateState.resultsVersion}, aktuell v${curSeason.results_version}).`);
-    }
+      resultateState.rows.forEach(r => {
+        const orig = origRows.find(o => String(o.id) === String(r.id));
+        const roundsObj = {};
+        let rowChanged = !orig || r.stellung !== orig.stellung || (r._autoR2 !== false) !== (orig._autoR2 !== false) || (r._autoR3 !== false) !== (orig._autoR3 !== false);
 
-    const supaRows = resultateState.rows.map(r => mapContestResultToSupabase(r, contestType, year));
-    const { error } = await supa.from('contest_results').upsert(supaRows, {
-      onConflict: 'contest_type,year,person_number'
-    });
-    if (error) throw error;
+        for (let i = 1; i <= 3; i++) {
+          const teamVal = (r[`r${i}_team`] || '').trim() === POOL_LABEL ? '' : (r[`r${i}_team`] || '').trim();
+          const origTeam = orig ? ((orig[`r${i}_team`] || '').trim() === POOL_LABEL ? '' : (orig[`r${i}_team`] || '').trim()) : null;
+          const p1Raw = r[`r${i}_p1`];
+          const p1Val = (p1Raw === '' || p1Raw === null || p1Raw === undefined) ? null : parseInt(String(p1Raw), 10);
+          const origP1Raw = orig ? orig[`r${i}_p1`] : null;
+          const origP1Val = (origP1Raw === '' || origP1Raw === null || origP1Raw === undefined) ? null : parseInt(String(origP1Raw), 10);
 
-    // Neue results_version nachladen
-    const { data: newSeason } = await supa
-      .from('contest_seasons')
-      .select('results_version')
-      .eq('contest_type', contestType)
-      .eq('year', year)
-      .maybeSingle();
-    if (newSeason) {
-      resultateState.resultsVersion = newSeason.results_version;
-      if (resultateState.seasonsMeta && resultateState.seasonsMeta[Number(year)]) {
-        resultateState.seasonsMeta[Number(year)].results_version = newSeason.results_version;
+          if (contestType === 'gruppe') {
+            const p2Raw = r[`r${i}_p2`];
+            const p2Val = (p2Raw === '' || p2Raw === null || p2Raw === undefined) ? null : parseInt(String(p2Raw), 10);
+            const origP2Raw = orig ? orig[`r${i}_p2`] : null;
+            const origP2Val = (origP2Raw === '' || origP2Raw === null || origP2Raw === undefined) ? null : parseInt(String(origP2Raw), 10);
+
+            if (!orig || teamVal !== origTeam || p1Val !== origP1Val || p2Val !== origP2Val) {
+              roundsObj[String(i)] = { team: teamVal, p1: p1Val, p2: p2Val };
+              rowChanged = true;
+            }
+          } else {
+            if (!orig || teamVal !== origTeam || p1Val !== origP1Val) {
+              roundsObj[String(i)] = { team: teamVal, p1: p1Val };
+              rowChanged = true;
+            }
+          }
+        }
+
+        if (rowChanged) {
+          changedEntries.push({
+            person_number: String(r.id),
+            name: String(r.name || '').trim(),
+            stellung: contestType === 'gruppe' ? String(r.stellung || 'liegend').toLowerCase() : 'liegend',
+            is_auto_r2: r._autoR2 !== false,
+            is_auto_r3: r._autoR3 !== false,
+            rounds: roundsObj
+          });
+        }
+      });
+
+      if (changedEntries.length === 0) {
+        resultateState.isDirty = false;
+        setStatus("✅ Gespeichert", false);
+        if (typeof updateResultateSaveButtonState === 'function') updateResultateSaveButtonState(false);
+        return;
       }
+
+      const { data: rpcRes, error: rpcErr } = await supa.rpc('save_contest_results_atomic', {
+        p_contest_type: contestType,
+        p_year: Number(year),
+        p_expected_results_version: resultateState.resultsVersion,
+        p_entries: changedEntries,
+        p_rounds: [1, 2, 3],
+        p_sync_setups: false,
+        p_expected_setup_version: null
+      });
+      if (rpcErr) throw rpcErr;
+
+      resultateState.resultsVersion = rpcRes?.results_version ?? resultateState.resultsVersion;
+      if (resultateState.seasonsMeta && resultateState.seasonsMeta[Number(year)]) {
+        resultateState.seasonsMeta[Number(year)].results_version = resultateState.resultsVersion;
+      }
+
+      window._resultateIsSupabase = true;
+      resultateState.isDirty = false;
+      window._resultateOriginalRows = JSON.parse(JSON.stringify(resultateState.rows));
+      setStatus("✅ Atomar gespeichert", false);
+      if (typeof showToast === 'function') showToast('✅ Resultate atomar gespeichert.', 'success');
+      if (typeof updateResultateSaveButtonState === 'function') updateResultateSaveButtonState(false);
+      return;
     }
 
-    window._resultateIsSupabase = true;
-    resultateState.isDirty = false;
-    window._resultateOriginalRows = JSON.parse(JSON.stringify(resultateState.rows));
-    setStatus("✅ Gespeichert", false);
-    if (typeof showToast === 'function') showToast('✅ Resultate gespeichert.', 'success');
-    if (typeof updateResultateSaveButtonState === 'function') updateResultateSaveButtonState(false);
+    throw new Error(`Kein atomarer Schreibpfad für (${contestType}, ${year}, Status ${resultateState.seasonStatus}) verfügbar.`);
   } catch (supaErr) {
     const msg = supaErr.message || String(supaErr);
     const isConflict = msg.includes('CONFLICT_STALE_DATA') || supaErr.code === '40001';
