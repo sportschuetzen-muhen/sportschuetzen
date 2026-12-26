@@ -112,6 +112,9 @@ async function loadResultateData(force = false) {
         updateBackendBadge();
         setStatus("Alles geladen", false);
         updateResultateSaveButtonState(false);
+        if (window.ResultMailInbox && typeof window.ResultMailInbox.refreshBadge === 'function') {
+          window.ResultMailInbox.refreshBadge();
+        }
         return;
       }
       throw new Error("Supabase Resultate-Abfrage fehlgeschlagen");
@@ -335,8 +338,12 @@ function ensureResultateShell(forceRebuild = false) {
           </div>
         </div>
 
-        <!-- Rechte Werkzeugleiste (Aktionen-Dropdown + SaveButtonKit) -->
+        <!-- Rechte Werkzeugleiste (Mail-Inbox + Aktionen-Dropdown + SaveButtonKit) -->
         <div class="d-flex gap-2 flex-wrap align-items-center">
+          <button id="btn-resultate-mail-inbox" class="btn btn-outline-primary btn-sm position-relative fw-semibold" type="button" onclick="window.ResultMailInbox && window.ResultMailInbox.openModal('resultate')" title="Automatisch empfangene Resultate-Mails prüfen">
+            <i class="fas fa-envelope-open-text me-1"></i>Mail-Inbox
+            <span id="resultate-mail-inbox-badge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none">0</span>
+          </button>
           ${showActionsDropdown ? `
             <!-- Dropdown: Aktionen -->
             <div class="dropdown">

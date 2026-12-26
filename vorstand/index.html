@@ -1452,6 +1452,10 @@
                             <i class="fas fa-inbox me-1"></i>Standblätter
                             <span id="jm-inbox-badge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none">0</span>
                         </button>
+                        <button id="btn-jm-mail-inbox" class="btn btn-sm btn-outline-primary position-relative" type="button" onclick="window.ResultMailInbox && window.ResultMailInbox.openModal('jahresmeisterschaft')" title="Automatisch empfangene Resultate-Mails prüfen">
+                            <i class="fas fa-envelope-open-text me-1"></i>Mail-Inbox
+                            <span id="jm-mail-inbox-badge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none">0</span>
+                        </button>
                         <button class="btn btn-sm btn-outline-info" type="button" onclick="openJMSchuetzenfesteModal()" title="Katalog bekannter Schützenfeste und Suchbegriffe bearbeiten">
                             <i class="fas fa-bullseye me-1"></i>Schützenfeste
                         </button>
@@ -1464,6 +1468,7 @@
                             </button>
                             <ul class="dropdown-menu" id="jm-actions-menu">
                                 <li><a class="dropdown-item text-primary fw-semibold" href="#" onclick="openJMStandblattInboxModal()"><i class="fas fa-inbox me-2"></i>Eingereichte Standblätter...</a></li>
+                                <li><a class="dropdown-item text-primary" href="#" onclick="window.ResultMailInbox && window.ResultMailInbox.openModal('jahresmeisterschaft'); return false;"><i class="fas fa-envelope-open-text me-2"></i>Resultate-Mail-Inbox...</a></li>
                                 <li><a class="dropdown-item text-success fw-semibold" href="#" onclick="openJMImportModal()"><i class="fas fa-file-import me-2"></i>Resultate importieren...</a></li>
                                 <li><a class="dropdown-item text-info fw-semibold" href="#" onclick="openJMSchuetzenfesteModal()"><i class="fas fa-bullseye me-2"></i>Schützenfeste Katalog...</a></li>
                                 <li><a class="dropdown-item text-warning fw-semibold" href="#" onclick="jmOpenGruppengewinneModal()"><i class="fas fa-trophy me-2 text-warning"></i>Gruppengewinne (1301)...</a></li>
@@ -3118,6 +3123,7 @@
 <script src="js/news.js?v=20261212_1"></script>
 <script src="js/logins/logins-actions.js?v=20261007_2"></script>
 <script src="js/smm-import-shared.js?v=20261226_1"></script>
+<script src="js/result-mail-inbox.js?v=20261226_1"></script>
 <script src="js/manager/manager-core.js?v=20261226_1"></script>
 <script src="js/manager/manager-ui.js"></script>
 <script src="js/manager/manager-dnd.js"></script>
