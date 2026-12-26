@@ -78,7 +78,7 @@ Zur schnellen und fehlerfreien Erfassung der offiziellen IKSV-Ranglisten (Intern
 
 ### 2.4 Team-Setup-Synchronisation & Dialog bei leeren Teams (Grenzland, Gruppe, Mannschaft)
 Da beim Grenzland-Cup die Teameinteilung häufig erst mit dem Erscheinen der ersten offiziellen IKSV-Rangliste feststeht (oder aus der Vorsaison übernommen wird), bietet die Aktion **«👥 Aus Team-Setup übernehmen»** bei noch leerem Team Manager (`public.contest_setups`) einen intelligenten modalen Auswahldialog (`openEmptySetupModal`):
-1. **Aus Vorjahr übernehmen:** Liest die Schützen und Team-Zuteilungen der Vorsaison (`year - 1`) aus `contest_setups` oder `contest_results` aus und übernimmt sie ohne Punkte für die neue Saison. Altdaten der Zielsaison werden zuvor bereinigt, um Überfüllungen auszuschliessen.
+1. **Aus Vorjahr übernehmen (Stand letzte Runde):** Liest konsequent die Schützen und Team-Zuteilungen der **letzten belegten Runde** der Vorsaison (`year - 1`, Runde 7 bei Mannschaft bzw. Runde 3 bei Gruppe/Grenzland) aus `contest_results` aus (Fallback auf `contest_setups`, falls keine Resultate vorliegen) und übernimmt sie einheitlich ohne Punkte für die neue Saison – damit entstehen keine Überbelegungen durch unterjährige Ersatzschützen. Dieselbe Funktion steht im **Team Manager** über den Button **«Aus Vorjahr»** bereit (`copyTeamsFromPreviousYear`, Übernahme erst nach Prüfung via «Speichern»).
 2. **Teams leer lassen (Empfohlen bei Grenzland):** Belässt die Teams vorerst unbesetzt und bereinigt vorhandene Vorab- oder Testdaten in `contest_results` und `contest_setups`. Sobald die erste PDF-Rangliste eingelesen und gespeichert wird, werden die Teams und Schützen vollautomatisch gebildet und synchron in `contest_results` sowie `contest_setups` (Team Manager) abgelegt.
 3. **Aus bestehenden Resultaten synchronisieren:** Falls bereits Resultate im aktuellen Jahr vorliegen, können diese mit einem Klick direkt in den Team Manager übertragen werden.
 
@@ -106,7 +106,7 @@ Anstelle von Datums-Heuristiken (`new Date().getFullYear()`) führt `public.cont
 - **`archived` (Archiv):** Schreibgeschützt durch `BEFORE INSERT/UPDATE/DELETE`-Trigger auf `contest_results`, `contest_setups` und `contest_teams` (auch bei `service_role` / fehlendem Benutzerkontext **Fail-Closed**). Fehlende Einträge in `contest_seasons` werden ebenfalls strikt abgelehnt (`SEASON_METADATA_MISSING`).
 
 ### 3.2 Getrennter, kontrollierter Jahreswechsel (3 RPCs)
-1. **«Neue Saison vorbereiten…» (`init_contest_season`):** Legt das Zieljahr im Status `preparation` an und kopiert optional Teams, `contest_setups` und ein punktloses Gerüst in `contest_results`. Die Quellsaison bleibt unverändert.
+1. **«Neue Saison vorbereiten…» (`init_contest_season`):** Legt das Zieljahr im Status `preparation` standardmässig **leer** an (`p_copy_teams = false`). Optional können Teams und Schützen aus der **letzten belegten Runde** des Quelljahres (`p_copy_teams = true`, R7 bei Mannschaft bzw. R3 bei Gruppe/Grenzland; Fallback `contest_setups`) als punktloses Startgerüst übernommen werden. Die Quellsaison bleibt unverändert.
 2. **«Saison archivieren (schreibschützen)…» (`archive_contest_season`):** Setzt die abgeschlossene Saison atomar auf `archived`.
 3. **«Vorbereitete Saison aktivieren…» (`activate_contest_season`):** Schaltet die `preparation`-Saison atomar auf `active` – jedoch erst, wenn die bisherige Saison bewusst archiviert wurde (`ACTIVE_SEASON_STILL_EXISTS`).
 

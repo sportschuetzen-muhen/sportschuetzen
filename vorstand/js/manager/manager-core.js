@@ -805,6 +805,11 @@ function ensureManagerShell() {
                 <button class="btn btn-outline-secondary btn-sm" onclick="addTeamToState()" title="Neues Team">
                     <i class="fas fa-plus"></i> <span class="d-none d-sm-inline">Team</span>
                 </button>
+                <button id="btn-manager-copy-prev" class="btn btn-outline-primary btn-sm write-protected"
+                        onclick="copyTeamsFromPreviousYear()"
+                        title="Übernimmt die Team-Einteilung der letzten Runde des Vorjahres als Startbasis">
+                    <i class="fas fa-history me-1"></i><span class="d-none d-sm-inline">Aus Vorjahr</span>
+                </button>
                 ` : ''}
             </div>
             <div class="d-none d-md-flex gap-2">
@@ -901,6 +906,9 @@ function isManagerWriteLocked() {
 window.isManagerWriteLocked = isManagerWriteLocked;
 
 function updateManagerGuardBannerUI() {
+    const copyPrevBtn = document.getElementById('btn-manager-copy-prev');
+    if (copyPrevBtn) copyPrevBtn.disabled = isManagerWriteLocked();
+
     const el = document.getElementById('manager-guard-banner');
     if (!el || !window.SeasonGuardUI) return;
     el.innerHTML = window.SeasonGuardUI.renderBannerHtml({
@@ -914,6 +922,142 @@ function updateManagerGuardBannerUI() {
         lockFnCall: `window.SeasonGuardUI.closeCorrectionWindow('${appState.activeCorrectionWindow?.id || ''}', () => loadContestData(appState.activeModule, true))`
     });
 }
+
+async function copyTeamsFromPreviousYear() {
+    if (typeof hasWriteAccess === 'function' && !hasWriteAccess('manager')) {
+        await UIConfirmKit.alert({ title: 'Keine Berechtigung', message: 'Du hast keine Schreibberechtigung für das Modul Team-Manager.', type: 'danger' });
+        return;
+    }
+    if (isManagerWriteLocked()) {
+        await UIConfirmKit.alert({ title: 'Schreibgeschützt', message: 'Diese Saison ist archiviert oder ohne gültigen Status. Öffne als Admin bei Bedarf ein zeitbegrenztes Korrekturfenster.', type: 'warning' });
+        return;
+    }
+
+    const supa = getManagerSupabaseClient();
+    if (!supa) {
+        await UIConfirmKit.alert({ title: 'Fehler', message: 'Supabase-Client ist nicht verfügbar.', type: 'danger' });
+        return;
+    }
+
+    const targetModule = appState.activeModule;
+    const targetYear = Number(appState.activeYear || new Date().getFullYear());
+    const prevYear = targetYear - 1;
+    const maxRounds = (targetModule === 'mannschaft') ? 7 : 3;
+    const config = CONTEST_CONFIG[targetModule];
+
+    await UIButtonKit.withLoading('#btn-manager-copy-prev', async () => {
+        try {
+            const [prevResObj, prevSetupObj, prevTeamsObj] = await Promise.all([
+                supa.from('contest_results').select('*').eq('contest_type', targetModule).eq('year', prevYear),
+                supa.from('contest_setups').select('*').eq('contest_type', targetModule).eq('year', prevYear).order('sort_order'),
+                supa.from('contest_teams').select('*').eq('contest_type', targetModule).eq('year', prevYear).order('sort_order')
+            ]);
+            if (prevResObj.error) throw prevResObj.error;
+            if (prevSetupObj.error) throw prevSetupObj.error;
+            if (prevTeamsObj.error) throw prevTeamsObj.error;
+
+            const prevResults = prevResObj.data || [];
+            const prevSetups = prevSetupObj.data || [];
+            const prevTeams = (prevTeamsObj.data || []).map(t => String(t.team_name || '').trim()).filter(Boolean);
+
+            let usedRound = null;
+            let shooters = [];
+
+            // 1. Primär: letzte belegte Runde aus contest_results des Vorjahres
+            for (let r = maxRounds; r >= 1; r--) {
+                const col = `r${r}_team`;
+                const inRound = prevResults.filter(row => {
+                    const t = String(row[col] || '').trim();
+                    return t && t !== 'Pool';
+                });
+                if (inRound.length > 0) {
+                    usedRound = r;
+                    shooters = inRound.map(row => ({
+                        id: String(row.person_number),
+                        name: String(row.name || '').trim(),
+                        runde_1_team: String(row[col] || '').trim(),
+                        team: String(row[col] || '').trim(),
+                        stellung: targetModule === 'gruppe'
+                            ? (String(row.stellung || '').toLowerCase().includes('kniend') ? 'kniend' : 'liegend')
+                            : 'main'
+                    }));
+                    break;
+                }
+            }
+
+            // 2. Fallback: falls im Vorjahr keine Resultate-Runden belegt sind, contest_setups nutzen
+            if (shooters.length === 0 && prevSetups.length > 0) {
+                shooters = prevSetups
+                    .filter(s => {
+                        const t = String(s.team || '').trim();
+                        return t && t !== 'Pool';
+                    })
+                    .map(s => ({
+                        id: String(s.person_number),
+                        name: String(s.name || '').trim(),
+                        runde_1_team: String(s.team || '').trim(),
+                        team: String(s.team || '').trim(),
+                        stellung: targetModule === 'gruppe'
+                            ? (String(s.stellung || '').toLowerCase().includes('kniend') ? 'kniend' : 'liegend')
+                            : 'main'
+                    }));
+            }
+
+            if (shooters.length === 0) {
+                await UIConfirmKit.alert({
+                    title: `Keine Vorjahresdaten (${prevYear})`,
+                    message: `Für <strong>${escapeHtml(config.pdfTitle || targetModule)} (${prevYear})</strong> wurden weder belegte Runden in den Resultaten noch gespeicherte Team-Zuteilungen gefunden.`,
+                    type: 'info'
+                });
+                return;
+            }
+
+            const teamNamesSet = new Set(prevTeams);
+            shooters.forEach(s => { if (s.team) teamNamesSet.add(s.team); });
+            const mergedTeams = Array.from(teamNamesSet);
+
+            const currentAssigned = (appState.teams || []).reduce((sum, t) => sum + ((t.shooters || []).length), 0);
+            const sourceDesc = usedRound
+                ? `<strong>${prevYear} (Stand Runde ${usedRound})</strong>`
+                : `<strong>${prevYear} (Team-Setup)</strong>`;
+            const overwriteHint = currentAssigned > 0
+                ? `<div class="alert alert-warning py-2 px-3 small mt-3 mb-0">Hinweis: Im Editor sind aktuell bereits <strong>${currentAssigned} Schützen</strong> eingeteilt. Sie werden im Editor ersetzt (erst durch «Speichern» dauerhaft übernommen).</div>`
+                : '';
+
+            const confirmed = await UIConfirmKit.confirm({
+                title: `Team-Einteilung aus ${prevYear} übernehmen?`,
+                message: `Übernimmt die Team-Einteilung der letzten gespielten Runde aus ${sourceDesc} – insgesamt <strong>${shooters.length} Schützen</strong> in <strong>${mergedTeams.length} Teams</strong> – als unverbindliche Startbasis in den Team Manager.<br><br>Alle Resultate bleiben leer. Du kannst alle Teams danach frei anpassen und übernimmst sie erst mit <strong>«Speichern»</strong>.${overwriteHint}`,
+                type: 'primary',
+                confirmText: 'In Editor übernehmen',
+                cancelText: 'Abbrechen'
+            });
+            if (!confirmed) return;
+
+            processContestData({
+                members: appState.members,
+                contestData: shooters,
+                configuredTeams: mergedTeams
+            }, config);
+
+            appState.isDirty = true;
+            if (typeof window.markUnsaved === 'function') window.markUnsaved();
+            renderContestUI();
+            if (typeof updateManagerSaveButtonState === 'function') updateManagerSaveButtonState(false);
+            if (typeof showToast === 'function') {
+                const label = usedRound ? `Runde ${usedRound}` : 'Team-Setup';
+                showToast(`✅ ${shooters.length} Schützen aus ${prevYear} (${label}) in den Editor übernommen – bitte prüfen & speichern.`, 'success');
+            }
+        } catch (err) {
+            console.error('❌ Fehler bei Vorjahres-Übernahme im Team Manager:', err);
+            await UIConfirmKit.alert({
+                title: 'Fehler bei der Übernahme',
+                message: escapeHtml(err.message || String(err)),
+                type: 'danger'
+            });
+        }
+    });
+}
+window.copyTeamsFromPreviousYear = copyTeamsFromPreviousYear;
 
 
 // =========================================================

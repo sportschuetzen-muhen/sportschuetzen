@@ -449,14 +449,14 @@ async function openEmptySetupModal(contestType, year) {
             <div class="col-12 col-md-6">
               <div class="card border rounded-3 p-3 h-100 bg-light d-flex flex-column justify-content-between shadow-sm">
                 <div>
-                  <div class="fw-bold text-dark mb-1"><i class="fas fa-history text-info me-2"></i>Aus Vorjahr (${prevYear}) übernehmen</div>
+                  <div class="fw-bold text-dark mb-1"><i class="fas fa-history text-info me-2"></i>Aus Vorjahr (${prevYear}) übernehmen (Stand letzte Runde)</div>
                   <div class="small text-muted mb-3">
-                    Übernimmt die Schützen und Team-Zuteilungen aus der Saison ${prevYear} (ohne Punkte).
+                    Übernimmt die Team-Einteilung der letzten gespielten Runde aus ${prevYear} (Runde 7 bei Mannschaft, Runde 3 bei Gruppe/Grenzland) – ohne Punkte und ohne Überbelegung.
                     ${prevCount > 0 ? `<br><span class="badge bg-info-subtle text-info border border-info-subtle mt-1">${prevCount} Schützen verfügbar</span>` : ''}
                   </div>
                 </div>
                 <button class="btn btn-outline-primary btn-sm fw-bold w-100 mt-2" onclick="importSetupFromPreviousYearAction('${escapeHtml(contestType)}', ${year}, ${prevYear})">
-                  <i class="fas fa-arrow-alt-circle-down me-1"></i>Aus Vorjahr (${prevYear}) laden
+                  <i class="fas fa-arrow-alt-circle-down me-1"></i>Aus Vorjahr (${prevYear}, letzte Runde) laden
                 </button>
               </div>
             </div>
@@ -489,11 +489,45 @@ async function openEmptySetupModal(contestType, year) {
 window.openEmptySetupModal = openEmptySetupModal;
 
 /**
- * Synchronisiert bestehende contest_results ins contest_setups (Team Manager).
+ * Ermittelt aus contest_results eines Jahres die letzte belegte Runde
+ * (Runde 7 bei Mannschaft, Runde 3 bei Gruppe/Grenzland) ohne Überbelegung durch Ersatzschützen.
+ */
+function resolveLastRoundShooters(resRows, contestType) {
+  const rows = Array.isArray(resRows) ? resRows : [];
+  const maxRound = (contestType === 'mannschaft') ? 7 : 3;
+
+  for (let r = maxRound; r >= 1; r--) {
+    const col = `r${r}_team`;
+    const inRound = rows.filter(row => {
+      const t = String(row[col] || '').trim();
+      return t && t !== POOL_LABEL;
+    });
+    if (inRound.length > 0) {
+      const shooters = inRound.map(row => ({
+        person_number: String(row.person_number),
+        name: row.name,
+        team: String(row[col] || '').trim(),
+        stellung: contestType === 'gruppe'
+          ? (String(row.stellung || '').toLowerCase().includes('kniend') ? 'kniend' : 'liegend')
+          : 'main'
+      }));
+      return { roundNumber: r, shooters };
+    }
+  }
+
+  return { roundNumber: null, shooters: [] };
+}
+window.resolveLastRoundShooters = resolveLastRoundShooters;
+
+/**
+ * Synchronisiert bestehende contest_results ins contest_setups (Team Manager, Stand letzte Runde).
  */
 async function syncResultsToSetupAction(contestType, year) {
   const supa = getResultateSupabaseClient();
-  if (!supa) return alert("Kein Supabase Client verfügbar.");
+  if (!supa) {
+    await UIConfirmKit.alert({ title: 'Fehler', message: 'Kein Supabase-Client verfügbar.', type: 'danger' });
+    return;
+  }
 
   try {
     const { data: resRows, error: rErr } = await supa
@@ -504,25 +538,30 @@ async function syncResultsToSetupAction(contestType, year) {
 
     if (rErr) throw rErr;
     if (!resRows || resRows.length === 0) {
-      alert(`Keine Resultate für ${contestType} (${year}) gefunden.`);
+      await UIConfirmKit.alert({ title: 'Keine Daten', message: `Keine Resultate für ${escapeHtml(contestType)} (${year}) gefunden.`, type: 'info' });
       return;
     }
 
-    const setupRows = resRows.map(r => {
-      const team = (r.r1_team || r.r2_team || r.r3_team || "").trim();
-      return {
-        id: `setup_${contestType}_${year}_${r.person_number}`,
-        contest_type: contestType,
-        year: year,
-        person_number: String(r.person_number),
-        name: r.name,
-        team: team === POOL_LABEL ? "" : team,
-        stellung: r.stellung || "liegend"
-      };
-    });
+    const { roundNumber, shooters } = resolveLastRoundShooters(resRows, contestType);
+    if (shooters.length === 0) {
+      await UIConfirmKit.alert({ title: 'Keine Team-Zuteilungen', message: `In den Resultaten von ${escapeHtml(contestType)} (${year}) sind keine Team-Zuteilungen hinterlegt.`, type: 'info' });
+      return;
+    }
+
+    const setupRows = shooters.map((s, idx) => ({
+      id: `setup_${contestType}_${year}_${s.person_number}`,
+      contest_type: contestType,
+      year: year,
+      person_number: s.person_number,
+      name: s.name,
+      team: s.team === POOL_LABEL ? "" : s.team,
+      stellung: s.stellung,
+      sort_order: idx + 1
+    }));
 
     // Zuerst bestehende Setups für diesen Contest & Jahr löschen (verhindert alte Verwaiste)
-    await supa.from('contest_setups').delete().eq('contest_type', contestType).eq('year', year);
+    const { error: dErr } = await supa.from('contest_setups').delete().eq('contest_type', contestType).eq('year', year);
+    if (dErr) throw dErr;
 
     const { error: sErr } = await supa.from('contest_setups').upsert(setupRows, {
       onConflict: 'contest_type,year,person_number'
@@ -535,67 +574,100 @@ async function syncResultsToSetupAction(contestType, year) {
       if (modal) modal.hide();
     }
 
-    alert(`✅ Erfolgreich: ${setupRows.length} Schützen aus den Resultaten ins Team-Setup (Team Manager) übernommen.`);
+    await UIConfirmKit.alert({
+      title: 'Team-Setup synchronisiert',
+      message: `${setupRows.length} Schützen aus den Resultaten (Stand Runde ${roundNumber}) wurden ins Team-Setup (Team Manager) übernommen.`,
+      type: 'info'
+    });
     await loadResultateData(true);
   } catch (err) {
     console.error("Fehler beim Synchronisieren der Resultate ins Setup:", err);
-    alert("Fehler bei der Synchronisation: " + (err.message || err));
+    await UIConfirmKit.alert({ title: 'Fehler bei der Synchronisation', message: escapeHtml(err.message || String(err)), type: 'danger' });
   }
 }
 window.syncResultsToSetupAction = syncResultsToSetupAction;
 
 /**
- * Übernimmt Schützen und Team-Zuweisungen aus dem Vorjahr (Punkte null).
+ * Übernimmt Schützen und Team-Zuweisungen aus der letzten gespielten Runde des Vorjahres (Punkte null).
+ * Fällt nur auf contest_setups zurück, falls im Vorjahr keine belegten Runden vorliegen.
  */
 async function importSetupFromPreviousYearAction(contestType, year, prevYear) {
   const supa = getResultateSupabaseClient();
-  if (!supa) return alert("Kein Supabase Client verfügbar.");
+  if (!supa) {
+    await UIConfirmKit.alert({ title: 'Fehler', message: 'Kein Supabase-Client verfügbar.', type: 'danger' });
+    return;
+  }
 
   try {
     let sourceShooters = [];
-    const { data: prevSetups, error: sErr } = await supa
-      .from('contest_setups')
+    let usedRound = null;
+
+    // 1. Primär: letzte belegte Runde aus contest_results des Vorjahres (verhindert Überbelegung)
+    const { data: prevResults, error: rErr } = await supa
+      .from('contest_results')
       .select('*')
       .eq('contest_type', contestType)
       .eq('year', prevYear);
+    if (rErr) throw rErr;
 
-    if (!sErr && prevSetups && prevSetups.length > 0) {
-      sourceShooters = prevSetups.map(s => ({
-        person_number: String(s.person_number),
-        name: s.name,
-        team: (s.team || "").trim(),
-        stellung: s.stellung || "liegend"
-      }));
-    } else {
-      const { data: prevResults, error: rErr } = await supa
-        .from('contest_results')
+    if (prevResults && prevResults.length > 0) {
+      const resolved = resolveLastRoundShooters(prevResults, contestType);
+      sourceShooters = resolved.shooters;
+      usedRound = resolved.roundNumber;
+    }
+
+    // 2. Fallback: contest_setups des Vorjahres, falls keine Resultate-Runde belegt ist
+    if (sourceShooters.length === 0) {
+      const { data: prevSetups, error: sErr } = await supa
+        .from('contest_setups')
         .select('*')
         .eq('contest_type', contestType)
         .eq('year', prevYear);
+      if (sErr) throw sErr;
 
-      if (!rErr && prevResults && prevResults.length > 0) {
-        sourceShooters = prevResults.map(r => ({
-          person_number: String(r.person_number),
-          name: r.name,
-          team: (r.r1_team || r.r2_team || r.r3_team || "").trim(),
-          stellung: r.stellung || "liegend"
-        }));
+      if (prevSetups && prevSetups.length > 0) {
+        sourceShooters = prevSetups
+          .filter(s => String(s.team || '').trim() && String(s.team || '').trim() !== POOL_LABEL)
+          .map(s => ({
+            person_number: String(s.person_number),
+            name: s.name,
+            team: String(s.team || '').trim(),
+            stellung: contestType === 'gruppe'
+              ? (String(s.stellung || '').toLowerCase().includes('kniend') ? 'kniend' : 'liegend')
+              : 'main'
+          }));
       }
     }
 
     if (sourceShooters.length === 0) {
-      alert(`ℹ️ Im Vorjahr (${prevYear}) wurden für ${contestType} keine Schützen im Setup oder in den Resultaten gefunden.`);
+      await UIConfirmKit.alert({
+        title: `Keine Vorjahresdaten (${prevYear})`,
+        message: `Im Vorjahr (${prevYear}) wurden für <strong>${escapeHtml(contestType)}</strong> weder belegte Runden in den Resultaten noch Team-Setups gefunden.`,
+        type: 'info'
+      });
       return;
     }
 
-    const newSetups = sourceShooters.map(s => ({
+    const defaultLimit = contestType === 'mannschaft' ? 8 : (contestType === 'gruppe' ? 5 : 4);
+    const teamNames = Array.from(new Set(sourceShooters.map(s => s.team).filter(Boolean))).sort();
+    const teamRows = teamNames.map((tName, idx) => ({
+      id: `${contestType}_${year}_${tName.toLowerCase().replace(/[^a-z0-9]/g, '_')}`,
+      contest_type: contestType,
+      year: year,
+      team_name: tName,
+      max_shooters: defaultLimit,
+      sort_order: (idx + 1) * 10
+    }));
+
+    const newSetups = sourceShooters.map((s, idx) => ({
       id: `setup_${contestType}_${year}_${s.person_number}`,
       contest_type: contestType,
       year: year,
       person_number: s.person_number,
       name: s.name,
       team: s.team === POOL_LABEL ? "" : s.team,
-      stellung: s.stellung || "liegend"
+      stellung: s.stellung,
+      sort_order: idx + 1
     }));
 
     const newResults = sourceShooters.map(s => {
@@ -605,7 +677,7 @@ async function importSetupFromPreviousYearAction(contestType, year, prevYear) {
         year: year,
         person_number: s.person_number,
         name: s.name,
-        stellung: s.stellung || "liegend",
+        stellung: contestType === 'gruppe' ? s.stellung : 'liegend',
         is_auto_r2: true,
         is_auto_r3: true
       };
@@ -617,11 +689,19 @@ async function importSetupFromPreviousYearAction(contestType, year, prevYear) {
       return row;
     });
 
+    // Sicherstellen, dass alle benötigten Teams in contest_teams existieren
+    if (teamRows.length > 0) {
+      const { error: tErr } = await supa.from('contest_teams').upsert(teamRows, { onConflict: 'contest_type,year,team_name' });
+      if (tErr) throw tErr;
+    }
+
     // Sauberes Ersetzen für das neue Jahr (kein Überfüllen durch Altbestände)
-    await Promise.all([
+    const [delS, delR] = await Promise.all([
       supa.from('contest_setups').delete().eq('contest_type', contestType).eq('year', year),
       supa.from('contest_results').delete().eq('contest_type', contestType).eq('year', year)
     ]);
+    if (delS.error) throw delS.error;
+    if (delR.error) throw delR.error;
 
     const [insSetupsRes, insResultsRes] = await Promise.all([
       supa.from('contest_setups').upsert(newSetups, { onConflict: 'contest_type,year,person_number' }),
@@ -637,11 +717,16 @@ async function importSetupFromPreviousYearAction(contestType, year, prevYear) {
       if (modal) modal.hide();
     }
 
-    alert(`✅ Erfolgreich: ${sourceShooters.length} Schützen aus der Saison ${prevYear} für ${year} übernommen.`);
+    const roundNote = usedRound ? `Stand Runde ${usedRound}` : 'Team-Setup';
+    await UIConfirmKit.alert({
+      title: 'Vorjahres-Übernahme erfolgreich',
+      message: `<strong>${sourceShooters.length} Schützen</strong> aus der Saison <strong>${prevYear} (${roundNote})</strong> wurden ohne Punkte für <strong>${year}</strong> übernommen.`,
+      type: 'info'
+    });
     await loadResultateData(true);
   } catch (err) {
     console.error("Fehler beim Vorjahres-Import:", err);
-    alert("Fehler bei der Vorjahres-Übernahme: " + (err.message || err));
+    await UIConfirmKit.alert({ title: 'Fehler bei der Übernahme', message: escapeHtml(err.message || String(err)), type: 'danger' });
   }
 }
 window.importSetupFromPreviousYearAction = importSetupFromPreviousYearAction;
@@ -660,10 +745,12 @@ async function leaveTeamsEmptyForPdfAction(contestType, year) {
   const currentCount = (resultateState.rows && resultateState.rows.length) || 0;
 
   if (currentCount > 0) {
-    const proceed = confirm(
-      `Möchtest du alle bestehenden Einträge (${currentCount} Schützen) für ${contestTitle} (${year}) wirklich entfernen?\n\n` +
-      `Die Einträge werden gelöscht, damit du mit leeren Teams auf den offiziellen PDF-Ranglisten-Import warten kannst.`
-    );
+    const proceed = await UIConfirmKit.confirm({
+      title: 'Bestehende Einträge entfernen?',
+      message: `Möchtest du alle bestehenden Einträge (<strong>${currentCount} Schützen</strong>) für <strong>${escapeHtml(contestTitle)} (${year})</strong> wirklich entfernen?<br><br>Die Einträge werden gelöscht, damit du mit leeren Teams auf den offiziellen PDF-Ranglisten-Import warten kannst.`,
+      type: 'warning',
+      confirmText: 'Einträge entfernen'
+    });
     if (!proceed) return;
   }
 
@@ -702,10 +789,14 @@ async function leaveTeamsEmptyForPdfAction(contestType, year) {
       await loadResultateData(true);
 
       setStatus(`Teams für ${contestTitle} geleert (bereit für PDF-Ranglisten-Import)`, false);
-      alert(`✅ Die bestehenden Daten für ${contestTitle} (${year}) wurden entfernt.\n\nDie Teams sind nun leer. Sobald die erste offizielle Rangliste (PDF) vorliegt, wähle im Menü «⚡ Aktionen -> Grenzland Rangliste importieren (PDF)». Die Teams und Schützen werden dabei vollautomatisch gebildet.`);
+      await UIConfirmKit.alert({
+        title: 'Teams geleert',
+        message: `Die bestehenden Daten für <strong>${escapeHtml(contestTitle)} (${year})</strong> wurden entfernt.<br><br>Die Teams sind nun leer. Sobald die erste offizielle Rangliste (PDF) vorliegt, wähle im Menü «⚡ Aktionen → Grenzland Rangliste importieren (PDF)». Die Teams und Schützen werden dabei vollautomatisch gebildet.`,
+        type: 'info'
+      });
     } catch (err) {
       console.error("Fehler beim Bereinigen der Teams:", err);
-      alert("Fehler beim Entfernen der bestehenden Daten: " + (err.message || err));
+      await UIConfirmKit.alert({ title: 'Fehler beim Bereinigen', message: escapeHtml(err.message || String(err)), type: 'danger' });
       setStatus("Fehler beim Bereinigen", true);
     }
   } else {
@@ -813,11 +904,11 @@ async function openInitContestSeasonModal() {
 
   const targetYear = parseInt(res.targetYear, 10);
   const copyTeams = await UIConfirmKit.confirm({
-    title: 'Teams & Schützen übernehmen?',
-    message: `Möchtest du die Teams und Schützen (ohne Punkte) aus der Saison ${sourceYear} als Startgerüst in ${targetYear} übernehmen?`,
+    title: `Teams aus ${sourceYear} übernehmen oder leer starten?`,
+    message: `Empfehlung: Lege die Saison zuerst <strong>leer</strong> an und stelle die Teams später im Team Manager zusammen.<br><br>Alternativ kannst du direkt die Team-Einteilung der <strong>letzten gespielten Runde aus ${sourceYear}</strong> (ohne Punkte und ohne Überbelegung) als Startgerüst übernehmen.`,
     type: 'primary',
-    confirmText: 'Ja, Teams übernehmen',
-    cancelText: 'Nein, leer anlegen'
+    confirmText: 'Aus Vorjahr (letzte Runde) übernehmen',
+    cancelText: 'Leer anlegen (Empfohlen)'
   });
 
   try {
@@ -829,9 +920,10 @@ async function openInitContestSeasonModal() {
     });
     if (error) throw error;
 
+    const roundInfo = data?.source_round ? ` (Stand Runde ${data.source_round})` : '';
     await UIConfirmKit.alert({
       title: 'Vorbereitungssaison angelegt',
-      message: `Saison <strong>${targetYear}</strong> (${escapeHtml(contestLabel)}) wurde im Status <strong>Vorbereitung</strong> erstellt.<br><br>` +
+      message: `Saison <strong>${targetYear}</strong> (${escapeHtml(contestLabel)}) wurde im Status <strong>Vorbereitung</strong> erstellt${roundInfo}.<br><br>` +
                `• Teams kopiert: ${data?.copied_teams ?? 0}<br>• Setups kopiert: ${data?.copied_setups ?? 0}<br>• Schützen-Gerüst: ${data?.copied_results ?? 0}`,
       type: 'info'
     });
