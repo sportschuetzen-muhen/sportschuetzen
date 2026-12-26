@@ -9,8 +9,13 @@ const mailWizard = {
     pdfAttachments: { grenzland: false, mannschaft: false, gruppe: false, none: true },
     excludedIds: new Set(),
     resolvedRecipients: [],
-    cachedModules: { grenzland: null, mannschaft: null, gruppe: null }
+    cachedModules: {}
 };
+
+function getMailModuleCacheKey(key) {
+    const year = Number(appState.activeYear || new Date().getFullYear());
+    return `${key}_${year}`;
+}
 
 async function openMailWizard() {
     mailWizard.step = 1;
@@ -22,9 +27,15 @@ async function openMailWizard() {
     mailWizard.excludedIds = new Set();
     mailWizard.resolvedRecipients = [];
 
-    // Alle Module vorladen (Fix #2: loadContestData mit isPreload=true verwaltet State korrekt)
+    // Aktuelles Modul für das gewählte Jahr im Cache aktualisieren (inkl. frischer Änderungen im Editor)
+    mailWizard.cachedModules[getMailModuleCacheKey(appState.activeModule)] = {
+        teams: JSON.parse(JSON.stringify(appState.teams)),
+        pool: JSON.parse(JSON.stringify(appState.pool))
+    };
+
+    // Alle Module für das aktive Saisonjahr vorladen
     const allKeys = ['grenzland', 'mannschaft', 'gruppe'];
-    const toLoad = allKeys.filter(k => !mailWizard.cachedModules[k]);
+    const toLoad = allKeys.filter(k => !mailWizard.cachedModules[getMailModuleCacheKey(k)]);
     if (toLoad.length > 0) {
         showMailModal();
         renderMailStep(); // zeigt Step 1 mit Ladestatus
@@ -47,13 +58,14 @@ async function openMailWizard() {
 }
 
 function showMailModal() {
+    const year = Number(appState.activeYear || new Date().getFullYear());
     if (!document.getElementById('mailWizardModal')) {
         document.body.insertAdjacentHTML('beforeend', `
             <div class="modal fade" id="mailWizardModal" tabindex="-1">
               <div class="modal-dialog modal-lg modal-fullscreen-sm-down">
                 <div class="modal-content">
                   <div class="modal-header bg-dark text-white">
-                    <h5 class="modal-title"><i class="fas fa-paper-plane me-2"></i>Mail senden</h5>
+                    <h5 class="modal-title" id="mail-wizard-title"><i class="fas fa-paper-plane me-2"></i>Mail senden (Saison ${year})</h5>
                     <span class="badge bg-secondary ms-2" id="mail-step-badge">Schritt 1 / 4</span>
                     <button type="button" class="btn-close btn-close-white ms-auto" data-bs-dismiss="modal"></button>
                   </div>
@@ -66,6 +78,9 @@ function showMailModal() {
               </div>
             </div>
         `);
+    } else {
+        const titleEl = document.getElementById('mail-wizard-title');
+        if (titleEl) titleEl.innerHTML = `<i class="fas fa-paper-plane me-2"></i>Mail senden (Saison ${year})`;
     }
     renderMailStep();
     bootstrap.Modal.getOrCreateInstance(document.getElementById('mailWizardModal')).show();
@@ -96,7 +111,7 @@ function renderMailStep() {
         body.innerHTML = `
             <h6 class="fw-bold mb-3">Empfänger-Gruppen</h6>
             ${Object.entries(moduleLabels).map(([key, label]) => {
-                const cached = mailWizard.cachedModules[key];
+                const cached = mailWizard.cachedModules[getMailModuleCacheKey(key)];
                 const count = cached ? cached.teams.reduce((s, t) => s + t.shooters.length, 0) : null;
                 const badgeStr = cached
                     ? `<span class="badge bg-light text-dark border ms-2">${count} Schützen</span>`
@@ -128,7 +143,7 @@ function renderMailStep() {
             <h6 class="fw-bold mb-3">PDF-Anhänge</h6>
             ${['grenzland','mannschaft','gruppe'].map(key => {
                 const labels = { grenzland: '📄 PDF Grenzland', mannschaft: '📄 PDF Mannschaft', gruppe: '📄 PDF Gruppe' };
-                const cached = mailWizard.cachedModules[key];
+                const cached = mailWizard.cachedModules[getMailModuleCacheKey(key)];
                 return `
                 <div class="form-check mb-2">
                     <input class="form-check-input" type="checkbox" id="pa_${key}"
@@ -222,7 +237,7 @@ function buildRecipientList() {
     mailWizard.resolvedRecipients = [];
 
     const addFromModule = (key) => {
-        const cached = mailWizard.cachedModules[key];
+        const cached = mailWizard.cachedModules[getMailModuleCacheKey(key)];
         if (!cached) return;
         cached.teams.forEach(t => t.shooters.forEach(s => {
             if (!seen.has(s.id) && s.email) {
@@ -250,11 +265,13 @@ function buildRecipientList() {
 
 async function executeMailSend() {
     const final = mailWizard.resolvedRecipients.filter(p => !mailWizard.excludedIds.has(p.id));
+    const year = Number(appState.activeYear || new Date().getFullYear());
 
     console.log('[Mail] cachedModules Teams:', {
-        grenzland:  mailWizard.cachedModules.grenzland?.teams?.map(t => t.name),
-        mannschaft: mailWizard.cachedModules.mannschaft?.teams?.map(t => t.name),
-        gruppe:     mailWizard.cachedModules.gruppe?.teams?.map(t => t.name)
+        year,
+        grenzland:  mailWizard.cachedModules[getMailModuleCacheKey('grenzland')]?.teams?.map(t => t.name),
+        mannschaft: mailWizard.cachedModules[getMailModuleCacheKey('mannschaft')]?.teams?.map(t => t.name),
+        gruppe:     mailWizard.cachedModules[getMailModuleCacheKey('gruppe')]?.teams?.map(t => t.name)
     });
     console.log('[Mail] Empfänger-Anzahl:', final.length);
     console.log('[Mail] PDFs:', Object.entries(mailWizard.pdfAttachments).filter(([k,v])=>v&&k!=='none').map(([k])=>k));
@@ -302,7 +319,7 @@ async function executeMailSend() {
                 const config = CONTEST_CONFIG[key];
                 attachments.push({
                     pdfBase64,
-                    fileName: `${config?.fileBase || key}.pdf`
+                    fileName: `${config?.fileBase || key}_${year}.pdf`
                 });
             } catch (err) {
                 console.error(`PDF-Fehler für ${key}:`, err);

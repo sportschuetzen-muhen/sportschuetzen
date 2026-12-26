@@ -71,7 +71,7 @@ function renderContestToPdf(doc, config, opts = {}) {
     const pageHeight = doc.internal.pageSize.getHeight();
     const margin    = 15;
 
-    const currentYear = new Date().getFullYear();
+    const seasonYear = Number(opts.seasonYear || appState.activeYear || new Date().getFullYear());
 
     const drawFooter = () => {
         const y = pageHeight - 8;
@@ -94,7 +94,7 @@ function renderContestToPdf(doc, config, opts = {}) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(16);
     doc.setTextColor(13, 110, 253);
-    doc.text(`Saison ${currentYear}`, pageWidth / 2, 20, { align: 'center' });
+    doc.text(`Saison ${seasonYear}`, pageWidth / 2, 20, { align: 'center' });
 
     // Trennlinie
     doc.setDrawColor(210, 210, 210);
@@ -209,7 +209,7 @@ function renderContestToPdf(doc, config, opts = {}) {
         yPos += rowMaxH + 6;
     }
 
-    return { doc, dateStr, title: pdfTitle };
+    return { doc, dateStr, seasonYear, title: pdfTitle };
 }
 
 function buildPdfDoc(moduleKey) {
@@ -218,15 +218,17 @@ function buildPdfDoc(moduleKey) {
 
     const key = moduleKey || appState.activeModule;
     const config = CONTEST_CONFIG[key];
+    const year = Number(appState.activeYear || new Date().getFullYear());
+    const cacheKey = `${key}_${year}`;
     const doc = new jsPDF();
 
-    // Teams aus Cache laden falls anderes Modul
+    // Teams aus jahresabhängigem Cache laden falls anderes Modul
     let teams = appState.teams;
-    if (moduleKey && moduleKey !== appState.activeModule && mailWizard.cachedModules[moduleKey]) {
-        teams = mailWizard.cachedModules[moduleKey].teams;
+    if (moduleKey && moduleKey !== appState.activeModule && mailWizard.cachedModules[cacheKey]) {
+        teams = mailWizard.cachedModules[cacheKey].teams;
     }
 
-    const result = renderContestToPdf(doc, config, { twoCol: true, teams });
+    const result = renderContestToPdf(doc, config, { twoCol: true, teams, seasonYear: year });
 
     return result;
 }
@@ -234,21 +236,29 @@ function buildPdfDoc(moduleKey) {
 async function exportPDF() {
     try {
         const config = CONTEST_CONFIG[appState.activeModule];
-        const { doc, dateStr } = buildPdfDoc();
+        const { doc, dateStr, seasonYear } = buildPdfDoc();
         const base = config.fileBase || toSafeFilename(config.pdfTitle || config.title);
-        doc.save(`${base}_${dateStr}.pdf`);
+        doc.save(`${base}_${seasonYear}_${dateStr}.pdf`);
     } catch (error) {
-        alert(error.message);
+        await UIConfirmKit.alert({
+            title: 'PDF-Fehler',
+            message: escapeHtml(error.message || String(error)),
+            type: 'danger'
+        });
         console.error(error);
     }
 }
 
 async function exportAllPDF() {
     try {
-        const { doc, dateStr } = await buildAllPdfDoc();
-        doc.save(`Alle_Module_${dateStr}.pdf`);
+        const { doc, dateStr, seasonYear } = await buildAllPdfDoc();
+        doc.save(`Alle_Module_${seasonYear}_${dateStr}.pdf`);
     } catch (error) {
-        alert(error.message);
+        await UIConfirmKit.alert({
+            title: 'PDF-Fehler',
+            message: escapeHtml(error.message || String(error)),
+            type: 'danger'
+        });
         console.error(error);
     }
 }
@@ -274,27 +284,26 @@ async function buildAllPdfDoc() {
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF();
     const dateStr = getDateStr();
+    const year = Number(appState.activeYear || new Date().getFullYear());
     const modules = ["grenzland", "mannschaft", "gruppe"];
 
     try {
         for (let i = 0; i < modules.length; i++) {
             if (i > 0) doc.addPage();
             const key = modules[i];
-            // Teams aus Cache nutzen falls vorhanden, sonst API-Fetch
+            const cacheKey = `${key}_${year}`;
+            // Aktuelles Modul direkt aus savedTeams nehmen (inkl. ungespeicherter Änderungen), sonst jahresabhängiger Cache
             let teams;
-            if (mailWizard.cachedModules[key]) {
-                teams = mailWizard.cachedModules[key].teams;
+            if (key === savedActiveModule) {
+                teams = savedTeams;
+            } else if (mailWizard.cachedModules[cacheKey]) {
+                teams = mailWizard.cachedModules[cacheKey].teams;
             } else {
-                const config = await fetchContestDataForPdf(key);
-                teams = JSON.parse(JSON.stringify(appState.teams));
-                // In Cache speichern für spätere Nutzung
-                mailWizard.cachedModules[key] = {
-                    teams,
-                    pool: JSON.parse(JSON.stringify(appState.pool))
-                };
+                await fetchContestDataForPdf(key);
+                teams = mailWizard.cachedModules[cacheKey]?.teams || JSON.parse(JSON.stringify(appState.teams));
             }
             const config = CONTEST_CONFIG[key];
-            renderContestToPdf(doc, config, { twoCol: true, dateStr, teams });
+            renderContestToPdf(doc, config, { twoCol: true, dateStr, teams, seasonYear: year });
         }
     } finally {
         // Fix #3: Einzelne Properties wiederherstellen – keine Neuzuweisung von appState!
@@ -311,5 +320,5 @@ async function buildAllPdfDoc() {
         renderContestUI();
     }
 
-    return { doc, dateStr };
+    return { doc, dateStr, seasonYear: year };
 }
