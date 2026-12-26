@@ -251,6 +251,25 @@ function ensureResultateShell(forceRebuild = false) {
   const isArchived = seasonStatus === 'archived';
   const isPrep = seasonStatus === 'preparation';
   const isMissing = seasonStatus === 'missing';
+  const isActiveSeason = seasonStatus === 'active';
+
+  const allMetaEntries = Object.values(resultateState.seasonsMeta || {});
+  const existingPrepMeta = allMetaEntries.find(m => m && m.status === 'preparation') || null;
+  const existingActiveMeta = allMetaEntries.find(m => m && m.status === 'active') || null;
+  const allMetaYears = allMetaEntries.map(m => Number(m?.year)).filter(y => !isNaN(y) && y > 0);
+  const nextPrepYear = Math.max(new Date().getFullYear(), Number(activeYear) || 0, ...allMetaYears) + 1;
+  const canShowPrepare = !existingPrepMeta;
+  const canShowArchive = isActiveSeason;
+  const canShowActivate = isPrep;
+  const activateBlockedByYear = (isPrep && existingActiveMeta && Number(existingActiveMeta.year) !== Number(activeYear))
+    ? Number(existingActiveMeta.year)
+    : null;
+  const hasTopActionItems = Boolean(
+    (canWriteScores && (currentContest === 'gruppe' || currentContest === 'mannschaft' || currentContest === 'grenzland')) ||
+    canWrite
+  );
+  const hasSeasonActionItems = canShowPrepare || canShowArchive || canShowActivate;
+  const showActionsDropdown = baseCanWrite && (hasTopActionItems || hasSeasonActionItems);
 
   const statusBadgeHtml = isArchived
     ? '<span class="badge bg-secondary-subtle text-secondary border"><i class="fas fa-archive me-1"></i>Archiv</span>'
@@ -318,7 +337,7 @@ function ensureResultateShell(forceRebuild = false) {
 
         <!-- Rechte Werkzeugleiste (Aktionen-Dropdown + SaveButtonKit) -->
         <div class="d-flex gap-2 flex-wrap align-items-center">
-          ${baseCanWrite ? `
+          ${showActionsDropdown ? `
             <!-- Dropdown: Aktionen -->
             <div class="dropdown">
               <button class="btn btn-outline-primary btn-sm dropdown-toggle fw-semibold" type="button" id="resultateActionsDropdown" data-bs-toggle="dropdown" aria-expanded="false">
@@ -347,7 +366,7 @@ function ensureResultateShell(forceRebuild = false) {
                   <li><hr class="dropdown-divider"></li>
                 ` : ''}
                 ${canWrite ? `
-                  <li><a class="dropdown-item" href="#" onclick="syncSetupToResultate(); return false;">
+                  <li><a class="dropdown-item" href="#" title="Übernimmt die im Team Manager für ${activeYear} eingeteilten Teams &amp; Schützen (ohne Punkte). Falls dort noch nichts gespeichert ist, kannst du aus dem Vorjahr übernehmen oder leer starten." onclick="syncSetupToResultate(); return false;">
                     <i class="fas fa-users-cog text-info me-2"></i>Aus Team-Setup übernehmen (Teams synchronisieren)
                   </a></li>
                 ` : ''}
@@ -356,20 +375,26 @@ function ensureResultateShell(forceRebuild = false) {
                     <i class="fas fa-camera text-warning me-2"></i>KI-Standblattfoto einlesen (OCR)
                   </a></li>
                 ` : ''}
-                <li><hr class="dropdown-divider"></li>
-                <li><a class="dropdown-item text-primary" href="#" onclick="openInitContestSeasonModal(); return false;">
-                  <i class="fas fa-calendar-plus me-2"></i>Neue Saison vorbereiten…
-                </a></li>
-                ${!isArchived && !isMissing ? `
-                  <li><a class="dropdown-item text-danger" href="#" onclick="archiveCurrentContestSeasonAction(); return false;">
+                ${hasTopActionItems && hasSeasonActionItems ? `<li><hr class="dropdown-divider"></li>` : ''}
+                ${canShowPrepare ? `
+                  <li title="Legt die nächste Saison (${nextPrepYear}) im Status Vorbereitung an – die laufende Saison bleibt unverändert aktiv."><a class="dropdown-item text-primary" href="#" onclick="openInitContestSeasonModal(); return false;">
+                    <i class="fas fa-calendar-plus me-2"></i>Neue Saison ${nextPrepYear} vorbereiten…
+                  </a></li>
+                ` : ''}
+                ${canShowArchive ? `
+                  <li title="Schliesst Saison ${activeYear} ab und setzt sie auf schreibgeschützt – Voraussetzung, bevor du danach die vorbereitete Folgesaison aktivierst."><a class="dropdown-item text-danger" href="#" onclick="archiveCurrentContestSeasonAction(); return false;">
                     <i class="fas fa-lock me-2"></i>Saison ${activeYear} archivieren (schreibschützen)…
                   </a></li>
                 ` : ''}
-                ${isPrep ? `
-                  <li><a class="dropdown-item text-success fw-bold" href="#" onclick="activateCurrentContestSeasonAction(); return false;">
+                ${canShowActivate ? (activateBlockedByYear ? `
+                  <li title="Noch gesperrt: Wechsle zuerst auf Saison ${activateBlockedByYear} und archiviere sie, bevor du ${activeYear} aktivierst."><span class="dropdown-item disabled text-muted" style="pointer-events: none;">
+                    <i class="fas fa-rocket me-2"></i>Vorbereitete Saison ${activeYear} aktivieren… <small>(zuerst ${activateBlockedByYear} archivieren)</small>
+                  </span></li>
+                ` : `
+                  <li title="Schaltet ${activeYear} für Portal, Website und App live. Tipp: Teams am besten vorher im Team Manager für ${activeYear} festlegen (sonst startet die Saison leer – bei Grenzland auch später per PDF-Import möglich)."><a class="dropdown-item text-success fw-bold" href="#" onclick="activateCurrentContestSeasonAction(); return false;">
                     <i class="fas fa-rocket me-2"></i>Vorbereitete Saison ${activeYear} aktivieren…
                   </a></li>
-                ` : ''}
+                `) : ''}
               </ul>
             </div>
 
@@ -379,7 +404,12 @@ function ensureResultateShell(forceRebuild = false) {
                 <i class="fas fa-user-plus me-1"></i>+ Schütze
               </button>
             ` : ''}
-          ` : ''}
+          ` : (baseCanWrite && canWrite ? `
+            <!-- Modal Trigger: Schütze hinzufügen -->
+            <button class="btn btn-outline-success btn-sm fw-semibold" onclick="openAddShooterModal()" title="Neuen Schützen aus Mitgliederliste erfassen">
+              <i class="fas fa-user-plus me-1"></i>+ Schütze
+            </button>
+          ` : '')}
 
           ${canWrite ? `<button id="btn-save-resultate" class="btn btn-sm btn-outline-secondary write-protected" disabled onclick="saveResultateData()">💾 Gespeichert</button>` : ''}
         </div>

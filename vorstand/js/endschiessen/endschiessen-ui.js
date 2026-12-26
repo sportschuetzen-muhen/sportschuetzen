@@ -20,6 +20,12 @@ function renderEndschiessenUI() {
     const isArchived = Boolean(season.is_archived);
     const hasUnlock = Boolean(state.activeUnlockWindow);
     const canEdit = canManage && (!isArchived || hasUnlock);
+    const seasonsList = state.seasons || [];
+    const hasActiveSeason = seasonsList.some(s => !s.is_archived);
+    const existingYears = seasonsList.map(s => parseInt(s.jahr, 10)).filter(y => !isNaN(y));
+    const nextEndYear = Math.max(new Date().getFullYear(), ...(existingYears.length ? existingYears : [new Date().getFullYear()])) + 1;
+    const showArchiveAction = !isArchived;
+    const showInitAction = isArchived && !hasActiveSeason;
     const archiveBannerHtml = (isArchived && window.SeasonGuardUI && typeof window.SeasonGuardUI.renderBannerHtml === 'function')
         ? window.SeasonGuardUI.renderBannerHtml({
             status: 'archived',
@@ -82,23 +88,24 @@ function renderEndschiessenUI() {
                 <!-- Jahresmeisterschaft Übertrag (bei archiviertem Endschiessen dauerhaft gesperrt!) -->
                 <button type="button" class="btn btn-sm btn-outline-primary write-protected" 
                         ${!canManage || isArchived ? 'disabled' : ''}
-                        onclick="openEndschiessenJMSyncModal()" title="${isArchived ? 'Aus archiviertem Endschiessen gesperrt' : 'Endstich-Resultate in die KK-Jahresmeisterschaft übertragen'}">
+                        onclick="openEndschiessenJMSyncModal()" title="${isArchived ? 'Aus archiviertem Endschiessen dauerhaft gesperrt' : 'Überträgt die Endstich-Ganzpunkte in die aktive Jahresmeisterschaft (nur möglich, wenn Endschiessen-Jahr und aktive JM übereinstimmen).'}">
                     <i class="fas fa-medal me-1"></i>In JM übertragen
                 </button>
 
-                ${canManage ? `
+                ${canManage && (showArchiveAction || showInitAction) ? `
                     <!-- Aktionen Dropdown (Saisonwechsel & Archivierung) -->
                     <div class="dropdown">
                         <button class="btn btn-sm btn-primary dropdown-toggle fw-semibold" type="button" data-bs-toggle="dropdown" aria-expanded="false">
                             <i class="fas fa-bolt me-1"></i>Aktionen
                         </button>
                         <ul class="dropdown-menu dropdown-menu-end shadow-sm">
-                            <li><a class="dropdown-item text-primary" href="#" onclick="openInitEndschiessenSeasonModal(); return false;">
-                                <i class="fas fa-calendar-plus me-2"></i>Neues Endschiessen-Jahr vorbereiten…
-                            </a></li>
-                            ${!isArchived ? `
-                                <li><hr class="dropdown-divider"></li>
-                                <li><a class="dropdown-item text-danger" href="#" onclick="archiveEndschiessenSeasonAction(); return false;">
+                            ${showInitAction ? `
+                                <li title="Legt Endschiessen ${nextEndYear} intern (nicht öffentlich) an und übernimmt automatisch die Stiche vom Vorjahr (ohne Resultate)."><a class="dropdown-item text-primary" href="#" onclick="openInitEndschiessenSeasonModal(); return false;">
+                                    <i class="fas fa-calendar-plus me-2"></i>Neues Endschiessen-Jahr ${nextEndYear} vorbereiten…
+                                </a></li>
+                            ` : ''}
+                            ${showArchiveAction ? `
+                                <li title="Setzt Endschiessen ${escapeHtml(year)} auf schreibgeschützt. Der Website-Status (Öffentlich) bleibt erhalten; danach kannst du ${nextEndYear} anlegen."><a class="dropdown-item text-danger" href="#" onclick="archiveEndschiessenSeasonAction(); return false;">
                                     <i class="fas fa-lock me-2"></i>Saison ${escapeHtml(year)} archivieren (schreibschützen)…
                                 </a></li>
                             ` : ''}

@@ -878,18 +878,26 @@ async function openInitContestSeasonModal() {
   if (!supa) return;
   const contestType = window._resultateContestType || 'mannschaft';
   const sourceYear = Number(window._resultateYear || new Date().getFullYear());
+  const allMetaEntries = Object.values(resultateState.seasonsMeta || {});
+  const allMetaYears = Object.keys(resultateState.seasonsMeta || {}).map(Number).filter(y => !isNaN(y) && y > 0);
+  const defaultTargetYear = Math.max(new Date().getFullYear(), sourceYear, ...allMetaYears) + 1;
+  const activeMeta = allMetaEntries.find(m => m && m.status === 'active');
+  const latestNonPrepMeta = allMetaEntries
+    .filter(m => m && m.status !== 'preparation')
+    .sort((a, b) => Number(b.year) - Number(a.year))[0];
+  const effectiveSourceYear = Number(activeMeta?.year || latestNonPrepMeta?.year || sourceYear);
   const contestLabel = contestType === 'mannschaft' ? 'Mannschaft (SMM)' : (contestType === 'gruppe' ? 'Gruppe (SGM)' : 'Grenzland');
 
   const res = await UIConfirmKit.prompt({
     title: `Neue Saison vorbereiten (${contestLabel})`,
-    message: `Erstellt eine neue Saison im Status <strong>Vorbereitung</strong>. Die bestehende Saison ${sourceYear} bleibt dabei vollständig unverändert.`,
+    message: `Erstellt eine neue Saison im Status <strong>Vorbereitung</strong>. Die bestehende Saison ${effectiveSourceYear} bleibt dabei vollständig unverändert.`,
     confirmText: 'Vorbereitungssaison anlegen',
     fields: [
       {
         name: 'targetYear',
         label: 'Neues Zieljahr *',
         type: 'number',
-        defaultValue: String(sourceYear + 1),
+        defaultValue: String(defaultTargetYear),
         required: true
       }
     ],
@@ -904,8 +912,8 @@ async function openInitContestSeasonModal() {
 
   const targetYear = parseInt(res.targetYear, 10);
   const copyTeams = await UIConfirmKit.confirm({
-    title: `Teams aus ${sourceYear} übernehmen oder leer starten?`,
-    message: `Empfehlung: Lege die Saison zuerst <strong>leer</strong> an und stelle die Teams später im Team Manager zusammen.<br><br>Alternativ kannst du direkt die Team-Einteilung der <strong>letzten gespielten Runde aus ${sourceYear}</strong> (ohne Punkte und ohne Überbelegung) als Startgerüst übernehmen.`,
+    title: `Teams aus ${effectiveSourceYear} übernehmen oder leer starten?`,
+    message: `Empfehlung: Lege die Saison zuerst <strong>leer</strong> an und stelle die Teams später im Team Manager zusammen.<br><br>Alternativ kannst du direkt die Team-Einteilung der <strong>letzten gespielten Runde aus ${effectiveSourceYear}</strong> (ohne Punkte und ohne Überbelegung) als Startgerüst übernehmen.`,
     type: 'primary',
     confirmText: 'Aus Vorjahr (letzte Runde) übernehmen',
     cancelText: 'Leer anlegen (Empfohlen)'
@@ -914,7 +922,7 @@ async function openInitContestSeasonModal() {
   try {
     const { data, error } = await supa.rpc('init_contest_season', {
       p_contest_type: contestType,
-      p_source_year: sourceYear,
+      p_source_year: effectiveSourceYear,
       p_target_year: targetYear,
       p_copy_teams: copyTeams
     });

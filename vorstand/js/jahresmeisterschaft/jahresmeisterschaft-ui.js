@@ -109,8 +109,8 @@ function renderJahresmeisterschaft(grid) {
                 <li><a class="dropdown-item text-primary fw-semibold" href="#" onclick="openJMStandblattInboxModal()"><i class="fas fa-inbox me-2"></i>Eingereichte Standblätter...</a></li>
                 <li><a class="dropdown-item text-success fw-semibold" href="#" onclick="openJMImportModal()"><i class="fas fa-file-import me-2"></i>Resultate importieren...</a></li>
                 <li><hr class="dropdown-divider"></li>
-                <li><a class="dropdown-item text-warning" href="#" onclick="runJMAction('archiviereJahresmeisterschaft', 'Jahr archivieren')"><i class="fas fa-archive me-2"></i>Archivieren (Aktuelles Jahr)</a></li>
-                <li><a class="dropdown-item text-danger" href="#" onclick="runJMAction('jahresmeisterschaftZuruecksetzen', 'Neues Jahr starten')"><i class="fas fa-calendar-plus me-2"></i>Neues Jahr starten (Saisonwechsel &amp; Auf-/Abstieg)</a></li>
+                <li title="Speichert den aktuellen Endstand inkl. Auf-/Abstieg-Badges als schreibgeschütztes Jahresarchiv. Führe dies immer vor «Neues Jahr starten» aus."><a class="dropdown-item text-warning" href="#" onclick="runJMAction('archiviereJahresmeisterschaft', 'Jahr archivieren')"><i class="fas fa-archive me-2"></i>Archivieren (Aktuelles Jahr)</a></li>
+                <li title="Führt Auf- und Abstieg durch (Top 2 hoch, letzte 2 runter), setzt alle Resultate sowie alte Auswärtsschiessen-Spalten zurück und wechselt auf das neue Jahr. Vorher unbedingt archivieren!"><a class="dropdown-item text-danger" href="#" onclick="runJMAction('jahresmeisterschaftZuruecksetzen', 'Neues Jahr starten')"><i class="fas fa-calendar-plus me-2"></i>Neues Jahr starten (Saisonwechsel &amp; Auf-/Abstieg)</a></li>
             `;
         } else {
             actionsMenu.innerHTML = `
