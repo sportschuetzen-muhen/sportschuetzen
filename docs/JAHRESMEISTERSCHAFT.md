@@ -188,6 +188,8 @@ Beim Starten eines neuen Jahres über das Aktionen-Menü wird ein automatisierte
 3. **Neues Jahr starten:** Wähle **«Aktionen → Neues Jahr starten (Saisonwechsel & Auf-/Abstieg)»**, prüfe den optionalen Buchhaltungs-Abschlusshinweis (`check_accounting_year_closed` – bei offener Buchhaltung Rücksprache mit dem Kassier empfohlen, Abschluss erfolgt ausschliesslich in der Buchhaltung), die angezeigten Auf-/Absteiger (2 hoch, 2 runter) und bestätige das neue Zieljahr (z. B. `2027`). Alte Punkte und Auswärtsschiessen-Spalten werden automatisch geleert und `A1` auf `Jahresmeisterschaft <Zieljahr>` aktualisiert.
 4. **Schützengewinne (1301) prüfen:** Kontrolliere im Reiter **«Schützengewinne (1301)»**, dass alle Gewinne des Vorjahres übertragen sind, und wähle im dynamischen Saison-Dropdown das neue Jahr.
 
+*Phase-3-Stand (26.12.2026):* Der Saisonwechsel `2026 → 2027` wurde inkl. Auf-/Abstieg, `A1 = "Jahresmeisterschaft 2027"` und Entfernung des Legacy-Archivs `2023` vollständig verifiziert. Das **«Aktionen»**-Menü erkennt bereits vorhandene, aktuelle oder veraltete Jahresarchive automatisch (`Saison <Jahr> bereits archiviert` / `Archiv <Jahr> vorhanden (veraltet)`) und bietet kontextsensitive Hover-Tooltips.
+
 ---
 
 ## 6. Zentrales Speichern-UX-Muster (`SaveButtonKit`)

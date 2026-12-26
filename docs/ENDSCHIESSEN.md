@@ -1,7 +1,7 @@
 # Fachdokumentation: Modul Endschiessen (Saisonabschluss KK 50m)
 
-> **Status:** SPEZIFIKATION & ARCHITEKTUR  
-> **Stand:** Oktober 2026  
+> **Status:** PRODUKTIV (Supabase Single Source of Truth)  
+> **Stand:** 26. Dezember 2026  
 > **Zielarchitektur:** Supabase PostgreSQL (`endschiessen_seasons`, `endschiessen_stiche`, `endschiessen_scores`, `endschiessen_final_series`), Cloudflare R2, Vorstand-Cockpit (`vorstand/js/endschiessen/`), Website & PWA-Integration  
 > **Berechtigungen (RBAC):** `endschiessen.view` (Einsehen) / `endschiessen.manage` (Erfassen & Mutieren)  
 
@@ -499,7 +499,7 @@ Das Frontend integriert sich nahtlos in das bestehende Design-System der Sportsc
   - Bin ich für den Final qualifiziert?
 
 ### 8.3 Schützenstuben-Live-Screen (Festabend- & Beamer-Modus)
-* Über die URL `portal/live-endschiessen.html?jahr=2026` kann ein Vollbild-Dashboard für Beamer oder Grossbild-TVs im Schützenhaus aufgerufen werden.
+* Über die URL `vorstand/live-endschiessen.html` (optional `?jahr=2026`) kann ein Vollbild-Dashboard für Beamer oder Grossbild-TVs im Schützenhaus aufgerufen werden. Ohne expliziten `?jahr=`-Parameter löst die Ansicht das Jahr dynamisch aus `endschiessen_seasons` auf (neueste nicht-archivierte Saison, Fallback neueste publizierte Saison).
 * **Features:**
   - Dark-Mode mit kontrastreicher Typografie (auch aus 10 Metern Entfernung perfekt lesbar).
   - Automatisches Scrollen / Paging durch alle Stiche (alle 15 Sekunden wechselt die Ansicht zwischen Endstich, Gabenstich und Zwischenstand).
@@ -539,6 +539,11 @@ Das Frontend integriert sich nahtlos in das bestehende Design-System der Sportsc
 1. **Jahresmeisterschaft aktualisieren:** Klicke im Endstich auf **«In Jahresmeisterschaft übertragen»**. Bestätige das Vorschau-Modal – die Punkte fliessen direkt in die Gesamtwertung.
 2. **Publizieren:** Aktiviere im Header den Schalter **«Öffentlich sichtbar»**. Die Ranglisten sind nun sofort auf der Website und in der Mitglieder-PWA für alle einsehbar. Der Endschiessen-Reiter auf der Website (`resultate.html`) bleibt permanent in der Tab-Leiste stabil verankert; beim Klick auf den Tab wird die Saison unmittelbar dynamisch nachgeladen. PostgREST-Abfragen erfolgen ohne URL-Query-Cachebuster (welche PostgREST als Filter fehlinterpretieren würde), sondern strikt mit `cache: 'no-store'`. Der Service-Worker wird über `sportschuetzen-cache-v8` invalidiert.
 3. **Ranglisten drucken:** Klicke auf `📄 Rangliste drucken`, um die offiziellen Ranglisten für das Absenden im Schützenhaus auszudrucken.
+
+### 9.1 Saisonwechsel, Fail-Closed-Archivschutz & Cross-Year-Schutz (Phase 3, Migration `20261226_phase3_endschiessen_and_accounting_check.sql`)
+* **Saison-Lifecycle-RPCs:** Über das kontextsensitive **«Aktionen»**-Dropdown stehen `public.archive_endschiessen_season(p_year, p_reason)` (setzt `is_archived = true` unter Erhalt von `is_published`, inkl. nicht-blockierendem Buchhaltungs-Abschluss-Check `check_accounting_year_closed`) und `public.init_endschiessen_season(p_target_year, p_copy_stiche_from_year, p_reason)` (legt das neue Jahr intern mit `is_published = false` an und kopiert ausschliesslich die Stich-Definitionen ohne Resultate) bereit. Ohne explizite Jahreswahl öffnet das Cockpit automatisch die neueste nicht-archivierte Saison.
+* **Fail-Closed-Archivschutz & Admin-Korrekturfenster:** Ein DB-Trigger (`public._trg_guard_endschiessen_archive`) blockiert `INSERT`/`UPDATE`/`DELETE` auf allen 4 `endschiessen_*`-Tabellen für archivierte Jahre (inkl. `SEASON_METADATA_MISSING`-Prüfung). Ausnahmen gelten ausschliesslich für aktive Administratoren innerhalb eines protokollierten Korrekturfensters (`module = 'endschiessen'` in `season_unlock_windows`).
+* **Harter Cross-Year- & Archivschutz beim JM-Übertrag (`syncEndschiessenToJM`):** Der Übertrag in die Jahresmeisterschaft ist aus archivierten Endschiessen-Jahren dauerhaft gesperrt (auch innerhalb eines Admin-Korrekturfensters) und wird sowohl im Vorschau-Modal als auch in `syncEndschiessenToJM` fail-closed blockiert, sobald `jm_seasons ('current').season_year` nicht exakt mit dem Endschiessen-Jahr übereinstimmt (kein `.eq('jahr', year)`-Archiv-Fallback).
 
 ---
 

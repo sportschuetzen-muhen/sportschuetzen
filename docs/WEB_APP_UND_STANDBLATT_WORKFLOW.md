@@ -138,3 +138,7 @@ Die vormalige Diskrepanz in `public.jm_shooters` wurde vollständig behoben:
    - Analog zur Homepage werden Reinigungsblockaden aus dem Google Hauskalender (`Gesperrt für Reinigung`, erkannt via `is_cleaning` bzw. Schlüsselwörtern `reinigung`/`gesperrt`) in den Ansichten **Alle** und **Verein** ausgeblendet, damit Vereinsanlässe und Vermietungen übersichtlich bleiben.
    - Ist explizit der Filter **🏠 Haus** (`extern`) aktiv, werden sie zusammen mit den Vermietungen angezeigt (mit `🧹`-Symbol und Badge `Reinigung`). Der gewählte Filterstatus (`currentTermineFilter`) bleibt auch bei Stale-While-Revalidate- und Hintergrund-Refreshes erhalten.
 
+13. **Saison- & Archivauswahl in den Web-App-Resultaten (Phase 3, Dezember 2026):**
+   - Alle drei Resultateseiten (`app/app_jm.html`, `app/app_mannschaft.html`, `app/app_gruppe.html`) lesen die aktive Saison sowie verfügbare Archivjahre über `public.get_active_season_info()` (`jm_active_year`, `jm_archived_years`, `contests.*.active_year`, `contests.*.archived_years`) und bieten eine kompakte mobile Jahres-/Archiv-Auswahl (`.season-bar`).
+   - Beim `0.00`-Saisonstart blendet `app_jm.html` (analog zur Website `resultate.js`) keine `Aufstieg`/`Abstieg`-Badges in Liga 1 & 2 ein.
+
