@@ -60,6 +60,22 @@ window.renderBuchhaltung = function () {
         <select class="form-select form-select-sm" id="bh-year-select" onchange="bhChangeYear(this.value)" style="width: auto;">
           ${(window.bhGetAvailableYears ? window.bhGetAvailableYears() : [new Date().getFullYear() + 1, new Date().getFullYear(), new Date().getFullYear() - 1]).map(yr => `<option value="${yr}" ${Number(window._bhYear) === yr ? 'selected' : ''}>Jahr: ${yr}</option>`).join('')}
         </select>
+        ${(() => {
+          const yr = Number(window._bhYear);
+          const isClosed = typeof window.bhIsYearClosed === 'function' && window.bhIsYearClosed(yr);
+          const canWrite = typeof window.bhCanWrite === 'function' ? window.bhCanWrite() : (typeof hasWriteAccess === 'function' ? hasWriteAccess('buchhaltung') : false);
+          if (isClosed) {
+            return `<button type="button" id="bh-btn-year-closing" class="btn btn-sm btn-success fw-bold shadow-sm" onclick="if (typeof bhOpenYearClosingModal === 'function') bhOpenYearClosingModal(window._bhYear);" title="Das Geschäftsjahr ${yr} ist abgeschlossen. Klicke hier für Details und Protokoll.">
+              <i class="fas fa-lock me-1"></i> Abgeschlossen ${yr}
+            </button>`;
+          }
+          if (canWrite) {
+            return `<button type="button" id="bh-btn-year-closing" class="btn btn-sm btn-outline-dark fw-bold shadow-sm" onclick="if (typeof bhOpenYearClosingModal === 'function') bhOpenYearClosingModal(window._bhYear);" title="Jahresabschluss-Assistent für ${yr} öffnen (Vorprüfung & Abschlussbuchung 9200 ↔ 2810)">
+              <i class="fas fa-calendar-check me-1"></i> Jahresabschluss ${yr}
+            </button>`;
+          }
+          return `<button type="button" id="bh-btn-year-closing" class="btn btn-sm btn-outline-dark fw-bold shadow-sm d-none" onclick="if (typeof bhOpenYearClosingModal === 'function') bhOpenYearClosingModal(window._bhYear);"></button>`;
+        })()}
         ${(typeof window.bhCanWrite === 'function' ? window.bhCanWrite() : (typeof hasWriteAccess === 'function' ? hasWriteAccess('buchhaltung') : false)) ? `
         <button class="btn btn-sm btn-outline-warning text-dark fw-bold shadow-sm" onclick="if (typeof jmOpenGruppengewinneModal === 'function') jmOpenGruppengewinneModal();" title="Gruppengewinne (Konto 1301) verwalten & abrechnen">
           <i class="fas fa-trophy me-1 text-warning"></i> Gruppengewinne (1301)
@@ -112,6 +128,9 @@ window.bhChangeYear = function (year) {
 
   recalculateLiveAccountBalances();
   updateAccountingKPIs();
+  if (typeof window.bhUpdateClosingToolbarButton === 'function') {
+    window.bhUpdateClosingToolbarButton();
+  }
   renderActiveAccountingTab();
 };
 
@@ -430,6 +449,7 @@ window.renderTabBerichte = function (container) {
               <span class="badge bg-primary px-3 py-1.5 fs-7 rounded-pill">Doppelte Buchhaltung</span>
             </div>
           </div>
+          ${typeof window.bhRenderClosedYearBannerHtml === 'function' ? window.bhRenderClosedYearBannerHtml(window._bhYear) : ''}
           ${eqSummary.unclosedPriorYears && eqSummary.unclosedPriorYears.length > 0 ? `
             <div class="alert alert-warning py-2 px-3 mb-4 small border-0 shadow-sm d-flex align-items-start gap-2">
               <i class="fas fa-exclamation-triangle mt-1 text-warning"></i>
@@ -645,6 +665,7 @@ window.bhToggleJournalTransitFilter = function () {
 
 window.renderTabJournal = function (container) {
   const canWrite = typeof window.bhCanWrite === 'function' ? window.bhCanWrite() : (typeof hasWriteAccess === 'function' ? hasWriteAccess('buchhaltung') : false);
+  const yearClosed = typeof window.bhIsYearClosed === 'function' ? window.bhIsYearClosed(window._bhYear) : false;
   const tableResp = container.querySelector('.table-responsive');
   const tableScrollTop = tableResp ? tableResp.scrollTop : 0;
   const windowScrollTop = window.scrollY || document.documentElement.scrollTop;
@@ -813,7 +834,7 @@ window.renderTabJournal = function (container) {
         <button class="bh-edit-btn text-primary" onclick="bhPrintJournalBeleg(${item.id})" title="Kassenbeleg drucken / als PDF ablegen">
           <i class="fas fa-print"></i>
         </button>
-        ${canWrite ? `
+        ${canWrite && !yearClosed ? `
         <button class="bh-edit-btn ms-1 ${isTransitKlaerung ? 'text-info fw-bold' : ''}" onclick="bhOpenEntryModal(${item.id})" title="${isTransitKlaerung ? 'Klärungskonto 1090 umkontieren (Gegenkonto final zuweisen)' : 'Buchung bearbeiten (z. B. Gegenkonto nachführen)'}">
           <i class="fas fa-edit"></i>
         </button>
@@ -823,7 +844,11 @@ window.renderTabJournal = function (container) {
         <button class="bh-edit-btn text-danger ms-1" onclick="bhDeleteJournalEntry(${item.id})" title="Buchung löschen">
           <i class="fas fa-trash-alt"></i>
         </button>
-        ` : ''}
+        ` : (canWrite && yearClosed ? `
+        <button class="bh-edit-btn ms-1 text-muted" disabled title="Geschäftsjahr ${window._bhYear} ist abgeschlossen (schreibgeschützt)">
+          <i class="fas fa-lock"></i>
+        </button>
+        ` : '')}
       </td>
     </tr>
   `;
@@ -851,6 +876,8 @@ window.renderTabJournal = function (container) {
           <span class="badge bg-secondary p-2 rounded-2">${filteredJournal.length} Buchungen</span>
         </div>
       </div>
+
+      ${typeof window.bhRenderClosedYearBannerHtml === 'function' ? window.bhRenderClosedYearBannerHtml(window._bhYear) : ''}
 
       <!-- Hilfe-Hint zur Zeilenmarkierung & Tastaturnavigation -->
       <div class="d-flex align-items-center justify-content-between p-2 mb-3 rounded-2 bg-light border text-muted small flex-wrap" style="font-size: 0.82rem; gap: 8px;">
@@ -881,7 +908,7 @@ window.renderTabJournal = function (container) {
           <button type="button" class="btn btn-sm btn-outline-secondary bg-white" onclick="bhClearJournalSelection()">
             <i class="fas fa-times me-1"></i>Auswahl aufheben
           </button>
-          ${canWrite ? `
+          ${canWrite && !yearClosed ? `
           <button type="button" class="btn btn-sm btn-danger shadow-sm fw-semibold" onclick="bhConfirmDeleteSelectedJournalEntries()">
             <i class="fas fa-trash-alt me-1"></i>Ausgewählte löschen (<span id="bh-journal-btn-count">${selectedCount}</span>)
           </button>

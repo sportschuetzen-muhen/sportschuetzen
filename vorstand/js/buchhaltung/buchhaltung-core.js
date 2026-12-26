@@ -4,6 +4,7 @@
 
 // Globale State-Variablen für Buchhaltung
 window._bhJournal = [];
+window._bhYearClosings = [];
 try {
   const cachedKonten = localStorage.getItem('bh_kontenrahmen');
   window._bhKontenrahmen = cachedKonten ? JSON.parse(cachedKonten) : [];
@@ -50,6 +51,13 @@ window.bhGetAllocationQuote = function(key, defaultVal = 0) {
 
 window.bhCanWrite = window.bhCanWrite || function() {
   return typeof window.hasWriteAccess === 'function' ? Boolean(window.hasWriteAccess('buchhaltung')) : false;
+};
+
+window.bhIsAdmin = window.bhIsAdmin || function() {
+  if (typeof window.Perms?.has === 'function' && window.Perms.has('*')) return true;
+  if (typeof window.userHasRole === 'function' && window.userHasRole('admin')) return true;
+  if (window.currentUserRole === 'admin') return true;
+  return false;
 };
 
 window.bhAlert = window.bhAlert || async function(title, message, type = 'info') {
@@ -422,7 +430,7 @@ window.loadBuchhaltungData = async function(silent = false, forceReload = false)
   if (supa) {
     try {
       console.log("🚀 Lade Buchhaltungsdaten aus Supabase...");
-      const [accRes, jnlRes, budRes, ruleRes, allocRes, activeMemRes, _, payOrdersRes, extContactsRes, rentalsRes] = await Promise.all([
+      const [accRes, jnlRes, budRes, ruleRes, allocRes, activeMemRes, _, payOrdersRes, extContactsRes, rentalsRes, closingsRes] = await Promise.all([
         supa.from('accounting_accounts').select('*').order('sort_order', { ascending: true }),
         supa.from('accounting_journal').select('*').order('id', { ascending: false }),
         supa.from('accounting_budgets').select('*'),
@@ -438,7 +446,8 @@ window.loadBuchhaltungData = async function(silent = false, forceReload = false)
         })(),
         supa.from('accounting_payment_orders').select('*').order('created_at', { ascending: false }),
         supa.from('external_contacts').select('*').order('nachname', { ascending: true }).then(r => r).catch(() => ({ data: [], error: null })),
-        supa.from('rental_requests').select('id, booking_number, salutation, first_name, last_name, street, post_code, city, email, phone, start_date, status, deposit_amount_chf').order('start_date', { ascending: false }).limit(250).then(r => r).catch(() => ({ data: [], error: null }))
+        supa.from('rental_requests').select('id, booking_number, salutation, first_name, last_name, street, post_code, city, email, phone, start_date, status, deposit_amount_chf').order('start_date', { ascending: false }).limit(250).then(r => r).catch(() => ({ data: [], error: null })),
+        supa.from('accounting_year_closings').select('*').order('closed_at', { ascending: false }).then(r => r).catch(() => ({ data: [], error: null }))
       ]);
 
       if (!accRes.error && !jnlRes.error && Array.isArray(accRes.data)) {
@@ -453,6 +462,11 @@ window.loadBuchhaltungData = async function(silent = false, forceReload = false)
           betrag: Number(j.betrag)
         }));
         window._bhPaymentOrders = (payOrdersRes && !payOrdersRes.error && Array.isArray(payOrdersRes.data)) ? payOrdersRes.data : [];
+        if (closingsRes && !closingsRes.error && Array.isArray(closingsRes.data)) {
+          window._bhYearClosings = closingsRes.data;
+        } else if (closingsRes && closingsRes.error) {
+          console.warn('⚠️ accounting_year_closings konnte nicht geladen werden:', closingsRes.error);
+        }
 
         // Externe Kontakte (aus Rechnungsmodul) für Auszahlungen übernehmen
         if (extContactsRes && !extContactsRes.error && Array.isArray(extContactsRes.data)) {
@@ -557,6 +571,9 @@ window.loadBuchhaltungData = async function(silent = false, forceReload = false)
   }
   
   updateAccountingKPIs();
+  if (typeof window.bhUpdateClosingToolbarButton === 'function') {
+    window.bhUpdateClosingToolbarButton();
+  }
   
   const content = document.getElementById('bh-tab-content-container');
   if (content) {
@@ -1219,11 +1236,29 @@ window.bhGetAvailableYears = function() {
   return Array.from(yearsSet).sort((a, b) => b - a);
 };
 
+// Prüft, ob ein Geschäftsjahr abgeschlossen ist (primär accounting_year_closings + Legacy-Fallback 2025)
+window.bhIsYearClosed = function(year) {
+  const targetYear = Number(year !== undefined && year !== null ? year : window._bhYear);
+  const closings = (window._bhYearClosings || [])
+    .filter(c => Number(c.jahr) === targetYear)
+    .sort((a, b) => String(b.closed_at || b.created_at || '').localeCompare(String(a.closed_at || a.created_at || '')));
+
+  if (closings.length > 0) {
+    return closings[0].status === 'closed';
+  }
+
+  // Legacy-Fallback (z. B. 2025 id = 215 ohne Protokolleintrag)
+  const legacy = typeof window.bhGetClosingTransferForYear === 'function'
+    ? window.bhGetClosingTransferForYear(targetYear)
+    : { bookedResult: 0 };
+  return Math.abs(Number(legacy.bookedResult || 0)) >= 0.01;
+};
+
 // Berechnet bereits verbuchte Ergebnis-Abschlussbuchungen (9xxx <-> 28xx/29xx) eines Jahres
+// Storno-sicher: hasClosingEntries ist nur aktiv bei |bookedResult| >= 0.01 oder aktivem 0.00-Protokoll.
 window.bhGetClosingTransferForYear = function(year) {
   const targetYear = Number(year);
   let bookedResult = 0;
-  let hasClosingEntries = false;
 
   (window._bhJournal || []).forEach(entry => {
     if (Number(entry.jahr) !== targetYear) return;
@@ -1239,17 +1274,21 @@ window.bhGetClosingTransferForYear = function(year) {
     if (isSollClass9 && isHabenEquity) {
       // Gewinnvortrag ins Eigenkapital
       bookedResult += amount;
-      hasClosingEntries = true;
     } else if (isSollEquity && isHabenClass9) {
       // Verlustvortrag aus Eigenkapital
       bookedResult -= amount;
-      hasClosingEntries = true;
     }
   });
 
+  const roundedResult = Math.round(bookedResult * 100) / 100;
+  const closings = (window._bhYearClosings || [])
+    .filter(c => Number(c.jahr) === targetYear)
+    .sort((a, b) => String(b.closed_at || b.created_at || '').localeCompare(String(a.closed_at || a.created_at || '')));
+  const hasActiveZeroProtocol = closings.length > 0 && closings[0].status === 'closed' && Math.abs(Number(closings[0].net_income || 0)) < 0.01;
+
   return {
-    bookedResult: Math.round(bookedResult * 100) / 100,
-    hasClosingEntries
+    bookedResult: roundedResult,
+    hasClosingEntries: (Math.abs(roundedResult) >= 0.01) || hasActiveZeroProtocol
   };
 };
 
