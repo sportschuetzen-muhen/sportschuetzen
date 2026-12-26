@@ -232,6 +232,7 @@
     }
 
     window._jmFibu1301Cache = [];
+    window._jmFibu1301OpeningSaldo = 0;
     let _jmActiveYearClosed = false;
     let _jmActiveYearClosedCheckedYr = null;
 
@@ -290,26 +291,53 @@
      * Lädt die Buchungen auf Konto 1301 (und Gruppenauszahlungen auf 4410) für das gewählte Jahr aus accounting_journal.
      */
     async function jmLoadAccounting1301Entries(year) {
-        const yr = year || getActiveYear();
+        const yr = Number(year || getActiveYear());
         const supa = getSupa();
         if (!supa) return [];
 
         try {
             const startStr = `${yr}-01-01`;
             const endStr = `${yr}-12-31`;
-            const { data, error } = await supa
-                .from('accounting_journal')
-                .select('id, datum, beleg_nr, konto_soll, konto_haben, betrag, beschreibung')
-                .gte('datum', startStr)
-                .lte('datum', endStr)
-                .or('konto_soll.eq.1301,konto_haben.eq.1301,beschreibung.ilike.%gruppengewinn%,beschreibung.ilike.%gruppenauszahlung%')
-                .order('datum', { ascending: false });
+            const [yearRes, priorRes, accRes] = await Promise.all([
+                supa
+                    .from('accounting_journal')
+                    .select('id, datum, beleg_nr, konto_soll, konto_haben, betrag, beschreibung')
+                    .gte('datum', startStr)
+                    .lte('datum', endStr)
+                    .or('konto_soll.eq.1301,konto_haben.eq.1301,beschreibung.ilike.%gruppengewinn%,beschreibung.ilike.%gruppenauszahlung%')
+                    .order('datum', { ascending: false }),
+                supa
+                    .from('accounting_journal')
+                    .select('konto_soll, konto_haben, betrag')
+                    .lt('jahr', yr)
+                    .or('konto_soll.eq.1301,konto_haben.eq.1301'),
+                supa
+                    .from('accounting_accounts')
+                    .select('eroeffnungssaldo')
+                    .eq('konto', '1301')
+                    .maybeSingle()
+            ]);
 
-            if (error) throw error;
-            window._jmFibu1301Cache = data || [];
+            if (yearRes.error) throw yearRes.error;
+            if (priorRes.error) {
+                console.warn('[Gruppengewinne] Konnte Vorjahres-Saldo 1301 nicht abfragen:', priorRes.error.message);
+            }
+            if (accRes.error) {
+                console.warn('[Gruppengewinne] Konnte Eröffnungssaldo 1301 nicht abfragen:', accRes.error.message);
+            }
+
+            let openingSaldo = Number(accRes.data?.eroeffnungssaldo || 0);
+            (priorRes.data || []).forEach(r => {
+                const amt = Number(r.betrag || 0);
+                if (String(r.konto_soll) === '1301') openingSaldo += amt;
+                if (String(r.konto_haben) === '1301') openingSaldo -= amt;
+            });
+            window._jmFibu1301OpeningSaldo = Math.round(openingSaldo * 100) / 100;
+            window._jmFibu1301Cache = yearRes.data || [];
             return window._jmFibu1301Cache;
         } catch (err) {
             console.warn('[Gruppengewinne] Konnte Buchhaltung Konto 1301 nicht abfragen:', err);
+            window._jmFibu1301OpeningSaldo = 0;
             return [];
         }
     }
@@ -317,7 +345,7 @@
     /**
      * Gleicht die erfassten Gruppengewinne mit den Buchhaltungs-Buchungen auf Konto 1301 ab.
      */
-    function reconcileFibu1301WithCompetitions(compList, fibuRows) {
+    function reconcileFibu1301WithCompetitions(compList, fibuRows, openingSaldo1301 = 0) {
         const comps = Array.isArray(compList) ? compList : [];
         const rows = Array.isArray(fibuRows) ? fibuRows : [];
 
@@ -412,9 +440,11 @@
         const soll1301 = rows.filter(r => String(r.konto_soll) === '1301' && Number(r.betrag || 0) > 0);
         const totalFibuHaben1301 = haben1301.reduce((acc, r) => acc + Number(r.betrag || 0), 0);
         const totalFibuSoll1301 = soll1301.reduce((acc, r) => acc + Number(r.betrag || 0), 0);
-        const saldoFibu1301 = Math.round((totalFibuSoll1301 - totalFibuHaben1301) * 100) / 100;
+        const opening1301 = Math.round(Number(openingSaldo1301 || 0) * 100) / 100;
+        const saldoFibu1301 = Math.round((opening1301 + totalFibuSoll1301 - totalFibuHaben1301) * 100) / 100;
 
         return {
+            openingSaldo1301: opening1301,
             totalFibuHaben1301,
             totalFibuSoll1301,
             saldoFibu1301,
@@ -758,7 +788,7 @@
         const newBtn = document.getElementById('jm-gg-new-btn');
         if (newBtn) newBtn.classList.toggle('d-none', isYearClosed);
 
-        const fibuReconcile = reconcileFibu1301WithCompetitions(list, fibuRows);
+        const fibuReconcile = reconcileFibu1301WithCompetitions(list, fibuRows, window._jmFibu1301OpeningSaldo || 0);
         await jmRefreshGruppengewinneBadge(yr);
 
         if (!list || list.length === 0) {
@@ -1061,14 +1091,16 @@
         const elFibuSub = document.getElementById('jm-gg-kpi-fibu-sub');
         const fibuTotal = fibuReconcile ? fibuReconcile.totalFibuHaben1301 : 0;
         const fibuSoll = fibuReconcile ? (fibuReconcile.totalFibuSoll1301 || 0) : 0;
-        const fibuSaldo = fibuReconcile ? (fibuReconcile.saldoFibu1301 ?? (fibuSoll - fibuTotal)) : 0;
+        const fibuOpening = fibuReconcile ? (fibuReconcile.openingSaldo1301 || 0) : 0;
+        const fibuSaldo = fibuReconcile ? (fibuReconcile.saldoFibu1301 ?? (fibuOpening + fibuSoll - fibuTotal)) : 0;
         if (elFibu) elFibu.textContent = fmtCurr(fibuTotal);
         if (elFibuSub && fibuReconcile) {
             const unmFibu = fibuReconcile.unmatchedFibu1301?.length || 0;
             const unmComps = fibuReconcile.unmatchedComps?.length || 0;
+            const openingNote = Math.abs(fibuOpening) >= 0.01 ? `Vortrag: ${fmtCurr(fibuOpening)} · ` : '';
             const saldoNote = Math.abs(fibuSaldo) < 0.01
-                ? `<span class="text-success fw-semibold">Saldo 1301: CHF 0.00 ✓</span>`
-                : `<span class="text-warning-emphasis fw-semibold">Soll: ${fmtCurr(fibuSoll)} · Saldo: ${fmtCurr(fibuSaldo)}</span>`;
+                ? `<span class="text-success fw-semibold">${openingNote}Saldo 1301: CHF 0.00 ✓</span>`
+                : `<span class="text-warning-emphasis fw-semibold">${openingNote}Soll: ${fmtCurr(fibuSoll)} · Saldo: ${fmtCurr(fibuSaldo)}</span>`;
             if (unmFibu === 0 && unmComps === 0 && Math.abs(fibuTotal - totalUeberschuss) < 0.05) {
                 elFibuSub.innerHTML = `<span class="text-success fw-semibold"><i class="fas fa-check-circle me-1"></i>Eingänge synchron</span> · ${saldoNote}`;
             } else {
