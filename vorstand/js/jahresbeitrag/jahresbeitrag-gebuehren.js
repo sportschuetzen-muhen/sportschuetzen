@@ -1220,7 +1220,7 @@ async function jbSaveGebuehrFromModal() {
     setFieldError(betragInput, 'Bitte einen gültigen Betrag in CHF eingeben (z. B. 15.00 oder 60.00).');
   } else if (ui_typ === 'amount' && betrag < 0) {
     setFieldError(betragInput, 'Bei einer variablen Zusatzposition darf der Standardbetrag nicht negativ sein (leer oder 0.00 = variabel je Schütze).');
-  } else if (ui_typ !== 'amount' && betrag === 0 && !['JB004', 'JB006', 'LI002', 'LI003'].includes(key)) {
+  } else if (ui_typ !== 'amount' && betrag === 0 && !['JB004', 'JB006', 'JB008', 'LI002', 'LI003'].includes(key)) {
     setFieldError(betragInput, 'Der Betrag ist CHF 0.00. Sollte diese Gebühr kostenpflichtig sein, trage bitte den Tarif ein (0.00 ist nur für befreite Kategorien wie Ehrenmitglieder, Schüler oder variable Beträge zulässig).');
   }
 
@@ -1501,13 +1501,17 @@ async function jbSyncUpdatedFeeToOpenDrafts(supa, key, prevFee, nextFee) {
     for (const hid of touchedHeaderIds) {
       const { data: allPos, error: allPosErr } = await supa
         .from('contributions_positions')
-        .select('betrag, source_field')
+        .select('betrag, source_field, konto')
         .eq('header_id', hid);
       if (allPosErr) throw new Error(`Fehler beim Laden der Positions-Summen (${hid}): ${allPosErr.message}`);
       if (Array.isArray(allPos)) {
-        const hasRa002 = allPos.some(x => String(x.source_field || '').toUpperCase() === 'RA002');
+        const allowNegative = allPos.some(x => {
+          const sf = String(x.source_field || '').trim().toUpperCase();
+          const kt = String(x.konto || '').trim();
+          return sf === 'RA002' || sf === '1301' || kt === '1301';
+        });
         let sum = allPos.reduce((acc, x) => acc + Number(x.betrag || 0), 0);
-        if (!hasRa002 && sum < 0) sum = 0;
+        if (!allowNegative && sum < 0) sum = 0;
         sum = Number(sum.toFixed(2));
         updatedHeaderTotals[hid] = sum;
         const { error: hdrUpdErr } = await supa.from('contributions_header').update({ gesamt: sum, updated_at: new Date().toISOString() }).eq('id', hid);

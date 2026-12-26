@@ -236,6 +236,11 @@ Dies erleichtert dem Vorstand und den Schützenmeistern die sofortige Einordnung
 * **SSV-Import-Schutz für `Revisor` (Migration 173):** Da der SSV bei der Funktion `Revisor` standardmässig `UseOnBoardAndFunctionaryReport = 1` setzt, erzwingt `apply_ssv_import_batch` für `%revisor%` strikt `rabattkategorie = NULL` und `show_on_website = false`. Zusätzlich schliessen `calculate_member_contributions`, `v_board_members_public` und `mglIsBoardFunction` jede `Revisor`-Funktion dauerhaft von `RA001` und der öffentlichen Vorstandsliste aus.
 * **SSV-Integration `Anlagewart / Verwalter` & `Hausmeister` → `RA002` (Migration 174, Option 1):** Beide Funktionen erhalten beim SSV-Import fix `rabattkategorie = 'RA002'` und `show_on_website = false` und lösen keinen eigenen Vorstandsrabatt `RA001` aus (`mglIsBoardFunction` / `v_board_members_public` schliessen `RA002`, `anlagewart` und `hausmeister` aus). Im Jahresbeitrag greift `RA002` automatisch aus `member_functions`, sofern kein expliziter Jahres-Override in `member_participations` vorliegt.
 
+### 7.14 Aufklappbarer SSV-Datenpflege-Hinweis im Mitglieder-Modul
+* Oberhalb der Tab-Inhalte in `mitglieder-ui.js` informiert ein standardmässig eingeklappter Hinweis (Du-Form), weshalb Verbands-Stammdaten, Lizenzen und offizielle Funktionen ausschliesslich im SSV (VVA-Portal) mutiert und per *SSV-Import* abgeglichen werden.
+* Er listet sämtliche SSV-Funktionen auf, die im Verband erfasst bzw. beendet werden müssen (Vorstand, `Anlagewart / Verwalter`, `Revisor`, `Fähnrich`, `Trainer C`), und zeigt die direkten Auswirkungen auf den Jahresbeitrag (`RA001`, `RA002`, `JB004`) **dynamisch aus `public.gebuehren_config`** (`mglLoadGuideFeeHints`, kein Hardcoding; RLS-Select-Policy um `members.view`/`members.manage` erweitert).
+* Im Mitglieds-Detail werden im Hinweis ausschliesslich die SSV-quellgeschützten Angaben `Porträtfoto`, `IBAN / Zahlungsdaten`, `Rechnungsversand`, `Nie mahnen` sowie die Homepage-Sichtbarkeit aktiver Vorstandsfunktionen hervorgehoben.
+
 
 
 

@@ -132,12 +132,13 @@ Das Modul Jahresbeitrag steuert die jährliche Beitragsbemessung, Rechnungsstell
 
 Die Beitragsberechnung erfolgt nach einer deterministischen Kaskade aus Mitgliederkategorie, Lizenzen, Anlagennutzung, Wettkampfteilnahmen und Rabatten:
 
-### 5.1 Kaskade für den Grundbeitrag (JB001–JB007)
+### 5.1 Kaskade für den Grundbeitrag (JB001–JB008)
 1. **Ehrenmitglied (`is_honorary = true`):** $\rightarrow$ **`JB004` (`Ehrenmitglied`, CHF 0.00, Konto `3410`)**.
 2. **Passivmitglied (`is_passive = true`):** $\rightarrow$ **`JB005` (`Passivmitglied`, CHF 20.00, Konto `3412`)**.
 3. **Schüler intern (ohne aktive SSV-Lizenz / internes Profil):** `person_number` beginnt mit `INT-` oder Verein/Organisation `INTERN` $\rightarrow$ **`JB006` (`Schüler intern`, CHF 0.00, Konto `3420`)**.
-4. **Junior / Nachwuchs:** Alter am Stichtag (Beitragsjahr) $\le$ 20 Jahre (SSV U20 bis U17) $\rightarrow$ **`JB007` (`Junior (U20 bis U17)`, CHF 10.00, Konto `3410`)**.
-5. **Aktivmitglied (Erwachsene mit aktiver Muhen-Lizenz `1.19.0.01.029` in `member_licenses`, `is_active = true` und `exit_date IS NULL`):**
+4. **Junior unter 17:** Alter am Stichtag (Beitragsjahr) `< 17` Jahre $\rightarrow$ **`JB008` (`Junior (unter 17)`, CHF 0.00, Konto `3410`)**.
+5. **Junior / Nachwuchs (U20 bis U17):** Alter am Stichtag (Beitragsjahr) `17–20` Jahre $\rightarrow$ **`JB007` (`Junior (U20 bis U17)`, CHF 10.00, Konto `3410`)**.
+6. **Aktivmitglied (Erwachsene mit aktiver Muhen-Lizenz `1.19.0.01.029` in `member_licenses`, `is_active = true` und `exit_date IS NULL`):**
    - **Gewehr 50m (G50m, inklusive Liegend / Auflage – keine separaten Gebührenschlüssel):**
      - **Aktiv-A:** Wenn `license_category` auf `A` bzw. `Aktiv-A` lautet $\rightarrow$ **`JB001` (`Aktiv A G50m`, CHF 100.00, Konto `3410`)**.
      - **Aktiv-B:** Wenn `license_category` auf `B` bzw. `Aktiv-B` lautet $\rightarrow$ **`JB002` (`Aktiv B G50m`, CHF 70.00, Konto `3410`)**.
@@ -186,7 +187,7 @@ Die Beitragsberechnung erfolgt nach einer deterministischen Kaskade aus Mitglied
 - **Transparenz:** Auf der Beitragsrechnung des Nachwuchsschützen sowie in der Beitragsmatrix sind alle geschossenen Stiche einzeln als Soll aufgeführt und durch die Vereinssubvention auf Saldo CHF 0.00 ausgeglichen (effektiver Rechnungsbetrag entspricht dem reinen Grundbeitrag `JB007` bzw. `JB006`). In der Buchhaltung (`RechnungsCore`) wird jedes betroffene Wettkampf- bzw. Ertragskonto exakt auf Null entlastet.
 
 ### 5.9 Floor-Regel & Negative Salden (Gutschriften)
-- Rechnungsbetrag wird auf mindestens CHF 0.00 begrenzt, ausser bei Hausmeister-Gutschriften (`RA002`), wo negative Auszahlungsbeträge für Unterhaltsentschädigungen zulässig sind.
+- Rechnungsbetrag wird auf mindestens CHF 0.00 begrenzt, ausser bei Hausmeister-Gutschriften (`RA002`) **sowie** Gruppen-/Einzelgewinnen auswärtiger Schiessen (Konto/Key `1301`), wo negative Auszahlungsbeträge zulässig sind.
 - Negative Jahresbeiträge (`Math.abs(gesamt) >= 0.01`, `gesamt < 0`) werden genau wie positive Beiträge über den `RechnungsCore` als Gutschrifts-Entwurf (`JB-XX-XXXX`) bereitgestellt; das generierte PDF und die Versand-Mail verzichten dabei auf einen Schweizer QR-Zahlteil und weisen das Guthaben zugunsten des Mitglieds aus.
 - Der Ausgleich erfolgt im Portal wahlweise über **Auszahlung Bank** (Splitbuchung der Jahrespositionen gegen Passivkonto `2040` + automatische Anlage eines pendenten `ZA-YYYY-XXX`-Zahlungsauftrags `2040 → 1020` in `accounting_payment_orders` für `pain.001`/CAMT-Abgleich), **Auszahlung Bar** (`1000`) oder **Vortrag ins Folgejahr** (`2040`).
 
@@ -399,6 +400,11 @@ Wird eine Jahresbeitrags-Rechnung (`JB-26-XXXX`) im Rechnungsmodul gelöscht –
 * **Gemeinsames Transitkonto `1312` für `KK002`–`KK005`:** Die vier Gebührenschlüssel der 50m AG DEZ (`KK002` 1D, `KK003` 2D, `KK004` 3D, `KK005` SV) bleiben fachlich getrennt (unterschiedliche Tarife, Matrix-Spalten und Rechnungszeilen), buchen aber buchhalterisch konsolidiert auf dasselbe Transitkonto `1312` (*«Transit KK002–005: 50m AG DEZ (alle Stellungen)»*). Die Konten `1313`–`1315` sind als Reserve markiert; bestehende 2026er-Journalbuchungen wurden auf `1312` umkontiert.
 * **Juniorenanteil auf `4210` (Jugendförderung):** Bei Verbandsrechnungen (AGSV / SSV) wird der Juniorenanteil direkt auf `4210` gebucht, da Junioren-Wettkämpfe in den Jahresbeiträgen über `KOSTENUEBERNAHME_JUGEND` auf den Transitkonten netto auf CHF 0.00 saldieren.
 * **Saubere Lookup- & Konten-Integrität:** `KOSTENUEBERNAHME_JUGEND` wird im Frontend (`jahresbeitrag-calc.js`, `jahresbeitrag-accounting.js`) strikt über den Schlüssel (nicht über die Kategorie) aufgelöst; der ungenutzte Test-/Duplikateintrag `LG011` wurde entfernt und alle Jugend-Gebühren verweisen ausschliesslich auf gültige Konten (`4210` für `LG008`–`LG010` / `KOSTENUEBERNAHME_JUGEND`, `3410` für `JB006`).
+
+### 8.16 Tarif `JB008` (Junior unter 17), negative `1301`-Gutschriften & Lizenz-Filter-Fix (Dezember 2026)
+* **`JB008` (`Junior (unter 17)`, CHF 0.00, Konto `3410`):** Mitglieder mit `age < 17` im Beitragsjahr werden in `calculate_member_contributions` und `jahresbeitrag-calc.js` automatisch auf `JB008` (beitragsfrei) eingestuft; `JB008` ist in der Null-Betrag-Whitelist (`jahresbeitrag-gebuehren.js`) und der Junior-Kategorieerkennung (`jahresbeitrag-core.js`) ergänzt.
+* **Negative Gesamtsalden bei `1301`:** Neben `RA002` (Anlagewart/Hausmeister) heben nun auch Gruppen-/Einzelgewinne (`source_field = '1301'` / `konto = '1301'`) den CHF-0.00-Floor in `calculate_member_contributions`, `jahresbeitrag-calc.js`, `jahresbeitrag-schnellerfassung.js` und `jahresbeitrag-gebuehren.js` auf.
+* **Strikt aktive Lizenzen in Schnellerfassung & Matrix:** `jahresbeitrag-schnellerfassung.js` (`ownLiz` / `fremd`) und `jahresbeitrag-core.js` (Kategorie-Tags) filtern strikt auf `(IsActive == 1 || IsActive === true) && !ExitDate`, damit beendete Alt-Lizenzen weder `LI001`–`LI003` noch veraltete Disziplin-Tags auslösen.
 
 
 

@@ -80,8 +80,8 @@ async function jbAppendPreserved1301Credits(supa, pn, year, calc) {
       });
 
       const rawSum = calc.positions.reduce((s, p) => s + Number(p.betrag || 0), 0);
-      const hasJanitor = calc.positions.some(p => p.key === 'RA002');
-      calc.total = hasJanitor ? rawSum : Math.max(0, rawSum);
+      const allowNegative = calc.positions.some(p => p.key === 'RA002' || p.key === '1301' || p.konto === '1301');
+      calc.total = allowNegative ? rawSum : Math.max(0, rawSum);
     }
   } catch (gwErr) {
     console.warn('[Schnellerfassung] Hinweis beim Abgleich der Schützengewinne (1301):', gwErr);
@@ -260,15 +260,18 @@ async function jbEntrySelectMember(pn) {
         : (m._kategorie || '').toLowerCase().includes('hausmeister'))
     };
 
-    // Lizenz-Initialisierung anhand m._lizenzen
-    const ownLiz = (m._lizenzen || []).find(l => l.istMuhen);
+    // Lizenz-Initialisierung anhand aktiver Lizenzen (keine beendeten Alt-Lizenzen)
+    const activeLics = (m?._lizenzen || window._mglLizenzenCache?.[String(m?.PersonNumber)] || []).filter(l =>
+      (l.IsActive == 1 || l.IsActive === true) && !l.ExitDate
+    );
+    const ownLiz = activeLics.find(l => l.istMuhen);
     if (ownLiz) {
       if (age > 0 && age <= 20) {
         _jbParticipationsState.lizenz = 'junior';
       } else {
         _jbParticipationsState.lizenz = 'verein';
       }
-    } else if ((m._lizenzen || []).length > 0) {
+    } else if (activeLics.length > 0) {
       _jbParticipationsState.lizenz = 'fremd';
     } else if (m._istPassiv) {
       _jbParticipationsState.lizenz = 'passiv';
@@ -1535,10 +1538,13 @@ async function jbEntryResetForm(pn) {
   });
   const defaultGe = m ? (!isJunior && hatG50m && !m._istPassiv) : false;
 
-  const ownLiz = (m?._lizenzen || []).find(l => l.istMuhen);
+  const activeLics = (m?._lizenzen || window._mglLizenzenCache?.[String(m?.PersonNumber)] || []).filter(l =>
+    (l.IsActive == 1 || l.IsActive === true) && !l.ExitDate
+  );
+  const ownLiz = activeLics.find(l => l.istMuhen);
   const derivedLizenz = ownLiz
     ? (isJunior ? 'junior' : 'verein')
-    : ((m?._lizenzen || []).length > 0 ? 'fremd' : (m?._istPassiv ? 'passiv' : 'keine'));
+    : (activeLics.length > 0 ? 'fremd' : (m?._istPassiv ? 'passiv' : 'keine'));
 
   const defaultHausmeister = m && typeof window.mglHasRa002FunctionForYear === 'function'
     ? window.mglHasRa002FunctionForYear(m, refYear)

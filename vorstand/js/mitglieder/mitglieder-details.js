@@ -400,7 +400,7 @@ function mglOpenDetail(pn) {
               <div class="small">
                 <strong>Zentraler SSV-Verbandsstamm:</strong><br>
                 Personalien und Kontaktdaten (Name, Adresse, E-Mail, Telefon) werden verbindlich in der offiziellen SSV-Verbandsdatenbank gepflegt und über den periodischen SSV-Import synchronisiert.<br>
-                Hier können ausschliesslich vereinsinterne <strong>Zahlungs- und Bankdaten</strong> für Beitragsfakturierung und Rechnungsversand sowie interne Notizen hinterlegt werden.
+                Hier kannst du vereinsinterne Angaben wie <strong>Porträtfoto</strong>, <strong>Zahlungs- und Bankdaten</strong>, <strong>Rechnungsversand</strong> sowie <strong>«Nie mahnen»</strong> pflegen.
               </div>
             </div>
 

@@ -134,7 +134,7 @@ function jbGetMemberCategories(m, r) {
   // 3. Junior (U21 bezogen auf das aktive Beitragsjahr _jbYear)
   const refYear = Number((typeof _jbYear !== 'undefined' && _jbYear) ? _jbYear : new Date().getFullYear());
   const age = m?.BirthDate ? (refYear - new Date(m.BirthDate).getFullYear()) : 0;
-  if ((age > 0 && age <= 20) || posKeys.has('JB006') || posKeys.has('JB007') || posKeys.has('KOSTENUEBERNAHME_JUGEND')) {
+  if ((age > 0 && age <= 20) || posKeys.has('JB006') || posKeys.has('JB007') || posKeys.has('JB008') || posKeys.has('KOSTENUEBERNAHME_JUGEND')) {
     addCat('Junior');
   }
 
@@ -148,11 +148,10 @@ function jbGetMemberCategories(m, r) {
     addCat('Passiv');
   }
 
-  // 6. Lizenzen (Disziplinen & A/B)
-  const lics = [
-    ...(m?._aktiveLizenzen || []),
-    ...(m?._lizenzen || [])
-  ];
+  // 6. Lizenzen (Disziplinen & A/B) – nur aktive Lizenzen berücksichtigen
+  const lics = Array.isArray(m?._aktiveLizenzen)
+    ? m._aktiveLizenzen
+    : (m?._lizenzen || []).filter(l => (l.IsActive == 1 || l.IsActive === true) && !l.ExitDate);
   const seenLics = new Set();
 
   lics.forEach(lic => {

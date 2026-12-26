@@ -64,6 +64,8 @@ function jbCalculateLiveTotal(m, settings) {
     jbKey = 'JB005';
   } else if (isIntern && isJunior) {
     jbKey = 'JB006';
+  } else if (isJunior && age < 17) {
+    jbKey = 'JB008';
   } else if (isJunior) {
     jbKey = 'JB007';
   } else {
@@ -448,8 +450,9 @@ function jbCalculateLiveTotal(m, settings) {
   let total = 0;
   positions.forEach(p => { total += p.betrag; });
   
-  // Floor check: If not janitor (Hausmeister), floor at 0
-  if (!hasRA002) {
+  // Floor check: Negative totals allowed for janitor (RA002) and competition winnings (1301)
+  const has1301 = positions.some(p => p.key === '1301' || p.konto === '1301');
+  if (!hasRA002 && !has1301) {
     total = Math.max(0, total);
   }
   

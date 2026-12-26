@@ -106,6 +106,52 @@ function renderMitgliederView(data) {
       </div>` : ''}
     </div>
 
+    <!-- AUFKLAPPBARER HINWEIS ZUR DATENPFLEGE (SSV & JAHRESBEITRAG) -->
+    <div class="card border-0 shadow-xs mb-3" style="background: #f0f9ff; border-left: 4px solid #0284c7 !important; border-radius: 10px;">
+      <button class="btn btn-link text-decoration-none text-start d-flex align-items-center justify-content-between w-100 px-3 py-2 text-dark"
+              type="button"
+              data-bs-toggle="collapse"
+              data-bs-target="#mglSsvGuideCollapse"
+              aria-expanded="false"
+              aria-controls="mglSsvGuideCollapse"
+              onclick="const ico = this.querySelector('.mgl-guide-chevron'); if (ico) ico.classList.toggle('fa-rotate-180');">
+        <span class="small fw-semibold" style="color: #0369a1;">
+          <i class="fas fa-circle-info me-2"></i>Hinweis zur Datenpflege: Warum sind Änderungen hier eingeschränkt? (SSV &amp; Jahresbeitrag)
+        </span>
+        <i class="fas fa-chevron-down small text-muted mgl-guide-chevron" style="transition: transform 0.2s ease;"></i>
+      </button>
+      <div class="collapse" id="mglSsvGuideCollapse">
+        <div class="px-3 pb-3 pt-1 small text-dark" style="line-height: 1.55;">
+          <ul class="mb-0 ps-3 d-grid gap-2">
+            <li>
+              <strong>Warum sind Personalien, Adressen, Lizenzen &amp; SSV-Funktionen schreibgeschützt?</strong><br>
+              Der SSV (VVA-Portal) ist für Verbands-Stammdaten, Schiesslizenzen und offizielle Funktionen das führende System. Direkte Änderungen hier im Portal würden beim nächsten SSV-Import überschrieben oder zu Abweichungen mit dem Verband führen.
+            </li>
+            <li>
+              <strong>So gehst du bei Mutationen vor:</strong><br>
+              Name, Adresse, E-Mail, Telefon, Lizenzwechsel, Austritte sowie alle offiziellen Funktionen mutierst du zuerst im <strong>VVA-Portal des SSV</strong> → aktuelles <em>Mitgliederverzeichnis (.xlsx)</em> exportieren → hier im Tab <strong>«SSV-Import»</strong> hochladen und in der Vorschau freigeben.
+            </li>
+            <li>
+              <strong>Alle Funktionen, die im SSV erfasst bzw. beendet werden müssen:</strong><br>
+              <span class="text-muted">Vorstand:</span> Präsident, Vizepräsident, Kassier, Aktuar, Beisitzer, Vorstandsmitglied, Mitgliederverwalter, Schützenmeister Gewehr 50m, Schützenmeister Gewehr 10m, Juniorenleiter Gewehr 50 m, Juniorenleiter Gewehr 10 m<br>
+              <span class="text-muted">Anlage:</span> Anlagewart / Verwalter<br>
+              <span class="text-muted">Weitere:</span> Revisor, Fähnrich, Trainer C
+            </li>
+            <li>
+              <strong>Direkte Auswirkung auf den Jahresbeitrag</strong> <span class="text-muted">(aktuelle Ansätze aus der Gebührenordnung):</span><br>
+              • <strong>Vorstand (<code>RA001</code>):</strong> Rabatt von <span id="mglGuideFeeRA001" class="fw-semibold">wird geladen…</span> auf den Grundbeitrag (für alle oben genannten Vorstandsfunktionen; <em>nicht</em> für Revisor, Fähnrich oder Trainer C).<br>
+              • <strong>Anlagewart / Verwalter (<code>RA002</code>):</strong> Gutschrift von <span id="mglGuideFeeRA002" class="fw-semibold">wird geladen…</span> (darf auch zu einer Auszahlung führen).<br>
+              • <strong>Ehrenmitglied (<code>JB004</code>):</strong> Grundbeitrag <span id="mglGuideFeeJB004" class="fw-semibold">wird geladen…</span> (Lizenzen, Schützenhaus und Wettkämpfe werden regulär verrechnet).
+            </li>
+            <li>
+              <strong>Was du direkt hier im Portal pflegen kannst (SSV-quellgeschützt):</strong><br>
+              Im Mitglieds-Detail pflegst du ausschliesslich folgende vereinsinterne Angaben, die beim SSV-Import erhalten bleiben: <strong>Porträtfoto</strong>, <strong>IBAN / Zahlungsdaten</strong>, <strong>Rechnungsversand</strong>, <strong>«Nie mahnen»</strong> sowie im Tab <em>«Funktionen»</em> die <strong>Homepage-Sichtbarkeit</strong> aktiver Vorstandsfunktionen.
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
     <!-- TAB-INHALTE -->
     <div id="mglTabContent"></div>
 
@@ -198,6 +244,11 @@ function renderMitgliederView(data) {
     mglRenderAnalyse(data);
   } else if (_mglActiveTab === 'import') {
     mglRenderImport();
+  }
+
+  // Dynamische Beträge aus gebuehren_config für den SSV-Hinweis nachladen
+  if (typeof mglLoadGuideFeeHints === 'function') {
+    mglLoadGuideFeeHints();
   }
 }
 
@@ -1806,3 +1857,68 @@ function mglRenderJubilaeen(data) {
   }
 }
 window.mglRenderJubilaeen = mglRenderJubilaeen;
+
+// Lädt die aktuellen Beträge für RA001, RA002 und JB004 dynamisch aus gebuehren_config
+async function mglLoadGuideFeeHints() {
+  const formatMoney = (val) => {
+    const num = Math.abs(Number(val));
+    if (!Number.isFinite(num)) return 'gemäss Gebührenordnung';
+    if (window.UIFormatKit && typeof window.UIFormatKit.formatCurrency === 'function') {
+      return window.UIFormatKit.formatCurrency(num);
+    }
+    if (window.UIFormatKit && typeof window.UIFormatKit.money === 'function') {
+      return window.UIFormatKit.money(num, { fallback: 'gemäss Gebührenordnung' });
+    }
+    return `CHF ${num.toFixed(2)}`;
+  };
+
+  const applyFees = (rows) => {
+    const map = {};
+    (rows || []).forEach(r => {
+      const k = String(r.key || '').trim().toUpperCase();
+      if (k) map[k] = r.betrag;
+    });
+    ['RA001', 'RA002', 'JB004'].forEach(key => {
+      const el = document.getElementById(`mglGuideFee${key}`);
+      if (!el) return;
+      if (map[key] !== undefined && map[key] !== null) {
+        el.textContent = formatMoney(map[key]);
+      } else {
+        el.textContent = 'gemäss Gebührenordnung';
+      }
+    });
+  };
+
+  if (Array.isArray(window._jbGebuehren) && window._jbGebuehren.length > 0) {
+    applyFees(window._jbGebuehren);
+    return;
+  }
+
+  if (Array.isArray(window._mglGuideFeesCache) && window._mglGuideFeesCache.length > 0) {
+    applyFees(window._mglGuideFeesCache);
+    return;
+  }
+
+  try {
+    const supa = window.supa;
+    if (!supa) {
+      applyFees([]);
+      return;
+    }
+    const { data, error } = await supa
+      .from('gebuehren_config')
+      .select('key, betrag')
+      .in('key', ['RA001', 'RA002', 'JB004']);
+    if (error) {
+      console.warn('[Mitglieder] Konnte Gebühren-Hinweise nicht laden:', error.message);
+      applyFees([]);
+      return;
+    }
+    window._mglGuideFeesCache = Array.isArray(data) ? data : [];
+    applyFees(window._mglGuideFeesCache);
+  } catch (err) {
+    console.warn('[Mitglieder] Fehler beim Laden der Gebühren-Hinweise:', err);
+    applyFees([]);
+  }
+}
+window.mglLoadGuideFeeHints = mglLoadGuideFeeHints;
