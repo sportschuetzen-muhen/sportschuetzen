@@ -5,9 +5,10 @@
 // ==============================================================================
 
 const EndschiessenState = {
-    currentYear: String(new Date().getFullYear()),
+    currentYear: null,
     seasons: [],
     currentSeason: null,
+    activeUnlockWindow: null,
     stiche: [],
     activeStichCode: 'endstich',
     scoresByStich: {},          // { [stichId]: [ scoreObj, ... ] }
@@ -51,13 +52,26 @@ async function loadEndschiessenData(forceYear = null) {
         if (seasonsErr) throw seasonsErr;
         EndschiessenState.seasons = seasons || [];
 
-        // Ziel-Jahr bestimmen
-        let selectedYear = forceYear || EndschiessenState.currentYear;
-        if (!EndschiessenState.seasons.find(s => s.jahr === selectedYear)) {
-            selectedYear = EndschiessenState.seasons[0]?.jahr || String(new Date().getFullYear());
+        // Ziel-Jahr bestimmen: explizit > aktueller State > neueste nicht-archivierte Saison
+        let selectedYear = null;
+        if (forceYear && EndschiessenState.seasons.find(s => s.jahr === String(forceYear))) {
+            selectedYear = String(forceYear);
+        } else if (EndschiessenState.currentYear && EndschiessenState.seasons.find(s => s.jahr === String(EndschiessenState.currentYear))) {
+            selectedYear = String(EndschiessenState.currentYear);
+        } else {
+            selectedYear = EndschiessenState.seasons.find(s => !s.is_archived)?.jahr
+                || EndschiessenState.seasons[0]?.jahr
+                || String(new Date().getFullYear());
         }
         EndschiessenState.currentYear = selectedYear;
         EndschiessenState.currentSeason = EndschiessenState.seasons.find(s => s.jahr === selectedYear) || null;
+
+        // 1b. Aktives Admin-Korrekturfenster prüfen (nur falls archiviert)
+        if (EndschiessenState.currentSeason?.is_archived && window.SeasonGuardUI && typeof window.SeasonGuardUI.getActiveWindow === 'function') {
+            EndschiessenState.activeUnlockWindow = await window.SeasonGuardUI.getActiveWindow('endschiessen', '', selectedYear);
+        } else {
+            EndschiessenState.activeUnlockWindow = null;
+        }
 
         // 2. Stiche der aktuellen Saison laden
         const { data: stiche, error: sticheErr } = await client
@@ -149,8 +163,8 @@ async function loadKKShooterPool() {
 
         if (error) throw error;
 
-        // Filtern nach aktiven G50m-Lizenzen
-        const currentYear = new Date().getFullYear();
+        // Filtern nach aktiven G50m-Lizenzen (U21 relativ zum gewählten Saisonjahr)
+        const refYear = Number(EndschiessenState.currentYear) || new Date().getFullYear();
         const kkPool = (members || []).filter(m => {
             const lic = m.member_licenses || [];
             return lic.some(l => 
@@ -165,7 +179,7 @@ async function loadKKShooterPool() {
                 first_name: m.first_name,
                 last_name: m.last_name,
                 birth_year: birthYear,
-                is_junior: birthYear > 0 && birthYear >= (currentYear - 20)
+                is_junior: birthYear > 0 && birthYear >= (refYear - 20)
             };
         });
 
@@ -310,6 +324,9 @@ async function saveEndschiessenData() {
 
     try {
         const year = EndschiessenState.currentYear;
+        if (EndschiessenState.currentSeason?.is_archived && !EndschiessenState.activeUnlockWindow) {
+            throw new Error(`Endschiessen ${year} ist archiviert und schreibgeschützt.`);
+        }
 
         // 0. Vor dem Speichern alle Ränge und Totals verbindlich neu berechnen
         for (const stich of EndschiessenState.stiche) {
@@ -459,6 +476,10 @@ window.saveEndschiessenData = saveEndschiessenData;
 async function syncEndschiessenToJM() {
     const client = getEndschiessenClient();
     const year = EndschiessenState.currentYear;
+
+    if (EndschiessenState.currentSeason?.is_archived) {
+        throw new Error(`Das Endschiessen ${year} ist archiviert und darf nicht mehr in die aktive Jahresmeisterschaft übertragen werden.`);
+    }
     
     // Endstich finden
     const endstich = EndschiessenState.stiche.find(s => s.code === 'endstich');
@@ -471,36 +492,25 @@ async function syncEndschiessenToJM() {
         throw new Error("Keine Endstich-Resultate vorhanden, die übertragen werden könnten.");
     }
 
-    // 1. Jahresmeisterschaft Zielsaison ermitteln:
-    // Priorisiere die aktive, nicht-archivierte Saison ('current'), da das Portal diese standardmässig anzeigt.
-    let { data: jmSeason, error: jmErr } = await client
+    // 1. Aktive Jahresmeisterschaft ('current') strikt ohne Archiv-Fallback laden
+    const { data: jmSeason, error: jmErr } = await client
         .from('jm_seasons')
         .select('*')
-        .eq('is_archived', false)
-        .order('updated_at', { ascending: false })
-        .limit(1)
+        .eq('jahr', 'current')
         .maybeSingle();
 
-    if (!jmSeason) {
-        const { data: curSeason } = await client
-            .from('jm_seasons')
-            .select('*')
-            .eq('jahr', 'current')
-            .maybeSingle();
-        jmSeason = curSeason;
+    if (jmErr) throw jmErr;
+
+    if (!jmSeason || jmSeason.is_archived || !jmSeason.raw_grid || !Array.isArray(jmSeason.raw_grid)) {
+        throw new Error(`Keine aktive, nicht-archivierte Jahresmeisterschaft ('current') gefunden.`);
     }
 
-    if (!jmSeason) {
-        const { data: byYear } = await client
-            .from('jm_seasons')
-            .select('*')
-            .eq('jahr', year)
-            .maybeSingle();
-        jmSeason = byYear;
-    }
-
-    if (!jmSeason || !jmSeason.raw_grid || !Array.isArray(jmSeason.raw_grid)) {
-        throw new Error(`Keine Jahresmeisterschaft zum Aktualisieren gefunden.`);
+    const jmYear = Number(jmSeason.season_year);
+    const endYear = Number(year);
+    if (!jmYear || jmYear !== endYear) {
+        throw new Error(
+            `Saison-Konflikt: Endschiessen ${endYear} darf nicht in die aktive Jahresmeisterschaft ${jmYear || 'unbekannt'} übertragen werden. Ein Übertrag ist nur erlaubt, wenn Endschiessen-Jahr und aktive Jahresmeisterschaft übereinstimmen.`
+        );
     }
 
     const grid = JSON.parse(JSON.stringify(jmSeason.raw_grid));
@@ -593,3 +603,164 @@ async function syncEndschiessenToJM() {
     };
 }
 window.syncEndschiessenToJM = syncEndschiessenToJM;
+
+/**
+ * Archiviert die aktuell gewählte Endschiessen-Saison (inkl. FiBu-Abschluss-Check).
+ */
+async function archiveEndschiessenSeasonAction() {
+    const canManage = typeof hasWriteAccess === 'function' ? hasWriteAccess('endschiessen') : true;
+    if (!canManage) {
+        await UIConfirmKit.alert({
+            title: 'Keine Berechtigung',
+            message: 'Du hast keine Schreibberechtigung für das Modul Endschiessen.',
+            type: 'warning'
+        });
+        return;
+    }
+
+    const year = String(EndschiessenState.currentYear || '');
+    if (!year) return;
+
+    if (EndschiessenState.hasUnsavedChanges) {
+        await UIConfirmKit.alert({
+            title: 'Ungespeicherte Änderungen',
+            message: `Bitte speichere zuerst deine offenen Änderungen für <strong>Endschiessen ${escapeHtml(year)}</strong>, bevor du die Saison archivierst.`,
+            type: 'warning'
+        });
+        return;
+    }
+
+    if (EndschiessenState.currentSeason?.is_archived) {
+        await UIConfirmKit.alert({
+            title: 'Bereits archiviert',
+            message: `Das Endschiessen <strong>${escapeHtml(year)}</strong> ist bereits schreibgeschützt im Archiv.`,
+            type: 'info'
+        });
+        return;
+    }
+
+    // Nicht-blockierender Buchhaltungs-Abschluss-Check
+    if (window.SeasonGuardUI && typeof window.SeasonGuardUI.checkAccountingBeforeSeasonClose === 'function') {
+        const accOk = await window.SeasonGuardUI.checkAccountingBeforeSeasonClose(Number(year), `Endschiessen ${year}`);
+        if (!accOk) return;
+    }
+
+    const ok = await UIConfirmKit.confirm({
+        title: `Endschiessen ${year} unwiderruflich archivieren?`,
+        message: `Die Saison <strong>Endschiessen ${escapeHtml(year)}</strong> wird auf <strong>Archiv (schreibgeschützt)</strong> gesetzt.<br><br>Spätere Korrekturen sind danach nur noch über ein zeitbegrenztes, protokolliertes Admin-Korrekturfenster möglich. Eine Übertragung in die Jahresmeisterschaft ist aus einem archivierten Endschiessen dauerhaft gesperrt.<br><br>Der Veröffentlichungsstatus (Website/App) bleibt erhalten.`,
+        type: 'danger',
+        confirmText: `Endschiessen ${year} archivieren`,
+        cancelText: 'Abbrechen'
+    });
+    if (!ok) return;
+
+    try {
+        const client = getEndschiessenClient();
+        const { error } = await client.rpc('archive_endschiessen_season', {
+            p_year: year,
+            p_reason: `Saisonabschluss Endschiessen ${year} via Vorstandsportal`
+        });
+        if (error) throw error;
+
+        if (typeof showToast === 'function') {
+            showToast(`Endschiessen ${year} wurde archiviert.`, 'success');
+        }
+        await UIConfirmKit.alert({
+            title: 'Saison archiviert',
+            message: `Das Endschiessen <strong>${escapeHtml(year)}</strong> ist jetzt schreibgeschützt im Archiv gespeichert.`,
+            type: 'info'
+        });
+        await loadEndschiessenData(year);
+    } catch (err) {
+        await UIConfirmKit.alert({
+            title: 'Fehler beim Archivieren',
+            message: escapeHtml(err.message || String(err)),
+            type: 'danger'
+        });
+    }
+}
+window.archiveEndschiessenSeasonAction = archiveEndschiessenSeasonAction;
+
+/**
+ * Legt eine neue Endschiessen-Saison an (unveröffentlicht, Stiche vom Vorjahr kopiert).
+ */
+async function openInitEndschiessenSeasonModal() {
+    const canManage = typeof hasWriteAccess === 'function' ? hasWriteAccess('endschiessen') : true;
+    if (!canManage) {
+        await UIConfirmKit.alert({
+            title: 'Keine Berechtigung',
+            message: 'Du hast keine Schreibberechtigung für das Modul Endschiessen.',
+            type: 'warning'
+        });
+        return;
+    }
+
+    const existingYears = (EndschiessenState.seasons || [])
+        .map(s => parseInt(s.jahr, 10))
+        .filter(y => !isNaN(y));
+    const maxYear = Math.max(new Date().getFullYear(), ...(existingYears.length ? existingYears : [new Date().getFullYear()]));
+    const defaultTarget = maxYear + 1;
+    const sourceYear = EndschiessenState.seasons?.[0]?.jahr || '';
+
+    const res = await UIConfirmKit.prompt({
+        title: 'Neues Endschiessen-Jahr vorbereiten',
+        message: `Lege eine neue, noch <strong>interne (nicht veröffentlichte)</strong> Endschiessen-Saison an.<br><br>Die Stich-Definitionen werden aus <strong>${escapeHtml(sourceYear || 'der letzten Saison')}</strong> übernommen (ohne Resultate und ohne Final-Teilnehmer).`,
+        type: 'primary',
+        confirmText: 'Saison anlegen',
+        cancelText: 'Abbrechen',
+        fields: [{
+            name: 'targetYear',
+            label: 'Zieljahr *',
+            type: 'number',
+            defaultValue: String(defaultTarget),
+            required: true
+        }],
+        validate: (vals) => {
+            const y = parseInt(vals.targetYear, 10);
+            if (isNaN(y) || y < 2000 || y > 2100) return 'Bitte gib eine gültige vierstellige Jahreszahl (2000–2100) ein.';
+            if (existingYears.includes(y)) return `Die Endschiessen-Saison ${y} existiert bereits.`;
+            return null;
+        }
+    });
+    if (!res) return;
+
+    const targetYear = String(parseInt(res.targetYear, 10));
+    try {
+        const client = getEndschiessenClient();
+        const { data, error } = await client.rpc('init_endschiessen_season', {
+            p_target_year: targetYear,
+            p_copy_stiche_from_year: sourceYear || null,
+            p_reason: `Neues Endschiessen-Jahr ${targetYear} via Vorstandsportal angelegt`
+        });
+        if (error) throw error;
+
+        if (typeof showToast === 'function') {
+            showToast(`Endschiessen ${targetYear} angelegt (${data?.copied_stiche_count ?? 0} Stiche übernommen).`, 'success');
+        }
+        await loadEndschiessenData(targetYear);
+    } catch (err) {
+        await UIConfirmKit.alert({
+            title: 'Fehler beim Anlegen',
+            message: escapeHtml(err.message || String(err)),
+            type: 'danger'
+        });
+    }
+}
+window.openInitEndschiessenSeasonModal = openInitEndschiessenSeasonModal;
+
+async function unlockEndschiessenArchiveAction() {
+    if (!window.SeasonGuardUI) return;
+    await window.SeasonGuardUI.openCorrectionWindow('endschiessen', '', Number(EndschiessenState.currentYear), async () => {
+        await loadEndschiessenData(EndschiessenState.currentYear);
+    });
+}
+window.unlockEndschiessenArchiveAction = unlockEndschiessenArchiveAction;
+
+async function lockEndschiessenArchiveAction() {
+    const winId = EndschiessenState.activeUnlockWindow?.id;
+    if (!window.SeasonGuardUI || !winId) return;
+    await window.SeasonGuardUI.closeCorrectionWindow(winId, async () => {
+        await loadEndschiessenData(EndschiessenState.currentYear);
+    });
+}
+window.lockEndschiessenArchiveAction = lockEndschiessenArchiveAction;

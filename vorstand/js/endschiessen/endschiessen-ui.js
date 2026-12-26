@@ -17,6 +17,21 @@ function renderEndschiessenUI() {
     }
 
     const canManage = typeof hasWriteAccess === 'function' ? hasWriteAccess('endschiessen') : true;
+    const isArchived = Boolean(season.is_archived);
+    const hasUnlock = Boolean(state.activeUnlockWindow);
+    const canEdit = canManage && (!isArchived || hasUnlock);
+    const archiveBannerHtml = (isArchived && window.SeasonGuardUI && typeof window.SeasonGuardUI.renderBannerHtml === 'function')
+        ? window.SeasonGuardUI.renderBannerHtml({
+            status: 'archived',
+            isArchived: true,
+            activeWindow: state.activeUnlockWindow,
+            moduleName: 'endschiessen',
+            contestType: '',
+            year: year,
+            unlockFnCall: 'unlockEndschiessenArchiveAction()',
+            lockFnCall: 'lockEndschiessenArchiveAction()'
+        })
+        : '';
 
     container.innerHTML = `
         <style>
@@ -35,7 +50,7 @@ function renderEndschiessenUI() {
                 <h2 class="mb-0 fw-bold text-primary" style="font-family: 'Outfit', sans-serif;">
                     🎯 Endschiessen <span class="text-secondary fw-normal">${escapeHtml(year)}</span>
                 </h2>
-                ${season.is_archived ? '<span class="badge bg-secondary ms-2"><i class="fas fa-lock me-1"></i>Archiviert (Schreibgeschützt)</span>' : ''}
+                ${isArchived ? '<span class="badge bg-secondary ms-2"><i class="fas fa-lock me-1"></i>Archiviert (Schreibgeschützt)</span>' : ''}
             </div>
 
             <div class="d-flex gap-2 align-items-center flex-wrap">
@@ -52,7 +67,7 @@ function renderEndschiessenUI() {
                 <div class="form-check form-switch ms-2 me-1" title="Ranglisten auf Website und in der Mitglieder-PWA anzeigen">
                     <input class="form-check-input write-protected" type="checkbox" id="endschiessen-pub-switch" 
                            ${season.is_published ? 'checked' : ''} 
-                           ${!canManage || season.is_archived ? 'disabled' : ''}
+                           ${!canEdit ? 'disabled' : ''}
                            onchange="toggleEndschiessenPublish(this.checked)">
                     <label class="form-check-label small fw-semibold" for="endschiessen-pub-switch" id="endschiessen-pub-label">
                         ${season.is_published ? '<span class="text-success">● Öffentlich</span>' : '<span class="text-muted">○ Intern</span>'}
@@ -64,12 +79,32 @@ function renderEndschiessenUI() {
                     <i class="fas fa-tv me-1"></i>Live-Beamer
                 </button>
 
-                <!-- Jahresmeisterschaft Übertrag -->
+                <!-- Jahresmeisterschaft Übertrag (bei archiviertem Endschiessen dauerhaft gesperrt!) -->
                 <button type="button" class="btn btn-sm btn-outline-primary write-protected" 
-                        ${!canManage || season.is_archived ? 'disabled' : ''}
-                        onclick="openEndschiessenJMSyncModal()" title="Endstich-Resultate in die KK-Jahresmeisterschaft übertragen">
+                        ${!canManage || isArchived ? 'disabled' : ''}
+                        onclick="openEndschiessenJMSyncModal()" title="${isArchived ? 'Aus archiviertem Endschiessen gesperrt' : 'Endstich-Resultate in die KK-Jahresmeisterschaft übertragen'}">
                     <i class="fas fa-medal me-1"></i>In JM übertragen
                 </button>
+
+                ${canManage ? `
+                    <!-- Aktionen Dropdown (Saisonwechsel & Archivierung) -->
+                    <div class="dropdown">
+                        <button class="btn btn-sm btn-primary dropdown-toggle fw-semibold" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                            <i class="fas fa-bolt me-1"></i>Aktionen
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+                            <li><a class="dropdown-item text-primary" href="#" onclick="openInitEndschiessenSeasonModal(); return false;">
+                                <i class="fas fa-calendar-plus me-2"></i>Neues Endschiessen-Jahr vorbereiten…
+                            </a></li>
+                            ${!isArchived ? `
+                                <li><hr class="dropdown-divider"></li>
+                                <li><a class="dropdown-item text-danger" href="#" onclick="archiveEndschiessenSeasonAction(); return false;">
+                                    <i class="fas fa-lock me-2"></i>Saison ${escapeHtml(year)} archivieren (schreibschützen)…
+                                </a></li>
+                            ` : ''}
+                        </ul>
+                    </div>
+                ` : ''}
 
                 <!-- PDF Drucken -->
                 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="printEndschiessenRangliste()" title="Druckfertige Rangliste generieren">
@@ -82,6 +117,8 @@ function renderEndschiessenUI() {
                 </button>
             </div>
         </div>
+
+        ${archiveBannerHtml}
 
         <!-- SCHÜTZENMEISTER SCHNELL-ANLEITUNG (Einklappbar) -->
         <div class="card mb-3 border-0 shadow-sm rounded-3 bg-light">
@@ -126,7 +163,7 @@ function renderEndschiessenUI() {
                 </li>
             `).join('')}
 
-            ${canManage && !season.is_archived ? `
+            ${canEdit ? `
                 <li class="nav-item ms-auto">
                     <button class="btn btn-sm btn-outline-primary rounded-pill py-1 px-3" onclick="openNewStichModal()">
                         <i class="fas fa-plus me-1"></i>Neuer Stich
@@ -137,7 +174,7 @@ function renderEndschiessenUI() {
 
         <!-- INHALT DES AKTIVEN REITERS -->
         <div id="endschiessen-stich-content">
-            ${renderActiveStichView(activeStich, canManage && !season.is_archived)}
+            ${renderActiveStichView(activeStich, canEdit)}
         </div>
     `;
 
@@ -565,11 +602,13 @@ window.onFinalSerieInputChange = onFinalSerieInputChange;
 function updateEndschiessenSaveButton() {
     if (!window.SaveButtonKit) return;
     const canManage = typeof hasWriteAccess === 'function' ? hasWriteAccess('endschiessen') : true;
-    const isArchived = window.EndschiessenState.currentSeason?.is_archived;
+    const isArchived = Boolean(window.EndschiessenState.currentSeason?.is_archived);
+    const hasUnlock = Boolean(window.EndschiessenState.activeUnlockWindow);
+    const canEdit = canManage && (!isArchived || hasUnlock);
     const count = window.EndschiessenState.unsavedCount || (window.EndschiessenState.hasUnsavedChanges ? 1 : 0);
     window.SaveButtonKit.update('btn-save-endschiessen', {
         count: count,
-        canWrite: canManage && !isArchived,
+        canWrite: canEdit,
         label: 'Speichern',
         savedLabel: 'Gespeichert'
     });
@@ -589,17 +628,17 @@ window.markEndschiessenUnsaved = markEndschiessenUnsaved;
 /**
  * Übernimmt die Top 8 aus dem Endstich in den Final
  */
-function pullTop8FromEndstich() {
+async function pullTop8FromEndstich() {
     const state = window.EndschiessenState;
     const endstich = state.stiche.find(s => s.code === 'endstich');
     if (!endstich) {
-        alert("Endstich-Konfiguration nicht gefunden.");
+        await UIConfirmKit.alert({ title: 'Hinweis', message: 'Endstich-Konfiguration nicht gefunden.', type: 'warning' });
         return;
     }
 
     const endstichScores = state.scoresByStich[endstich.id] || [];
     if (!endstichScores.length) {
-        alert("Im Endstich liegen noch keine Resultate vor.");
+        await UIConfirmKit.alert({ title: 'Keine Resultate', message: 'Im Endstich liegen noch keine Resultate vor.', type: 'info' });
         return;
     }
 
@@ -609,7 +648,7 @@ function pullTop8FromEndstich() {
         .slice(0, 8);
 
     if (!top8.length) {
-        alert("Keine lizenzierten Schützen im Endstich gefunden.");
+        await UIConfirmKit.alert({ title: 'Keine Schützen', message: 'Es wurden keine lizenzierten Schützen im Endstich gefunden.', type: 'info' });
         return;
     }
 
@@ -639,11 +678,11 @@ window.pullTop8FromEndstich = pullTop8FromEndstich;
 /**
  * Alle lizenzierten KK-Mitglieder in den aktuellen Stich vorladen
  */
-function preloadAllKKMembers(stichId) {
+async function preloadAllKKMembers(stichId) {
     const state = window.EndschiessenState;
     const pool = state.kkMembersPool || [];
     if (!pool.length) {
-        alert("Keine lizenzierten Kleinkaliber-Mitglieder gefunden.");
+        await UIConfirmKit.alert({ title: 'Keine Mitglieder', message: 'Es wurden keine lizenzierten Kleinkaliber-Mitglieder gefunden.', type: 'info' });
         return;
     }
 
@@ -689,8 +728,15 @@ window.preloadAllKKMembers = preloadAllKKMembers;
 /**
  * Schütze aus Stich entfernen
  */
-function removeShooterFromStich(stichId, scoreId) {
-    if (!confirm("Diesen Schützen wirklich aus dem Stich entfernen?")) return;
+async function removeShooterFromStich(stichId, scoreId) {
+    const ok = await UIConfirmKit.confirm({
+        title: 'Schütze entfernen',
+        message: 'Möchtest du diesen Schützen wirklich aus dem Stich entfernen?',
+        type: 'danger',
+        confirmText: 'Entfernen',
+        cancelText: 'Abbrechen'
+    });
+    if (!ok) return;
 
     const state = window.EndschiessenState;
     const scores = state.scoresByStich[stichId] || [];
@@ -871,10 +917,50 @@ window.filterEndschiessenTable = filterEndschiessenTable;
 /**
  * Modal für die Übertragung in die Jahresmeisterschaft
  */
-function openEndschiessenJMSyncModal() {
+async function openEndschiessenJMSyncModal() {
     const state = window.EndschiessenState;
+    const isArchived = Boolean(state.currentSeason?.is_archived);
+    const endYear = Number(state.currentYear);
     const endstich = state.stiche.find(s => s.code === 'endstich');
     const scores = endstich ? (state.scoresByStich[endstich.id] || []) : [];
+
+    let jmSeason = null;
+    let jmLoadError = null;
+    try {
+        const client = getEndschiessenClient();
+        const { data, error } = await client
+            .from('jm_seasons')
+            .select('jahr, season_year, is_archived')
+            .eq('jahr', 'current')
+            .maybeSingle();
+        if (error) throw error;
+        jmSeason = data;
+    } catch (e) {
+        jmLoadError = e.message || String(e);
+    }
+
+    const jmYear = jmSeason ? Number(jmSeason.season_year) : null;
+    const yearMatches = Boolean(jmSeason && !jmSeason.is_archived && jmYear && jmYear === endYear);
+    const isBlocked = isArchived || !yearMatches;
+
+    let blockReasonHtml = '';
+    if (isArchived) {
+        blockReasonHtml = `<div class="alert alert-danger small mb-3"><i class="fas fa-lock me-2"></i><strong>Übertrag gesperrt:</strong> Das Endschiessen <strong>${escapeHtml(state.currentYear)}</strong> ist archiviert und darf nicht mehr in die aktive Jahresmeisterschaft übertragen werden.</div>`;
+    } else if (jmLoadError) {
+        blockReasonHtml = `<div class="alert alert-danger small mb-3"><i class="fas fa-exclamation-triangle me-2"></i><strong>Prüfung fehlgeschlagen:</strong> Die aktive Jahresmeisterschaft konnte nicht geladen werden (${escapeHtml(jmLoadError)}).</div>`;
+    } else if (!jmSeason || jmSeason.is_archived) {
+        blockReasonHtml = `<div class="alert alert-danger small mb-3"><i class="fas fa-exclamation-triangle me-2"></i><strong>Übertrag gesperrt:</strong> Es wurde keine aktive, nicht-archivierte Jahresmeisterschaft gefunden.</div>`;
+    } else if (jmYear !== endYear) {
+        blockReasonHtml = `<div class="alert alert-danger small mb-3"><i class="fas fa-ban me-2"></i><strong>Saison-Konflikt (Übertrag gesperrt):</strong> Du bist im Endschiessen <strong>${escapeHtml(state.currentYear)}</strong>, die aktive Jahresmeisterschaft steht aber auf <strong>${escapeHtml(jmYear || 'unbekannt')}</strong>. Ein Übertrag ist nur bei identischem Saisonjahr erlaubt.</div>`;
+    }
+
+    const unsavedWarnHtml = state.hasUnsavedChanges
+        ? `<div class="alert alert-warning small mb-3"><i class="fas fa-save me-2"></i><strong>Hinweis:</strong> Du hast noch ungespeicherte Änderungen im Endschiessen. Speichere sie am besten zuerst, damit beide Module identisch sind.</div>`
+        : '';
+
+    const targetLabel = jmSeason
+        ? `Jahresmeisterschaft ${escapeHtml(jmYear || '?')} (aktuell)`
+        : 'Nicht verfügbar';
 
     let modal = document.getElementById('endschiessen-jm-sync-modal');
     if (!modal) {
@@ -893,13 +979,15 @@ function openEndschiessenJMSyncModal() {
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body p-4">
+                    ${blockReasonHtml}
+                    ${unsavedWarnHtml}
                     <p class="text-muted small mb-3">
                         Möchtest du die Resultate des <strong>Endstichs (20 Schuss)</strong> für das Jahr <strong>${escapeHtml(state.currentYear)}</strong> direkt in die Spalte <em>«Endschiessen»</em> der aktiven Jahresmeisterschaft übertragen?
                     </p>
                     <div class="bg-light p-3 rounded-3 border mb-3">
                         <div class="d-flex justify-content-between mb-1">
                             <span class="small text-muted">Zielsaison:</span>
-                            <span class="badge bg-primary-subtle text-primary fw-bold">Jahresmeisterschaft (aktuell)</span>
+                            <span class="badge ${yearMatches && !isArchived ? 'bg-primary-subtle text-primary' : 'bg-danger-subtle text-danger'} fw-bold">${targetLabel}</span>
                         </div>
                         <div class="d-flex justify-content-between mb-1">
                             <span class="small text-muted">Zu übertragende Schützen:</span>
@@ -907,7 +995,7 @@ function openEndschiessenJMSyncModal() {
                         </div>
                         <div class="d-flex justify-content-between mb-1">
                             <span class="small text-muted">Bester Schütze:</span>
-                            <span class="fw-bold text-primary">${scores[0]?.member ? scores[0].member.last_name + ' ' + scores[0].member.first_name : '-'} (${scores[0]?.total_score || 0} Pkt.)</span>
+                            <span class="fw-bold text-primary">${scores[0]?.member ? escapeHtml(scores[0].member.last_name + ' ' + scores[0].member.first_name) : '-'} (${scores[0]?.total_score || 0} Pkt.)</span>
                         </div>
                         <div class="d-flex justify-content-between">
                             <span class="small text-muted">Abgleichs-Modus:</span>
@@ -915,7 +1003,7 @@ function openEndschiessenJMSyncModal() {
                         </div>
                     </div>
                     <div class="d-grid gap-2">
-                        <button type="button" class="btn btn-primary fw-bold py-2.5 rounded-3" onclick="executeJMSync()">
+                        <button type="button" id="btn-execute-endschiessen-jm-sync" class="btn btn-primary fw-bold py-2.5 rounded-3" ${isBlocked ? 'disabled' : ''} onclick="executeJMSync()">
                             <i class="fas fa-check-circle me-1"></i>Jetzt in Jahresmeisterschaft übertragen
                         </button>
                         <button type="button" class="btn btn-light py-2 text-muted" data-bs-dismiss="modal">Abbrechen</button>
@@ -931,18 +1019,30 @@ function openEndschiessenJMSyncModal() {
 window.openEndschiessenJMSyncModal = openEndschiessenJMSyncModal;
 
 async function executeJMSync() {
-    try {
-        if (typeof showLoadingOverlay === 'function') showLoadingOverlay("Übertrage in Jahresmeisterschaft...");
-        const res = await syncEndschiessenToJM();
-        if (typeof showToast === 'function') {
-            showToast(`Erfolgreich übertragen: ${res.updatedCount} Schützen in «${res.targetSeason}» (Spalte: ${res.columnTitle}) aktualisiert! ✓`, "success");
+    const run = async () => {
+        try {
+            if (typeof showLoadingOverlay === 'function') showLoadingOverlay("Übertrage in Jahresmeisterschaft...");
+            const res = await syncEndschiessenToJM();
+            if (typeof showToast === 'function') {
+                showToast(`Erfolgreich übertragen: ${res.updatedCount} Schützen in «${res.targetSeason}» (Spalte: ${res.columnTitle}) aktualisiert! ✓`, "success");
+            }
+            const modalEl = document.getElementById('endschiessen-jm-sync-modal');
+            if (modalEl) bootstrap.Modal.getInstance(modalEl)?.hide();
+        } catch (e) {
+            await UIConfirmKit.alert({
+                title: 'Fehler bei der Synchronisation',
+                message: escapeHtml(e.message || String(e)),
+                type: 'danger'
+            });
+        } finally {
+            if (typeof hideLoadingOverlay === 'function') hideLoadingOverlay();
         }
-        const modalEl = document.getElementById('endschiessen-jm-sync-modal');
-        if (modalEl) bootstrap.Modal.getInstance(modalEl)?.hide();
-    } catch (e) {
-        alert("Fehler bei der Synchronisation: " + e.message);
-    } finally {
-        if (typeof hideLoadingOverlay === 'function') hideLoadingOverlay();
+    };
+
+    if (window.UIButtonKit && typeof window.UIButtonKit.withLoading === 'function') {
+        await window.UIButtonKit.withLoading('#btn-execute-endschiessen-jm-sync', run);
+    } else {
+        await run();
     }
 }
 window.executeJMSync = executeJMSync;
@@ -1030,6 +1130,26 @@ window.initEndschiessenTableKit = initEndschiessenTableKit;
  */
 async function toggleEndschiessenPublish(isPub) {
     const label = document.getElementById('endschiessen-pub-label');
+    const sw = document.getElementById('endschiessen-pub-switch');
+    const rollback = () => {
+        if (sw) sw.checked = !isPub;
+        if (label) {
+            label.innerHTML = !isPub ? '<span class="text-success">● Öffentlich</span>' : '<span class="text-muted">○ Intern</span>';
+        }
+    };
+
+    const isArchived = Boolean(window.EndschiessenState.currentSeason?.is_archived);
+    const hasUnlock = Boolean(window.EndschiessenState.activeUnlockWindow);
+    if (isArchived && !hasUnlock) {
+        rollback();
+        await UIConfirmKit.alert({
+            title: 'Archiviert & schreibgeschützt',
+            message: 'Diese Endschiessen-Saison ist archiviert. Den Veröffentlichungsstatus kannst du nur in einem aktiven Admin-Korrekturfenster ändern.',
+            type: 'warning'
+        });
+        return;
+    }
+
     if (label) {
         label.innerHTML = isPub ? '<span class="text-success">● Öffentlich</span>' : '<span class="text-muted">○ Intern</span>';
     }
@@ -1056,13 +1176,12 @@ async function toggleEndschiessenPublish(isPub) {
             showToast(isPub ? "Rangliste öffentlich freigegeben!" : "Rangliste wieder auf intern gesetzt.", "info");
         }
     } catch (e) {
-        // Rollback switch and label on error
-        const sw = document.getElementById('endschiessen-pub-switch');
-        if (sw) sw.checked = !isPub;
-        if (label) {
-            label.innerHTML = !isPub ? '<span class="text-success">● Öffentlich</span>' : '<span class="text-muted">○ Intern</span>';
-        }
-        alert("Fehler beim Umschalten der Freigabe: " + e.message);
+        rollback();
+        await UIConfirmKit.alert({
+            title: 'Fehler bei der Freigabe',
+            message: `Fehler beim Umschalten der Freigabe: ${escapeHtml(e.message || String(e))}`,
+            type: 'danger'
+        });
     }
 }
 window.toggleEndschiessenPublish = toggleEndschiessenPublish;

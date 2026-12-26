@@ -75,7 +75,7 @@
       const supa = getSupa();
       if (!supa) return null;
       try {
-        const cType = moduleName === 'jahresmeisterschaft' ? '' : (contestType || '');
+        const cType = (moduleName === 'jahresmeisterschaft' || moduleName === 'endschiessen') ? '' : (contestType || '');
         const { data, error } = await supa
           .from('season_unlock_windows')
           .select('*')
@@ -105,7 +105,9 @@
 
       const label = moduleName === 'jahresmeisterschaft'
         ? `Jahresmeisterschaft ${year}`
-        : `${moduleName === 'manager' ? 'Team Manager' : 'Resultate'} ${contestType.toUpperCase()} ${year}`;
+        : moduleName === 'endschiessen'
+          ? `Endschiessen ${year}`
+          : `${moduleName === 'manager' ? 'Team Manager' : 'Resultate'} ${contestType.toUpperCase()} ${year}`;
 
       const res = await UIConfirmKit.prompt({
         title: `🔓 Admin-Korrekturfenster öffnen (${label})`,
@@ -144,7 +146,7 @@
       try {
         const { data, error } = await supa.rpc('open_season_correction_window', {
           p_module: moduleName,
-          p_contest_type: moduleName === 'jahresmeisterschaft' ? '' : (contestType || ''),
+          p_contest_type: (moduleName === 'jahresmeisterschaft' || moduleName === 'endschiessen') ? '' : (contestType || ''),
           p_year: Number(year),
           p_reason: String(res.reason).trim(),
           p_duration_minutes: parseInt(res.duration, 10)
@@ -235,6 +237,59 @@
       }
 
       return '';
+    },
+
+    async checkAccountingBeforeSeasonClose(year, contextLabel) {
+      const yr = Number(year);
+      const label = contextLabel || String(yr);
+      const supa = getSupa();
+      if (!supa || !yr || isNaN(yr)) return true;
+
+      try {
+        const { data, error } = await supa.rpc('check_accounting_year_closed', {
+          p_year: yr
+        });
+        if (error || !data) {
+          return await UIConfirmKit.confirm({
+            title: `Buchhaltungs-Status ${yr} nicht prüfbar`,
+            message: `Der Abschlussstatus der Buchhaltung für <strong>${yr}</strong> konnte aktuell nicht geprüft werden.<br><br>Bitte stimme dich vor dem Abschluss kurz mit dem <strong>Kassier</strong> ab – der effektive finanzielle Abschluss erfolgt ausschliesslich in der Buchhaltung.<br><br>Möchtest du den sportlichen Abschluss für <strong>${esc(label)}</strong> trotzdem durchführen?`,
+            type: 'warning',
+            confirmText: 'Trotzdem fortfahren',
+            cancelText: 'Abbrechen'
+          });
+        }
+
+        if (data.is_closed === true) {
+          return true;
+        }
+
+        const open1301Note = data.has_open_1301
+          ? `<li class="mt-1">Auf Konto <strong>1301</strong> (Schützengewinne) besteht noch ein offener Saldo.</li>`
+          : '';
+        const noEntriesNote = !data.has_journal_entries
+          ? `<li class="mt-1">Für <strong>${yr}</strong> sind noch keine Journalbuchungen erfasst.</li>`
+          : `<li class="mt-1">Für <strong>${yr}</strong> fehlt noch die Abschlussbuchung (<code>9200 &harr; 2810</code>).</li>`;
+
+        return await UIConfirmKit.confirm({
+          title: `Buchhaltung ${yr} noch nicht abgeschlossen`,
+          message:
+            `Die Buchhaltung für das Jahr <strong>${yr}</strong> ist noch nicht abgeschlossen:<ul class="mt-2 mb-2">${noEntriesNote}${open1301Note}</ul>` +
+            `Vor dem Abschluss ist eine kurze Rücksprache mit dem <strong>Kassier</strong> notwendig – der effektive finanzielle Abschluss erfolgt ausschliesslich in der Buchhaltung.<br><br>` +
+            `Möchtest du den sportlichen Abschluss für <strong>${esc(label)}</strong> trotzdem durchführen?`,
+          type: 'warning',
+          confirmText: 'Trotzdem fortfahren',
+          cancelText: 'Abbrechen'
+        });
+      } catch (err) {
+        console.warn('checkAccountingBeforeSeasonClose error:', err);
+        return await UIConfirmKit.confirm({
+          title: `Buchhaltungs-Status ${yr} nicht prüfbar`,
+          message: `Der Abschlussstatus der Buchhaltung für <strong>${yr}</strong> konnte aktuell nicht geprüft werden.<br><br>Bitte stimme dich vor dem Abschluss kurz mit dem <strong>Kassier</strong> ab – der effektive finanzielle Abschluss erfolgt ausschliesslich in der Buchhaltung.<br><br>Möchtest du den sportlichen Abschluss für <strong>${esc(label)}</strong> trotzdem durchführen?`,
+          type: 'warning',
+          confirmText: 'Trotzdem fortfahren',
+          cancelText: 'Abbrechen'
+        });
+      }
     }
   };
   window.SeasonGuardUI = SeasonGuardUI;

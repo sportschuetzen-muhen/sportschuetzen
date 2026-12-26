@@ -173,8 +173,8 @@
 
     <script>
         const urlParams = new URLSearchParams(window.location.search);
-        const CURRENT_YEAR = urlParams.get('jahr') || '2026';
-        document.getElementById('beamer-year').textContent = CURRENT_YEAR;
+        let CURRENT_YEAR = urlParams.get('jahr') || '';
+        document.getElementById('beamer-year').textContent = CURRENT_YEAR || '…';
 
         let liveData = {
             stiche: [],
@@ -186,10 +186,27 @@
         let cycleSeconds = 15;
         let elapsedSeconds = 0;
 
+        async function resolveLiveEndschiessenYear(client) {
+            if (CURRENT_YEAR) return CURRENT_YEAR;
+            const { data: seasons } = await client
+                .from('endschiessen_seasons')
+                .select('jahr, is_archived, is_published')
+                .order('jahr', { ascending: false });
+            const list = seasons || [];
+            CURRENT_YEAR = list.find(s => !s.is_archived)?.jahr
+                || list.find(s => s.is_published)?.jahr
+                || list[0]?.jahr
+                || String(new Date().getFullYear());
+            document.getElementById('beamer-year').textContent = CURRENT_YEAR;
+            return CURRENT_YEAR;
+        }
+
         async function fetchLiveEndschiessen() {
             try {
                 const client = window.getSupabaseClient ? window.getSupabaseClient() : window.supabase;
                 if (!client) return;
+
+                await resolveLiveEndschiessenYear(client);
 
                 // Stiche laden
                 const { data: stiche } = await client

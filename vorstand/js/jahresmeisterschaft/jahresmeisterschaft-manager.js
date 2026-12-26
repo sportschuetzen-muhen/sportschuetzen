@@ -205,6 +205,12 @@ async function runJMAction(functionName, actionLabel) {
                 if (!okStaleArch) return;
             }
 
+            // 0b. Nicht-blockierender Buchhaltungs-Abschluss-Check
+            if (window.SeasonGuardUI && typeof window.SeasonGuardUI.checkAccountingBeforeSeasonClose === 'function') {
+                const accOk = await window.SeasonGuardUI.checkAccountingBeforeSeasonClose(curSeasonYr, `Jahresmeisterschaft ${curSeasonYr}`);
+                if (!accOk) return;
+            }
+
             // 1. Schützenrangliste auswerten
             const standing = analyzeJMStanding(jmRawGrid);
             if (!standing) {
@@ -239,7 +245,7 @@ async function runJMAction(functionName, actionLabel) {
             showLoadingOverlay(`Führe Saisonwechsel auf ${targetSeasonYear} & Auf-/Abstieg in Supabase aus...`);
 
             // 3. Neues Grid für 'current' mit transferierten Schützen & geleerten Auswärtsschiessen-Spalten aufbauen
-            const newGrid = buildNewSeasonGrid(jmRawGrid, standing);
+            const newGrid = buildNewSeasonGrid(jmRawGrid, standing, targetSeasonYear);
 
             // 4. Atomar in Supabase speichern inkl. neuem season_year
             await saveJMSeasonAtomicClient(sb, {
@@ -388,12 +394,16 @@ function analyzeJMStanding(grid) {
 window.analyzeJMStanding = analyzeJMStanding;
 
 // Erstellt ein sauberes neues 2D-Grid für die neue Saison mit transferierten Schützen
-function buildNewSeasonGrid(grid, standing) {
+function buildNewSeasonGrid(grid, standing, targetSeasonYear) {
     const { liga1Stay, aufsteiger, absteiger, liga2Stay } = standing;
 
     const newGrid = [];
     for (let r = 0; r <= 4; r++) {
         newGrid.push(grid[r] ? [...grid[r]] : []);
+    }
+
+    if (targetSeasonYear && Array.isArray(newGrid[0])) {
+        newGrid[0][0] = `Jahresmeisterschaft ${targetSeasonYear}`;
     }
 
     let hasStatusCol = false;

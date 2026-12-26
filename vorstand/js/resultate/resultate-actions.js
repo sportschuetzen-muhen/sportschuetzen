@@ -942,6 +942,11 @@ async function archiveCurrentContestSeasonAction() {
   const year = Number(window._resultateYear || new Date().getFullYear());
   const contestLabel = contestType === 'mannschaft' ? 'Mannschaft (SMM)' : (contestType === 'gruppe' ? 'Gruppe (SGM)' : 'Grenzland');
 
+  if (window.SeasonGuardUI && typeof window.SeasonGuardUI.checkAccountingBeforeSeasonClose === 'function') {
+    const accOk = await window.SeasonGuardUI.checkAccountingBeforeSeasonClose(year, `${contestLabel} ${year}`);
+    if (!accOk) return;
+  }
+
   const ok = await UIConfirmKit.confirm({
     title: `Saison ${year} unwiderruflich archivieren?`,
     message: `Die Saison <strong>${contestLabel} ${year}</strong> wird auf <strong>Archiv (schreibgeschützt)</strong> gesetzt.<br><br>Spätere Korrekturen sind danach nur noch über ein zeitbegrenztes, protokolliertes Admin-Korrekturfenster möglich. Es wird automatisch <strong>kein</strong> neues Jahr gestartet.`,
