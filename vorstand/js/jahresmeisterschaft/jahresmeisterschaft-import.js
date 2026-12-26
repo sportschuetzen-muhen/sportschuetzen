@@ -190,7 +190,9 @@ async function jmPopulateTargetCompetitions(selectedCol = -1, detectedName = '',
             titleInput.value = detectedName;
         } else if (selectElem.value.startsWith('cat_')) {
             const opt = selectElem.selectedOptions[0];
-            const jmYear = (typeof jmCurrentJahr !== 'undefined' && jmCurrentJahr && jmCurrentJahr !== 'current') ? jmCurrentJahr : new Date().getFullYear();
+            const jmYear = (typeof jmResolveActiveSeasonYear === 'function')
+                ? jmResolveActiveSeasonYear()
+                : ((typeof jmCurrentSeasonYear !== 'undefined' && jmCurrentSeasonYear) || new Date().getFullYear());
             const catAnlass = opt.getAttribute('data-anlass') || 'Auswärtiges Schiessen';
             const catOrt = opt.getAttribute('data-ort') || '';
             titleInput.value = (typeof jmFormatCompetitionTitle === 'function')
@@ -221,7 +223,9 @@ function jmOnTargetCompetitionChange() {
         const catOrt = opt?.getAttribute('data-ort') || '';
         const catMax = parseFloat(opt?.getAttribute('data-max')) || 100;
 
-        const jmYear = (typeof jmCurrentJahr !== 'undefined' && jmCurrentJahr && jmCurrentJahr !== 'current') ? jmCurrentJahr : new Date().getFullYear();
+        const jmYear = (typeof jmResolveActiveSeasonYear === 'function')
+            ? jmResolveActiveSeasonYear()
+            : ((typeof jmCurrentSeasonYear !== 'undefined' && jmCurrentSeasonYear) || new Date().getFullYear());
         _jmImportState.isNewComp = true;
         _jmImportState.targetCol = -1;
         _jmImportState.targetTitle = (typeof jmFormatCompetitionTitle === 'function')
@@ -874,7 +878,9 @@ async function jmProcessAuswaertigFromText(linesOrText, fileName) {
     if (typeof jmMatchCompetitionFromCatalog === 'function') {
         catalogMatch = await jmMatchCompetitionFromCatalog(fullText, fileName);
         if (catalogMatch) {
-            const jmYear = (typeof jmCurrentJahr !== 'undefined' && jmCurrentJahr && jmCurrentJahr !== 'current') ? jmCurrentJahr : new Date().getFullYear();
+            const jmYear = (typeof jmResolveActiveSeasonYear === 'function')
+                ? jmResolveActiveSeasonYear()
+                : ((typeof jmCurrentSeasonYear !== 'undefined' && jmCurrentSeasonYear) || new Date().getFullYear());
             detectedTitle = (typeof jmFormatCompetitionTitle === 'function')
                 ? jmFormatCompetitionTitle(catalogMatch.anlass, catalogMatch.ort, jmYear)
                 : `${catalogMatch.anlass} ${jmYear}`;
@@ -1914,7 +1920,9 @@ window.jmOpenGroupEditorFromImport = async function () {
     if (!_jmImportState?.detectedGroup) return;
     const dg = _jmImportState.detectedGroup;
     const targetTitle = document.getElementById('jm-import-target-title')?.value || dg.anlass_name || _jmImportState.targetTitle;
-    const yr = (window.jmCurrentJahr && window.jmCurrentJahr !== 'current') ? parseInt(window.jmCurrentJahr, 10) : new Date().getFullYear();
+    const yr = (typeof jmResolveActiveSeasonYear === 'function')
+        ? jmResolveActiveSeasonYear()
+        : ((typeof jmCurrentSeasonYear !== 'undefined' && jmCurrentSeasonYear) || new Date().getFullYear());
 
     // Falls eine hochgeladene Rangliste oder ein Snip vorliegt, direkt mit sauberem Titel in Supabase Storage sichern
     let uploadedRanglisten = [];
@@ -2871,7 +2879,9 @@ async function jmCommitImport() {
         // 5. Bei Auswärtsschiessen: Hochgeladene Rangliste / Snip mit sauberem Titel in Supabase Storage sichern
         if (_jmImportState.type === 'auswaertig' && _jmImportState.lastUploadedFile && typeof window.jmUploadRanglisteToStorage === 'function') {
             const finalCompTitle = (grid[2] && grid[2][targetCol]) || _jmImportState.targetTitle || 'Auswärtiges Schiessen';
-            const seasonYr = (jmCurrentJahr && jmCurrentJahr !== 'current') ? parseInt(jmCurrentJahr, 10) : new Date().getFullYear();
+            const seasonYr = (typeof jmResolveActiveSeasonYear === 'function')
+                ? jmResolveActiveSeasonYear()
+                : ((typeof jmCurrentSeasonYear !== 'undefined' && jmCurrentSeasonYear) || new Date().getFullYear());
             try {
                 await window.jmUploadRanglisteToStorage(_jmImportState.lastUploadedFile, {
                     jahr: seasonYr,

@@ -31,6 +31,13 @@
             const parsed = parseInt(window.jmCurrentJahr, 10);
             if (!isNaN(parsed) && parsed > 2000) return parsed;
         }
+        if (typeof window.jmResolveActiveSeasonYear === 'function') {
+            return window.jmResolveActiveSeasonYear();
+        }
+        if (window.jmCurrentSeasonYear) {
+            const parsedSeason = parseInt(window.jmCurrentSeasonYear, 10);
+            if (!isNaN(parsedSeason) && parsedSeason > 2000) return parsedSeason;
+        }
         return new Date().getFullYear();
     }
 

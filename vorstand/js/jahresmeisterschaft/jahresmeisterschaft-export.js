@@ -106,9 +106,10 @@ function jmBuildAuswaertigData() {
         row.rang = (idx > 0 && Math.abs(rows[idx - 1].sum - row.sum) < 0.005) ? rows[idx - 1].rang : idx + 1;
     });
 
+    const activeYr = (typeof jmResolveActiveSeasonYear === 'function') ? jmResolveActiveSeasonYear() : (window.jmCurrentSeasonYear || new Date().getFullYear());
     const seasonLabel = (typeof jmCurrentJahr !== 'undefined' && jmCurrentJahr && jmCurrentJahr !== 'current')
         ? String(jmCurrentJahr)
-        : `${new Date().getFullYear()} (aktuell)`;
+        : `${activeYr} (aktuell)`;
 
     return { seasonLabel, maxSum: slots * 100, slots, cols, rows };
 }

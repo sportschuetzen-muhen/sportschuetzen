@@ -881,10 +881,9 @@ function renderJuniorenTabContent() {
     }
     if (jahrgangColIdx === -1) jahrgangColIdx = 3;
 
-    let currentYear = new Date().getFullYear();
-    if (jmCurrentJahr && jmCurrentJahr !== "current") {
-        currentYear = parseInt(jmCurrentJahr) || currentYear;
-    }
+    const currentYear = (typeof jmResolveActiveSeasonYear === 'function')
+        ? jmResolveActiveSeasonYear()
+        : ((jmCurrentJahr && jmCurrentJahr !== "current" && parseInt(jmCurrentJahr, 10)) || window.jmCurrentSeasonYear || new Date().getFullYear());
     const juniors = [];
     const totalCol = hasStatusCol ? 19 : 18;
     const rawStart = hasStatusCol ? 34 : 33;
@@ -1160,10 +1159,9 @@ function buildMatrixLigaTable(title, grid, startRow, endRow, canWrite, hasStatus
     }
     if (jahrgangColIdx === -1) jahrgangColIdx = 3;
 
-    let currentYear = new Date().getFullYear();
-    if (jmCurrentJahr && jmCurrentJahr !== "current") {
-        currentYear = parseInt(jmCurrentJahr) || currentYear;
-    }
+    const currentYear = (typeof jmResolveActiveSeasonYear === 'function')
+        ? jmResolveActiveSeasonYear()
+        : ((jmCurrentJahr && jmCurrentJahr !== "current" && parseInt(jmCurrentJahr, 10)) || window.jmCurrentSeasonYear || new Date().getFullYear());
 
     const shooterRows = [];
     for (let r = startRow; r <= endRow; r++) {
@@ -1461,10 +1459,9 @@ function buildMatrixJuniorenTable(title, grid, canWrite, hasStatusCol, statusCol
     }
     if (jahrgangColIdx === -1) jahrgangColIdx = 3;
 
-    let currentYear = new Date().getFullYear();
-    if (jmCurrentJahr && jmCurrentJahr !== "current") {
-        currentYear = parseInt(jmCurrentJahr) || currentYear;
-    }
+    const currentYear = (typeof jmResolveActiveSeasonYear === 'function')
+        ? jmResolveActiveSeasonYear()
+        : ((jmCurrentJahr && jmCurrentJahr !== "current" && parseInt(jmCurrentJahr, 10)) || window.jmCurrentSeasonYear || new Date().getFullYear());
     const juniorRows = [];
     const seasonJrMeta = (typeof jmEvaluateJuniorForGridRow === 'function')
         ? jmEvaluateJuniorForGridRow(grid, -1, hasStatusCol, jmJuniorExclusions)
@@ -2005,10 +2002,9 @@ function jmExportMatrixExcel() {
     }
     if (jahrgangColIdx === -1) jahrgangColIdx = 3;
 
-    let currentYear = new Date().getFullYear();
-    if (jmCurrentJahr && jmCurrentJahr !== "current") {
-        currentYear = parseInt(jmCurrentJahr) || currentYear;
-    }
+    const currentYear = (typeof jmResolveActiveSeasonYear === 'function')
+        ? jmResolveActiveSeasonYear()
+        : ((jmCurrentJahr && jmCurrentJahr !== "current" && parseInt(jmCurrentJahr, 10)) || window.jmCurrentSeasonYear || new Date().getFullYear());
     const juniorRows = [];
     const seasonJrMetaExport = (typeof jmEvaluateJuniorForGridRow === 'function')
         ? jmEvaluateJuniorForGridRow(grid, -1, hasStatusCol, jmJuniorExclusions)
@@ -2053,7 +2049,9 @@ function jmExportMatrixExcel() {
     XLSX.utils.book_append_sheet(wb, ws2, "Liga 2");
     XLSX.utils.book_append_sheet(wb, wsJun, "Junioren U21");
 
-    const yearStr = (jmCurrentJahr && jmCurrentJahr !== 'current') ? jmCurrentJahr : new Date().getFullYear();
+    const yearStr = (typeof jmResolveActiveSeasonYear === 'function')
+        ? jmResolveActiveSeasonYear()
+        : ((jmCurrentJahr && jmCurrentJahr !== 'current') ? jmCurrentJahr : (window.jmCurrentSeasonYear || new Date().getFullYear()));
     const todayIso = new Date().toISOString().split('T')[0];
     const filename = `Sportschuetzen_Muhen_Jahresmeisterschaft_${yearStr}_Gesamtmatrix_${todayIso}.xlsx`;
 

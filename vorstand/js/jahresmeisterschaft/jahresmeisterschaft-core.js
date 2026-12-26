@@ -45,16 +45,27 @@ window.updateJMSupabaseBadge = updateJMSupabaseBadge;
  * @param {string|number} [jahr] - Kalenderjahr (Standard: aktuelles JM-Jahr)
  * @returns {string} - Formatierter Titel
  */
+function jmResolveActiveSeasonYear(explicitJahr = null) {
+    const raw = (explicitJahr !== null && explicitJahr !== undefined && explicitJahr !== '')
+        ? explicitJahr
+        : (typeof jmCurrentJahr !== 'undefined' ? jmCurrentJahr : 'current');
+    if (raw && raw !== 'current') {
+        const parsed = parseInt(String(raw), 10);
+        if (!isNaN(parsed) && parsed > 2000) return parsed;
+    }
+    const seasonYr = (typeof jmCurrentSeasonYear !== 'undefined' && jmCurrentSeasonYear)
+        ? parseInt(String(jmCurrentSeasonYear), 10)
+        : (window.jmCurrentSeasonYear ? parseInt(String(window.jmCurrentSeasonYear), 10) : NaN);
+    if (!isNaN(seasonYr) && seasonYr > 2000) return seasonYr;
+    return new Date().getFullYear();
+}
+window.jmResolveActiveSeasonYear = jmResolveActiveSeasonYear;
+
 function jmFormatCompetitionTitle(anlass, ort = '', jahr = null) {
     let cleanAnlass = String(anlass || '').trim();
     if (!cleanAnlass) cleanAnlass = 'Auswärtiges Schiessen';
 
-    let resolvedYear = jahr;
-    if (!resolvedYear || resolvedYear === 'current') {
-        resolvedYear = (typeof jmCurrentJahr !== 'undefined' && jmCurrentJahr && jmCurrentJahr !== 'current')
-            ? jmCurrentJahr
-            : new Date().getFullYear();
-    }
+    const resolvedYear = jmResolveActiveSeasonYear(jahr);
     const yearStr = String(resolvedYear).trim();
 
     // Falls das Jahr bereits am Ende des Anlassnamens steht, entfernen wir es vorübergehend zur Vereinheitlichung
