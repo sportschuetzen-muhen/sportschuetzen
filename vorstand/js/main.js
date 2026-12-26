@@ -880,7 +880,7 @@ const bgModuleLoader = {
                     await loadContestData('gruppe', false, true);
                 }
             },
-            isLoaded: () => typeof mailWizard !== 'undefined' && mailWizard && mailWizard.cachedModules && mailWizard.cachedModules['grenzland']
+            isLoaded: () => typeof mailWizard !== 'undefined' && mailWizard && mailWizard.cachedModules && Boolean(mailWizard.cachedModules[`grenzland_${(typeof appState !== 'undefined' && appState?.activeYear) || new Date().getFullYear()}`])
         },
         {
             id: 'vermietung',
