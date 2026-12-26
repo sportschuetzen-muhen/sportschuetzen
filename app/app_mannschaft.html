@@ -121,6 +121,16 @@
         }
         .spinner-icon { width: 18px; height: 18px; border: 3px solid rgba(255,255,255,0.3); border-top-color: #fff; border-radius: 50%; animation: spin 0.8s infinite linear; }
         @keyframes spin { to { transform: rotate(360deg); } }
+        .season-bar {
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+            margin: 0 auto 14px auto; max-width: 340px;
+        }
+        .season-bar label { font-size: 13px; color: #555; font-weight: 600; }
+        .season-bar select {
+            padding: 6px 12px; border-radius: 8px; border: 1px solid #cbd5e1;
+            background: #fff; color: var(--primary); font-size: 14px; font-weight: 600;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.06); cursor: pointer;
+        }
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after {
                 animation-duration: 0.01ms !important;
@@ -136,13 +146,19 @@
     <main id="mannschaft-main">
     <h1 class="visually-hidden">Mannschaftsmeisterschaft</h1>
     <div class="subtitle" id="sub-title">Lade Mannschaftsdaten...</div>
+    <div class="season-bar">
+        <label for="ms-year-select">Saison:</label>
+        <select id="ms-year-select" aria-label="Saison auswählen"></select>
+    </div>
     <div id="overview"></div>
     </main>
 
 <script>
     const SUPABASE_REST_URL = "https://supabase-muhen.danfamily.uk/rest/v1";
     const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg5ODI0MTM4LCJleHAiOjE5NDc1MDQxMzh9.N6UO60NvNYVRcYc4gcDzwNGp676PNM5SkqGcbayzY3M";
-    let resolvedYear = new Date().getFullYear();
+    let activeYear = new Date().getFullYear();
+    let archivedYears = [];
+    let resolvedYear = activeYear;
     let raw = []; let teams = [];
     const escapeAttr = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const escapeHtml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -173,20 +189,42 @@
         return "hm-low";
     }
 
-    async function loadData() {
+    function renderSeasonSelect() {
+        const sel = document.getElementById('ms-year-select');
+        if (!sel) return;
+        const prev = sel.value;
+        sel.innerHTML = '';
+        const curOpt = document.createElement('option');
+        curOpt.value = String(activeYear);
+        curOpt.textContent = `Aktuelle Saison (${activeYear})`;
+        sel.appendChild(curOpt);
+        archivedYears.forEach(yr => {
+            if (String(yr) === String(activeYear)) return;
+            const opt = document.createElement('option');
+            opt.value = String(yr);
+            opt.textContent = `Saison ${yr}`;
+            sel.appendChild(opt);
+        });
+        if (prev && [...sel.options].some(o => o.value === prev)) {
+            sel.value = prev;
+        } else {
+            sel.value = String(activeYear);
+        }
+        resolvedYear = Number(sel.value) || activeYear;
+        if (!sel.dataset.bound) {
+            sel.dataset.bound = '1';
+            sel.addEventListener('change', () => {
+                loadYearData(Number(sel.value) || activeYear);
+            });
+        }
+    }
+
+    async function loadYearData(targetYear) {
         const headers = { 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${SUPABASE_ANON_KEY}` };
         const MANNSCHAFT_COLS = 'id,contest_type,year,name,stellung,r1_team,r1_p1,r2_team,r2_p1,r3_team,r3_p1,r4_team,r4_p1,r5_team,r5_p1,r6_team,r6_p1,r7_team,r7_p1';
+        resolvedYear = Number(targetYear) || activeYear;
+        const isArchived = Number(resolvedYear) !== Number(activeYear);
         try {
-            const infoRes = await fetch(`${SUPABASE_REST_URL}/rpc/get_active_season_info`, {
-                method: 'POST',
-                headers: { ...headers, 'Content-Type': 'application/json' },
-                body: '{}',
-                cache: 'no-store'
-            });
-            if (infoRes.ok) {
-                const info = await infoRes.json();
-                resolvedYear = info?.contests?.mannschaft?.active_year || info?.contests?.mannschaft?.latest_archived_year || resolvedYear;
-            }
             const response = await fetch(`${SUPABASE_REST_URL}/contest_results?select=${MANNSCHAFT_COLS}&contest_type=eq.mannschaft&year=eq.${resolvedYear}&order=name.asc`, { headers });
             const data = await response.json(); 
             raw = (Array.isArray(data) ? data : []).map(r => ({
@@ -213,8 +251,29 @@
                 return t;
             }))].sort();
 
-            document.getElementById('sub-title').textContent = `Mannschaft ${resolvedYear} – Klick für Details`;
+            document.getElementById('sub-title').textContent = `Mannschaft ${resolvedYear}${isArchived ? ' (Archiv)' : ''} – Klick für Details`;
             buildTable();
+        } catch {
+            document.getElementById("overview").innerHTML = "<p style='padding:20px;'>Fehler beim Laden.</p>";
+        }
+    }
+
+    async function loadData() {
+        const headers = { 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${SUPABASE_ANON_KEY}` };
+        try {
+            const infoRes = await fetch(`${SUPABASE_REST_URL}/rpc/get_active_season_info`, {
+                method: 'POST',
+                headers: { ...headers, 'Content-Type': 'application/json' },
+                body: '{}',
+                cache: 'no-store'
+            });
+            if (infoRes.ok) {
+                const info = await infoRes.json();
+                activeYear = info?.contests?.mannschaft?.active_year || info?.contests?.mannschaft?.latest_archived_year || activeYear;
+                archivedYears = Array.isArray(info?.contests?.mannschaft?.archived_years) ? info.contests.mannschaft.archived_years : [];
+            }
+            renderSeasonSelect();
+            await loadYearData(resolvedYear);
         } catch {
             document.getElementById("overview").innerHTML = "<p style='padding:20px;'>Fehler beim Laden.</p>";
         }

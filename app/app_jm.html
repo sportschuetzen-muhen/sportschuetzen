@@ -129,6 +129,16 @@
             transition: opacity 0.15s; z-index: 9999; border: 1px solid #ccc;
         }
         .tooltip.show { opacity: 1; }
+        .season-bar {
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+            margin: 0 auto 14px auto; max-width: 340px;
+        }
+        .season-bar label { font-size: 13px; color: #555; font-weight: 600; }
+        .season-bar select {
+            padding: 6px 12px; border-radius: 8px; border: 1px solid #cbd5e1;
+            background: #fff; color: var(--primary); font-size: 14px; font-weight: 600;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.06); cursor: pointer;
+        }
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after {
                 animation-duration: 0.01ms !important;
@@ -144,7 +154,13 @@
 
 <main id="jm-main">
 <h1 class="visually-hidden">Jahresmeisterschaft</h1>
-<div class="subtitle">Tippe auf einen Schützen für Details</div>
+<div class="subtitle" id="jm-subtitle">Tippe auf einen Schützen für Details</div>
+<div class="season-bar">
+    <label for="jm-year-select">Saison:</label>
+    <select id="jm-year-select" aria-label="Saison auswählen">
+        <option value="current">Aktuelle Saison</option>
+    </select>
+</div>
 <div id="content">Lade Daten…</div>
 </main>
 
@@ -232,10 +248,11 @@
             html += `<tr><td colspan="3" style="text-align:center; color:#94a3b8; padding:20px;">Keine Resultate vorhanden.</td></tr>`;
         }
 
+        const hasAnyPoints = arr(data).some(s => (Number(s.total) || 0) > 0);
         arr(data).forEach((t, i)=>{
             const id=`l${ligaNr.toString().replace(/[^a-zA-Z0-9]/g, '_')}_${i}`;
             let rowCls="neutral", label="";
-            if(isNumeric) {
+            if(isNumeric && hasAnyPoints) {
                 if(ligaNr===1 && i>=data.length-2){ rowCls="absteiger"; label='<span class="status-label text-ab">Abstieg</span>'; }
                 if(ligaNr===2 && i<2){ rowCls="aufsteiger"; label='<span class="status-label text-auf">Aufstieg</span>'; }
             }
@@ -307,16 +324,75 @@
         };
     }
 
-    async function loadJMData() {
+    let jmActiveYear = new Date().getFullYear();
+    let jmCurrentJahr = "current";
+
+    async function loadSeasonSelector() {
+        const selectEl = document.getElementById("jm-year-select");
+        if (!selectEl) return;
+        const headers = { 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${SUPABASE_ANON_KEY}` };
+        try {
+            const infoRes = await fetch(`${SUPABASE_REST_URL}/rpc/get_active_season_info`, {
+                method: 'POST',
+                headers: { ...headers, 'Content-Type': 'application/json' },
+                body: '{}',
+                cache: 'no-store'
+            });
+            if (infoRes.ok) {
+                const info = await infoRes.json();
+                jmActiveYear = Number(info?.jm_active_year || info?.default_active_year || jmActiveYear);
+                const archived = Array.isArray(info?.jm_archived_years)
+                    ? info.jm_archived_years.map(String).filter(y => y !== String(jmActiveYear))
+                    : [];
+                const prevVal = selectEl.value || jmCurrentJahr || "current";
+                selectEl.innerHTML = '';
+                const curOpt = document.createElement('option');
+                curOpt.value = 'current';
+                curOpt.textContent = `Aktuelle Saison (${jmActiveYear})`;
+                selectEl.appendChild(curOpt);
+                archived.forEach(yr => {
+                    const opt = document.createElement('option');
+                    opt.value = yr;
+                    opt.textContent = `Saison ${yr}`;
+                    selectEl.appendChild(opt);
+                });
+                if ([...selectEl.options].some(o => o.value === prevVal)) {
+                    selectEl.value = prevVal;
+                } else {
+                    selectEl.value = 'current';
+                }
+                jmCurrentJahr = selectEl.value;
+            }
+        } catch (e) {
+            console.warn("Konnte Saison-Info nicht laden:", e);
+        }
+        if (!selectEl.dataset.bound) {
+            selectEl.dataset.bound = "1";
+            selectEl.addEventListener("change", () => {
+                jmCurrentJahr = selectEl.value;
+                loadJMData(jmCurrentJahr);
+            });
+        }
+    }
+
+    async function loadJMData(selectedJahr) {
+        const targetJahr = selectedJahr || jmCurrentJahr || "current";
+        jmCurrentJahr = targetJahr;
+        openRow = null;
         try {
             const headers = {
                 'apikey': SUPABASE_ANON_KEY,
                 'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
             };
-            const r = await fetch(`${SUPABASE_REST_URL}/jm_shooters?select=id,jahr,name,liga,rang,total,streichresultat_prz,status,is_junior,details&jahr=eq.current&order=liga.asc,rang.asc`, { headers });
+            const r = await fetch(`${SUPABASE_REST_URL}/jm_shooters?select=id,jahr,name,liga,rang,total,streichresultat_prz,status,is_junior,details&jahr=eq.${encodeURIComponent(targetJahr)}&order=liga.asc,rang.asc`, { headers });
             if (!r.ok) throw new Error("HTTP " + r.status);
             const rawShooters = await r.json();
             const shooters = Array.isArray(rawShooters) ? rawShooters : [];
+            const subEl = document.getElementById("jm-subtitle");
+            if (subEl) {
+                const yrLabel = targetJahr === "current" ? `${jmActiveYear}` : `${targetJahr} (Archiv)`;
+                subEl.textContent = `Jahresmeisterschaft ${yrLabel} – Tippe auf einen Schützen für Details`;
+            }
             const parsedList = shooters.map(s => ({
                 ...s,
                 schiessen: s.details?.schiessen || [],
@@ -378,17 +454,22 @@
         }
     }
 
+    async function initJM() {
+        await loadSeasonSelector();
+        await loadJMData(jmCurrentJahr);
+    }
+
     // Beim ersten Start laden
     if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", loadJMData);
+        document.addEventListener("DOMContentLoaded", initJM);
     } else {
-        loadJMData();
+        initJM();
     }
 
     // Automatischer Refresh beim Wiederöffnen (iOS Push Support & Tab-Wechsel)
     document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible") {
-            loadJMData();
+            initJM();
         }
     });
 
@@ -411,7 +492,7 @@
         if (e.origin !== window.location.origin || !isTrustedAppOrigin(e.origin)) return;
         if (e.source !== window.parent) return;
         if (e.data && typeof e.data === "object" && e.data.type === "app:resume") {
-            loadJMData();
+            initJM();
         }
     });
 })();

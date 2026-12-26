@@ -92,17 +92,65 @@ async function fetchWithSWRCache(url, cacheKey, onSuccess, onError) {
     }
 }
 
+function renderSeasonSelectOptions(selectElement, extraYears = []) {
+    if (!selectElement) return;
+    const currentVal = selectElement.value || "aktuell";
+    const activeYear = resolveExplicitContestYear('mannschaft', 'aktuell');
+    const yearsSet = new Set();
+
+    if (Array.isArray(activeSeasonInfo?.jm_archived_years)) {
+        activeSeasonInfo.jm_archived_years.forEach(y => {
+            if (y) yearsSet.add(String(y));
+        });
+    }
+    if (activeSeasonInfo?.contests) {
+        ['mannschaft', 'gruppe', 'grenzland'].forEach(ct => {
+            (activeSeasonInfo.contests[ct]?.archived_years || []).forEach(y => {
+                if (y) yearsSet.add(String(y));
+            });
+        });
+    }
+    if (Array.isArray(activeSeasonInfo?.endschiessen_published_years)) {
+        activeSeasonInfo.endschiessen_published_years.forEach(y => {
+            if (y) yearsSet.add(String(y));
+        });
+    }
+    extraYears.forEach(y => {
+        if (y && y !== 'current') yearsSet.add(String(y));
+    });
+
+    const archivedYears = Array.from(yearsSet)
+        .filter(y => String(y) !== String(activeYear))
+        .sort((a, b) => parseInt(b, 10) - parseInt(a, 10));
+
+    selectElement.innerHTML = '';
+
+    const curOpt = document.createElement('option');
+    curOpt.value = 'aktuell';
+    curOpt.textContent = `Aktuelle Saison (${activeYear})`;
+    selectElement.appendChild(curOpt);
+
+    archivedYears.forEach(y => {
+        const opt = document.createElement('option');
+        opt.value = y;
+        opt.textContent = `Saison ${y}`;
+        selectElement.appendChild(opt);
+    });
+
+    if ([...selectElement.options].some(o => o.value === currentVal)) {
+        selectElement.value = currentVal;
+    }
+}
+
 async function initDashboard() {
     const selectElement = document.getElementById('jahr-select');
     if (!selectElement) return;
 
-    // 1. Explizite aktive Saison aus Supabase laden (kein automatischer Sprung am 01.01.!)
+    // 1. Explizite aktive Saison inkl. Archiven aus Supabase laden (kein automatischer Sprung am 01.01.!)
     await fetchActiveSeasonInfo();
-    const activeYear = resolveExplicitContestYear('mannschaft', 'aktuell');
+    renderSeasonSelectOptions(selectElement);
 
-    selectElement.innerHTML = `<option value="aktuell">Aktuelle Saison (${activeYear})</option>`;
-
-    // 2. Verfügbare Archiv-Saisons dynamisch aus Supabase nachladen
+    // 2. Verfügbare Archiv-Saisons dynamisch aus Supabase nachladen (SWR + Fallback)
     loadAvailableSeasons(selectElement);
 
     // 3. Tab switching logic mit voller ARIA-Barrierefreiheit
@@ -157,24 +205,14 @@ async function initDashboard() {
 }
 
 async function loadAvailableSeasons(selectElement) {
-    const cacheKey = "res_cache_v3_available_seasons";
+    const cacheKey = "res_cache_v4_available_seasons";
     fetchWithSWRCache(
         `${SUPABASE_REST_URL}/jm_seasons?select=jahr,title,is_archived,season_year&order=jahr.desc`,
         cacheKey,
         async (seasons) => {
-            const currentVal = selectElement.value || "aktuell";
-            const activeYear = resolveExplicitContestYear('mannschaft', 'aktuell');
-
-            const yearsSet = new Set();
+            const extraYears = [];
             if (Array.isArray(seasons)) {
-                seasons.filter(s => s.jahr !== 'current' && s.is_archived).forEach(s => yearsSet.add(String(s.jahr)));
-            }
-
-            // Nur explizit archivierte Jahre aus contest_seasons einbeziehen (niemals 'preparation'!)
-            if (activeSeasonInfo?.contests) {
-                ['mannschaft', 'gruppe', 'grenzland'].forEach(ct => {
-                    (activeSeasonInfo.contests[ct]?.archived_years || []).forEach(y => yearsSet.add(String(y)));
-                });
+                seasons.filter(s => s.jahr !== 'current' && s.is_archived).forEach(s => extraYears.push(String(s.jahr)));
             }
 
             // Auch publizierte Endschiessen-Jahre einbeziehen
@@ -190,9 +228,7 @@ async function loadAvailableSeasons(selectElement) {
                     const eYears = await resEnd.json();
                     if (Array.isArray(eYears)) {
                         eYears.forEach(item => {
-                            if (item.jahr && item.jahr !== 'current' && String(item.jahr) !== String(activeYear)) {
-                                yearsSet.add(String(item.jahr));
-                            }
+                            if (item.jahr && item.jahr !== 'current') extraYears.push(String(item.jahr));
                         });
                     }
                 }
@@ -200,30 +236,11 @@ async function loadAvailableSeasons(selectElement) {
                 // Ignore
             }
 
-            const archivedYears = Array.from(yearsSet)
-                .filter(y => String(y) !== String(activeYear))
-                .sort((a, b) => parseInt(b, 10) - parseInt(a, 10));
-
-            selectElement.innerHTML = '';
-            
-            const curOpt = document.createElement('option');
-            curOpt.value = 'aktuell';
-            curOpt.textContent = `Aktuelle Saison (${activeYear})`;
-            selectElement.appendChild(curOpt);
-
-            archivedYears.forEach(y => {
-                const opt = document.createElement('option');
-                opt.value = y;
-                opt.textContent = `Saison ${y}`;
-                selectElement.appendChild(opt);
-            });
-
-            if ([...selectElement.options].some(o => o.value === currentVal)) {
-                selectElement.value = currentVal;
-            }
+            renderSeasonSelectOptions(selectElement, extraYears);
         },
         (err) => {
             console.warn("Konnte verfügbare Saisons nicht aus Supabase laden:", err);
+            renderSeasonSelectOptions(selectElement);
         }
     );
 }
@@ -381,16 +398,17 @@ function renderLiga(ligaNr, listData, tbodyId, fmt, arr, maxPercent) {
     }
 
     let html = "";
+    const hasAnyPoints = arr(listData).some(s => (Number(s.total) || 0) > 0);
     arr(listData).forEach((t, i) => {
         const detailRowId = `detail-jm-${tbodyId}-${i}`;
         
         let rowClass = "clickable-row";
         let statusLabel = "";
         
-        if (t.status === 'abstieg' || (ligaNr === 1 && i >= listData.length - 2)) {
+        if (hasAnyPoints && (t.status === 'abstieg' || (ligaNr === 1 && i >= listData.length - 2))) {
             rowClass += " down-status";
             statusLabel = '<span class="status-lbl down">Abstieg</span>';
-        } else if (t.status === 'aufstieg' || (ligaNr === 2 && i < 2)) {
+        } else if (hasAnyPoints && (t.status === 'aufstieg' || (ligaNr === 2 && i < 2))) {
             rowClass += " up-status";
             statusLabel = '<span class="status-lbl up">Aufstieg</span>';
         }

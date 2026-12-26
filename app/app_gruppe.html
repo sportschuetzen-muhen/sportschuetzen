@@ -93,6 +93,16 @@
             border-top-color: #fff; border-radius: 50%; animation: spin 0.8s infinite linear; 
         }
         @keyframes spin { to { transform: rotate(360deg); } }
+        .season-bar {
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+            margin: 0 auto 14px auto; max-width: 340px;
+        }
+        .season-bar label { font-size: 13px; color: #555; font-weight: 600; }
+        .season-bar select {
+            padding: 6px 12px; border-radius: 8px; border: 1px solid #cbd5e1;
+            background: #fff; color: var(--primary); font-size: 14px; font-weight: 600;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.06); cursor: pointer;
+        }
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after {
                 animation-duration: 0.01ms !important;
@@ -108,7 +118,11 @@
 
     <main id="gruppe-main">
     <h1 class="visually-hidden">Gruppe &amp; Grenzland</h1>
-    <div class="subtitle">Auf Punkte klicken für Details</div>
+    <div class="subtitle" id="gg-subtitle">Auf Punkte klicken für Details</div>
+    <div class="season-bar">
+        <label for="gg-year-select">Saison:</label>
+        <select id="gg-year-select" aria-label="Saison auswählen"></select>
+    </div>
     
     <h2 class="separator">Gruppe</h2>
     <div id="overview-gm">Lade Daten...</div>
@@ -122,27 +136,56 @@
     const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg5ODI0MTM4LCJleHAiOjE5NDc1MDQxMzh9.N6UO60NvNYVRcYc4gcDzwNGp676PNM5SkqGcbayzY3M";
     let rawGM = []; 
     let rawGC = [];
-    let resolvedYearGM = new Date().getFullYear();
-    let resolvedYearGC = new Date().getFullYear();
+    let activeYearGM = new Date().getFullYear();
+    let activeYearGC = new Date().getFullYear();
+    let defaultYearGG = new Date().getFullYear();
+    let archivedYearsGG = [];
+    let resolvedYearGM = activeYearGM;
+    let resolvedYearGC = activeYearGC;
     const escapeAttr = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const escapeHtml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
-    // --- DATEN LADEN (Supabase First, explizite aktive Saison ohne Datums-Automatik) ---
-    async function loadAllData() {
+    function renderSeasonSelectGG() {
+        const sel = document.getElementById('gg-year-select');
+        if (!sel) return;
+        const prev = sel.value || 'aktuell';
+        sel.innerHTML = '';
+        const curOpt = document.createElement('option');
+        curOpt.value = 'aktuell';
+        curOpt.textContent = `Aktuelle Saison (${defaultYearGG})`;
+        sel.appendChild(curOpt);
+        archivedYearsGG.forEach(yr => {
+            if (String(yr) === String(defaultYearGG)) return;
+            const opt = document.createElement('option');
+            opt.value = String(yr);
+            opt.textContent = `Saison ${yr}`;
+            sel.appendChild(opt);
+        });
+        if ([...sel.options].some(o => o.value === prev)) {
+            sel.value = prev;
+        } else {
+            sel.value = 'aktuell';
+        }
+        if (!sel.dataset.bound) {
+            sel.dataset.bound = '1';
+            sel.addEventListener('change', () => {
+                loadYearDataGG(sel.value);
+            });
+        }
+    }
+
+    async function loadYearDataGG(selectedVal) {
         const headers = { 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${SUPABASE_ANON_KEY}` };
         const CONTEST_COLS = 'id,contest_type,year,name,stellung,r1_team,r1_p1,r1_p2,r2_team,r2_p1,r2_p2,r3_team,r3_p1,r3_p2';
+        const isCurrent = !selectedVal || selectedVal === 'aktuell';
+        resolvedYearGM = isCurrent ? activeYearGM : Number(selectedVal);
+        resolvedYearGC = isCurrent ? activeYearGC : Number(selectedVal);
+        const subEl = document.getElementById('gg-subtitle');
+        if (subEl) {
+            const label = isCurrent ? `${defaultYearGG}` : `${selectedVal} (Archiv)`;
+            subEl.textContent = `Gruppe & Grenzland ${label} – Auf Punkte klicken für Details`;
+        }
         try {
-            const infoRes = await fetch(`${SUPABASE_REST_URL}/rpc/get_active_season_info`, {
-                method: 'POST',
-                headers: { ...headers, 'Content-Type': 'application/json' },
-                body: '{}',
-                cache: 'no-store'
-            });
-            if (infoRes.ok) {
-                const info = await infoRes.json();
-                resolvedYearGM = info?.contests?.gruppe?.active_year || info?.contests?.gruppe?.latest_archived_year || resolvedYearGM;
-                resolvedYearGC = info?.contests?.grenzland?.active_year || info?.contests?.grenzland?.latest_archived_year || resolvedYearGC;
-            }
             const [resGM, resGC] = await Promise.all([
                 fetch(`${SUPABASE_REST_URL}/contest_results?select=${CONTEST_COLS}&contest_type=eq.gruppe&year=eq.${resolvedYearGM}&order=name.asc`, { headers }).then(r => r.json()),
                 fetch(`${SUPABASE_REST_URL}/contest_results?select=${CONTEST_COLS}&contest_type=eq.grenzland&year=eq.${resolvedYearGC}&order=name.asc`, { headers }).then(r => r.json())
@@ -172,6 +215,39 @@
             }));
             buildTable("gm", rawGM, "overview-gm");
             buildTable("gc", rawGC, "overview-gc");
+        } catch (e) { 
+            console.error("Fehler:", e); 
+            document.getElementById("overview-gm").innerHTML = "Fehler beim Laden.";
+        }
+    }
+
+    // --- DATEN LADEN (Supabase First, explizite aktive Saison ohne Datums-Automatik) ---
+    async function loadAllData() {
+        const headers = { 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${SUPABASE_ANON_KEY}` };
+        try {
+            const infoRes = await fetch(`${SUPABASE_REST_URL}/rpc/get_active_season_info`, {
+                method: 'POST',
+                headers: { ...headers, 'Content-Type': 'application/json' },
+                body: '{}',
+                cache: 'no-store'
+            });
+            if (infoRes.ok) {
+                const info = await infoRes.json();
+                activeYearGM = info?.contests?.gruppe?.active_year || info?.contests?.gruppe?.latest_archived_year || activeYearGM;
+                activeYearGC = info?.contests?.grenzland?.active_year || info?.contests?.grenzland?.latest_archived_year || activeYearGC;
+                defaultYearGG = activeYearGM || activeYearGC || info?.default_active_year || defaultYearGG;
+                const yearsSet = new Set([
+                    ...(Array.isArray(info?.contests?.gruppe?.archived_years) ? info.contests.gruppe.archived_years : []),
+                    ...(Array.isArray(info?.contests?.grenzland?.archived_years) ? info.contests.grenzland.archived_years : [])
+                ]);
+                archivedYearsGG = Array.from(yearsSet)
+                    .map(Number)
+                    .filter(y => !isNaN(y) && y !== Number(defaultYearGG))
+                    .sort((a, b) => b - a);
+            }
+            renderSeasonSelectGG();
+            const sel = document.getElementById('gg-year-select');
+            await loadYearDataGG(sel ? sel.value : 'aktuell');
         } catch (e) { 
             console.error("Fehler:", e); 
             document.getElementById("overview-gm").innerHTML = "Fehler beim Laden.";
