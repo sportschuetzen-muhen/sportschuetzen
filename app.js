@@ -2655,18 +2655,39 @@ async function requestPushNotificationPermission() {
         console.warn("Native Notification request error:", e);
     }
 
-    // 2. Falls OneSignal geladen und betriebsbereit ist, OneSignal ebenfalls synchronisieren
-    try {
-        if (window.OneSignal && window.OneSignal.Notifications && typeof window.OneSignal.Notifications.requestPermission === 'function') {
-            await window.OneSignal.Notifications.requestPermission();
+    // 2. OneSignal v16 sauber über OneSignalDeferred synchronisieren (mit Timeout, damit UI niemals hängt)
+    if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+        try {
+            window.OneSignalDeferred = window.OneSignalDeferred || [];
+            await Promise.race([
+                new Promise((resolve) => {
+                    window.OneSignalDeferred.push(async function(OneSignal) {
+                        try {
+                            const nativePerm = OneSignal?.Notifications?.permissionNative || (typeof Notification !== 'undefined' ? Notification.permission : null);
+                            if (nativePerm === 'default' && perm !== 'granted' && typeof OneSignal?.Notifications?.requestPermission === 'function') {
+                                await OneSignal.Notifications.requestPermission();
+                            }
+                            const currentPerm = (typeof Notification !== 'undefined' ? Notification.permission : null) || OneSignal?.Notifications?.permissionNative;
+                            if ((perm === 'granted' || currentPerm === 'granted') && typeof OneSignal?.User?.PushSubscription?.optIn === 'function') {
+                                await OneSignal.User.PushSubscription.optIn();
+                            }
+                        } catch (osErr) {
+                            console.warn("OneSignal Opt-in Hinweis:", osErr?.message || osErr);
+                        }
+                        resolve();
+                    });
+                }),
+                new Promise((resolve) => setTimeout(resolve, 3000))
+            ]);
+        } catch (_) {
+            // Stille Unterdrückung von OneSignal-Fehlern
         }
-    } catch (_) {
-        // Stille Unterdrückung von OneSignal-Fehlern
     }
 
     updateBadgePermissionUi();
     const curUser = JSON.parse(localStorage.getItem('sportschuetzen_user') || 'null');
     recordPushSubscription(curUser);
+    syncOneSignal(curUser);
     if (window.checkUserPendenzenBadge) {
         window.checkUserPendenzenBadge();
     }
@@ -2811,9 +2832,9 @@ function syncOneSignal(user) {
                     }
                 }
 
-                // Benachrichtigungs-Berechtigung abfragen falls noch Standard
-                if (OneSignal.Notifications && OneSignal.Notifications.permission === "default") {
-                    await OneSignal.Notifications.requestPermission();
+                // In OneSignal v16 sicherstellen, dass ein bereits erteiltes Abo aktiv (optedIn) ist
+                if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && OneSignal.User?.PushSubscription?.optedIn === false && typeof OneSignal.User.PushSubscription.optIn === 'function') {
+                    await OneSignal.User.PushSubscription.optIn();
                 }
 
                 // In public.push_subscriptions für die Vorstands-Reichweite protokollieren

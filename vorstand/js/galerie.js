@@ -2008,6 +2008,86 @@ function updatePortalBadgePermissionUi() {
 }
 window.updatePortalBadgePermissionUi = updatePortalBadgePermissionUi;
 
+function getPortalPushUserInfo() {
+    let storedAppUser = null;
+    try {
+        storedAppUser = JSON.parse(localStorage.getItem('sportschuetzen_user') || 'null');
+    } catch (_) {}
+
+    const rawPn = localStorage.getItem('portal_personnumber') || storedAppUser?.lizenz || storedAppUser?.person_number || '';
+    const pn = parseInt(rawPn, 10);
+    const fullName = String(
+        localStorage.getItem('portal_user') ||
+        window.currentUser ||
+        storedAppUser?.name ||
+        ''
+    ).trim();
+
+    let vorname = String(storedAppUser?.vorname || '').trim();
+    let nachname = String(storedAppUser?.nachname || '').trim();
+    if ((!vorname || !nachname) && fullName) {
+        const parts = fullName.split(/\s+/).filter(Boolean);
+        if (parts.length >= 2) {
+            if (!vorname) vorname = parts[0];
+            if (!nachname) nachname = parts.slice(1).join(' ');
+        } else if (!vorname) {
+            vorname = parts[0];
+        }
+    }
+
+    const personenkreis = storedAppUser?.personenkreis || (typeof storedAppUser?.is_passive === 'boolean' ? (storedAppUser.is_passive ? 'passiv' : 'aktiv') : '');
+
+    return {
+        person_number: (!isNaN(pn) && pn > 0) ? pn : null,
+        name: fullName,
+        vorname,
+        nachname,
+        personenkreis
+    };
+}
+
+function syncPortalOneSignal() {
+    if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') return;
+    const info = getPortalPushUserInfo();
+    if (!info.person_number) return;
+
+    window.OneSignalDeferred = window.OneSignalDeferred || [];
+    window.OneSignalDeferred.push(async function(OneSignal) {
+        try {
+            if (!OneSignal || !OneSignal.User || typeof OneSignal.login !== 'function') return;
+            const pid = String(info.person_number).padStart(6, '0');
+            if (OneSignal.User.externalId !== pid) {
+                await OneSignal.login(pid);
+                console.log("Portal OneSignal: Identität synchronisiert.");
+            }
+
+            const tagsToSet = {
+                lizenz: pid,
+                is_board: 'true'
+            };
+            if (info.name) tagsToSet.name = info.name;
+            if (info.vorname) tagsToSet.vorname = info.vorname;
+            if (info.nachname) tagsToSet.nachname = info.nachname;
+            if (info.personenkreis) tagsToSet.personenkreis = info.personenkreis;
+
+            if (typeof OneSignal.User.addTags === 'function') {
+                await OneSignal.User.addTags(tagsToSet);
+            } else if (typeof OneSignal.User.addTag === 'function') {
+                for (const [k, v] of Object.entries(tagsToSet)) {
+                    await OneSignal.User.addTag(k, v);
+                }
+            }
+
+            if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && OneSignal.User?.PushSubscription?.optedIn === false && typeof OneSignal.User.PushSubscription.optIn === 'function') {
+                await OneSignal.User.PushSubscription.optIn();
+            }
+        } catch (err) {
+            console.warn("Portal OneSignal Sync Hinweis:", err?.message || err);
+        }
+    });
+}
+window.syncPortalOneSignal = syncPortalOneSignal;
+
 async function requestPortalPushPermission() {
     let perm = null;
     try {
@@ -2019,14 +2099,35 @@ async function requestPortalPushPermission() {
         console.warn("Portal Notification request error:", e);
     }
 
-    try {
-        if (window.OneSignal && window.OneSignal.Notifications && typeof window.OneSignal.Notifications.requestPermission === 'function') {
-            await window.OneSignal.Notifications.requestPermission();
-        }
-    } catch (_) {}
+    if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+        try {
+            window.OneSignalDeferred = window.OneSignalDeferred || [];
+            await Promise.race([
+                new Promise((resolve) => {
+                    window.OneSignalDeferred.push(async function(OneSignal) {
+                        try {
+                            const nativePerm = OneSignal?.Notifications?.permissionNative || (typeof Notification !== 'undefined' ? Notification.permission : null);
+                            if (nativePerm === 'default' && perm !== 'granted' && typeof OneSignal?.Notifications?.requestPermission === 'function') {
+                                await OneSignal.Notifications.requestPermission();
+                            }
+                            const currentPerm = (typeof Notification !== 'undefined' ? Notification.permission : null) || OneSignal?.Notifications?.permissionNative;
+                            if ((perm === 'granted' || currentPerm === 'granted') && typeof OneSignal?.User?.PushSubscription?.optIn === 'function') {
+                                await OneSignal.User.PushSubscription.optIn();
+                            }
+                        } catch (osErr) {
+                            console.warn("Portal OneSignal Opt-in Hinweis:", osErr?.message || osErr);
+                        }
+                        resolve();
+                    });
+                }),
+                new Promise((resolve) => setTimeout(resolve, 3000))
+            ]);
+        } catch (_) {}
+    }
 
     updatePortalBadgePermissionUi();
     recordPortalPushSubscription();
+    syncPortalOneSignal();
     if (typeof window.updateMobileGlobalBadge === 'function') {
         window.updateMobileGlobalBadge();
     }
@@ -2035,9 +2136,9 @@ window.requestPortalPushPermission = requestPortalPushPermission;
 
 function recordPortalPushSubscription() {
     const isGranted = ('Notification' in window) && Notification.permission === 'granted';
-    const user = (typeof window.getCurrentUser === 'function') ? window.getCurrentUser() : null;
-    const pn = user?.person_number || parseInt(user?.username, 10);
-    if (!pn || isNaN(pn)) return;
+    const info = getPortalPushUserInfo();
+    const pn = info.person_number;
+    if (!pn) return;
     const devType = /iPad|iPhone|iPod/.test(navigator.userAgent) ? 'ios' : (/Android/.test(navigator.userAgent) ? 'android' : 'desktop');
     try {
         const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
@@ -2059,6 +2160,7 @@ document.addEventListener('DOMContentLoaded', () => {
         checkGalerieInboxBadge();
         updatePortalBadgePermissionUi();
         recordPortalPushSubscription();
+        syncPortalOneSignal();
     }, 1400);
 });
 

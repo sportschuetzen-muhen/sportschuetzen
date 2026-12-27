@@ -366,8 +366,8 @@ Wird ein neues Fachmodul zum Vereinsportal hinzugefügt, wird dieses **automatis
   * `push.manage`: Push-Mitteilungen verfassen, sofort versenden und OneSignal REST API-Einstellungen mutieren.
   * Rollenberechtigungen sind in `public.role_permissions`, `RBAC_MODULES` (`logins-core.js`), `Perms.VIEW_ACCESS` (`permissions.js`) und `MODULE_MANAGE_PERMS` (`main.js`) registriert.
 * **OneSignal Edge Function (`send-push-notification`):**
-  * Der Versand erfolgt serverseitig über die Edge Function auf Proxmox CT 117. Der OneSignal REST API Key wird sicher aus `public.system_app_configs` bezogen (kein Secret im Client).
-  * Zielgruppen-Filterung erfolgt anhand der 6 kostenlosen OneSignal-Tags (`personenkreis` = `aktiv` | `passiv`, `is_board` = `true`, `lizenz` für Einzelmitglieder, oder `Total Subscriptions` für alle).
+  * Der Versand erfolgt serverseitig über die Edge Function auf Proxmox CT 117 gegen die aktive App `Sportschuetzen_Muhen` (`fe30b2b7-1dcb-43e9-8e39-b1870d1a6815`, Details in `docs/PUSH_MITTEILUNGEN.md`). Der OneSignal REST API Key wird sicher aus `public.system_app_configs` bezogen (kein Secret im Client) und mit `Authorization: Key ...` gesendet.
+  * Gruppenfilter nutzen die 6 kostenlosen OneSignal-Tags (`personenkreis` = `aktiv` | `passiv`, `is_board` = `true`, oder `Total Subscriptions` für alle); der Einzelversand adressiert direkt die 6-stellige `External ID` via `include_aliases.external_id` + `target_channel: "push"`.
   * Ist noch kein API Key hinterlegt, greift automatisch ein sicherer Simulationsmodus mit Audit-Eintrag in `public.push_notifications`.
 * **Geräte- & Abonnenten-Tracking (`public.push_subscriptions`):**
   * Bei Aktivierung oder Start der App synchronisieren Mitglieder und Vorstandsmitglieder ihren Berechtigungsstatus und Gerätetyp (iOS, Android, Desktop) atomar in die Datenbank.

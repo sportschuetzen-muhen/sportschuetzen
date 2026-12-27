@@ -174,7 +174,7 @@ Deno.serve(async (req: Request) => {
       .select("key, value")
       .in("key", ["onesignal_app_id", "onesignal_rest_api_key"]);
 
-    let appId = "1a084ef4-4d8e-4be1-9df5-115f6168cdb4";
+    let appId = "fe30b2b7-1dcb-43e9-8e39-b1870d1a6815";
     let restApiKey = Deno.env.get("ONESIGNAL_REST_API_KEY") || "";
 
     if (configs) {
@@ -239,15 +239,16 @@ Deno.serve(async (req: Request) => {
       oneSignalPayload.filters = [{ field: "tag", key: "is_board", relation: "=", value: "true" }];
     } else if (target_group === "individual" && target_person_number) {
       const paddedPid = String(target_person_number).padStart(6, "0");
-      oneSignalPayload.filters = [{ field: "tag", key: "lizenz", relation: "=", value: paddedPid }];
+      oneSignalPayload.target_channel = "push";
+      oneSignalPayload.include_aliases = { external_id: [paddedPid] };
     } else {
       oneSignalPayload.included_segments = ["Total Subscriptions"];
     }
 
     console.log("Sende OneSignal Push:", JSON.stringify(oneSignalPayload));
 
-    // 4. API Request an OneSignal senden
-    const osAuthHeader = restApiKey.startsWith("os_v2_app_") ? `Bearer ${restApiKey}` : `Key ${restApiKey}`;
+    // 4. API Request an OneSignal senden (auch os_v2_app_-Keys benötigen "Key ")
+    const osAuthHeader = `Key ${restApiKey}`;
     const osResponse = await fetch("https://api.onesignal.com/notifications", {
       method: "POST",
       headers: {

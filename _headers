@@ -23,3 +23,9 @@
 
 /sw.js
   Cache-Control: no-cache
+
+/OneSignalSDKWorker.js
+  Cache-Control: no-cache
+
+/OneSignalSDKUpdaterWorker.js
+  Cache-Control: no-cache
