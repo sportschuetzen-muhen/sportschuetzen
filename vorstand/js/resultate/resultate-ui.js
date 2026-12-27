@@ -115,6 +115,9 @@ async function loadResultateData(force = false) {
         if (window.ResultMailInbox && typeof window.ResultMailInbox.refreshBadge === 'function') {
           window.ResultMailInbox.refreshBadge();
         }
+        if (window.OfficialRankingsUI && typeof window.OfficialRankingsUI.refreshBadge === 'function') {
+          window.OfficialRankingsUI.refreshBadge();
+        }
         return;
       }
       throw new Error("Supabase Resultate-Abfrage fehlgeschlagen");
@@ -155,6 +158,9 @@ async function switchResultateContest(type) {
   }
   window._resultateContestType = type;
   window._resultateActiveRound = "all"; // Reset round filter
+  if (type === 'grenzland' && window._resultateViewMode === 'ssv') {
+    window._resultateViewMode = 'cards';
+  }
   resultateState.rows = [];
   ensureResultateShell(true);
   loadResultateData(true);
@@ -269,7 +275,8 @@ function ensureResultateShell(forceRebuild = false) {
     : null;
   const hasTopActionItems = Boolean(
     (canWriteScores && (currentContest === 'gruppe' || currentContest === 'mannschaft' || currentContest === 'grenzland')) ||
-    canWrite
+    canWrite ||
+    (baseCanWrite && (currentContest === 'mannschaft' || currentContest === 'gruppe'))
   );
   const hasSeasonActionItems = canShowPrepare || canShowArchive || canShowActivate;
   const showActionsDropdown = baseCanWrite && (hasTopActionItems || hasSeasonActionItems);
@@ -380,6 +387,15 @@ function ensureResultateShell(forceRebuild = false) {
                 ${canWriteScores ? `
                   <li><a class="dropdown-item" href="#" onclick="openResultateOcrModal(); return false;">
                     <i class="fas fa-camera text-warning me-2"></i>KI-Standblattfoto einlesen (OCR)
+                  </a></li>
+                ` : ''}
+                ${baseCanWrite && (currentContest === 'mannschaft' || currentContest === 'gruppe') ? `
+                  <li><hr class="dropdown-divider"></li>
+                  <li><a class="dropdown-item" href="#" onclick="window.OfficialRankingsUI && window.OfficialRankingsUI.openUploadModal(); return false;">
+                    <i class="fas fa-file-pdf text-danger me-2"></i>Offizielle SSV-Rangliste hochladen (PDF)
+                  </a></li>
+                  <li><a class="dropdown-item" href="#" onclick="window.OfficialRankingsUI && window.OfficialRankingsUI.openSyncModal(); return false;">
+                    <i class="fas fa-sync-alt text-primary me-2"></i>SSV-Ranglisten jetzt abrufen
                   </a></li>
                 ` : ''}
                 ${hasTopActionItems && hasSeasonActionItems ? `<li><hr class="dropdown-divider"></li>` : ''}
@@ -834,6 +850,15 @@ function renderRoundNavigation() {
     </button>
   `;
 
+  if (contestType === 'mannschaft' || contestType === 'gruppe') {
+    pillsHtml += `
+      <button type="button" class="btn btn-sm ${viewMode === 'ssv' ? 'btn-warning fw-bold text-dark' : 'btn-outline-warning text-dark'} position-relative" onclick="setResultateViewMode('ssv')" title="Offizielle Swiss-Shooting-Ranglisten (SMM-G50 / SGM-G50) prüfen und freigeben">
+        <i class="fas fa-award me-1"></i>SSV-Ranglisten
+        <span id="resultate-ssv-open-badge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none">0</span>
+      </button>
+    `;
+  }
+
   container.innerHTML = `
     <div class="d-flex align-items-center gap-2 flex-wrap">
       <span class="small text-muted fw-semibold me-1"><i class="fas fa-filter me-1"></i>Ansicht:</span>
@@ -886,6 +911,11 @@ function renderRounds() {
 
   if (window._resultateViewMode === "matrix") {
     renderMatrixView(wrap);
+    return;
+  }
+
+  if (window._resultateViewMode === "ssv" && window.OfficialRankingsUI && typeof window.OfficialRankingsUI.renderPanel === "function") {
+    window.OfficialRankingsUI.renderPanel(wrap);
     return;
   }
 
