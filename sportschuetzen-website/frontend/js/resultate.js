@@ -548,6 +548,8 @@ async function loadGruppeGrenzland(yearParam) {
     const cacheKeyGM = `res_cache_v3_gm_${gmYear}`;
     const cacheKeyGC = `res_cache_v3_gc_${gcYear}`;
 
+    loadOfficialSsvRankings('sgm', yearParam);
+
     const CONTEST_COLS = 'id,contest_type,year,name,stellung,r1_team,r1_p1,r1_p2,r2_team,r2_p1,r2_p2,r3_team,r3_p1,r3_p2';
     fetchWithSWRCache(
         `${SUPABASE_REST_URL}/contest_results?select=${CONTEST_COLS}&contest_type=eq.gruppe&year=eq.${gmYear}&order=name.asc`,
@@ -749,6 +751,8 @@ async function loadMannschaft(yearParam) {
 
     const yearFilter = resolveExplicitContestYear('mannschaft', yearParam);
     const cacheKeyMS = `res_cache_v3_ms_${yearFilter}`;
+
+    loadOfficialSsvRankings('smm', yearParam);
 
     const MANNSCHAFT_COLS = 'id,contest_type,year,name,stellung,r1_team,r1_p1,r2_team,r2_p1,r3_team,r3_p1,r4_team,r4_p1,r5_team,r5_p1,r6_team,r6_p1,r7_team,r7_p1';
     fetchWithSWRCache(
@@ -1390,6 +1394,302 @@ async function loadEndschiessen(selectedYear) {
             emptyEl.querySelector('p').textContent = "Fehler beim Laden der Endschiessen-Daten: " + err.message;
         }
     }
+}
+
+// === OFFIZIELLE SWISS-SHOOTING-RANGLISTEN (LAYOUT 1: STATUS-KARTEN ÜBER TABELLE) ===
+const SSV_SHARE_CODE_RE = /^[A-Za-z0-9_-]{12,32}$/;
+
+function fmtSwissInt(val) {
+    if (val === null || val === undefined || val === '') return '–';
+    const n = Number(val);
+    if (!isFinite(n)) return escapeHtml(val);
+    const rounded = Math.round(n);
+    const sign = rounded < 0 ? '-' : '';
+    return sign + String(Math.abs(rounded)).replace(/\B(?=(\d{3})+(?!\d))/g, "'");
+}
+
+function safeHttpsUrl(rawUrl) {
+    if (!rawUrl) return '';
+    try {
+        const u = new URL(String(rawUrl));
+        return u.protocol === 'https:' ? u.toString() : '';
+    } catch (_) {
+        return '';
+    }
+}
+
+function buildSharePdfUrl(shareCode) {
+    const code = String(shareCode || '').trim();
+    return SSV_SHARE_CODE_RE.test(code) ? `https://rangliste.sportschuetzen-muhen.ch/d/${code}` : '';
+}
+
+function pickLatestOfficialEntries(rows, wettbewerb) {
+    if (!Array.isArray(rows) || rows.length === 0) return [];
+    const byKat = new Map();
+    rows.forEach((r) => {
+        const kat = String(r.kategorie || 'elite').toLowerCase();
+        if (!byKat.has(kat)) byKat.set(kat, []);
+        byKat.get(kat).push(r);
+    });
+
+    const selected = [];
+    byKat.forEach((list) => {
+        const numericRounds = list
+            .map((r) => Number(r.runde))
+            .filter((n) => Number.isFinite(n) && n >= 1);
+        let picked = list;
+        if (numericRounds.length > 0) {
+            const maxRound = Math.max(...numericRounds);
+            picked = list.filter((r) => Number(r.runde) === maxRound);
+        }
+        // Dedupliziere pro Mannschaft (falls mehrere wertungstyp-Zeilen existieren)
+        const byTeam = new Map();
+        picked.forEach((r) => {
+            const key = String(r.mannschaft || '');
+            if (!byTeam.has(key) || (r.wertungstyp === 'kumuliert_gesamt')) {
+                byTeam.set(key, r);
+            }
+        });
+        selected.push(...byTeam.values());
+    });
+
+    const katOrder = { elite: 0, u21: 1, auflage: 2, alle: 3 };
+    selected.sort((a, b) => {
+        if (wettbewerb === 'sgm') {
+            const ka = katOrder[String(a.kategorie || 'elite').toLowerCase()] ?? 9;
+            const kb = katOrder[String(b.kategorie || 'elite').toLowerCase()] ?? 9;
+            if (ka !== kb) return ka - kb;
+        }
+        return String(a.mannschaft || '').localeCompare(String(b.mannschaft || ''), 'de', { numeric: true });
+    });
+    return selected;
+}
+
+function getRankBadgeClass(rang) {
+    const r = Number(rang);
+    if (r === 1) return 'ssv-rank-badge ssv-rank-top1';
+    if (r === 2) return 'ssv-rank-badge ssv-rank-top2';
+    if (r === 3) return 'ssv-rank-badge ssv-rank-top3';
+    return 'ssv-rank-badge';
+}
+
+function buildOfficialStatusLabel(entries, wettbewerb, year) {
+    const maxRounds = wettbewerb === 'smm' ? 7 : 3;
+    const nums = entries.map((e) => Number(e.runde)).filter((n) => Number.isFinite(n) && n >= 1);
+    const currentRound = nums.length > 0 ? Math.max(...nums) : null;
+    if (currentRound === maxRounds) {
+        return `Schlussrangliste nach Runde ${currentRound} (${year})`;
+    }
+    if (currentRound) {
+        return `Zwischenstand nach Runde ${currentRound} (${year})`;
+    }
+    return `Offizieller Stand (${year})`;
+}
+
+function renderSourceFooterHtml(entries) {
+    const overviewUrl = entries.map((e) => safeHttpsUrl(e.quelle_uebersichts_url)).find(Boolean) || '';
+    const stand = entries.map((e) => String(e.stand || '').trim()).find(Boolean) || '';
+    return `
+        <p class="ssv-source-footer">
+            <span>Quelle: Swiss Shooting${stand ? ` · Stand ${escapeHtml(stand)}` : ''}</span>
+            ${overviewUrl ? `<a href="${escapeHtml(overviewUrl)}" target="_blank" rel="noopener noreferrer">Offizielle Übersichtsseite ↗</a>` : ''}
+        </p>
+    `;
+}
+
+function renderOfficialSmmCards(container, rawRows, year) {
+    const entries = pickLatestOfficialEntries(rawRows, 'smm');
+    if (entries.length === 0) {
+        container.hidden = true;
+        container.innerHTML = '';
+        return;
+    }
+
+    const statusLabel = buildOfficialStatusLabel(entries, 'smm', year);
+    const cardsHtml = entries.map((e, idx) => {
+        const rangTxt = e.rang ? `${escapeHtml(e.rang)}. Rang${e.ist_geteilter_rang ? ' (get.)' : ''}` : '–';
+        const matchResult = String(e.extra_meta?.match_result || '').toLowerCase();
+        const duelCls = matchResult === 'sieg'
+            ? 'ssv-duel-line ssv-res-win'
+            : matchResult === 'niederlage'
+                ? 'ssv-duel-line ssv-res-loss'
+                : 'ssv-duel-line ssv-res-draw';
+        const outcomeLabel = matchResult === 'sieg'
+            ? 'Sieg'
+            : matchResult === 'niederlage'
+                ? 'Niederlage'
+                : matchResult === 'unentschieden'
+                    ? 'Unentschieden'
+                    : '';
+
+        const duelHtml = e.gegner
+            ? `<div class="${duelCls}">
+                 <strong>Runde ${escapeHtml(e.runde ?? '–')}:</strong> vs. ${escapeHtml(e.gegner)}
+                 (${fmtSwissInt(e.runden_punkte)} : ${fmtSwissInt(e.gegner_punkte)})
+                 ${outcomeLabel ? `<span class="ssv-duel-outcome">${escapeHtml(outcomeLabel)}</span>` : ''}
+               </div>`
+            : '';
+
+        const groupTable = Array.isArray(e.extra_meta?.group_table) ? e.extra_meta.group_table : [];
+        const tableHtml = groupTable.length > 0
+            ? `<details class="ssv-table-disclosure">
+                 <summary>8er-Gruppentabelle anzeigen</summary>
+                 <div class="ssv-table-scroll" tabindex="0" role="region" aria-label="Ligatabelle ${escapeHtml(e.liga_gruppe || e.mannschaft)}">
+                   <table class="ssv-league-table">
+                     <thead>
+                       <tr>
+                         <th scope="col">Rang</th>
+                         <th scope="col">Mannschaft</th>
+                         <th scope="col" class="num">MP</th>
+                         <th scope="col" class="num">Gesamt</th>
+                       </tr>
+                     </thead>
+                     <tbody>
+                       ${groupTable.map((g) => `
+                         <tr class="${g.is_muhen ? 'is-muhen' : ''}">
+                           <td>${escapeHtml(g.rang)}.</td>
+                           <td>${escapeHtml(g.team)}</td>
+                           <td class="num">${fmtSwissInt(g.match_punkte)}</td>
+                           <td class="num">${fmtSwissInt(g.gesamt_punkte)}</td>
+                         </tr>
+                       `).join('')}
+                     </tbody>
+                   </table>
+                 </div>
+               </details>`
+            : '';
+
+        const pdfUrl = buildSharePdfUrl(e.share_code);
+        const footerHtml = pdfUrl
+            ? `<footer class="ssv-card-footer">
+                 <a class="ssv-pdf-link" href="${escapeHtml(pdfUrl)}" target="_blank" rel="noopener noreferrer">📄 Offizielle Rangliste (PDF)</a>
+               </footer>`
+            : '';
+
+        return `
+            <article class="ssv-status-card" data-ssv-card="${idx}">
+                <header class="ssv-card-header">
+                    <div class="ssv-card-title-group">
+                        <h4 class="ssv-card-title">${escapeHtml(e.mannschaft)}</h4>
+                        <p class="ssv-card-subtitle">${escapeHtml(e.liga_gruppe || 'SMM-G50')}</p>
+                    </div>
+                    <span class="${getRankBadgeClass(e.rang)}">${rangTxt}</span>
+                </header>
+                <div class="ssv-meta-chips">
+                    <span class="ssv-chip">${fmtSwissInt(e.match_punkte)} MP</span>
+                    <span class="ssv-chip">${fmtSwissInt(e.punkte)} Pkt</span>
+                </div>
+                ${duelHtml}
+                ${tableHtml}
+                ${footerHtml}
+            </article>
+        `;
+    }).join('');
+
+    container.innerHTML = `
+        <div class="ssv-section-header">
+            <h3 class="ssv-section-title">🏆 Offizielle SSV-Klassierung (SMM-G50)</h3>
+            <span class="ssv-section-meta">${escapeHtml(statusLabel)}</span>
+        </div>
+        <div class="ssv-cards-grid">${cardsHtml}</div>
+        ${renderSourceFooterHtml(entries)}
+    `;
+    container.hidden = false;
+}
+
+function renderOfficialSgmCards(container, rawRows, year) {
+    const entries = pickLatestOfficialEntries(rawRows, 'sgm');
+    if (entries.length === 0) {
+        container.hidden = true;
+        container.innerHTML = '';
+        return;
+    }
+
+    const statusLabel = buildOfficialStatusLabel(entries, 'sgm', year);
+    const cardsHtml = entries.map((e, idx) => {
+        const kat = String(e.kategorie || 'elite').toLowerCase();
+        const katLabel = kat === 'u21' ? 'U21 Junioren' : 'Elite';
+        const katChipCls = kat === 'u21' ? 'ssv-chip ssv-chip-kat-u21' : 'ssv-chip';
+        const rangTxt = e.rang ? `${escapeHtml(e.rang)}. Rang${e.ist_geteilter_rang ? ' (get.)' : ''}` : '–';
+        const qualiFlag = String(e.qualifikation_flag || '').trim().toUpperCase();
+        const qualiChip = qualiFlag === 'F'
+            ? '<span class="ssv-chip ssv-chip-quali">Final qualifiziert</span>'
+            : qualiFlag === 'R'
+                ? '<span class="ssv-chip ssv-chip-reserve">Reserve</span>'
+                : '';
+        const awardChip = e.auszeichnung_flag ? '<span class="ssv-chip" title="Kranz / Auszeichnung">★ Auszeichnung</span>' : '';
+
+        const roundScores = e.extra_meta && typeof e.extra_meta.round_scores === 'object' ? e.extra_meta.round_scores : null;
+        const roundKeys = roundScores ? Object.keys(roundScores).sort((a, b) => Number(a) - Number(b)) : [];
+        const roundsHtml = roundKeys.length > 0
+            ? `<div class="ssv-round-pills">${roundKeys.map((k) => `<span class="ssv-round-pill">R${escapeHtml(k)}: <strong>${fmtSwissInt(roundScores[k])}</strong></span>`).join('')}</div>`
+            : '';
+
+        const pdfUrl = buildSharePdfUrl(e.share_code);
+        const footerHtml = pdfUrl
+            ? `<footer class="ssv-card-footer">
+                 <a class="ssv-pdf-link" href="${escapeHtml(pdfUrl)}" target="_blank" rel="noopener noreferrer">📄 Offizielle Rangliste (PDF)</a>
+               </footer>`
+            : '';
+
+        return `
+            <article class="ssv-status-card" data-ssv-sgm-card="${idx}">
+                <header class="ssv-card-header">
+                    <div class="ssv-card-title-group">
+                        <h4 class="ssv-card-title">${escapeHtml(e.mannschaft)}</h4>
+                        <p class="ssv-card-subtitle">${escapeHtml(e.liga_gruppe || 'SGM-G50')}</p>
+                    </div>
+                    <span class="${getRankBadgeClass(e.rang)}">${rangTxt}</span>
+                </header>
+                <div class="ssv-meta-chips">
+                    <span class="${katChipCls}">${escapeHtml(katLabel)}</span>
+                    <span class="ssv-chip">${fmtSwissInt(e.punkte)} Pkt</span>
+                    ${qualiChip}
+                    ${awardChip}
+                </div>
+                ${roundsHtml}
+                ${footerHtml}
+            </article>
+        `;
+    }).join('');
+
+    container.innerHTML = `
+        <div class="ssv-section-header">
+            <h3 class="ssv-section-title">🏆 Offizielle SSV-Klassierung (SGM-G50)</h3>
+            <span class="ssv-section-meta">${escapeHtml(statusLabel)}</span>
+        </div>
+        <div class="ssv-cards-grid">${cardsHtml}</div>
+        ${renderSourceFooterHtml(entries)}
+    `;
+    container.hidden = false;
+}
+
+async function loadOfficialSsvRankings(wettbewerb, yearParam) {
+    const containerId = wettbewerb === 'smm' ? 'ssv-official-smm' : 'ssv-official-sgm';
+    const container = document.getElementById(containerId);
+    if (!container) return;
+
+    const contestType = wettbewerb === 'smm' ? 'mannschaft' : 'gruppe';
+    const resolvedYear = resolveExplicitContestYear(contestType, yearParam);
+    const cacheKey = `res_cache_v1_ssv_${wettbewerb}_${resolvedYear}`;
+    const url = `${SUPABASE_REST_URL}/v_public_official_rankings?wettbewerb=eq.${encodeURIComponent(wettbewerb)}&saison_jahr=eq.${encodeURIComponent(resolvedYear)}&order=runde.desc.nullslast,mannschaft.asc`;
+
+    fetchWithSWRCache(
+        url,
+        cacheKey,
+        (data) => {
+            const rows = Array.isArray(data) ? data : [];
+            if (wettbewerb === 'smm') {
+                renderOfficialSmmCards(container, rows, resolvedYear);
+            } else {
+                renderOfficialSgmCards(container, rows, resolvedYear);
+            }
+        },
+        () => {
+            container.hidden = true;
+            container.innerHTML = '';
+        }
+    );
 }
 
 })();

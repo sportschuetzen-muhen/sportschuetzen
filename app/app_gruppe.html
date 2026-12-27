@@ -110,6 +110,107 @@
                 transition-duration: 0.01ms !important;
             }
         }
+        /* === OFFIZIELLE SSV-KLASSIERUNG (LAYOUT 1: KOMPAKTE PILLS + DETAIL) === */
+        .ssv-bar {
+            background: #fff;
+            border-radius: 10px;
+            padding: 10px 12px;
+            margin-bottom: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+            border: 1px solid #e2e8f0;
+        }
+        .ssv-bar[hidden] { display: none; }
+        .ssv-bar-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            flex-wrap: wrap;
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--primary);
+            margin-bottom: 8px;
+        }
+        .ssv-bar-meta { font-size: 11px; font-weight: 600; color: #64748b; }
+        .ssv-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+        .ssv-pill {
+            appearance: none;
+            border: 1.5px solid #cbd5e1;
+            background: #f8fafc;
+            color: #1e293b;
+            border-radius: 999px;
+            padding: 6px 11px;
+            min-height: 36px;
+            font-size: 12px;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            cursor: pointer;
+            font-variant-numeric: tabular-nums;
+            transition: background-color 0.15s, border-color 0.15s;
+        }
+        .ssv-pill[aria-expanded="true"] {
+            background: var(--primary);
+            color: #fff;
+            border-color: var(--primary);
+        }
+        .ssv-pill-rank {
+            font-weight: 800;
+            padding: 1px 6px;
+            border-radius: 999px;
+            background: #e2e8f0;
+            color: var(--primary);
+            font-size: 11px;
+        }
+        .ssv-pill-quali {
+            font-weight: 800;
+            padding: 1px 5px;
+            border-radius: 999px;
+            background: #dcfce7;
+            color: #166534;
+            font-size: 10.5px;
+        }
+        .ssv-pill[aria-expanded="true"] .ssv-pill-rank,
+        .ssv-pill[aria-expanded="true"] .ssv-pill-quali {
+            background: rgba(255,255,255,0.24);
+            color: #fff;
+        }
+        .ssv-detail-panel {
+            margin-top: 10px;
+            padding: 10px 12px;
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            font-size: 13px;
+        }
+        .ssv-detail-title {
+            font-size: 13.5px;
+            font-weight: 800;
+            color: var(--primary);
+            margin-bottom: 4px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+        }
+        .ssv-detail-stats { font-size: 12.5px; color: #334155; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+        .ssv-round-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+        .ssv-round-chip { font-size: 11.5px; padding: 3px 7px; border-radius: 5px; background: #fff; border: 1px solid #e2e8f0; color: #334155; font-weight: 600; }
+        .ssv-detail-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+        .ssv-pdf-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            text-decoration: none;
+            font-size: 12px;
+            font-weight: 700;
+            color: #fff;
+            background: var(--primary);
+            padding: 6px 10px;
+            border-radius: 6px;
+        }
+        .ssv-ext-link { font-size: 11.5px; color: var(--primary); font-weight: 600; text-decoration: underline; }
     </style>
 </head>
 <body>
@@ -125,6 +226,7 @@
     </div>
     
     <h2 class="separator">Gruppe</h2>
+    <section id="ssv-official-gm-bar" class="ssv-bar" aria-label="Offizielle SSV-Klassierung Gruppenmeisterschaft" hidden></section>
     <div id="overview-gm">Lade Daten...</div>
     
     <h2 class="separator">Grenzlandcup</h2>
@@ -180,6 +282,7 @@
         const isCurrent = !selectedVal || selectedVal === 'aktuell';
         resolvedYearGM = isCurrent ? activeYearGM : Number(selectedVal);
         resolvedYearGC = isCurrent ? activeYearGC : Number(selectedVal);
+        loadOfficialSgmBar(resolvedYearGM);
         const subEl = document.getElementById('gg-subtitle');
         if (subEl) {
             const label = isCurrent ? `${defaultYearGG}` : `${selectedVal} (Archiv)`;
@@ -317,7 +420,140 @@
         if (trigger) trigger.setAttribute('aria-expanded', 'true');
     }
 
+    // === OFFIZIELLE SSV-KLASSIERUNG (SGM-G50 ELITE & U21, LAYOUT 1: PILLS + DETAIL) ===
+    const SSV_SHARE_CODE_RE = /^[A-Za-z0-9_-]{12,32}$/;
+    let ssvEntriesSGM = [];
+    let ssvActiveIdxSGM = -1;
+
+    function fmtChInt(val) {
+        if (val === null || val === undefined || val === '') return '–';
+        const n = Number(val);
+        if (!isFinite(n)) return escapeHtml(val);
+        const r = Math.round(n);
+        return (r < 0 ? '-' : '') + String(Math.abs(r)).replace(/\B(?=(\d{3})+(?!\d))/g, "'");
+    }
+
+    function safeHttps(url) {
+        if (!url) return '';
+        try {
+            const u = new URL(String(url));
+            return u.protocol === 'https:' ? u.toString() : '';
+        } catch { return ''; }
+    }
+
+    function renderSsvBarSGM() {
+        const bar = document.getElementById('ssv-official-gm-bar');
+        if (!bar) return;
+        if (ssvEntriesSGM.length === 0) {
+            bar.hidden = true;
+            bar.innerHTML = '';
+            return;
+        }
+        const rounds = ssvEntriesSGM.map(e => Number(e.runde)).filter(n => Number.isFinite(n) && n >= 1);
+        const maxR = rounds.length > 0 ? Math.max(...rounds) : null;
+        const metaTxt = maxR === 3 ? 'Schlussrangliste (R3)' : (maxR ? `nach Runde ${maxR}` : 'Offiziell');
+        const pillsHtml = ssvEntriesSGM.map((e, idx) => {
+            const expanded = idx === ssvActiveIdxSGM ? 'true' : 'false';
+            const kat = String(e.kategorie || 'elite').toLowerCase() === 'u21' ? 'U21' : 'Elite';
+            const rang = e.rang ? `${e.rang}.` : '–';
+            const q = String(e.qualifikation_flag || '').trim().toUpperCase();
+            return `<button type="button" class="ssv-pill" data-ssv-gm-idx="${idx}" aria-expanded="${expanded}" aria-controls="ssv-sgm-detail">
+                <span>${escapeHtml(e.mannschaft)} (${kat})</span>
+                <span class="ssv-pill-rank">${escapeHtml(rang)}</span>
+                ${q === 'F' ? '<span class="ssv-pill-quali">F</span>' : (q === 'R' ? '<span class="ssv-pill-rank">R</span>' : '')}
+            </button>`;
+        }).join('');
+
+        let detailHtml = '';
+        if (ssvActiveIdxSGM >= 0 && ssvEntriesSGM[ssvActiveIdxSGM]) {
+            const e = ssvEntriesSGM[ssvActiveIdxSGM];
+            const katLabel = String(e.kategorie || 'elite').toLowerCase() === 'u21' ? 'U21 Junioren' : 'Elite';
+            const q = String(e.qualifikation_flag || '').trim().toUpperCase();
+            const qText = q === 'F' ? ' · Final qualifiziert' : (q === 'R' ? ' · Reserve' : '');
+            const rs = e.extra_meta && typeof e.extra_meta.round_scores === 'object' ? e.extra_meta.round_scores : null;
+            const rKeys = rs ? Object.keys(rs).sort((a, b) => Number(a) - Number(b)) : [];
+            const pdfCode = String(e.share_code || '').trim();
+            const pdfUrl = SSV_SHARE_CODE_RE.test(pdfCode) ? `https://rangliste.sportschuetzen-muhen.ch/d/${pdfCode}` : '';
+            const extUrl = safeHttps(e.quelle_uebersichts_url);
+
+            detailHtml = `<div id="ssv-sgm-detail" class="ssv-detail-panel">
+                <div class="ssv-detail-title">
+                    <span>${escapeHtml(e.mannschaft)} (${escapeHtml(katLabel)})</span>
+                    <span>${e.rang ? `${escapeHtml(e.rang)}. Rang` : '–'}</span>
+                </div>
+                <div class="ssv-detail-stats">Total: <strong>${fmtChInt(e.punkte)} Pkt</strong>${escapeHtml(qText)}${e.auszeichnung_flag ? ' · ★' : ''}</div>
+                ${rKeys.length > 0 ? `<div class="ssv-round-chips">${rKeys.map(k => `<span class="ssv-round-chip">R${escapeHtml(k)}: <strong>${fmtChInt(rs[k])}</strong></span>`).join('')}</div>` : ''}
+                <div class="ssv-detail-actions">
+                    ${pdfUrl ? `<a class="ssv-pdf-btn" href="${escapeAttr(pdfUrl)}" target="_blank" rel="noopener noreferrer">📄 Rangliste PDF</a>` : ''}
+                    ${extUrl ? `<a class="ssv-ext-link" href="${escapeAttr(extUrl)}" target="_blank" rel="noopener noreferrer">Quelle: Swiss Shooting ↗</a>` : ''}
+                </div>
+            </div>`;
+        }
+
+        bar.innerHTML = `<div class="ssv-bar-head"><span>🏆 Offizielle SSV-Klassierung</span><span class="ssv-bar-meta">${escapeHtml(metaTxt)}</span></div>
+            <div class="ssv-pills">${pillsHtml}</div>${detailHtml}`;
+        bar.hidden = false;
+    }
+
+    async function loadOfficialSgmBar(targetYear) {
+        const bar = document.getElementById('ssv-official-gm-bar');
+        if (!bar) return;
+        const headers = { 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${SUPABASE_ANON_KEY}` };
+        try {
+            const resp = await fetch(`${SUPABASE_REST_URL}/v_public_official_rankings?wettbewerb=eq.sgm&saison_jahr=eq.${encodeURIComponent(targetYear)}&order=runde.desc.nullslast,mannschaft.asc`, { headers });
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            const data = await resp.json();
+            const rows = Array.isArray(data) ? data : [];
+            const byKat = new Map();
+            rows.forEach(r => {
+                const kat = String(r.kategorie || 'elite').toLowerCase();
+                if (!byKat.has(kat)) byKat.set(kat, []);
+                byKat.get(kat).push(r);
+            });
+            const pickedAll = [];
+            byKat.forEach(list => {
+                const nums = list.map(r => Number(r.runde)).filter(n => Number.isFinite(n) && n >= 1);
+                let picked = list;
+                if (nums.length > 0) {
+                    const maxR = Math.max(...nums);
+                    picked = list.filter(r => Number(r.runde) === maxR);
+                }
+                const byTeam = new Map();
+                picked.forEach(r => {
+                    const k = String(r.mannschaft || '');
+                    if (!byTeam.has(k) || r.wertungstyp === 'kumuliert_gesamt') byTeam.set(k, r);
+                });
+                pickedAll.push(...byTeam.values());
+            });
+            const katOrder = { elite: 0, u21: 1, auflage: 2, alle: 3 };
+            ssvEntriesSGM = pickedAll.sort((a, b) => {
+                const ka = katOrder[String(a.kategorie || 'elite').toLowerCase()] ?? 9;
+                const kb = katOrder[String(b.kategorie || 'elite').toLowerCase()] ?? 9;
+                if (ka !== kb) return ka - kb;
+                return String(a.mannschaft || '').localeCompare(String(b.mannschaft || ''), 'de', { numeric: true });
+            });
+            ssvActiveIdxSGM = -1;
+            renderSsvBarSGM();
+        } catch {
+            ssvEntriesSGM = [];
+            ssvActiveIdxSGM = -1;
+            bar.hidden = true;
+            bar.innerHTML = '';
+        }
+    }
+
     function bindCellInteractions() {
+        const ssvBar = document.getElementById('ssv-official-gm-bar');
+        if (ssvBar && ssvBar.dataset.bound !== '1') {
+            ssvBar.dataset.bound = '1';
+            ssvBar.addEventListener('click', (e) => {
+                const btn = e.target.closest('[data-ssv-gm-idx]');
+                if (!btn) return;
+                const idx = Number(btn.dataset.ssvGmIdx);
+                ssvActiveIdxSGM = (ssvActiveIdxSGM === idx) ? -1 : idx;
+                renderSsvBarSGM();
+            });
+        }
         const mainEl = document.getElementById('gruppe-main');
         if (!mainEl || mainEl.dataset.bound === '1') return;
         mainEl.dataset.bound = '1';
