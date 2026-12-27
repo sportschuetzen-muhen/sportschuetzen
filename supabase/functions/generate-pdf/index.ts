@@ -2832,38 +2832,41 @@ async function generateGVInvitationPdf(
     });
   }
 
+  // Zentraler Briefkopf-Helper (identisch auf Seite 1 und allen Folgeseiten)
+  const drawClubLetterhead = (p: any) => {
+    let textStartX = 15 * MM;
+    if (logoImage) {
+      const scaledLogo = logoImage.scaleToFit(32 * MM, 32 * MM);
+      p.drawImage(logoImage, {
+        x: 15 * MM,
+        y: 291 * MM - scaledLogo.height,
+        width: scaledLogo.width,
+        height: scaledLogo.height,
+      });
+      textStartX = 15 * MM + scaledLogo.width + 3.5 * MM;
+    }
+
+    p.drawText(CLUB_NAME.toUpperCase(), {
+      x: textStartX,
+      y: 281.5 * MM,
+      size: 14,
+      font: fontBold,
+      color: rgb(0.12, 0.23, 0.54),
+    });
+    p.drawText(`gegründet 1919 · ${CLUB_STREET} · ${CLUB_ZIP} ${CLUB_CITY}`, {
+      x: textStartX,
+      y: 275.5 * MM,
+      size: 9,
+      font: fontRegular,
+      color: rgb(0.4, 0.45, 0.55),
+    });
+  };
+
   // ============================================================================
   // SEITE 1: EINLADUNG, ORT/ZEIT, BEGLEITTEXT & TRAKTANDEN
   // ============================================================================
   const page1 = pdfDoc.addPage([A4_WIDTH, A4_HEIGHT]);
-
-  // Briefkopf
-  let textStartX = 15 * MM;
-  if (logoImage) {
-    const scaledLogo = logoImage.scaleToFit(32 * MM, 32 * MM);
-    page1.drawImage(logoImage, {
-      x: 15 * MM,
-      y: 291 * MM - scaledLogo.height,
-      width: scaledLogo.width,
-      height: scaledLogo.height,
-    });
-    textStartX = 15 * MM + scaledLogo.width + 3.5 * MM;
-  }
-
-  page1.drawText(CLUB_NAME.toUpperCase(), {
-    x: textStartX,
-    y: 281.5 * MM,
-    size: 14,
-    font: fontBold,
-    color: rgb(0.12, 0.23, 0.54),
-  });
-  page1.drawText(`gegründet 1919 · ${CLUB_STREET} · ${CLUB_ZIP} ${CLUB_CITY}`, {
-    x: textStartX,
-    y: 275.5 * MM,
-    size: 9,
-    font: fontRegular,
-    color: rgb(0.4, 0.45, 0.55),
-  });
+  drawClubLetterhead(page1);
 
   // Titel (mit Word-Wrap für lange Titel)
   const titleLines = wrapText(templateTitle, fontBold, 13.5, 170 * MM);
@@ -3071,36 +3074,51 @@ async function generateGVInvitationPdf(
     return "";
   };
 
-  const drawPageHeader = (p: any, title: string) => {
-    if (logoImage) {
-      const scaledLogo = logoImage.scaleToFit(26 * MM, 26 * MM);
-      p.drawImage(logoImage, {
-        x: 20 * MM,
-        y: 285 * MM - scaledLogo.height,
-        width: scaledLogo.width,
-        height: scaledLogo.height,
-      });
-    }
-
-    p.drawText("Sportschützen Muhen", {
-      x: 50 * MM,
-      y: 268 * MM,
-      size: 24,
-      font: fontBold,
-      color: rgb(0.08, 0.08, 0.08),
-    });
+  const drawPageHeader = (p: any, title: string, colLeft = "", colRight = "") => {
+    drawClubLetterhead(p);
 
     if (title) {
-      p.drawText(title, {
+      p.drawText(sanitizeWinAnsiText(title), {
         x: 20 * MM,
-        y: 236 * MM,
-        size: 17,
+        y: 254 * MM,
+        size: 13.5,
         font: fontBold,
-        color: rgb(0.08, 0.08, 0.08),
+        color: rgb(0.1, 0.15, 0.3),
       });
-      return 218 * MM;
     }
-    return 246 * MM;
+
+    if (colLeft || colRight) {
+      p.drawRectangle({
+        x: 20 * MM,
+        y: 241.5 * MM,
+        width: 170 * MM,
+        height: 7.5 * MM,
+        color: rgb(0.94, 0.96, 0.99),
+      });
+      if (colLeft) {
+        p.drawText(sanitizeWinAnsiText(colLeft), {
+          x: 23 * MM,
+          y: 244 * MM,
+          size: 9,
+          font: fontBold,
+          color: rgb(0.12, 0.23, 0.54),
+        });
+      }
+      if (colRight) {
+        const rightTxt = sanitizeWinAnsiText(colRight);
+        const rw = fontBold.widthOfTextAtSize(rightTxt, 9);
+        p.drawText(rightTxt, {
+          x: 187 * MM - rw,
+          y: 244 * MM,
+          size: 9,
+          font: fontBold,
+          color: rgb(0.12, 0.23, 0.54),
+        });
+      }
+      return 234 * MM;
+    }
+
+    return 244 * MM;
   };
 
   if (termine && termine.length > 0) {
@@ -3157,46 +3175,35 @@ async function generateGVInvitationPdf(
       });
 
       let progPage = pdfDoc.addPage([A4_WIDTH, A4_HEIGHT]);
-      let progY = drawPageHeader(progPage, "Jahresprogramm");
+      let progY = drawPageHeader(progPage, `Jahresprogramm ${year}`, "Anlass & Datum", "Zeit");
 
-      progGroups.forEach((grp) => {
-        const titleLines = wrapText(grp.title, fontBold, 10, 115 * MM);
+      progGroups.forEach((grp, gIdx) => {
+        const titleLines = wrapText(grp.title, fontBold, 9.5, 118 * MM);
         const dateRowsCount = grp.items.length;
-        const requiredHeight = (titleLines.length + dateRowsCount) * 4.4 * MM + 6 * MM;
+        const requiredHeight = titleLines.length * 4.2 * MM + dateRowsCount * 4.1 * MM + 6.5 * MM;
 
-        if (progY - requiredHeight < 20 * MM) {
+        if (progY - requiredHeight < 22 * MM) {
           progPage = pdfDoc.addPage([A4_WIDTH, A4_HEIGHT]);
-          progY = drawPageHeader(progPage, "");
+          progY = drawPageHeader(progPage, `Jahresprogramm ${year} (Fortsetzung)`, "Anlass & Datum", "Zeit");
         }
 
         const startBlockY = progY;
 
-        // Zeile 1: Titel links
+        // Gruppentitel links in Dunkelblau
         let tY = startBlockY;
         titleLines.forEach((tLine) => {
           progPage.drawText(sanitizeWinAnsiText(tLine), {
             x: 20 * MM,
             y: tY,
-            size: 10,
+            size: 9.5,
             font: fontBold,
-            color: rgb(0.08, 0.08, 0.08),
+            color: rgb(0.1, 0.15, 0.3),
           });
           tY -= 4.2 * MM;
         });
 
-        // "Zeit" Header rechtsbündig auf Höhe der ersten Titelzeile
-        const zeitHdr = "Zeit";
-        const zhWidth = fontBold.widthOfTextAtSize(zeitHdr, 10);
-        progPage.drawText(zeitHdr, {
-          x: 190 * MM - zhWidth,
-          y: startBlockY,
-          size: 10,
-          font: fontBold,
-          color: rgb(0.08, 0.08, 0.08),
-        });
-
-        // Termindaten unterhalb des Titels
-        let itemY = Math.min(tY, startBlockY - 4.2 * MM);
+        // Termindaten eingerückt unterhalb des Titels, Zeiten rechtsbündig fluchtend mit Spaltenkopf
+        let itemY = tY;
 
         grp.items.forEach((item) => {
           const isProvisorisch = (item.status === "provisorisch" || !item.datum || (item.anlasstitel?.toLowerCase().includes("endschiessen") && !item.fix));
@@ -3204,28 +3211,39 @@ async function generateGVInvitationPdf(
           const zText = isProvisorisch ? "" : formatZeitStr(item.startzeit, item.endzeit, item.anlasstitel);
 
           progPage.drawText(sanitizeWinAnsiText(dText), {
-            x: 20 * MM,
+            x: 23 * MM,
             y: itemY,
-            size: 9.5,
+            size: 9,
             font: fontRegular,
-            color: rgb(0.12, 0.12, 0.12),
+            color: rgb(0.2, 0.2, 0.2),
           });
 
           if (zText) {
-            const zWidth = fontRegular.widthOfTextAtSize(zText, 9.5);
+            const zWidth = fontRegular.widthOfTextAtSize(sanitizeWinAnsiText(zText), 9);
             progPage.drawText(sanitizeWinAnsiText(zText), {
-              x: 190 * MM - zWidth,
+              x: 187 * MM - zWidth,
               y: itemY,
-              size: 9.5,
+              size: 9,
               font: fontRegular,
-              color: rgb(0.12, 0.12, 0.12),
+              color: rgb(0.2, 0.2, 0.2),
             });
           }
 
-          itemY -= 4.2 * MM;
+          itemY -= 4.1 * MM;
         });
 
-        progY = itemY - 5.5 * MM;
+        // Feine Trennlinie zwischen Einträgen (nicht nach dem letzten Eintrag)
+        if (gIdx < progGroups.length - 1) {
+          const lineY = itemY + 1.2 * MM;
+          progPage.drawLine({
+            start: { x: 20 * MM, y: lineY },
+            end: { x: 190 * MM, y: lineY },
+            thickness: 0.35,
+            color: rgb(0.9, 0.92, 0.96),
+          });
+        }
+
+        progY = itemY - 3.6 * MM;
       });
     }
 
@@ -3282,108 +3300,104 @@ async function generateGVInvitationPdf(
       });
 
       let schiessPage = pdfDoc.addPage([A4_WIDTH, A4_HEIGHT]);
-      let schiessY = drawPageHeader(schiessPage, "Schiesstermine");
+      let schiessY = drawPageHeader(schiessPage, `Schiesstermine ${year}`, "Wettkampf / Anlass", "Schiesstag");
 
-      schiessGroups.forEach((grp) => {
+      schiessGroups.forEach((grp, gIdx) => {
         const isMultiRound = grp.items.length > 1;
-        const isMannschaft = grp.title.toLowerCase().includes("mannschaft");
-        // Titelumbruch bei 69mm für exakten Umbruch wie im Screenshot (Thun auf neuer Zeile, Gretzenbach in Muhen auf neuer Zeile)
-        const titleLines = wrapText(grp.title, fontBold, 10, 69 * MM);
-        const requiredRows = isMultiRound ? (1 + grp.items.length) : Math.max(2, titleLines.length);
-        const requiredHeight = requiredRows * 4.4 * MM + 6 * MM;
+        const titleLines = wrapText(grp.title, fontBold, 9.5, 110 * MM);
+        const requiredHeight = isMultiRound
+          ? (titleLines.length * 4.2 * MM + grp.items.length * 4.1 * MM + 6.5 * MM)
+          : (Math.max(1, titleLines.length) * 4.2 * MM + 6.5 * MM);
 
-        if (schiessY - requiredHeight < 24 * MM) {
+        if (schiessY - requiredHeight < 22 * MM) {
           schiessPage = pdfDoc.addPage([A4_WIDTH, A4_HEIGHT]);
-          schiessY = drawPageHeader(schiessPage, ""); // Folgeseite ohne Zwischentitel falls Seitenumbruch nötig
+          schiessY = drawPageHeader(schiessPage, `Schiesstermine ${year} (Fortsetzung)`, "Wettkampf / Anlass", "Schiesstag");
         }
 
         const startBlockY = schiessY;
-
-        // "Schiesstag" Header immer rechtsbündig auf Start-Höhe
-        const stHdr = "Schiesstag";
-        const stWidth = fontBold.widthOfTextAtSize(stHdr, 10);
-        schiessPage.drawText(stHdr, {
-          x: 190 * MM - stWidth,
-          y: startBlockY,
-          size: 10,
-          font: fontBold,
-          color: rgb(0.08, 0.08, 0.08),
-        });
+        let endY = startBlockY;
 
         if (isMultiRound) {
           // Multi-Runden (z.B. SSV GM, AGSV GM, Mannschaftsmeisterschaft)
-          // Zeile 1: Titel
-          schiessPage.drawText(sanitizeWinAnsiText(grp.title), {
-            x: 20 * MM,
-            y: startBlockY,
-            size: 10,
-            font: fontBold,
-            color: rgb(0.08, 0.08, 0.08),
+          let tY = startBlockY;
+          titleLines.forEach((tLine) => {
+            schiessPage.drawText(sanitizeWinAnsiText(tLine), {
+              x: 20 * MM,
+              y: tY,
+              size: 9.5,
+              font: fontBold,
+              color: rgb(0.1, 0.15, 0.3),
+            });
+            tY -= 4.2 * MM;
           });
 
-          // Ab Zeile 2: Runden links, Datum rechts
-          let roundY = startBlockY - 4.2 * MM;
+          let roundY = tY;
           grp.items.forEach((item, rIdx) => {
             const roundLabel = `${rIdx + 1}. Runde`;
             schiessPage.drawText(roundLabel, {
-              x: 20 * MM,
+              x: 23 * MM,
               y: roundY,
-              size: 9.5,
+              size: 9,
               font: fontRegular,
-              color: rgb(0.12, 0.12, 0.12),
+              color: rgb(0.2, 0.2, 0.2),
             });
 
-            const dText = formatSwissFullDate(item.datum);
-            const dWidth = fontRegular.widthOfTextAtSize(dText, 9.5);
-            schiessPage.drawText(sanitizeWinAnsiText(dText), {
-              x: 190 * MM - dWidth,
+            const dText = sanitizeWinAnsiText(formatSwissFullDate(item.datum));
+            const dWidth = fontRegular.widthOfTextAtSize(dText, 9);
+            schiessPage.drawText(dText, {
+              x: 187 * MM - dWidth,
               y: roundY,
-              size: 9.5,
+              size: 9,
               font: fontRegular,
-              color: rgb(0.12, 0.12, 0.12),
+              color: rgb(0.2, 0.2, 0.2),
             });
 
-            roundY -= 4.2 * MM;
+            roundY -= 4.1 * MM;
           });
 
-          schiessY = roundY - 5.5 * MM;
+          endY = roundY;
         } else {
           // Einzel-Anlass (z.B. Freundschaftsschiessen, Finale SSV, Finale AGSV, Jugendtag)
           const singleItem = grp.items[0];
-          const dText = formatSwissFullDate(singleItem.datum);
-          const dWidth = fontRegular.widthOfTextAtSize(dText, 9.5);
+          const dText = sanitizeWinAnsiText(formatSwissFullDate(singleItem.datum));
+          const dWidth = fontRegular.widthOfTextAtSize(dText, 9);
 
-          // Zeile 1: Titel (Teil 1)
-          schiessPage.drawText(sanitizeWinAnsiText(titleLines[0]), {
-            x: 20 * MM,
-            y: startBlockY,
-            size: 10,
-            font: fontBold,
-            color: rgb(0.08, 0.08, 0.08),
-          });
-
-          // Zeile 2: Falls Titel umbricht (Teil 2) links, Datum immer rechts
-          const line2Y = startBlockY - 4.2 * MM;
-          if (titleLines.length > 1) {
-            schiessPage.drawText(sanitizeWinAnsiText(titleLines[1]), {
+          let tY = startBlockY;
+          titleLines.forEach((tLine) => {
+            schiessPage.drawText(sanitizeWinAnsiText(tLine), {
               x: 20 * MM,
-              y: line2Y,
-              size: 10,
+              y: tY,
+              size: 9.5,
               font: fontBold,
-              color: rgb(0.08, 0.08, 0.08),
+              color: rgb(0.1, 0.15, 0.3),
             });
-          }
-
-          schiessPage.drawText(sanitizeWinAnsiText(dText), {
-            x: 190 * MM - dWidth,
-            y: line2Y,
-            size: 9.5,
-            font: fontRegular,
-            color: rgb(0.12, 0.12, 0.12),
+            tY -= 4.2 * MM;
           });
 
-          schiessY = line2Y - 5.5 * MM;
+          // Datum rechtsbündig auf Höhe der ersten Titelzeile
+          schiessPage.drawText(dText, {
+            x: 187 * MM - dWidth,
+            y: startBlockY,
+            size: 9,
+            font: fontRegular,
+            color: rgb(0.2, 0.2, 0.2),
+          });
+
+          endY = tY;
         }
+
+        // Feine Trennlinie zwischen Einträgen (nicht nach dem letzten Eintrag)
+        if (gIdx < schiessGroups.length - 1) {
+          const lineY = endY + 1.2 * MM;
+          schiessPage.drawLine({
+            start: { x: 20 * MM, y: lineY },
+            end: { x: 190 * MM, y: lineY },
+            thickness: 0.35,
+            color: rgb(0.9, 0.92, 0.96),
+          });
+        }
+
+        schiessY = endY - 3.6 * MM;
       });
     }
   }
