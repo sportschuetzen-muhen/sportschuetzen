@@ -210,17 +210,32 @@ function drawFormattedLines(
           currentLineTokens.pop();
         }
         if (currentLineTokens.length > 0) {
-          let drawX = startX;
+          // Tokens gleicher Formatierung zu zusammenhängenden Runs verschmelzen
+          // (Leerzeichen an den vorherigen Run anhängen -> sauberer PDF-Textlayer & Copy-Paste)
+          const runs: Array<{ text: string; bold: boolean }> = [];
           for (const cTok of currentLineTokens) {
-            const f = cTok.bold ? fontBld : fontReg;
-            page.drawText(cTok.text, {
+            if (cTok.isSpace) {
+              if (runs.length > 0) {
+                runs[runs.length - 1].text += " ";
+              }
+            } else if (runs.length > 0 && runs[runs.length - 1].bold === cTok.bold) {
+              runs[runs.length - 1].text += cTok.text;
+            } else {
+              runs.push({ text: cTok.text, bold: cTok.bold });
+            }
+          }
+
+          let drawX = startX;
+          for (const run of runs) {
+            const f = run.bold ? fontBld : fontReg;
+            page.drawText(run.text, {
               x: drawX,
               y: curY,
               size: fontSize,
               font: f,
               color: textColor,
             });
-            drawX += f.widthOfTextAtSize(cTok.text, fontSize);
+            drawX += f.widthOfTextAtSize(run.text, fontSize);
           }
           curY -= lineHeight;
         }
