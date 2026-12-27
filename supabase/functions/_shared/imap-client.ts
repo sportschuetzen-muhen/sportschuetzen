@@ -28,6 +28,8 @@ export interface ParsedEmailMessage {
   messageId: string;
   from: string;
   fromAddress: string;
+  to?: string;
+  cc?: string;
   subject: string;
   dateStr: string;
   plainText: string;
@@ -866,6 +868,8 @@ export function extractMimeMessage(
 
   const rawMsgId = (headers["message-id"] || "").replace(/[<>]/g, "").trim();
   const decodedFrom = sanitizeMailHeader(decodeRfc2047Header(headers["from"] || ""), 500);
+  const decodedTo = sanitizeMailHeader(decodeRfc2047Header(headers["to"] || ""), 500);
+  const decodedCc = sanitizeMailHeader(decodeRfc2047Header(headers["cc"] || ""), 500);
   const decodedSubject = sanitizeMailHeader(decodeRfc2047Header(headers["subject"] || ""), 500);
 
   return {
@@ -875,6 +879,8 @@ export function extractMimeMessage(
     messageId: rawMsgId,
     from: decodedFrom,
     fromAddress: extractEmailAddress(decodedFrom),
+    to: decodedTo,
+    cc: decodedCc,
     subject: decodedSubject,
     dateStr: headers["date"] || "",
     plainText,

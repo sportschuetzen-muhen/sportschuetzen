@@ -90,14 +90,386 @@ function isExcludedSystemMail(fromAddress: string, subject: string, clubEmail: s
   return false;
 }
 
+interface NotificationEntryPreview {
+  person_number?: string;
+  name?: string;
+  raw_name?: string;
+  stellung?: string;
+  match_status?: string;
+  points?: number;
+  rounds?: Record<string, { team?: string; points?: number; p1?: number | null; p2?: number | null }>;
+}
+
 interface NotificationItem {
   filename: string;
   competitionType: CompetitionType;
   seasonYear: number | null;
   round: number | null;
+  detectedTeam?: string | null;
+  parseStatus?: string;
+  entries?: NotificationEntryPreview[];
+  warnings?: string[];
   action: "created" | "invalid_rejected";
   statusHint: string;
   errors?: string[];
+}
+
+const MAX_PREVIEW_ROWS = 50;
+const MAX_ORIGINAL_MAIL_CHARS = 4000;
+
+function formatTeamLabel(rawTeam: string): string {
+  const trimmed = String(rawTeam || "").trim();
+  if (!trimmed) return "";
+  if (/^\d+$/.test(trimmed)) return `Muhen ${trimmed}`;
+  return trimmed;
+}
+
+function formatChInt(n: number): string {
+  const rounded = Math.round(n);
+  const sign = rounded < 0 ? "-" : "";
+  const digits = String(Math.abs(rounded));
+  return sign + digits.replace(/\B(?=(\d{3})+(?!\d))/g, "'");
+}
+
+function formatWarningText(code: string): string {
+  const raw = String(code || "").trim();
+  if (!raw) return "";
+  if (raw === "SEASON_YEAR_MISMATCH_WITH_ACTIVE") {
+    return "Saisonjahr weicht von der aktuell aktiven Saison ab";
+  }
+  if (raw === "ROUND_NOT_DETECTED") {
+    return "Runde konnte nicht eindeutig erkannt werden";
+  }
+  const mUnmatched = raw.match(/^UNMATCHED_SHOOTERS:(\d+)$/);
+  if (mUnmatched) {
+    return `${mUnmatched[1]} Schütze(n) nicht eindeutig zugeordnet`;
+  }
+  if (raw === "PDF_SCAN_OR_EMPTY_TEXT") {
+    return "PDF enthält keinen auslesbaren Text (Scan) – bitte im Portal prüfen";
+  }
+  if (raw === "UNSUPPORTED_PDF_LAYOUT") {
+    return "PDF-Layout nicht automatisch erkannt – bitte im Portal prüfen";
+  }
+  if (raw === "UNCLASSIFIED_ATTACHMENT") {
+    return "Wettbewerb nicht automatisch erkannt – bitte im Portal zuordnen";
+  }
+  const mGrenzSum = raw.match(/^GRENZLAND_SUM_MISMATCH_(.+)$/);
+  if (mGrenzSum) {
+    return `Summenabweichung erkannt (${mGrenzSum[1]})`;
+  }
+  if (/^PDF_TEXT_EXTRACTION_UNAVAILABLE:/.test(raw)) {
+    return "PDF-Text konnte nicht ausgelesen werden – bitte im Portal prüfen";
+  }
+  const mInvalidPts = raw.match(/^INVALID_POINTS_RANGE:\s*(.+)$/);
+  if (mInvalidPts) {
+    return `Ungewöhnlicher Punktwert: ${mInvalidPts[1]}`;
+  }
+  return raw;
+}
+
+function getEntryPrimaryTeam(entry: NotificationEntryPreview, fallbackTeam: string): string {
+  const rounds = entry.rounds && typeof entry.rounds === "object" ? Object.entries(entry.rounds) : [];
+  rounds.sort((a, b) => Number(a[0]) - Number(b[0]));
+  for (const [, rv] of rounds) {
+    const lbl = formatTeamLabel(rv?.team || "");
+    if (lbl) return lbl;
+  }
+  return formatTeamLabel(fallbackTeam);
+}
+
+function renderWarningsBoxHtml(warnings?: string[]): string {
+  const items = Array.isArray(warnings)
+    ? warnings.map((w) => formatWarningText(w)).filter(Boolean)
+    : [];
+  if (items.length === 0) return "";
+  const lines = items.map((txt) => `• ${escapeHtml(txt)}`).join("<br>");
+  return (
+    `<div style="margin-top:6px;padding:7px 10px;background-color:#fffbeb;border:1px solid #fde68a;border-left:3px solid #f59e0b;font-size:12px;line-height:1.45;color:#92400e;font-family:'Segoe UI',Arial,Helvetica,sans-serif;">` +
+    `<b>Hinweise:</b><br>${lines}` +
+    `</div>`
+  );
+}
+
+function renderResultPreviewHtml(it: NotificationItem): string {
+  if (it.action !== "created") return "";
+  const rawEntries = Array.isArray(it.entries) ? it.entries : [];
+  const warningsHtml = renderWarningsBoxHtml(it.warnings);
+
+  if (rawEntries.length === 0) {
+    return (
+      `<div style="margin-top:6px;font-size:12.5px;color:#64748b;font-style:italic;font-family:'Segoe UI',Arial,Helvetica,sans-serif;">` +
+      `Keine Resultatzeilen automatisch erkannt – bitte Originaldatei im Vorstandsportal prüfen.` +
+      `</div>` +
+      warningsHtml
+    );
+  }
+
+  const comp = it.competitionType;
+  const fallbackTeam = it.detectedTeam || "";
+
+  // Stabile Sortierung (ohne Originaldaten zu mutieren)
+  const indexed = rawEntries.map((entry, idx) => ({ entry, idx }));
+  if (comp === "sgm") {
+    const posRank = (s?: string) => {
+      const low = String(s || "").toLowerCase();
+      if (low.includes("liegend")) return 0;
+      if (low.includes("kniend")) return 1;
+      return 2;
+    };
+    indexed.sort((a, b) => {
+      const pa = posRank(a.entry.stellung);
+      const pb = posRank(b.entry.stellung);
+      if (pa !== pb) return pa - pb;
+      const na = String(a.entry.name || a.entry.raw_name || "");
+      const nb = String(b.entry.name || b.entry.raw_name || "");
+      return na.localeCompare(nb, "de-CH") || (a.idx - b.idx);
+    });
+  } else if (comp === "smm" || comp === "grenzland") {
+    const hasAnyTeam = indexed.some(({ entry }) => Boolean(getEntryPrimaryTeam(entry, fallbackTeam)));
+    if (hasAnyTeam) {
+      indexed.sort((a, b) => {
+        const ta = getEntryPrimaryTeam(a.entry, fallbackTeam);
+        const tb = getEntryPrimaryTeam(b.entry, fallbackTeam);
+        if (ta !== tb) return ta.localeCompare(tb, "de-CH", { numeric: true });
+        return a.idx - b.idx;
+      });
+    }
+  }
+  const sortedEntries = indexed.map((x) => x.entry);
+
+  // Team-/Gruppentotale ueber ALLE Zeilen berechnen (vor Truncation auf 50 Zeilen)
+  const totalCount = sortedEntries.length;
+  const matchedCount = sortedEntries.filter((e) => Boolean(e.person_number)).length;
+  const unmatchedCount = totalCount - matchedCount;
+
+  const teamTotals = new Map<string, { team: string; round: string; count: number; sum: number }>();
+  const allRoundKeys = new Set<string>();
+
+  if (comp === "smm" || comp === "sgm" || comp === "grenzland") {
+    const defaultTeamLabel = comp === "smm" ? "Ohne Team" : "Gruppe";
+    for (const e of sortedEntries) {
+      const rObj = e.rounds && typeof e.rounds === "object" ? e.rounds : {};
+      for (const [rndKey, rv] of Object.entries(rObj)) {
+        if (!rv || typeof rv !== "object") continue;
+        const teamLbl = formatTeamLabel(rv.team || "") || formatTeamLabel(fallbackTeam) || defaultTeamLabel;
+        let pts: number | null = null;
+        if (comp === "smm") {
+          if (typeof rv.points === "number" && !isNaN(rv.points)) pts = rv.points;
+        } else if (comp === "sgm") {
+          if (rv.p1 !== null && rv.p1 !== undefined || rv.p2 !== null && rv.p2 !== undefined) {
+            pts = (Number(rv.p1) || 0) + (Number(rv.p2) || 0);
+          }
+        } else if (comp === "grenzland") {
+          if (rv.p1 !== null && rv.p1 !== undefined && !isNaN(Number(rv.p1))) pts = Number(rv.p1);
+        }
+        if (pts === null) continue;
+        allRoundKeys.add(rndKey);
+        const aggKey = `${teamLbl}\u0000${rndKey}`;
+        const cur = teamTotals.get(aggKey);
+        if (cur) {
+          cur.count += 1;
+          cur.sum += pts;
+        } else {
+          teamTotals.set(aggKey, { team: teamLbl, round: rndKey, count: 1, sum: pts });
+        }
+      }
+    }
+  }
+
+  const singleRoundSmm = comp === "smm" && allRoundKeys.size <= 1;
+  const totalParts = Array.from(teamTotals.values())
+    .sort((a, b) => a.team.localeCompare(b.team, "de-CH", { numeric: true }) || (Number(a.round) - Number(b.round)))
+    .map((t) => {
+      const label = singleRoundSmm ? `${t.team} (${t.count})` : `${t.team} · R${t.round} (${t.count})`;
+      return `${escapeHtml(label)}: <b>${escapeHtml(formatChInt(t.sum))} Pkt</b>`;
+    });
+
+  // Tabelle rendern (Outlook-kompatibel, streng ohne Lizenznummer & ohne person_number!)
+  const thStyle =
+    "padding:5px 7px;background-color:#f1f5f9;border-bottom:1px solid #cbd5e1;font-weight:bold;color:#334155;font-size:12px;";
+  const tdBaseStyle = "padding:4px 7px;border-bottom:1px solid #e2e8f0;font-size:12.5px;color:#1e293b;vertical-align:top;";
+
+  let headerRow = "";
+  let colSpan = 3;
+  if (comp === "smm") {
+    colSpan = 4;
+    headerRow =
+      `<th align="left" style="${thStyle}">Schütze</th>` +
+      `<th align="left" style="${thStyle}">Team</th>` +
+      `<th align="right" style="${thStyle}">Resultat</th>` +
+      `<th align="left" style="${thStyle}">Abgleich</th>`;
+  } else if (comp === "sgm") {
+    colSpan = 4;
+    headerRow =
+      `<th align="left" style="${thStyle}">Schütze</th>` +
+      `<th align="left" style="${thStyle}">Stellung</th>` +
+      `<th align="left" style="${thStyle}">Resultate</th>` +
+      `<th align="left" style="${thStyle}">Abgleich</th>`;
+  } else if (comp === "grenzland") {
+    colSpan = 4;
+    headerRow =
+      `<th align="left" style="${thStyle}">Schütze</th>` +
+      `<th align="left" style="${thStyle}">Gruppe</th>` +
+      `<th align="right" style="${thStyle}">Resultat</th>` +
+      `<th align="left" style="${thStyle}">Abgleich</th>`;
+  } else {
+    colSpan = 3;
+    headerRow =
+      `<th align="left" style="${thStyle}">Schütze</th>` +
+      `<th align="right" style="${thStyle}">Punkte</th>` +
+      `<th align="left" style="${thStyle}">Abgleich</th>`;
+  }
+
+  const visibleEntries = sortedEntries.slice(0, MAX_PREVIEW_ROWS);
+  const bodyRows = visibleEntries
+    .map((e, rowIdx) => {
+      const rowBg = rowIdx % 2 === 1 ? "background-color:#f8fafc;" : "";
+      const shooterName = escapeHtml(e.name || e.raw_name || "–");
+      const matchCell = e.person_number
+        ? `<span style="color:#15803d;">&#10003; Zugeordnet</span>`
+        : `<span style="color:#b91c1c;font-weight:bold;">&#9888;&#65039; Nicht zugeordnet</span>`;
+
+      const roundPairs = e.rounds && typeof e.rounds === "object"
+        ? Object.entries(e.rounds).sort((a, b) => Number(a[0]) - Number(b[0]))
+        : [];
+
+      if (comp === "smm") {
+        const teamLbl = getEntryPrimaryTeam(e, fallbackTeam) || "–";
+        const resTxt = roundPairs.length > 0
+          ? roundPairs
+              .map(([rk, rv]) => {
+                const pts = rv?.points !== undefined && rv?.points !== null ? String(rv.points) : "–";
+                return roundPairs.length > 1 ? `R${rk}: ${pts}` : pts;
+              })
+              .join(", ")
+          : "–";
+        return (
+          `<tr style="${rowBg}">` +
+          `<td style="${tdBaseStyle}">${shooterName}</td>` +
+          `<td style="${tdBaseStyle}">${escapeHtml(teamLbl)}</td>` +
+          `<td align="right" style="${tdBaseStyle}white-space:nowrap;font-weight:bold;">${escapeHtml(resTxt)}</td>` +
+          `<td style="${tdBaseStyle}white-space:nowrap;">${matchCell}</td>` +
+          `</tr>`
+        );
+      }
+
+      if (comp === "sgm") {
+        const stellungTxt = e.stellung ? escapeHtml(e.stellung) : "–";
+        const resTxt = roundPairs.length > 0
+          ? roundPairs
+              .map(([rk, rv]) => {
+                const p1 = rv?.p1 ?? null;
+                const p2 = rv?.p2 ?? null;
+                const hasAny = p1 !== null || p2 !== null;
+                const sum = hasAny ? (Number(p1) || 0) + (Number(p2) || 0) : null;
+                const p1Str = p1 !== null ? String(p1) : "–";
+                const p2Str = p2 !== null ? String(p2) : "–";
+                return sum !== null ? `R${rk}: ${p1Str}+${p2Str} (${sum})` : `R${rk}: –`;
+              })
+              .join(", ")
+          : "–";
+        return (
+          `<tr style="${rowBg}">` +
+          `<td style="${tdBaseStyle}">${shooterName}</td>` +
+          `<td style="${tdBaseStyle}">${stellungTxt}</td>` +
+          `<td style="${tdBaseStyle}">${escapeHtml(resTxt)}</td>` +
+          `<td style="${tdBaseStyle}white-space:nowrap;">${matchCell}</td>` +
+          `</tr>`
+        );
+      }
+
+      if (comp === "grenzland") {
+        const grpLbl = getEntryPrimaryTeam(e, fallbackTeam) || "–";
+        const resTxt = roundPairs.length > 0
+          ? roundPairs
+              .map(([rk, rv]) => {
+                const pts = rv?.p1 !== undefined && rv?.p1 !== null ? String(rv.p1) : "–";
+                return roundPairs.length > 1 ? `R${rk}: ${pts}` : pts;
+              })
+              .join(", ")
+          : "–";
+        return (
+          `<tr style="${rowBg}">` +
+          `<td style="${tdBaseStyle}">${shooterName}</td>` +
+          `<td style="${tdBaseStyle}">${escapeHtml(grpLbl)}</td>` +
+          `<td align="right" style="${tdBaseStyle}white-space:nowrap;font-weight:bold;">${escapeHtml(resTxt)}</td>` +
+          `<td style="${tdBaseStyle}white-space:nowrap;">${matchCell}</td>` +
+          `</tr>`
+        );
+      }
+
+      const ptsTxt = e.points !== undefined && e.points !== null ? String(e.points) : "–";
+      return (
+        `<tr style="${rowBg}">` +
+        `<td style="${tdBaseStyle}">${shooterName}</td>` +
+        `<td align="right" style="${tdBaseStyle}white-space:nowrap;font-weight:bold;">${escapeHtml(ptsTxt)}</td>` +
+        `<td style="${tdBaseStyle}white-space:nowrap;">${matchCell}</td>` +
+        `</tr>`
+      );
+    })
+    .join("");
+
+  const overflowRow = sortedEntries.length > MAX_PREVIEW_ROWS
+    ? `<tr><td colspan="${colSpan}" style="padding:6px 7px;background-color:#f8fafc;color:#475569;font-size:12px;font-style:italic;">… und ${sortedEntries.length - MAX_PREVIEW_ROWS} weitere Einträge (vollständige Liste im Vorstandsportal)</td></tr>`
+    : "";
+
+  const totalLabel = comp === "smm" ? "Teamtotal:" : "Gruppentotal:";
+  const totalLineHtml = totalParts.length > 0
+    ? `<b>${totalLabel}</b> ${totalParts.join(" &nbsp;|&nbsp; ")}<br>`
+    : "";
+  const matchSummaryTxt =
+    `Erkannt: ${totalCount} ${totalCount === 1 ? "Schütze" : "Schützen"} ` +
+    `(${matchedCount} zugeordnet${unmatchedCount > 0 ? `, ${unmatchedCount} offen` : ""})`;
+
+  return (
+    `<table role="presentation" width="100%" cellpadding="5" cellspacing="0" border="0" ` +
+    `style="width:100%;border-collapse:collapse;margin:8px 0 6px 0;font-size:13px;font-family:'Segoe UI',Arial,Helvetica,sans-serif;border:1px solid #cbd5e1;">` +
+    `<thead><tr>${headerRow}</tr></thead>` +
+    `<tbody>${bodyRows}${overflowRow}</tbody>` +
+    `</table>` +
+    `<div style="background-color:#f8fafc;border:1px solid #e2e8f0;padding:7px 10px;font-size:12.5px;line-height:1.5;color:#1e293b;margin-top:4px;font-family:'Segoe UI',Arial,Helvetica,sans-serif;">` +
+    `${totalLineHtml}${escapeHtml(matchSummaryTxt)}` +
+    `</div>` +
+    warningsHtml
+  );
+}
+
+function renderOriginalMailBlockHtml(params: {
+  mailFrom: string;
+  mailTo: string;
+  mailCc?: string;
+  mailSubject: string;
+  mailDateDisplay: string;
+  mailPlainText: string;
+}): string {
+  const { mailFrom, mailTo, mailCc, mailSubject, mailDateDisplay, mailPlainText } = params;
+  const normalized = String(mailPlainText || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
+  let bodyHtml = `<span style="color:#64748b;font-style:italic;">(Kein Nachrichtentext enthalten)</span>`;
+  if (normalized) {
+    const truncated = normalized.length > MAX_ORIGINAL_MAIL_CHARS
+      ? `${normalized.slice(0, MAX_ORIGINAL_MAIL_CHARS).trimEnd()}\n\n… [Nachricht gekürzt]`
+      : normalized;
+    bodyHtml = escapeHtml(truncated).replace(/\n/g, "<br>");
+  }
+
+  const effectiveTo = String(mailTo || "").trim() || "info@sportschuetzen-muhen.ch";
+  const effectiveCc = String(mailCc || "").trim();
+  const ccLineHtml = effectiveCc ? `<b>Cc:</b> ${escapeHtml(effectiveCc)}<br>` : "";
+
+  return (
+    `<hr style="border:none;border-top:1px solid #cbd5e1;margin:22px 0 14px 0;">` +
+    `<div style="border-left:3px solid #cbd5e1;padding-left:12px;color:#475569;font-size:13px;line-height:1.5;font-family:'Segoe UI',Arial,Helvetica,sans-serif;">` +
+    `<div style="font-weight:bold;color:#334155;margin-bottom:6px;">Ursprüngliche Nachricht</div>` +
+    `<div style="font-size:12.5px;margin-bottom:10px;">` +
+    `<b>Von:</b> ${escapeHtml(mailFrom || "–")}<br>` +
+    `<b>Gesendet:</b> ${escapeHtml(mailDateDisplay || "–")}<br>` +
+    `<b>An:</b> ${escapeHtml(effectiveTo)}<br>` +
+    `${ccLineHtml}` +
+    `<b>Betreff:</b> ${escapeHtml(mailSubject || "–")}` +
+    `</div>` +
+    `<div style="color:#334155;">${bodyHtml}</div>` +
+    `</div>`
+  );
 }
 
 // deno-lint-ignore no-explicit-any
@@ -132,12 +504,15 @@ async function sendBundledNotifications(
   params: {
     messageId: string;
     mailFrom: string;
+    mailTo: string;
+    mailCc?: string;
     mailSubject: string;
     mailDateIso: string;
+    mailPlainText: string;
     items: NotificationItem[];
   }
 ): Promise<{ sent: number; failed: number }> {
-  const { messageId, mailFrom, mailSubject, mailDateIso, items } = params;
+  const { messageId, mailFrom, mailTo, mailCc, mailSubject, mailDateIso, mailPlainText, items } = params;
   if (items.length === 0) {
     await supabase.rpc("record_result_mail_notification_result", {
       p_message_id: messageId,
@@ -183,10 +558,11 @@ async function sendBundledNotifications(
   let tplSubject = "[Resultate-Inbox] {summary_title} – {mail_subject}";
   let tplBody =
     "<p>Hallo zusammen</p>" +
-    "<p>Im Vereinspostfach sind neue Resultate-Dateien eingetroffen:</p>" +
+    "<p>Im Vereinspostfach <b>info@sportschuetzen-muhen.ch</b> sind neue Resultate-Dateien eingetroffen und stehen in der <b>Prüf-Inbox</b> zur manuellen Kontrolle bereit (es wurden noch keine Resultate automatisch verbucht):</p>" +
     "{items_summary_html}" +
-    "<p><b>Absender:</b> {mail_from}<br><b>Betreff:</b> {mail_subject}<br><b>Eingang:</b> {mail_date}</p>" +
-    '<p>Prüfen im Vorstandsportal: <a href="{portal_url}">{portal_url}</a></p>';
+    '<p>Bitte prüfe die Vorschläge direkt im Vorstandsportal: <a href="{portal_url}">{portal_url}</a></p>' +
+    "<p>Automatisches System – Sportschützen Muhen</p>" +
+    "{original_mail_html}";
   try {
     const { data: tpl } = await supabase
       .from("document_templates")
@@ -209,7 +585,7 @@ async function sendBundledNotifications(
         : `${group.items.length} neue Resultate-Dateien`;
 
     const portalUrl = COMPETITION_PORTAL_URL[group.items[0].competitionType] || COMPETITION_PORTAL_URL.unknown;
-    const rowsHtml = group.items
+    const itemsSummaryHtml = group.items
       .map((it) => {
         const badge = it.action === "invalid_rejected" ? "⛔ Abgelehnt (Sicherheit)" : "📬 Zur Prüfung";
         const metaTxt = [
@@ -217,11 +593,19 @@ async function sendBundledNotifications(
           it.seasonYear ? `Saison ${it.seasonYear}` : null,
           it.round ? `Runde ${it.round}` : null,
         ].filter(Boolean).join(" • ");
-        const errTxt = it.errors?.length ? `<br><small style="color:#b91c1c;">${escapeHtml(it.errors.join("; "))}</small>` : "";
-        return `<li><b>${escapeHtml(it.filename)}</b> — ${escapeHtml(badge)}<br><span style="color:#475569;font-size:13px;">${escapeHtml(metaTxt)}</span>${errTxt}</li>`;
+        const errTxt = it.errors?.length
+          ? `<div style="margin-top:6px;color:#b91c1c;font-size:12.5px;">${escapeHtml(it.errors.join("; "))}</div>`
+          : "";
+        const previewHtml = it.action === "created" ? renderResultPreviewHtml(it) : "";
+        return (
+          `<div style="margin:12px 0;padding:10px 12px;border:1px solid #e2e8f0;background-color:#ffffff;font-family:'Segoe UI',Arial,Helvetica,sans-serif;">` +
+          `<div style="font-size:14px;color:#0f172a;"><b>${escapeHtml(it.filename)}</b> — ${escapeHtml(badge)}</div>` +
+          `<div style="color:#475569;font-size:12.5px;margin-top:2px;">${escapeHtml(metaTxt)}</div>` +
+          `${errTxt}${previewHtml}` +
+          `</div>`
+        );
       })
       .join("");
-    const itemsSummaryHtml = `<ul style="margin:12px 0;padding-left:20px;line-height:1.6;">${rowsHtml}</ul>`;
 
     const safeMailSubject = sanitizeMailHeader(mailSubject, 160);
     const subject = sanitizeMailHeader(
@@ -231,12 +615,27 @@ async function sendBundledNotifications(
       200
     );
 
-    const html = tplBody
+    const originalMailHtml = renderOriginalMailBlockHtml({
+      mailFrom,
+      mailTo,
+      mailCc,
+      mailSubject: safeMailSubject,
+      mailDateDisplay: mailDateIso,
+      mailPlainText,
+    });
+
+    const hasOriginalPlaceholder = /\{original_mail_html\}/i.test(tplBody);
+    let html = tplBody
       .replace(/\{items_summary_html\}/gi, () => itemsSummaryHtml)
+      .replace(/\{original_mail_html\}/gi, () => originalMailHtml)
       .replace(/\{mail_from\}/gi, () => escapeHtml(mailFrom))
       .replace(/\{mail_subject\}/gi, () => escapeHtml(safeMailSubject))
       .replace(/\{mail_date\}/gi, () => escapeHtml(mailDateIso))
       .replace(/\{portal_url\}/gi, () => escapeHtml(portalUrl));
+
+    if (!hasOriginalPlaceholder) {
+      html += originalMailHtml;
+    }
 
     try {
       // Ausgehende Mail enthaelt NIEMALS eingehende Anhaenge!
@@ -751,6 +1150,14 @@ Deno.serve(async (req) => {
               competitionType: parsed.competitionType,
               seasonYear: parsed.seasonYear,
               round: parsed.round,
+              detectedTeam: parsed.detectedTeam,
+              parseStatus: parsed.parseStatus,
+              entries: Array.isArray(parsed.payload?.entries)
+                ? (parsed.payload.entries as NotificationEntryPreview[])
+                : [],
+              warnings: Array.isArray(parsed.payload?.warnings)
+                ? (parsed.payload.warnings as string[])
+                : [],
               action: "created",
               statusHint: regRes.target_status || "needs_review",
             });
@@ -770,8 +1177,11 @@ Deno.serve(async (req) => {
           const mailRes = await sendBundledNotifications(supabase, {
             messageId,
             mailFrom: fullMsg.from,
+            mailTo: fullMsg.to || imapUser,
+            mailCc: fullMsg.cc || "",
             mailSubject: fullMsg.subject,
             mailDateIso: new Date(safeMailDateIso).toLocaleString("de-CH", { timeZone: "Europe/Zurich" }),
+            mailPlainText: fullMsg.plainText || "",
             items: notifications,
           });
           counters.notifications_sent += mailRes.sent;
