@@ -252,4 +252,13 @@ Historisch war das GV-Cockpit teilweise als Tab 1 in `vorstand/js/vorlagen/templ
   * Bei der Vorjahresübernahme (`gvDossierCopyPreviousYearTraktanden`) bleiben Platzhalter erhalten oder feste Vorjahreszahlen werden nahtlos in die dynamischen Variablen überführt.
 * **Synchronisation mit der PDF-Engine:** Die Edge Function `generate-pdf` (`replacePlaceholders`) löst diese Variablen für Titel und Beschreibung vollvektoriell, mit echtem Schweizer Monatsnamen und WinAnsi-sicher bei der Generierung der Einladung und beim Dossier-Assembler auf.
 
+---
+
+## 12. Standard-Traktanden, Live-Präsident, variable Felder & PDF-Rendering (Update Dezember 2026)
+
+* **Präzisierte Standard-Traktandenliste & sicherer Wahljahr-Filter:** `gvDossierSeedDefaultTraktanden` und die PDF-Fallbacks folgen der offiziellen Vereinsstruktur (13 Hauptpunkte bzw. 15 im Wahljahr inkl. Unterpunkten für `Jahresrechnung` und `Wahlen`). Der Wahljahr-Schalter (`gvDossierToggleWahljahr`) steuert ausschliesslich anhand von `is_election === true` (schützt «Wahl von zwei Stimmenzählern») und sortiert `Wahl des Tagespräsidenten` sowie `Wahlen` kanonisch ein.
+* **Dynamischer Präsident («aktiv on board») & variabler Austragungsort:** Sowohl das Frontend (`loadActivePresident`) als auch `generate-pdf` (`generateGVInvitationPdf`) lösen `{praesident_name}`, `{praesident_vorname}` und `{praesident_nachname}` live aus `public.member_functions` + `public.members` (`official_function_exit_date IS NULL`, `use_on_board_and_functionary_report = true`, `is_active = true`, `deceased = false`, `club_exit_date IS NULL`) auf — ohne Hardcoding. Der Austragungsort (`{gv_ort}`) bleibt vollständig variabel über die GV-Stammdaten steuerbar.
+* **Atomare Platzhalter, Wochentage & Word-Wrap im PDF:** Doppelte (`{{...}}`) und einfache (`{...}`) Platzhalter werden atomar in einem Regex ersetzt (verhindert `{2026}`-Artefakte), und Schweizer Datumsangaben (`gv_datum`, `datum_vorjahr`, `abmelde_datum`, `mahn_datum`) enthalten zeitzonensicher den Wochentag. `drawFormattedLines` bewahrt Leerzeichen an Formatierungsgrenzen (`**fett**`), während lange Traktandentitel (z. B. Art. 15.2) sowie Schlusstext und Grussformel sauber per Word-Wrap innerhalb der 170 mm Seitenbreite umbrochen werden.
+
+
 

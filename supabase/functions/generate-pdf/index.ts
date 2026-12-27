@@ -175,40 +175,45 @@ function drawFormattedLines(
 
     const subLines = normalized.split("\n");
     for (const subLine of subLines) {
-      const tokens: Array<{ text: string; bold: boolean }> = [];
+      // Tokenisiere in Text-Segmente (**fett** vs. normal) und bewahre Leerzeichen auch an Segmentgrenzen
+      const tokens: Array<{ text: string; bold: boolean; isSpace: boolean }> = [];
       const parts = subLine.split(/(\*\*.*?\*\*)/g);
       for (const p of parts) {
         if (!p) continue;
-        if (p.startsWith("**") && p.endsWith("**") && p.length >= 4) {
-          const inner = p.slice(2, -2);
-          const words = inner.split(/\s+/);
-          words.forEach((w, wIdx) => {
-            if (w) tokens.push({ text: (wIdx > 0 ? " " : "") + w, bold: true });
-          });
-        } else {
-          const words = p.split(/\s+/);
-          words.forEach((w, wIdx) => {
-            if (w) tokens.push({ text: (wIdx > 0 ? " " : "") + w, bold: false });
-          });
+        const isBold = p.startsWith("**") && p.endsWith("**") && p.length >= 4;
+        const inner = isBold ? p.slice(2, -2) : p;
+        const pieces = inner.match(/(\s+|\S+)/g) || [];
+        for (const piece of pieces) {
+          if (/^\s+$/.test(piece)) {
+            // Mehrfache Leerzeichen zusammenfassen; führende Spaces am Zeilenanfang später ignorieren
+            if (tokens.length > 0 && !tokens[tokens.length - 1].isSpace) {
+              tokens.push({ text: " ", bold: false, isSpace: true });
+            }
+          } else {
+            const safe = sanitizeWinAnsiText(piece);
+            if (safe) tokens.push({ text: safe, bold: isBold, isSpace: false });
+          }
         }
       }
+      // Abschliessende Spaces entfernen
+      while (tokens.length > 0 && tokens[tokens.length - 1].isSpace) {
+        tokens.pop();
+      }
 
-      let currentLineTokens: Array<{ text: string; bold: boolean }> = [];
+      // Zeilenweise umbrechen (ohne Wörter mitten drin zu zerreissen; Leerzeichen bleiben korrekt erhalten)
+      let currentLineTokens: Array<{ text: string; bold: boolean; isSpace: boolean }> = [];
       let currentLineWidth = 0;
 
-      for (let i = 0; i < tokens.length; i++) {
-        const tok = tokens[i];
-        const tokFont = tok.bold ? fontBld : fontReg;
-        const tokWidth = tokFont.widthOfTextAtSize(tok.text, fontSize);
-
-        if (currentLineWidth + tokWidth <= maxWidth || currentLineTokens.length === 0) {
-          currentLineTokens.push(tok);
-          currentLineWidth += tokWidth;
-        } else {
+      const flushLine = () => {
+        // Nachgestellte Leerzeichen am Zeilenende entfernen
+        while (currentLineTokens.length > 0 && currentLineTokens[currentLineTokens.length - 1].isSpace) {
+          currentLineTokens.pop();
+        }
+        if (currentLineTokens.length > 0) {
           let drawX = startX;
           for (const cTok of currentLineTokens) {
             const f = cTok.bold ? fontBld : fontReg;
-            page.drawText(sanitizeWinAnsiText(cTok.text), {
+            page.drawText(cTok.text, {
               x: drawX,
               y: curY,
               size: fontSize,
@@ -218,27 +223,42 @@ function drawFormattedLines(
             drawX += f.widthOfTextAtSize(cTok.text, fontSize);
           }
           curY -= lineHeight;
-          const cleanTokText = tok.text.trimStart();
-          currentLineTokens = [{ text: cleanTokText, bold: tok.bold }];
-          currentLineWidth = (tok.bold ? fontBld : fontReg).widthOfTextAtSize(cleanTokText, fontSize);
+        }
+        currentLineTokens = [];
+        currentLineWidth = 0;
+      };
+
+      for (let i = 0; i < tokens.length; i++) {
+        const tok = tokens[i];
+        const tokFont = tok.bold ? fontBld : fontReg;
+        const tokWidth = tokFont.widthOfTextAtSize(tok.text, fontSize);
+
+        if (tok.isSpace) {
+          if (currentLineTokens.length > 0) {
+            // Leerzeichen nur anfügen, wenn auch das nächste Wort noch Platz hätte
+            const nextTok = tokens[i + 1];
+            const nextWidth = nextTok ? (nextTok.bold ? fontBld : fontReg).widthOfTextAtSize(nextTok.text, fontSize) : 0;
+            if (currentLineWidth + tokWidth + nextWidth <= maxWidth) {
+              currentLineTokens.push(tok);
+              currentLineWidth += tokWidth;
+            } else {
+              flushLine();
+            }
+          }
+          continue;
+        }
+
+        if (currentLineWidth + tokWidth <= maxWidth || currentLineTokens.length === 0) {
+          currentLineTokens.push(tok);
+          currentLineWidth += tokWidth;
+        } else {
+          flushLine();
+          currentLineTokens.push(tok);
+          currentLineWidth = tokWidth;
         }
       }
 
-      if (currentLineTokens.length > 0) {
-        let drawX = startX;
-        for (const cTok of currentLineTokens) {
-          const f = cTok.bold ? fontBld : fontReg;
-          page.drawText(sanitizeWinAnsiText(cTok.text), {
-            x: drawX,
-            y: curY,
-            size: fontSize,
-            font: f,
-            color: textColor,
-          });
-          drawX += f.widthOfTextAtSize(cTok.text, fontSize);
-        }
-        curY -= lineHeight;
-      }
+      flushLine();
     }
   }
 
@@ -2522,120 +2542,174 @@ async function generateGVInvitationPdf(
     } catch (_) {}
   }
 
-  // 2. Daten aus Supabase laden (Template, Traktanden/Klauseln, Termine)
-  const gvNummerStr = String(gvData.gvNummer || gvData.number || "100");
-  const rawDatum = gvData.datum || "";
-  let formattedDatum = rawDatum;
-  if (rawDatum && rawDatum.includes("-")) {
-    const dp = rawDatum.split("-");
-    if (dp.length === 3) {
-      const months = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
-      const mIdx = parseInt(dp[1], 10) - 1;
-      if (mIdx >= 0 && mIdx < 12) {
-        formattedDatum = `${parseInt(dp[2], 10)}. ${months[mIdx]} ${dp[0]}`;
+  // 2. Hilfsfunktion für zeitzonensichere Schweizer Datumsformatierung (mit/ohne Wochentag)
+  const SWISS_DAYS = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
+  const SWISS_MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+  const formatSwissDateWithWeekday = (rawDate: any, includeWeekday = true): { formatted: string; short: string; yearStr: string } => {
+    const s = String(rawDate || "").trim();
+    if (!s) return { formatted: "", short: "", yearStr: "" };
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+      const dp = s.slice(0, 10).split("-");
+      const y = parseInt(dp[0], 10);
+      const m = parseInt(dp[1], 10) - 1;
+      const d = parseInt(dp[2], 10);
+      if (!isNaN(y) && m >= 0 && m < 12 && d >= 1 && d <= 31) {
+        const dt = new Date(y, m, d);
+        const shortStr = `${d}. ${SWISS_MONTHS[m]} ${y}`;
+        const fullStr = `${SWISS_DAYS[dt.getDay()]}, ${shortStr}`;
+        return { formatted: includeWeekday ? fullStr : shortStr, short: shortStr, yearStr: String(y) };
       }
     }
-  }
-  if (!formattedDatum) formattedDatum = `im März ${year}`;
-
-  const gvZeitClean = gvData.zeit ? (gvData.zeit.includes("Uhr") ? gvData.zeit : `${gvData.zeit} Uhr`) : "19:30 Uhr";
-  const gvOrtClean = gvData.ort || "Schützenstube Hard, Muhen";
-  const praesiName = gvData.praesidentName || gvData.praesident_name || "Andrea Rossi";
-  const vorjahrDatum = gvData.datumVorjahr || gvData.datum_vorjahr || `${year - 1}`;
-  let vorjahrDatumFormatted = String(vorjahrDatum);
-  let vorjahrYear = String(year - 1);
-
-  if (String(vorjahrDatum).includes("-")) {
-    const p = String(vorjahrDatum).split("-");
-    if (p.length === 3) {
-      const months = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
-      const mIdx = parseInt(p[1], 10) - 1;
-      if (mIdx >= 0 && mIdx < 12) {
-        vorjahrDatumFormatted = `${parseInt(p[2], 10)}. ${months[mIdx]} ${p[0]}`;
-        vorjahrYear = p[0];
+    if (/^\d{1,2}\.\d{1,2}\.\d{4}$/.test(s)) {
+      const dp = s.split(".");
+      const d = parseInt(dp[0], 10);
+      const m = parseInt(dp[1], 10) - 1;
+      const y = parseInt(dp[2], 10);
+      if (!isNaN(y) && m >= 0 && m < 12 && d >= 1 && d <= 31) {
+        const dt = new Date(y, m, d);
+        const shortStr = `${d}. ${SWISS_MONTHS[m]} ${y}`;
+        const fullStr = `${SWISS_DAYS[dt.getDay()]}, ${shortStr}`;
+        return { formatted: includeWeekday ? fullStr : shortStr, short: shortStr, yearStr: String(y) };
       }
     }
-  } else if (String(vorjahrDatum).includes(".")) {
-    const p = String(vorjahrDatum).split(".");
-    if (p.length === 3 && p[2].length === 4) {
-      vorjahrYear = p[2];
-      vorjahrDatumFormatted = String(vorjahrDatum);
-    }
-  }
-
-  const gvNummerVorjahrStr = String(Math.max(1, parseInt(gvNummerStr, 10) - 1));
-  const amtsdauerText = gvData.amtsdauer_text || `Amtsdauer ${year}–${year + 2}`;
-
-  const vorname = gvData.vorname || gvData.first_name || "";
-  const nachname = gvData.nachname || gvData.last_name || "";
-  const anrede = gvData.anrede || (vorname ? `Lieber ${vorname}` : "Liebe Schützinnen und Schützen");
-
-  const replacePlaceholders = (text: string) => {
-    if (!text) return "";
-    return text
-      .replace(/{jahr}/gi, String(year))
-      .replace(/{{jahr}}/gi, String(year))
-      .replace(/{gv_jahr}/gi, String(year))
-      .replace(/{{gv_jahr}}/gi, String(year))
-      .replace(/{jahr_vorjahr}/gi, vorjahrYear)
-      .replace(/{{jahr_vorjahr}}/gi, vorjahrYear)
-      .replace(/{rechnungsjahr}/gi, vorjahrYear)
-      .replace(/{{rechnungsjahr}}/gi, vorjahrYear)
-      .replace(/{gv_nummer}/gi, gvNummerStr)
-      .replace(/{{gv_nummer}}/gi, gvNummerStr)
-      .replace(/{gv_nummer_vorjahr}/gi, gvNummerVorjahrStr)
-      .replace(/{{gv_nummer_vorjahr}}/gi, gvNummerVorjahrStr)
-      .replace(/{gv_datum}/gi, formattedDatum)
-      .replace(/{{gv_datum}}/gi, formattedDatum)
-      .replace(/{gv_zeit}/gi, gvZeitClean)
-      .replace(/{{gv_zeit}}/gi, gvZeitClean)
-      .replace(/{gv_ort}/gi, gvOrtClean)
-      .replace(/{{gv_ort}}/gi, gvOrtClean)
-      .replace(/{praesident_name}/gi, praesiName)
-      .replace(/{{praesident_name}}/gi, praesiName)
-      .replace(/{vorname}/gi, vorname)
-      .replace(/{{vorname}}/gi, vorname)
-      .replace(/{nachname}/gi, nachname)
-      .replace(/{{nachname}}/gi, nachname)
-      .replace(/{anrede}/gi, anrede)
-      .replace(/{{anrede}}/gi, anrede)
-      .replace(/{amtsdauer}/gi, amtsdauerText)
-      .replace(/{{amtsdauer}}/gi, amtsdauerText)
-      .replace(/{{Datum_Vorjahr}}/gi, vorjahrDatumFormatted)
-      .replace(/{{datum_vorjahr}}/gi, vorjahrDatumFormatted)
-      .replace(/{datum_vorjahr}/gi, vorjahrDatumFormatted);
+    return { formatted: s, short: s, yearStr: /^\d{4}$/.test(s) ? s : "" };
   };
 
-  let templateTitle = `Einladung zur ${gvNummerStr}. ordentlichen Generalversammlung`;
-  let templateIntro = `Liebe Schützinnen, liebe Schützen, geschätzte Ehren- und Freimitglieder\n\nWir laden euch herzlich zu unserer ordentlichen Generalversammlung ein.`;
-  let templateNotice = "Der Vorstand freut sich über eine zahlreiche und pünktliche Teilnahme!";
-  let clauses: any[] = [];
-  let termine: any[] = [];
+  // 2a. GV-Instanz und aktiven Präsidenten ZUERST laden, damit sämtliche Variablen korrekt befüllt sind
   let instData: any = null;
+  let activePresident = { firstName: "", lastName: "", fullName: "" };
+  const gvInstanceId = gvData.gvId || `gv_${year}`;
 
   if (supabaseClient) {
     try {
-      // 2a. Daten direkt aus public.gv_instances für dieses GV-Jahr laden (kein document_templates Umweg)
-      const gvInstanceId = gvData.gvId || `gv_${year}`;
       const { data: dbInst } = await supabaseClient
         .from("gv_instances")
         .select("*")
         .or(`id.eq.${gvInstanceId},year.eq.${year}`)
         .maybeSingle();
+      if (dbInst) instData = dbInst;
+    } catch (err) {
+      console.warn("⚠️ [PDF-Engine] gv_instances Warnung:", err);
+    }
 
-      if (dbInst) {
-        instData = dbInst;
-        if (instData.einladung_titel) templateTitle = replacePlaceholders(instData.einladung_titel);
-        if (instData.einladung_intro) templateIntro = replacePlaceholders(instData.einladung_intro);
-        if (instData.antragsfrist_hinweis) templateNotice = replacePlaceholders(instData.antragsfrist_hinweis);
+    // Aktiven Präsidenten live aus member_functions + members laden («aktiv on board»)
+    try {
+      const { data: presRows } = await supabaseClient
+        .from("member_functions")
+        .select("person_number, official_function_category, official_function_entry_date, official_function_exit_date, use_on_board_and_functionary_report, members!inner(first_name, last_name, is_active, deceased, club_exit_date)")
+        .is("official_function_exit_date", null)
+        .eq("use_on_board_and_functionary_report", true)
+        .ilike("official_function_category", "%pr%sident%")
+        .not("official_function_category", "ilike", "%vize%")
+        .order("official_function_entry_date", { ascending: false });
+
+      if (Array.isArray(presRows)) {
+        const hit = presRows.find((r: any) => {
+          const m = Array.isArray(r.members) ? r.members[0] : r.members;
+          return m && m.is_active === true && !m.deceased && !m.club_exit_date;
+        });
+        if (hit) {
+          const m = Array.isArray(hit.members) ? hit.members[0] : hit.members;
+          const fn = String(m.first_name || "").trim();
+          const ln = String(m.last_name || "").trim();
+          activePresident = { firstName: fn, lastName: ln, fullName: `${fn} ${ln}`.trim() };
+        }
       }
+    } catch (err) {
+      console.warn("⚠️ [PDF-Engine] Aktiven Präsidenten laden fehlgeschlagen:", err);
+    }
+  }
 
-      // Direkte Übergabe in gvData hat höchste Priorität (z. B. bei Live-Vorschau aus dem Editor)
-      if (gvData.einladung_titel || gvData.title) templateTitle = replacePlaceholders(gvData.einladung_titel || gvData.title);
-      if (gvData.einladung_intro || gvData.intro) templateIntro = replacePlaceholders(gvData.einladung_intro || gvData.intro);
-      if (gvData.antragsfrist_hinweis || gvData.notice) templateNotice = replacePlaceholders(gvData.antragsfrist_hinweis || gvData.notice);
+  // 2b. Alle Variablen konsolidieren (Payload überschreibt DB-Instanz bei Live-Vorschau; Präsident immer live aus DB)
+  const gvNummerStr = String(gvData.gvNummer ?? gvData.number ?? instData?.number ?? "100");
+  const gvNummerVorjahrStr = String(Math.max(1, parseInt(gvNummerStr, 10) - 1));
 
-      // 2b. Traktanden laden: Falls direkt im Payload übergeben (Live-Editor), sofort verwenden
+  const gvDateParsed = formatSwissDateWithWeekday(gvData.datum || instData?.datum || "", true);
+  const formattedDatum = gvDateParsed.formatted || `im März ${year}`;
+  const formattedDatumShort = gvDateParsed.short || `im März ${year}`;
+
+  const rawZeit = String(gvData.zeit || instData?.zeit || "19:30").trim();
+  const gvZeitClean = rawZeit ? (rawZeit.toLowerCase().includes("uhr") ? rawZeit : `${rawZeit} Uhr`) : "19:30 Uhr";
+  const gvOrtClean = String(gvData.ort ?? instData?.ort ?? "").trim();
+
+  const praesiVorname = activePresident.firstName || String(gvData.praesident_vorname || gvData.praesidentVorname || "").trim();
+  const praesiNachname = activePresident.lastName || String(gvData.praesident_nachname || gvData.praesidentNachname || "").trim();
+  const praesiName = activePresident.fullName || String(gvData.praesidentName || gvData.praesident_name || instData?.praesident_name || "").trim();
+
+  const vorjahrRaw = gvData.datumVorjahr || gvData.datum_vorjahr || instData?.datum_vorjahr || `${year - 1}`;
+  const vorjahrParsed = formatSwissDateWithWeekday(vorjahrRaw, true);
+  const vorjahrDatumFormatted = vorjahrParsed.formatted || String(vorjahrRaw);
+  const vorjahrDatumShort = vorjahrParsed.short || String(vorjahrRaw);
+  const vorjahrYear = vorjahrParsed.yearStr || String(year - 1);
+
+  const abmeldeParsed = formatSwissDateWithWeekday(gvData.abmelde_datum || instData?.abmelde_datum || "", true);
+  const mahnParsed = formatSwissDateWithWeekday(gvData.mahn_datum || instData?.mahn_datum || "", true);
+  const isElectionYear = Boolean(gvData.is_election_year ?? instData?.is_election_year ?? false);
+
+  const amtsdauerText = String(gvData.amtsdauer_text || instData?.amtsdauer_text || `Amtsdauer ${year}-${year + 2}`);
+
+  const vorname = String(gvData.vorname || gvData.first_name || "").trim();
+  const nachname = String(gvData.nachname || gvData.last_name || "").trim();
+  const anrede = String(gvData.anrede || (vorname ? `Lieber ${vorname}` : "Liebe Schützinnen und Schützen")).trim();
+
+  // Atomare Ersetzung: verhindert {2026}-Reste, weil {{key}} und {key} in einem Regex erfasst werden
+  const replacePlaceholders = (text: string) => {
+    if (!text) return "";
+    const vars: Array<[string, string]> = [
+      ["jahr", String(year)],
+      ["gv_jahr", String(year)],
+      ["jahr_vorjahr", vorjahrYear],
+      ["rechnungsjahr", vorjahrYear],
+      ["gv_nummer", gvNummerStr],
+      ["gv_nummer_vorjahr", gvNummerVorjahrStr],
+      ["gv_datum_kurz", formattedDatumShort],
+      ["gv_datum", formattedDatum],
+      ["gv_zeit", gvZeitClean],
+      ["gv_ort", gvOrtClean],
+      ["ort", gvOrtClean],
+      ["abmelde_datum", abmeldeParsed.formatted || ""],
+      ["mahn_datum", mahnParsed.formatted || ""],
+      ["datum_vorjahr_kurz", vorjahrDatumShort],
+      ["datum_vorjahr", vorjahrDatumFormatted],
+      ["praesident_name", praesiName],
+      ["praesident_vorname", praesiVorname],
+      ["praesident_nachname", praesiNachname],
+      ["vorname", vorname],
+      ["nachname", nachname],
+      ["anrede", anrede],
+      ["amtsdauer", amtsdauerText],
+    ];
+    let out = String(text);
+    for (const [key, val] of vars) {
+      const re = new RegExp(`\\{\\{\\s*${key}\\s*\\}\\}|\\{\\s*${key}\\s*\\}`, "gi");
+      out = out.replace(re, val);
+    }
+    return out;
+  };
+
+  let templateTitle = `Einladung zur ${gvNummerStr}. Generalversammlung der Sportschützen Muhen`;
+  let templateIntro = `Guten Tag ${vorname} ${nachname}`.trim() + `\n\nzur ${gvNummerStr}. ordentlichen Generalversammlung der Sportschützen Muhen laden wir euch herzlich ein.`;
+  let templateNotice = `In dieser Einladung sind der Jahresbericht des Präsidenten und des Jungschützenleiters sowie das Protokoll der letzten Generalversammlung enthalten. Ebenso finden sich die Jahresrechnung und das Budget. Die Teilnahme an der Generalversammlung ist für alle aktiven Wettkampfmitglieder obligatorisch. Bitte meldet euch bis spätestens eine Woche vor der Versammlung an oder ab.`;
+  let grussformelRaw = `Der Präsident\n{praesident_name}`;
+  let clauses: any[] = [];
+  let termine: any[] = [];
+
+  if (instData) {
+    if (instData.einladung_titel) templateTitle = replacePlaceholders(instData.einladung_titel);
+    if (instData.einladung_intro) templateIntro = replacePlaceholders(instData.einladung_intro);
+    if (instData.antragsfrist_hinweis) templateNotice = replacePlaceholders(instData.antragsfrist_hinweis);
+    if (instData.grussformel) grussformelRaw = instData.grussformel;
+  }
+
+  // Direkte Übergabe in gvData hat höchste Priorität (z. B. bei Live-Vorschau aus dem Editor)
+  if (gvData.einladung_titel || gvData.title) templateTitle = replacePlaceholders(gvData.einladung_titel || gvData.title);
+  if (gvData.einladung_intro || gvData.intro) templateIntro = replacePlaceholders(gvData.einladung_intro || gvData.intro);
+  if (gvData.antragsfrist_hinweis || gvData.notice) templateNotice = replacePlaceholders(gvData.antragsfrist_hinweis || gvData.notice);
+  if (gvData.grussformel) grussformelRaw = gvData.grussformel;
+
+  if (supabaseClient) {
+    try {
+      // 2c. Traktanden laden: Falls direkt im Payload übergeben (Live-Editor), sofort verwenden
       let rawTraktanden: any[] = [];
       if (Array.isArray(gvData.traktanden) && gvData.traktanden.length > 0) {
         rawTraktanden = gvData.traktanden;
@@ -2689,7 +2763,7 @@ async function generateGVInvitationPdf(
         clauses = hierarchicalList;
       }
 
-      // 2c. Termine aus public.termine für das GV-Jahr laden
+      // 2d. Termine aus public.termine für das GV-Jahr laden
       const { data: termData } = await supabaseClient
         .from("termine")
         .select("*")
@@ -2707,20 +2781,40 @@ async function generateGVInvitationPdf(
 
   // Fallback-Traktanden falls in DB noch nicht angelegt
   if (!clauses || clauses.length === 0) {
-    clauses = [
-      { clause_number: "1", clause_title: "Begrüssung und Appell", clause_text: "" },
-      { clause_number: "2", clause_title: "Wahl der Stimmenzähler", clause_text: "" },
-      { clause_number: "3", clause_title: "Genehmigung des Protokolls der letzten GV", clause_text: "" },
-      { clause_number: "4", clause_title: "Jahresberichte (Präsident, Schützenmeister, Jungschützen)", clause_text: "" },
-      { clause_number: "5", clause_title: "Kassa- und Revisorenbericht, Entlastung des Vorstands", clause_text: "" },
-      { clause_number: "6", clause_title: "Mutationen (Aufnahmen, Austritte, Ehrungen)", clause_text: "" },
-      { clause_number: "7", clause_title: "Wahlen (Vorstand, Rechnungsrevisoren)", clause_text: "" },
-      { clause_number: "8", clause_title: `Festsetzung Jahresprogramm ${year}`, clause_text: "" },
-      { clause_number: "9", clause_title: `Budget ${year} und Festsetzung der Jahresbeiträge`, clause_text: "" },
-      { clause_number: "10", clause_title: "Anträge von Mitgliedern", clause_text: "Schriftlich einzureichen gemäss Statuten" },
-      { clause_number: "11", clause_title: "Ehrungen und Auszeichnungen", clause_text: "" },
-      { clause_number: "12", clause_title: "Verschiedenes und Umfrage", clause_text: "" },
+    const rawFallback: Array<{ title: string; subs?: string[]; election?: boolean }> = [
+      { title: "Begrüssung / Präsenz" },
+      { title: "Wahl von zwei Stimmenzählern" },
+      ...(isElectionYear ? [{ title: "Wahl des Tagespräsidenten", election: true }] : []),
+      { title: `Protokoll der GV vom ${vorjahrDatumFormatted}` },
+      { title: "Mutationen" },
+      { title: "Jahresbericht des Präsidenten Gewehr KK 50 m und LG 10 m" },
+      { title: "Jahresbericht des Jungschützenleiters" },
+      { title: "Jahresrechnung", subs: ["Betriebs- und Vermögensrechnung", "Revisorenbericht"] },
+      { title: "Budget" },
+      { title: "Jahresbeitrag" },
+      ...(isElectionYear ? [{
+        title: "Wahlen",
+        election: true,
+        subs: [
+          "Wahl der Vorstandsmitglieder",
+          "Wahl des Präsidenten",
+          "Wahl der Revisoren",
+          "Wahl des Fähnrichs",
+        ],
+      }] : []),
+      { title: "Tätigkeitsprogramm und Beschlussfassung über Jahresmeisterschaft" },
+      { title: "Ehrungen" },
+      { title: "Erledigung von Anträgen: Art. 15.2 der Vereinsstatuten 8 Tage vor der GV schriftlich an den Präsidenten" },
+      { title: "Mitteilungen/Diverses" },
     ];
+    clauses = [];
+    rawFallback.forEach((item, idx) => {
+      const mNum = String(idx + 1);
+      clauses.push({ clause_number: mNum, clause_title: item.title, clause_text: "", is_sub: false });
+      (item.subs || []).forEach((sTitle, sIdx) => {
+        clauses.push({ clause_number: `${mNum}.${sIdx + 1}`, clause_title: sTitle, clause_text: "", is_sub: true });
+      });
+    });
   }
 
   // ============================================================================
@@ -2748,7 +2842,7 @@ async function generateGVInvitationPdf(
     font: fontBold,
     color: rgb(0.12, 0.23, 0.54),
   });
-  page1.drawText("gegründet 1919 · Schiessanlage Hard · 5037 Muhen", {
+  page1.drawText(`gegründet 1919 · ${CLUB_STREET} · ${CLUB_ZIP} ${CLUB_CITY}`, {
     x: textStartX,
     y: 275.5 * MM,
     size: 9,
@@ -2756,21 +2850,29 @@ async function generateGVInvitationPdf(
     color: rgb(0.4, 0.45, 0.55),
   });
 
-  // Titel
-  page1.drawText(sanitizeWinAnsiText(templateTitle), {
-    x: 20 * MM,
-    y: 254 * MM,
-    size: 14,
-    font: fontBold,
-    color: rgb(0.1, 0.15, 0.3),
+  // Titel (mit Word-Wrap für lange Titel)
+  const titleLines = wrapText(templateTitle, fontBold, 13.5, 170 * MM);
+  let titleY = 254 * MM;
+  titleLines.forEach((tl) => {
+    page1.drawText(tl, {
+      x: 20 * MM,
+      y: titleY,
+      size: 13.5,
+      font: fontBold,
+      color: rgb(0.1, 0.15, 0.3),
+    });
+    titleY -= 5.2 * MM;
   });
 
   // Datum / Zeit / Ort - Banner
+  const bannerTopY = Math.min(250 * MM, titleY + 1.5 * MM);
+  const bannerHeight = 14 * MM;
+  const bannerY = bannerTopY - bannerHeight;
   page1.drawRectangle({
     x: 20 * MM,
-    y: 236 * MM,
+    y: bannerY,
     width: 170 * MM,
-    height: 14 * MM,
+    height: bannerHeight,
     color: rgb(0.94, 0.96, 0.99),
   });
 
@@ -2780,20 +2882,20 @@ async function generateGVInvitationPdf(
 
   page1.drawText(`Datum & Zeit:  ${sanitizeWinAnsiText(gvDatum)}, ${sanitizeWinAnsiText(gvZeit)}`, {
     x: 24 * MM,
-    y: 244 * MM,
+    y: bannerY + 8.5 * MM,
     size: 9.5,
     font: fontBold,
     color: rgb(0.12, 0.23, 0.54),
   });
-  page1.drawText(`Ort:                 ${sanitizeWinAnsiText(gvOrt)}`, {
+  page1.drawText(`Ort:                 ${sanitizeWinAnsiText(gvOrt || "-")}`, {
     x: 24 * MM,
-    y: 239 * MM,
+    y: bannerY + 3.5 * MM,
     size: 9,
     font: fontRegular,
     color: rgb(0.2, 0.2, 0.2),
   });
 
-  let curY = 227 * MM;
+  let curY = bannerY - 8 * MM;
 
   // Einleitungstext mit Unterstützung für **fett** / <b>...</b>
   curY = drawFormattedLines(
@@ -2809,7 +2911,7 @@ async function generateGVInvitationPdf(
     rgb(0.2, 0.2, 0.2)
   );
 
-  curY -= 2 * MM;
+  curY -= 2.5 * MM;
 
   // Traktandenliste
   page1.drawText("TRAKTANDENLISTE:", {
@@ -2821,56 +2923,68 @@ async function generateGVInvitationPdf(
   });
   curY -= 5 * MM;
 
+  const isDenseAgenda = clauses.length > 14;
+  const mainGap = (isDenseAgenda ? 3.9 : 4.2) * MM;
+  const subGap = (isDenseAgenda ? 3.5 : 3.8) * MM;
+  const wrapLineH = (isDenseAgenda ? 3.4 : 3.6) * MM;
+
   clauses.forEach((c, idx) => {
     const isSub = Boolean(c.is_sub);
     const num = c.clause_number || String(idx + 1);
 
     if (isSub) {
-      // Untertraktandum: sauber eingerückt, einheitliche 8.5pt Regular-Schrift in Dunkelgrau
-      const subX = 28 * MM;
-      const subTitleX = 37 * MM;
+      // Untertraktandum: sauber eingerückt, mit Word-Wrap
+      const subX = 29 * MM;
+      const subTitleX = 39 * MM;
+      const subMaxWidth = 151 * MM; // 20 + 170 - 39 = 151 mm
       if (num) {
-        page1.drawText(`${num}`, { x: subX, y: curY, size: 8.5, font: fontRegular, color: rgb(0.2, 0.2, 0.2) });
+        page1.drawText(sanitizeWinAnsiText(`${num}`), { x: subX, y: curY, size: 8.5, font: fontRegular, color: rgb(0.2, 0.2, 0.2) });
       }
-      page1.drawText(sanitizeWinAnsiText(c.clause_title || ""), { x: subTitleX, y: curY, size: 8.5, font: fontRegular, color: rgb(0.2, 0.2, 0.2) });
+      const subTitleLines = wrapText(c.clause_title || "", fontRegular, 8.5, subMaxWidth);
+      subTitleLines.forEach((line, lIdx) => {
+        page1.drawText(line, { x: subTitleX, y: curY, size: 8.5, font: fontRegular, color: rgb(0.2, 0.2, 0.2) });
+        if (lIdx < subTitleLines.length - 1) curY -= wrapLineH;
+      });
 
       if (c.clause_text && c.clause_text.trim()) {
         curY -= 3.2 * MM;
-        page1.drawText(sanitizeWinAnsiText(c.clause_text.trim()), {
-          x: subTitleX,
-          y: curY,
-          size: 7.2,
-          font: fontRegular,
-          color: rgb(0.45, 0.45, 0.45),
+        const subTextLines = wrapText(c.clause_text.trim(), fontRegular, 7.2, subMaxWidth);
+        subTextLines.forEach((line, lIdx) => {
+          page1.drawText(line, { x: subTitleX, y: curY, size: 7.2, font: fontRegular, color: rgb(0.45, 0.45, 0.45) });
+          if (lIdx < subTextLines.length - 1) curY -= 3.0 * MM;
         });
-        curY -= 3.8 * MM;
+        curY -= subGap;
       } else {
-        curY -= 3.8 * MM;
+        curY -= subGap;
       }
     } else {
-      // Haupttraktandum: fett
-      page1.drawText(`${num}.`, { x: 20 * MM, y: curY, size: 8.5, font: fontBold, color: rgb(0.12, 0.23, 0.54) });
-      page1.drawText(sanitizeWinAnsiText(c.clause_title || ""), { x: 28 * MM, y: curY, size: 8.5, font: fontBold, color: rgb(0.1, 0.1, 0.1) });
+      // Haupttraktandum: fett, mit Word-Wrap (z. B. langer Punkt 14)
+      const mainTitleX = 29 * MM;
+      const mainMaxWidth = 161 * MM; // 20 + 170 - 29 = 161 mm
+      page1.drawText(sanitizeWinAnsiText(`${num}.`), { x: 20 * MM, y: curY, size: 8.5, font: fontBold, color: rgb(0.12, 0.23, 0.54) });
+      const mainTitleLines = wrapText(c.clause_title || "", fontBold, 8.5, mainMaxWidth);
+      mainTitleLines.forEach((line, lIdx) => {
+        page1.drawText(line, { x: mainTitleX, y: curY, size: 8.5, font: fontBold, color: rgb(0.1, 0.1, 0.1) });
+        if (lIdx < mainTitleLines.length - 1) curY -= wrapLineH;
+      });
 
       if (c.clause_text && c.clause_text.trim()) {
-        curY -= 3.5 * MM;
-        page1.drawText(sanitizeWinAnsiText(c.clause_text.trim()), {
-          x: 28 * MM,
-          y: curY,
-          size: 7.5,
-          font: fontRegular,
-          color: rgb(0.4, 0.4, 0.4),
+        curY -= 3.3 * MM;
+        const mainTextLines = wrapText(c.clause_text.trim(), fontRegular, 7.5, mainMaxWidth);
+        mainTextLines.forEach((line, lIdx) => {
+          page1.drawText(line, { x: mainTitleX, y: curY, size: 7.5, font: fontRegular, color: rgb(0.4, 0.4, 0.4) });
+          if (lIdx < mainTextLines.length - 1) curY -= 3.1 * MM;
         });
-        curY -= 4.5 * MM;
+        curY -= mainGap + 0.3 * MM;
       } else {
-        curY -= 4.2 * MM;
+        curY -= mainGap;
       }
     }
   });
 
-  curY -= 2 * MM;
+  curY -= 3 * MM;
 
-  // Gruss & Schluss
+  // Schlusstext & Hinweise (mit Word-Wrap)
   if (templateNotice) {
     curY = drawFormattedLines(
       page1,
@@ -2882,27 +2996,31 @@ async function generateGVInvitationPdf(
       8.5,
       3.8 * MM,
       170 * MM,
-      rgb(0.3, 0.3, 0.3)
+      rgb(0.25, 0.25, 0.25)
     );
-    curY -= 2 * MM;
+    curY -= 3 * MM;
   }
 
-  const grussLines = (gvData.grussformel || (instData as any)?.grussformel || "Freundliche Schützengrüsse\nDer Vorstand der Sportschützen Muhen")
+  // Grussformel & Unterzeichner (mit Word-Wrap, letzte kurze Zeile fett in Vereinsblau)
+  const grussLines = String(grussformelRaw || "Der Präsident\n{praesident_name}")
     .split("\n")
-    .map((l: string) => l.trim())
+    .map((l: string) => replacePlaceholders(l).trim())
     .filter((l: string) => l.length > 0);
 
   grussLines.forEach((gl: string, gIdx: number) => {
-    const isLast = (gIdx === grussLines.length - 1);
-    const replaced = replacePlaceholders(gl);
-    page1.drawText(sanitizeWinAnsiText(replaced), {
-      x: 20 * MM,
-      y: curY,
-      size: isLast ? 9 : 8.5,
-      font: isLast ? fontBold : fontRegular,
-      color: isLast ? rgb(0.12, 0.23, 0.54) : rgb(0.2, 0.2, 0.2),
-    });
-    curY -= 4 * MM;
+    const isLastShort = gIdx === grussLines.length - 1 && gl.length <= 60;
+    curY = drawFormattedLines(
+      page1,
+      gl,
+      20 * MM,
+      curY,
+      isLastShort ? fontBold : fontRegular,
+      fontBold,
+      isLastShort ? 9 : 8.5,
+      3.9 * MM,
+      170 * MM,
+      isLastShort ? rgb(0.12, 0.23, 0.54) : rgb(0.2, 0.2, 0.2)
+    );
   });
 
   // ============================================================================

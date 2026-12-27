@@ -60,23 +60,111 @@
     }
 
     /**
-     * Formatiert ISO-Datum YYYY-MM-DD in deutsches Schweizer Format
+     * Formatiert ISO-Datum YYYY-MM-DD (oder DD.MM.YYYY) zeitzonensicher ins Schweizer Format
+     * Optional mit Wochentag (z. B. "Donnerstag, 13. März 2025")
      */
-    function formatSwissDate(dateStr) {
+    function formatSwissDate(dateStr, includeWeekday = false) {
         if (!dateStr) return '';
-        const p = String(dateStr).split('-');
-        if (p.length === 3) {
-            const months = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
-            const mIdx = parseInt(p[1], 10) - 1;
-            if (mIdx >= 0 && mIdx < 12) {
-                return `${parseInt(p[2], 10)}. ${months[mIdx]} ${p[0]}`;
-            }
+        const s = String(dateStr).trim();
+        const days = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+        const months = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+        let y = 0, mIdx = -1, d = 0;
+
+        if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+            const p = s.slice(0, 10).split('-');
+            y = parseInt(p[0], 10);
+            mIdx = parseInt(p[1], 10) - 1;
+            d = parseInt(p[2], 10);
+        } else if (/^\d{1,2}\.\d{1,2}\.\d{4}$/.test(s)) {
+            const p = s.split('.');
+            d = parseInt(p[0], 10);
+            mIdx = parseInt(p[1], 10) - 1;
+            y = parseInt(p[2], 10);
         }
-        return dateStr;
+
+        if (!isNaN(y) && y > 1900 && mIdx >= 0 && mIdx < 12 && d >= 1 && d <= 31) {
+            const shortStr = `${d}. ${months[mIdx]} ${y}`;
+            if (includeWeekday) {
+                const dt = new Date(y, mIdx, d);
+                return `${days[dt.getDay()]}, ${shortStr}`;
+            }
+            return shortStr;
+        }
+        return s;
     }
 
     /**
-     * Löst Datums-, Jahres- und Nummernplatzhalter in Traktanden dynamisch auf
+     * Lädt den aktuell aktiven Präsidenten ("aktiv on board") aus Supabase.
+     * Primär: public.member_functions JOIN public.members (erfordert members.view).
+     * Fallback: public.v_board_members_public.
+     */
+    async function loadActivePresident(supa) {
+        if (!supa) return { firstName: '', lastName: '', fullName: '' };
+        try {
+            const { data: rows, error } = await supa
+                .from('member_functions')
+                .select('person_number, official_function_category, official_function_entry_date, official_function_exit_date, use_on_board_and_functionary_report, members!inner(first_name, last_name, is_active, deceased, club_exit_date)')
+                .is('official_function_exit_date', null)
+                .eq('use_on_board_and_functionary_report', true)
+                .ilike('official_function_category', '%pr%sident%')
+                .not('official_function_category', 'ilike', '%vize%')
+                .order('official_function_entry_date', { ascending: false });
+
+            if (!error && Array.isArray(rows) && rows.length > 0) {
+                const hit = rows.find(r => {
+                    const m = Array.isArray(r.members) ? r.members[0] : r.members;
+                    return m && m.is_active === true && !m.deceased && !m.club_exit_date;
+                });
+                if (hit) {
+                    const m = Array.isArray(hit.members) ? hit.members[0] : hit.members;
+                    const firstName = String(m.first_name || '').trim();
+                    const lastName = String(m.last_name || '').trim();
+                    return { firstName, lastName, fullName: `${firstName} ${lastName}`.trim() };
+                }
+            }
+        } catch (err) {
+            console.warn('⚠️ [GV-Dossier] member_functions Präsidentenabfrage fehlgeschlagen, versuche View:', err);
+        }
+
+        try {
+            const { data: viewRows, error: viewErr } = await supa
+                .from('v_board_members_public')
+                .select('first_name, last_name, role_title, sort_order')
+                .order('sort_order', { ascending: true });
+
+            if (!viewErr && Array.isArray(viewRows)) {
+                const hit = viewRows.find(r => {
+                    const role = String(r.role_title || '');
+                    return /pr[äa]sident/i.test(role) && !/vize/i.test(role);
+                });
+                if (hit) {
+                    const firstName = String(hit.first_name || '').trim();
+                    const lastName = String(hit.last_name || '').trim();
+                    return { firstName, lastName, fullName: `${firstName} ${lastName}`.trim() };
+                }
+            }
+        } catch (err) {
+            console.warn('⚠️ [GV-Dossier] v_board_members_public Präsidentenabfrage fehlgeschlagen:', err);
+        }
+
+        return { firstName: '', lastName: '', fullName: '' };
+    }
+
+    /**
+     * Ersetzt doppelte {{key}} und einfache {key} Platzhalter atomar (keine {2026}-Reste)
+     */
+    function replaceGvPlaceholders(text, vars) {
+        if (!text) return '';
+        let out = String(text);
+        for (const [key, val] of vars) {
+            const re = new RegExp(`\\{\\{\\s*${key}\\s*\\}\\}|\\{\\s*${key}\\s*\\}`, 'gi');
+            out = out.replace(re, val);
+        }
+        return out;
+    }
+
+    /**
+     * Löst Datums-, Jahres-, Orts-, Nummern- und Präsidentenplatzhalter in Traktanden dynamisch auf
      */
     function gvDossierResolveTraktandumText(text, customInstance = null) {
         if (!text) return '';
@@ -84,53 +172,62 @@
         const gv = customInstance || state.gvDraft || state.gvInstance || {};
         const curYear = gv.year || state.year || new Date().getFullYear();
         const datumVorjahr = gv.datum_vorjahr || '';
-        
-        let vorjahrDateFormatted = formatSwissDate(datumVorjahr);
+
+        let vorjahrDateFormatted = formatSwissDate(datumVorjahr, true);
+        let vorjahrDateShort = formatSwissDate(datumVorjahr, false);
         let vorjahrYear = curYear - 1;
 
         if (datumVorjahr) {
-            if (datumVorjahr.includes('-')) {
-                const parts = datumVorjahr.split('-');
-                if (parts[0] && parts[0].length === 4) {
-                    vorjahrYear = parseInt(parts[0], 10);
-                }
-            } else if (datumVorjahr.includes('.')) {
+            if (/^\d{4}-\d{2}-\d{2}/.test(datumVorjahr)) {
+                vorjahrYear = parseInt(datumVorjahr.slice(0, 4), 10) || vorjahrYear;
+            } else if (/^\d{1,2}\.\d{1,2}\.\d{4}/.test(datumVorjahr)) {
                 const parts = datumVorjahr.split('.');
-                if (parts[2] && parts[2].length === 4) {
-                    vorjahrYear = parseInt(parts[2], 10);
-                }
-            } else {
-                const parsed = new Date(datumVorjahr);
-                if (!isNaN(parsed.getFullYear())) {
-                    vorjahrYear = parsed.getFullYear();
-                }
+                vorjahrYear = parseInt(parts[2], 10) || vorjahrYear;
             }
         }
         if (!vorjahrDateFormatted) {
             vorjahrDateFormatted = `im März ${vorjahrYear}`;
+            vorjahrDateShort = `im März ${vorjahrYear}`;
         }
 
+        const gvDateFormatted = formatSwissDate(gv.datum || '', true) || `im März ${curYear}`;
+        const gvDateShort = formatSwissDate(gv.datum || '', false) || `im März ${curYear}`;
+        const rawZeit = String(gv.zeit || '19:30').trim();
+        const gvZeitClean = rawZeit ? (rawZeit.toLowerCase().includes('uhr') ? rawZeit : `${rawZeit} Uhr`) : '19:30 Uhr';
+        const gvOrtClean = String(gv.ort || '').trim();
+        const abmeldeFormatted = formatSwissDate(gv.abmelde_datum || '', true);
+        const mahnFormatted = formatSwissDate(gv.mahn_datum || '', true);
+
         const gvNummer = gv.number || 100;
-        const gvNummerVorjahr = gvNummer ? (parseInt(gvNummer, 10) - 1) : 99;
+        const gvNummerVorjahr = gvNummer ? Math.max(1, parseInt(gvNummer, 10) - 1) : 99;
         const amtsdauer = gv.amtsdauer_text || `Amtsdauer ${curYear}–${curYear + 2}`;
 
-        return String(text)
-            .replace(/\{\{\s*datum_vorjahr\s*\}\}/gi, vorjahrDateFormatted)
-            .replace(/\{\s*datum_vorjahr\s*\}/gi, vorjahrDateFormatted)
-            .replace(/\{\{\s*jahr_vorjahr\s*\}\}/gi, String(vorjahrYear))
-            .replace(/\{\s*jahr_vorjahr\s*\}/gi, String(vorjahrYear))
-            .replace(/\{\{\s*rechnungsjahr\s*\}\}/gi, String(vorjahrYear))
-            .replace(/\{\s*rechnungsjahr\s*\}/gi, String(vorjahrYear))
-            .replace(/\{\{\s*jahr\s*\}\}/gi, String(curYear))
-            .replace(/\{\s*jahr\s*\}/gi, String(curYear))
-            .replace(/\{\{\s*gv_jahr\s*\}\}/gi, String(curYear))
-            .replace(/\{\s*gv_jahr\s*\}/gi, String(curYear))
-            .replace(/\{\{\s*gv_nummer\s*\}\}/gi, String(gvNummer))
-            .replace(/\{\s*gv_nummer\s*\}/gi, String(gvNummer))
-            .replace(/\{\{\s*gv_nummer_vorjahr\s*\}\}/gi, String(gvNummerVorjahr))
-            .replace(/\{\s*gv_nummer_vorjahr\s*\}/gi, String(gvNummerVorjahr))
-            .replace(/\{\{\s*amtsdauer\s*\}\}/gi, String(amtsdauer))
-            .replace(/\{\s*amtsdauer\s*\}/gi, String(amtsdauer));
+        const pres = state.activePresident || {};
+        const praesiName = pres.fullName || gv.praesident_name || '';
+        const praesiVorname = pres.firstName || '';
+        const praesiNachname = pres.lastName || '';
+
+        return replaceGvPlaceholders(text, [
+            ['datum_vorjahr_kurz', vorjahrDateShort],
+            ['datum_vorjahr', vorjahrDateFormatted],
+            ['jahr_vorjahr', String(vorjahrYear)],
+            ['rechnungsjahr', String(vorjahrYear)],
+            ['jahr', String(curYear)],
+            ['gv_jahr', String(curYear)],
+            ['gv_datum_kurz', gvDateShort],
+            ['gv_datum', gvDateFormatted],
+            ['gv_zeit', gvZeitClean],
+            ['gv_ort', gvOrtClean],
+            ['ort', gvOrtClean],
+            ['abmelde_datum', abmeldeFormatted],
+            ['mahn_datum', mahnFormatted],
+            ['gv_nummer', String(gvNummer)],
+            ['gv_nummer_vorjahr', String(gvNummerVorjahr)],
+            ['amtsdauer', String(amtsdauer)],
+            ['praesident_name', praesiName],
+            ['praesident_vorname', praesiVorname],
+            ['praesident_nachname', praesiNachname]
+        ]);
     }
     window.gvDossierResolveTraktandumText = gvDossierResolveTraktandumText;
 
@@ -236,6 +333,9 @@
                 .order('datum', { ascending: false });
             state.pollEvents = evData || [];
 
+            // 2b. Aktiven Präsidenten live aus member_functions / members laden ("aktiv on board")
+            state.activePresident = await loadActivePresident(supa);
+
             // 3. GV-Stammdaten aus gv_instances laden
             const { data: gvData } = await supa
                 .from('gv_instances')
@@ -243,34 +343,52 @@
                 .eq('year', curYear)
                 .maybeSingle();
 
+            const defaultIntroText = `Guten Tag {vorname} {nachname}\n\nzur {gv_nummer}. ordentlichen Generalversammlung der Sportschützen Muhen laden wir euch herzlich ein.`;
+            const defaultSchlussText = `In dieser Einladung sind der Jahresbericht des Präsidenten und des Jungschützenleiters sowie das Protokoll der letzten Generalversammlung enthalten. Ebenso finden sich die Jahresrechnung und das Budget. Die Teilnahme an der Generalversammlung ist für alle aktiven Wettkampfmitglieder obligatorisch. Bitte meldet euch bis spätestens eine Woche vor der Versammlung an oder ab.`;
+            const defaultGrussText = `Der Präsident\n{praesident_name}`;
+            const livePresName = state.activePresident?.fullName || '';
+
             if (gvData) {
                 state.gvInstance = {
                     ...gvData,
+                    ort: gvData.ort || '',
                     amtsdauer_text: gvData.amtsdauer_text || `Amtsdauer ${curYear}–${curYear + 2}`,
-                    praesident_name: gvData.praesident_name || 'Andrea Rossi',
-                    einladung_titel: gvData.einladung_titel || `Einladung zur ${gvData.number || 100}. Generalversammlung der Sportschützen Muhen`,
-                    einladung_intro: gvData.einladung_intro || `Sehr geehrte Vereinsmitglieder, geschätzte Ehrenmitglieder und Schützenkameraden,\n\nzur ${gvData.number || 100}. ordentlichen Generalversammlung der Sportschützen Muhen laden wir euch herzlich ein.\n\nIn dieser Einladung sind der Jahresbericht des Präsidenten sowie das Protokoll der letzten Generalversammlung enthalten. Ebenso finden sich der Bericht der Jungschützenleiterin, die Jahresrechnung und das Budget. Der Besuch der Generalversammlung ist für alle Wettkampfmitglieder obligatorisch. Entschuldigungen sind dem Präsidenten eine Woche vor der Generalversammlung mitzuteilen.`,
-                    antragsfrist_hinweis: gvData.antragsfrist_hinweis || `Hinweis: Anträge zuhanden der GV müssen gemäss Art. 15.2 der Vereinsstatuten mindestens 8 Tage vor der Versammlung schriftlich an den Präsidenten eingereicht werden.`,
-                    grussformel: gvData.grussformel || `Mit sportlichen Grüssen\nDer Präsident\n${gvData.praesident_name || 'Andrea Rossi'}`
+                    praesident_name: livePresName || gvData.praesident_name || '',
+                    einladung_titel: gvData.einladung_titel || `Einladung zur {gv_nummer}. Generalversammlung der Sportschützen Muhen`,
+                    einladung_intro: gvData.einladung_intro || defaultIntroText,
+                    antragsfrist_hinweis: gvData.antragsfrist_hinweis || defaultSchlussText,
+                    grussformel: gvData.grussformel || defaultGrussText
                 };
             } else {
+                // Austragungsort bei Neuanlage ggf. von der jüngsten vorhandenen GV übernehmen (nicht hardcodiert)
+                let lastOrt = '';
+                try {
+                    const { data: prevInst } = await supa
+                        .from('gv_instances')
+                        .select('ort')
+                        .order('year', { ascending: false })
+                        .limit(1)
+                        .maybeSingle();
+                    if (prevInst?.ort) lastOrt = prevInst.ort;
+                } catch (_) {}
+
                 state.gvInstance = {
                     id: `gv_${curYear}`,
                     year: curYear,
                     number: 100,
                     datum: `${curYear}-03-20`,
                     zeit: '19:30',
-                    ort: 'Schützenhaus Muhen',
+                    ort: lastOrt,
                     datum_vorjahr: `${curYear - 1}-03-21`,
                     abmelde_datum: `${curYear}-03-13`,
                     mahn_datum: `${curYear}-03-06`,
                     is_election_year: false,
                     amtsdauer_text: `Amtsdauer ${curYear}–${curYear + 2}`,
-                    praesident_name: 'Andrea Rossi',
-                    einladung_titel: `Einladung zur 100. Generalversammlung der Sportschützen Muhen`,
-                    einladung_intro: `Sehr geehrte Vereinsmitglieder, geschätzte Ehrenmitglieder und Schützenkameraden,\n\nzur 100. ordentlichen Generalversammlung der Sportschützen Muhen laden wir euch herzlich ein.\n\nIn dieser Einladung sind der Jahresbericht des Präsidenten sowie das Protokoll der letzten Generalversammlung enthalten. Ebenso finden sich der Bericht der Jungschützenleiterin, die Jahresrechnung und das Budget. Der Besuch der Generalversammlung ist für alle Wettkampfmitglieder obligatorisch. Entschuldigungen sind dem Präsidenten eine Woche vor der Generalversammlung mitzuteilen.`,
-                    antragsfrist_hinweis: `Hinweis: Anträge zuhanden der GV müssen gemäss Art. 15.2 der Vereinsstatuten mindestens 8 Tage vor der Versammlung schriftlich an den Präsidenten eingereicht werden.`,
-                    grussformel: `Mit sportlichen Grüssen\nDer Präsident\nAndrea Rossi`,
+                    praesident_name: livePresName,
+                    einladung_titel: `Einladung zur {gv_nummer}. Generalversammlung der Sportschützen Muhen`,
+                    einladung_intro: defaultIntroText,
+                    antragsfrist_hinweis: defaultSchlussText,
+                    grussformel: defaultGrussText,
                     linked_event_id: '',
                     praesident_wort: '',
                     vorstand_mails: []
@@ -721,7 +839,7 @@
                 <div class="alert alert-light border rounded-3 p-2.5 mb-3 d-flex align-items-center justify-content-between flex-wrap gap-2 shadow-xs" style="background:#f8fafc;">
                     <div class="small text-muted" style="font-size:0.8rem; max-width: 520px;">
                         <i class="fas fa-info-circle text-primary me-1"></i>
-                        <strong>Standardvorgabe für Generalversammlungen:</strong> Begrüssung · Stimmenzähler · Protokoll Vorjahr · Mutationen · Berichte · Jahresrechnung · Budget · Jahresprogramm · ${gv.is_election_year ? '<strong>Wahlen</strong> · ' : ''}Ehrungen · Anträge &amp; Varia.
+                        <strong>Standardvorgabe:</strong> Begrüssung / Präsenz · Stimmenzähler · ${gv.is_election_year ? '<strong>Tagespräsident</strong> · ' : ''}Protokoll Vorjahr · Mutationen · Jahresberichte (Präsident, JS) · Jahresrechnung (8.1/8.2) · Budget · Jahresbeitrag · ${gv.is_election_year ? '<strong>Wahlen</strong> · ' : ''}Tätigkeitsprogramm · Ehrungen · Anträge (Art. 15.2) · Mitteilungen/Diverses.
                     </div>
                     <button class="btn btn-xs btn-outline-primary fw-semibold shadow-xs" onclick="gvDossierSeedDefaultTraktanden(${Boolean(gv.is_election_year)})">
                         <i class="fas fa-magic me-1"></i> Standard-Vorgabe anwenden
@@ -941,7 +1059,7 @@
                     <div class="row g-2 mb-2">
                         <div class="col-md-8">
                             <label class="form-label small fw-bold mb-1">Austragungsort</label>
-                            <input type="text" id="gv-stamm-ort" class="form-control form-control-sm" value="${escapeHtml(gv.ort || 'Schützenhaus Muhen')}" oninput="gvDossierOnStammdatenFieldChange()">
+                            <input type="text" id="gv-stamm-ort" class="form-control form-control-sm" placeholder="z. B. Schützenhaus Rüteli" value="${escapeHtml(gv.ort || '')}" oninput="gvDossierOnStammdatenFieldChange()">
                         </div>
                         <div class="col-md-4 d-flex align-items-end">
                             <div class="form-check form-switch mb-1 bg-white border rounded-2 p-2 px-3 shadow-xs w-100 d-flex align-items-center">
@@ -954,6 +1072,11 @@
                                 </label>
                             </div>
                         </div>
+                    </div>
+
+                    <div class="alert alert-light border rounded-2 py-2 px-3 mb-2 d-flex align-items-center justify-content-between small">
+                        <span class="text-muted"><i class="fas fa-user-tie text-primary me-1.5"></i> Aktiver Präsident (automatisch aus <strong>Mitglieder / Vorstand</strong>):</span>
+                        <span class="fw-bold text-dark">${escapeHtml(state.activePresident?.fullName || 'Nicht gefunden')}</span>
                     </div>
 
                     <div class="row g-2 mb-2">
@@ -1044,10 +1167,14 @@
                     <div class="d-flex gap-1.5 flex-wrap align-items-center">
                         <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{gv_nummer}')" title="Nummer der GV">{gv_nummer}</span>
                         <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{jahr}')" title="Jahr">{jahr}</span>
-                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{gv_datum}')" title="Formatiertes Datum">{gv_datum}</span>
+                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{gv_datum}')" title="GV-Datum mit Wochentag">{gv_datum}</span>
                         <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{gv_zeit}')" title="Uhrzeit">{gv_zeit}</span>
-                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{gv_ort}')" title="Austragungsort">{gv_ort}</span>
-                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{praesident_name}')" title="Präsident">{praesident_name}</span>
+                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{gv_ort}')" title="Variabler Austragungsort">{gv_ort}</span>
+                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{datum_vorjahr}')" title="Datum der Vorjahres-GV mit Wochentag">{datum_vorjahr}</span>
+                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{abmelde_datum}')" title="Abmeldefrist mit Wochentag">{abmelde_datum}</span>
+                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{praesident_name}')" title="Aktiver Präsident (aus Mitglieder/Vorstand)">{praesident_name}</span>
+                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{praesident_vorname}')" title="Vorname des aktiven Präsidenten">{praesident_vorname}</span>
+                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{praesident_nachname}')" title="Nachname des aktiven Präsidenten">{praesident_nachname}</span>
                         <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{vorname}')" title="Vorname des Empfängers (aus Mitgliedstabelle)">{vorname}</span>
                         <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{nachname}')" title="Nachname des Empfängers (aus Mitgliedstabelle)">{nachname}</span>
                         <span class="badge bg-secondary-subtle text-secondary-emphasis border px-2 py-1 cursor-pointer shadow-xs ms-1" style="cursor:pointer;" onclick="gvDossierInsertFormatting('**', '**')" title="Fettgedruckter Text in der PDF-Einleitung"><strong>**Fett**</strong></span>
@@ -1059,7 +1186,7 @@
                     <div class="mb-3">
                         <label class="form-label small fw-bold text-dark mb-1">Titel der Einladung</label>
                         <input type="text" id="gv-pdf-titel" class="form-control form-control-sm fw-bold" 
-                               value="${escapeHtml(gv.einladung_titel || `Einladung zur ${gv.number || 100}. ordentlichen Generalversammlung`)}" 
+                               value="${escapeHtml(gv.einladung_titel || `Einladung zur {gv_nummer}. Generalversammlung der Sportschützen Muhen`)}" 
                                onfocus="window._gvLastFocusedPdfInput = this"
                                oninput="gvDossierOnStammdatenFieldChange()">
                     </div>
@@ -1067,8 +1194,8 @@
                     <!-- EINLEITUNGSTEXT -->
                     <div class="mb-3">
                         <label class="form-label small fw-bold text-dark mb-1">Einleitung &amp; Begrüssung</label>
-                        <textarea id="gv-pdf-intro" class="form-control form-control-sm" rows="6" 
-                                  placeholder="Liebe Schützinnen, liebe Schützen..." 
+                        <textarea id="gv-pdf-intro" class="form-control form-control-sm" rows="4" 
+                                  placeholder="Guten Tag {vorname} {nachname}..." 
                                   onfocus="window._gvLastFocusedPdfInput = this"
                                   oninput="gvDossierOnStammdatenFieldChange()">${escapeHtml(gv.einladung_intro || '')}</textarea>
                         <div class="form-text small text-muted">
@@ -1076,24 +1203,27 @@
                         </div>
                     </div>
 
-                    <!-- HINWEIS ZU ANTRÄGEN & STATUTEN -->
+                    <!-- SCHLUSSTEXT & HINWEISE -->
                     <div class="mb-3">
-                        <label class="form-label small fw-bold text-dark mb-1">Hinweis zu Anträgen &amp; Fristen</label>
-                        <textarea id="gv-pdf-hinweis" class="form-control form-control-sm" rows="2" 
-                                  placeholder="Anträge sind mindestens 8 Tage vor der GV schriftlich an den Präsidenten einzureichen..." 
+                        <label class="form-label small fw-bold text-dark mb-1">Schlusstext &amp; Hinweise (unter der Traktandenliste)</label>
+                        <textarea id="gv-pdf-hinweis" class="form-control form-control-sm" rows="4" 
+                                  placeholder="In dieser Einladung sind der Jahresbericht des Präsidenten und des Jungschützenleiters..." 
                                   onfocus="window._gvLastFocusedPdfInput = this"
                                   oninput="gvDossierOnStammdatenFieldChange()">${escapeHtml(gv.antragsfrist_hinweis || '')}</textarea>
+                        <div class="form-text small text-muted">
+                            Hinweis zu Beilagen, Teilnahmepflicht und Abmeldefrist. Unterstützt alle obigen Platzhalter (z. B. <code>{abmelde_datum}</code>, <code>{gv_ort}</code>).
+                        </div>
                     </div>
 
                     <!-- GRUSSFORMEL & UNTERZEICHNER -->
                     <div class="mb-2">
                         <label class="form-label small fw-bold text-dark mb-1">Grussformel &amp; Unterzeichner (Schlusszeilen)</label>
                         <textarea id="gv-pdf-gruss" class="form-control form-control-sm" rows="3" 
-                                  placeholder="Freundliche Schützengrüsse&#10;{praesident_name}&#10;Der Vorstand der Sportschützen Muhen" 
+                                  placeholder="Der Präsident&#10;{praesident_name}" 
                                   onfocus="window._gvLastFocusedPdfInput = this"
-                                  oninput="gvDossierOnStammdatenFieldChange()">${escapeHtml(gv.grussformel || 'Freundliche Schützengrüsse\nDer Vorstand der Sportschützen Muhen')}</textarea>
+                                  oninput="gvDossierOnStammdatenFieldChange()">${escapeHtml(gv.grussformel || 'Der Präsident\n{praesident_name}')}</textarea>
                         <div class="form-text small text-muted">
-                            Erfasse hier deine Grussformel und den Unterzeichner. Der Platzhalter <code>{praesident_name}</code> wird automatisch mit dem Namen des Präsidenten ersetzt.
+                            <code>{praesident_name}</code> wird automatisch mit dem aktiven Präsidenten (<strong>${escapeHtml(state.activePresident?.fullName || 'Mitglieder/Vorstand')}</strong>) ersetzt.
                         </div>
                     </div>
                 </div>
@@ -1675,16 +1805,33 @@
             }
         } else {
             // Live E-Mail Vorschau
-            const subj = (document.getElementById('gv-camp-subj')?.value || state.campaign?.email_subject || 'Einladung GV')
-                .replace(/{{mitglied\.vorname}}/gi, curMember.first_name || 'Vorname')
-                .replace(/{{mitglied\.nachname}}/gi, curMember.last_name || 'Nachname');
+            const gvInstMail = state.gvDraft || state.gvInstance || {};
+            const rawZeitMail = String(gvInstMail.zeit || '19:30').trim();
+            const gvZeitMail = rawZeitMail ? (rawZeitMail.toLowerCase().includes('uhr') ? rawZeitMail : `${rawZeitMail} Uhr`) : '';
+            const presNameMail = state.activePresident?.fullName || gvInstMail.praesident_name || '';
 
-            let rawBody = getGVCampaignMailBody()
-                .replace(/{{mitglied\.vorname}}/gi, escapeHtml(curMember.first_name || 'Hans'))
-                .replace(/{{mitglied\.nachname}}/gi, escapeHtml(curMember.last_name || 'Muster'))
-                .replace(/{{mitglied\.anrede}}/gi, `Lieber ${escapeHtml(curMember.first_name || 'Hans')}`)
-                .replace(/{{event\.datum_formatiert}}/gi, formatSwissDate(state.gvInstance?.datum) || `im März ${state.year}`)
-                .replace(/{{dossier\.download_url}}/gi, `<a href="${state.compiledPdfUrl || '#'}" target="_blank" class="fw-bold text-primary">👉 GV-Dossier ${state.year} herunterladen (PDF)</a>`);
+            const applyMailVars = (txt, isHtml = false) => {
+                const fn = isHtml ? escapeHtml(curMember.first_name || 'Hans') : (curMember.first_name || 'Hans');
+                const ln = isHtml ? escapeHtml(curMember.last_name || 'Muster') : (curMember.last_name || 'Muster');
+                const ortVal = isHtml ? escapeHtml(gvInstMail.ort || '') : (gvInstMail.ort || '');
+                return replaceGvPlaceholders(txt, [
+                    ['mitglied\\.vorname', fn],
+                    ['mitglied\\.nachname', ln],
+                    ['mitglied\\.anrede', `Lieber ${fn}`],
+                    ['event\\.datum_formatiert', formatSwissDate(gvInstMail.datum, true) || `im März ${state.year}`],
+                    ['event\\.ort', ortVal],
+                    ['event\\.zeit', gvZeitMail],
+                    ['gv\\.ort', ortVal],
+                    ['gv\\.zeit', gvZeitMail],
+                    ['gv\\.nummer', String(gvInstMail.number || '')],
+                    ['abmelde_datum', formatSwissDate(gvInstMail.abmelde_datum, true) || ''],
+                    ['praesident\\.name', isHtml ? escapeHtml(presNameMail) : presNameMail],
+                    ['dossier\\.download_url', isHtml ? `<a href="${state.compiledPdfUrl || '#'}" target="_blank" class="fw-bold text-primary">👉 GV-Dossier ${state.year} herunterladen (PDF)</a>` : (state.compiledPdfUrl || '')]
+                ]);
+            };
+
+            const subj = applyMailVars(document.getElementById('gv-camp-subj')?.value || state.campaign?.email_subject || 'Einladung GV', false);
+            let rawBody = applyMailVars(getGVCampaignMailBody(), true);
 
             let renderedBodyHtml = '';
             if (window.ClubWysiwyg && typeof window.ClubWysiwyg.cleanHtml === 'function') {
@@ -1825,15 +1972,16 @@
 
     /**
      * Synchronisiert und aktualisiert die fortlaufende Nummerierung aller aktiven Traktanden in der Datenbank
+     * @param {boolean} [ignoreDomOrder=false] - Wenn true, wird ausschliesslich sort_order aus der DB verwendet.
      */
-    window.gvDossierSyncActiveNumbering = async function () {
+    window.gvDossierSyncActiveNumbering = async function (ignoreDomOrder = false) {
         const supa = getSupabase();
         if (!supa) return;
         const state = window._gvDossierState;
         const gvId = state.gvInstance?.id || `gv_${state.year}`;
 
-        // DOM-Reihenfolge abfragen falls vorhanden
-        const mainList = document.getElementById('gvTraktandenSortableList');
+        // DOM-Reihenfolge abfragen falls vorhanden (ausser bei programmatischer Umstrukturierung)
+        const mainList = ignoreDomOrder ? null : document.getElementById('gvTraktandenSortableList');
         let orderedMainIds = [];
         if (mainList) {
             const rows = mainList.querySelectorAll('.gv-traktandum-main-row, .gv-traktandum-pool-row');
@@ -2475,7 +2623,7 @@
     };
 
     /**
-     * Standard-Traktanden aus Vorlage in public.gv_traktanden laden
+     * Standard-Traktanden exakt gemäss Vereinsvorlage in public.gv_traktanden laden
      */
     window.gvDossierSeedDefaultTraktanden = async function (isWahljahr) {
         const supa = getSupabase();
@@ -2485,52 +2633,104 @@
         const curYear = state.year;
         const gvId = state.gvInstance?.id || `gv_${curYear}`;
 
-        const defaultNormal = [
-            { title: 'Begrüssung und Appell', ref: 'Präsident', text: 'Eröffnung der Versammlung und Feststellung der Beschlussfähigkeit.' },
-            { title: 'Wahl der Stimmenzähler', ref: 'Präsident', text: 'Bestimmung der Stimmenzähler für offene und geheime Wahlen.' },
-            { title: 'Protokoll der GV vom {{datum_vorjahr}}', ref: 'Aktuar', text: 'Genehmigung des Vorjahres-Protokolls.' },
-            { title: 'Mutationen (Aufnahmen, Austritte, Ehrungen)', ref: 'Präsident', text: 'Aufnahme neuer Mitglieder und Totengedenken.' },
-            { title: 'Jahresberichte (Präsident, Schützenmeister, Jungschützen)', ref: 'Vorstand', text: 'Berichte des Vorstands und der Spartenleiter.' },
-            { title: 'Jahresrechnung {{jahr_vorjahr}} und Revisorenbericht', ref: 'Kassier / Revisoren', text: 'Abnahme der Jahresrechnung und Décharge-Erteilung.' },
-            { title: 'Budget {{jahr}} und Festsetzung der Jahresbeiträge', ref: 'Kassier', text: 'Genehmigung des Voranschlags und der Beiträge.' },
-            { title: 'Jahresprogramm {{jahr}}', ref: 'Schützenmeister', text: 'Vorstellung und Festlegung des Schiesskalenders.' },
-            { title: 'Ehrungen und Auszeichnungen', ref: 'Präsident', text: 'Würdigung verdienter Schützen und Jubilare.' },
-            { title: 'Erledigung von Anträgen & Varia', ref: 'Präsident', text: 'Behandlung statutengemäss eingereichter Anträge.' }
+        const template = [
+            { title: 'Begrüssung / Präsenz', ref: 'Präsident', text: '', is_election: false },
+            { title: 'Wahl von zwei Stimmenzählern', ref: 'Präsident', text: '', is_election: false },
+            ...(isWahljahr ? [
+                { title: 'Wahl des Tagespräsidenten', ref: 'Präsident', text: '', is_election: true }
+            ] : []),
+            { title: 'Protokoll der GV vom {{datum_vorjahr}}', ref: 'Aktuar', text: '', is_election: false },
+            { title: 'Mutationen', ref: 'Präsident', text: '', is_election: false },
+            { title: 'Jahresbericht des Präsidenten Gewehr KK 50 m und LG 10 m', ref: 'Präsident', text: '', is_election: false },
+            { title: 'Jahresbericht des Jungschützenleiters', ref: 'Jungschützenleiter', text: '', is_election: false },
+            {
+                title: 'Jahresrechnung',
+                ref: 'Kassier',
+                text: '',
+                is_election: false,
+                subs: [
+                    { title: 'Betriebs- und Vermögensrechnung', ref: 'Kassier', text: '', is_election: false },
+                    { title: 'Revisorenbericht', ref: 'Revisoren', text: '', is_election: false }
+                ]
+            },
+            { title: 'Budget', ref: 'Kassier', text: '', is_election: false },
+            { title: 'Jahresbeitrag', ref: 'Kassier', text: '', is_election: false },
+            ...(isWahljahr ? [
+                {
+                    title: 'Wahlen',
+                    ref: 'Tagespräsident',
+                    text: '',
+                    is_election: true,
+                    subs: [
+                        { title: 'Wahl der Vorstandsmitglieder', ref: 'Tagespräsident', text: '', is_election: true },
+                        { title: 'Wahl des Präsidenten', ref: 'Tagespräsident', text: '', is_election: true },
+                        { title: 'Wahl der Revisoren', ref: 'Präsident', text: '', is_election: true },
+                        { title: 'Wahl des Fähnrichs', ref: 'Präsident', text: '', is_election: true }
+                    ]
+                }
+            ] : []),
+            { title: 'Tätigkeitsprogramm und Beschlussfassung über Jahresmeisterschaft', ref: 'Schützenmeister', text: '', is_election: false },
+            { title: 'Ehrungen', ref: 'Präsident', text: '', is_election: false },
+            { title: 'Erledigung von Anträgen: Art. 15.2 der Vereinsstatuten 8 Tage vor der GV schriftlich an den Präsidenten', ref: 'Präsident', text: '', is_election: false },
+            { title: 'Mitteilungen/Diverses', ref: 'Präsident', text: '', is_election: false }
         ];
-
-        const defaultWahl = [
-            ...defaultNormal.slice(0, 7),
-            { title: 'Gesamterneuerungswahlen', ref: 'Tagespräsident', text: 'Wahl des Präsidenten, der Vorstandsmitglieder und Revisoren.', is_election: true },
-            ...defaultNormal.slice(7)
-        ];
-
-        const selectedList = isWahljahr ? defaultWahl : defaultNormal;
 
         try {
             // Aktive Traktanden ersetzen (Pool bleibt erhalten!)
             await supa.from('gv_traktanden').delete().eq('gv_id', gvId).eq('is_in_pool', false);
 
-            const rows = selectedList.map((item, idx) => ({
-                id: `tr_${curYear}_std_${idx + 1}`,
-                gv_id: gvId,
-                parent_id: null,
-                sort_order: idx + 1,
-                nummer: String(idx + 1),
-                titel: item.title,
-                referent: item.ref,
-                beschreibung: item.text,
-                is_election: Boolean(item.is_election),
-                is_in_pool: false,
-                status: 'offen'
-            }));
+            const mainRows = [];
+            const subRows = [];
 
-            const { error } = await supa.from('gv_traktanden').insert(rows);
-            if (error) throw error;
+            template.forEach((item, idx) => {
+                const mainNum = String(idx + 1);
+                const mainId = `tr_${curYear}_std_${idx + 1}`;
+                mainRows.push({
+                    id: mainId,
+                    gv_id: gvId,
+                    parent_id: null,
+                    sort_order: idx + 1,
+                    nummer: mainNum,
+                    titel: item.title,
+                    referent: item.ref,
+                    beschreibung: item.text || '',
+                    is_election: Boolean(item.is_election),
+                    is_in_pool: false,
+                    status: 'offen'
+                });
+
+                (item.subs || []).forEach((sub, sIdx) => {
+                    subRows.push({
+                        id: `${mainId}_sub_${sIdx + 1}`,
+                        gv_id: gvId,
+                        parent_id: mainId,
+                        sort_order: sIdx + 1,
+                        nummer: `${mainNum}.${sIdx + 1}`,
+                        titel: sub.title,
+                        referent: sub.ref,
+                        beschreibung: sub.text || '',
+                        is_election: Boolean(sub.is_election),
+                        is_in_pool: false,
+                        status: 'offen'
+                    });
+                });
+            });
+
+            const { error: mainErr } = await supa.from('gv_traktanden').insert(mainRows);
+            if (mainErr) throw mainErr;
+
+            if (subRows.length > 0) {
+                const { error: subErr } = await supa.from('gv_traktanden').insert(subRows);
+                if (subErr) throw subErr;
+            }
 
             if (typeof showSuccess === 'function') showSuccess("Standard-Traktanden erfolgreich geladen!");
-            await gvDossierSyncActiveNumbering();
+            await gvDossierSyncActiveNumbering(true);
             await loadGVDossierData();
             renderLeftPanel();
+            if (state.activeRightTab === 'preview-pdf' && typeof window.gvDossierRefreshPreview === 'function') {
+                await window.gvDossierRefreshPreview();
+            }
         } catch (err) {
             console.error("Fehler beim Laden der Standard-Traktanden:", err);
             alert("Fehler: " + err.message);
@@ -2538,7 +2738,8 @@
     };
 
     /**
-     * Schalter für Gesamterneuerungswahlen: Steuert Wahltraktanden dynamisch zwischen Pool & aktiver GV
+     * Schalter für Gesamterneuerungswahlen: Steuert ausschliesslich is_election === true Traktanden
+     * zwischen Pool & aktiver GV (schützt "Wahl von zwei Stimmenzählern"!).
      */
     window.gvDossierToggleWahljahr = async function (isChecked) {
         const supa = getSupabase();
@@ -2560,7 +2761,7 @@
             console.error("Fehler beim Aktualisieren von gv_instances:", err);
         }
 
-        // 2. Traktanden Pool / Active Logik
+        // 2. Ausschliesslich anhand von is_election === true zwischen Pool & aktiver Liste steuern
         try {
             const { data: allItems } = await supa
                 .from('gv_traktanden')
@@ -2569,32 +2770,49 @@
                 .order('sort_order', { ascending: true });
 
             const items = allItems || [];
-            const wahlPoolItems = items.filter(t => t.is_in_pool && (t.is_election || (t.titel && t.titel.toLowerCase().includes('wahl'))));
-            const wahlActiveItems = items.filter(t => !t.is_in_pool && (t.is_election || (t.titel && t.titel.toLowerCase().includes('wahl'))));
+            const electionPoolMains = items.filter(t => !t.parent_id && t.is_in_pool && Boolean(t.is_election));
+            const electionActiveMains = items.filter(t => !t.parent_id && !t.is_in_pool && Boolean(t.is_election));
 
             if (isChecked) {
-                if (wahlPoolItems.length > 0) {
-                    // Aus dem Pool nach oben in die aktive Liste holen
-                    for (const wp of wahlPoolItems) {
-                        await supa.from('gv_traktanden').update({ is_in_pool: false, is_election: true, updated_at: new Date().toISOString() }).eq('id', wp.id);
-                        await supa.from('gv_traktanden').update({ is_in_pool: false, updated_at: new Date().toISOString() }).eq('parent_id', wp.id);
-                    }
-                    if (typeof showToast === 'function') showToast("🗳️ Wahltraktanden aus dem Pool zur GV übernommen!", 'success');
-                } else if (wahlActiveItems.length === 0) {
-                    // Neu generieren falls noch überhaupt keine Wahltraktanden existieren
-                    const wahlMainId = `tr_${curYear}_wahlen_${Date.now().toString(36)}`;
-                    const activeMains = items.filter(t => !t.is_in_pool && !t.parent_id);
-                    const nextSort = activeMains.length + 1;
+                const nowIso = new Date().toISOString();
+                // Vorhandene Wahltraktanden aus dem Pool zurückholen
+                for (const wp of electionPoolMains) {
+                    await supa.from('gv_traktanden').update({ is_in_pool: false, updated_at: nowIso }).eq('id', wp.id);
+                    await supa.from('gv_traktanden').update({ is_in_pool: false, updated_at: nowIso }).eq('parent_id', wp.id);
+                }
 
+                // Aktuellen Stand nach Aktivierung prüfen
+                const combinedMains = [...electionActiveMains, ...electionPoolMains];
+                const hasTagespraesi = combinedMains.some(t => /tagespr[äa]sident/i.test(t.titel || ''));
+                const hasWahlenGroup = combinedMains.some(t => /^wahlen$|^gesamterneuerungswahlen$/i.test((t.titel || '').trim()));
+
+                if (!hasTagespraesi) {
+                    await supa.from('gv_traktanden').insert({
+                        id: `tr_${curYear}_tagespraesi_${Date.now().toString(36)}`,
+                        gv_id: gvId,
+                        parent_id: null,
+                        sort_order: 3,
+                        nummer: '3',
+                        titel: 'Wahl des Tagespräsidenten',
+                        referent: 'Präsident',
+                        beschreibung: '',
+                        is_election: true,
+                        is_in_pool: false,
+                        status: 'offen'
+                    });
+                }
+
+                if (!hasWahlenGroup) {
+                    const wahlMainId = `tr_${curYear}_wahlen_${Date.now().toString(36)}`;
                     await supa.from('gv_traktanden').insert({
                         id: wahlMainId,
                         gv_id: gvId,
                         parent_id: null,
-                        sort_order: nextSort,
-                        nummer: String(nextSort),
-                        titel: 'Gesamterneuerungswahlen',
+                        sort_order: 11,
+                        nummer: '11',
+                        titel: 'Wahlen',
                         referent: 'Tagespräsident',
-                        beschreibung: 'Wahlen des Vorstands, des Präsidenten, der Revisoren und des Fähnrichs.',
+                        beschreibung: '',
                         is_election: true,
                         is_in_pool: false,
                         status: 'offen'
@@ -2603,46 +2821,81 @@
                     const subWahlen = [
                         { titel: 'Wahl der Vorstandsmitglieder', ref: 'Tagespräsident' },
                         { titel: 'Wahl des Präsidenten', ref: 'Tagespräsident' },
-                        { titel: 'Wahl der Rechnungsrevisoren', ref: 'Präsident' },
+                        { titel: 'Wahl der Revisoren', ref: 'Präsident' },
                         { titel: 'Wahl des Fähnrichs', ref: 'Präsident' }
                     ];
+                    await supa.from('gv_traktanden').insert(subWahlen.map((sw, sIdx) => ({
+                        id: `${wahlMainId}_sub_${sIdx + 1}`,
+                        gv_id: gvId,
+                        parent_id: wahlMainId,
+                        sort_order: sIdx + 1,
+                        nummer: `11.${sIdx + 1}`,
+                        titel: sw.titel,
+                        referent: sw.ref,
+                        beschreibung: '',
+                        is_election: true,
+                        is_in_pool: false,
+                        status: 'offen'
+                    })));
+                }
 
-                    for (let sIdx = 0; sIdx < subWahlen.length; sIdx++) {
-                        const sw = subWahlen[sIdx];
-                        await supa.from('gv_traktanden').insert({
-                            id: `${wahlMainId}_sub_${sIdx + 1}`,
-                            gv_id: gvId,
-                            parent_id: wahlMainId,
-                            sort_order: sIdx + 1,
-                            nummer: `${nextSort}.${sIdx + 1}`,
-                            titel: sw.titel,
-                            referent: sw.ref,
-                            beschreibung: '',
-                            is_election: true,
-                            is_in_pool: false,
-                            status: 'offen'
-                        });
+                // Kanonische Positionierung: Tagespräsident nach Stimmenzählern, Wahlen nach Jahresbeitrag
+                const { data: freshActive } = await supa
+                    .from('gv_traktanden')
+                    .select('*')
+                    .eq('gv_id', gvId)
+                    .eq('is_in_pool', false)
+                    .is('parent_id', null)
+                    .order('sort_order', { ascending: true });
+
+                if (freshActive && freshActive.length > 0) {
+                    const tp = freshActive.find(t => /tagespr[äa]sident/i.test(t.titel || '') && Boolean(t.is_election));
+                    const wg = freshActive.find(t => /^wahlen$|^gesamterneuerungswahlen$/i.test((t.titel || '').trim()) && Boolean(t.is_election));
+                    const ordered = freshActive.filter(t => t.id !== tp?.id && t.id !== wg?.id);
+
+                    if (tp) {
+                        const stimmIdx = ordered.findIndex(t => /stimmenz[äa]hler/i.test(t.titel || ''));
+                        ordered.splice(stimmIdx !== -1 ? stimmIdx + 1 : 2, 0, tp);
                     }
-                    if (typeof showToast === 'function') showToast("🗳️ Wahltraktanden automatisch hinzugefügt!", 'success');
+                    if (wg) {
+                        const beitragIdx = ordered.findIndex(t => /jahresbeitrag/i.test(t.titel || ''));
+                        const progIdx = ordered.findIndex(t => /t[äa]tigkeitsprogramm|jahresprogramm/i.test(t.titel || ''));
+                        const insertIdx = beitragIdx !== -1 ? beitragIdx + 1 : (progIdx !== -1 ? progIdx : ordered.length);
+                        ordered.splice(insertIdx, 0, wg);
+                    }
+
+                    await Promise.all(ordered.map((item, idx) =>
+                        supa.from('gv_traktanden').update({
+                            sort_order: idx + 1,
+                            nummer: String(idx + 1),
+                            updated_at: nowIso
+                        }).eq('id', item.id)
+                    ));
                 }
+
+                if (typeof showToast === 'function') showToast("🗳️ Wahltraktanden aktiviert und einsortiert!", 'success');
             } else {
-                // Bei Deaktivierung: In den Pool ablegen (NICHT löschen!)
-                for (const wa of wahlActiveItems) {
-                    await supa.from('gv_traktanden').update({ is_in_pool: true, updated_at: new Date().toISOString() }).eq('id', wa.id);
-                    await supa.from('gv_traktanden').update({ is_in_pool: true, updated_at: new Date().toISOString() }).eq('parent_id', wa.id);
+                // Bei Deaktivierung: NUR is_election === true Punkte (samt Unterpunkten) in den Pool verschieben
+                const nowIso = new Date().toISOString();
+                for (const wa of electionActiveMains) {
+                    await supa.from('gv_traktanden').update({ is_in_pool: true, updated_at: nowIso }).eq('id', wa.id);
+                    await supa.from('gv_traktanden').update({ is_in_pool: true, updated_at: nowIso }).eq('parent_id', wa.id);
                 }
-                if (wahlActiveItems.length > 0 && typeof showToast === 'function') {
-                    showToast("📦 Wahltraktanden in den Pool verschoben (bleiben für spätere Wahljahre erhalten).", 'info');
+                if (electionActiveMains.length > 0 && typeof showToast === 'function') {
+                    showToast("📦 Wahltraktanden in den Pool verschoben (Stimmenzähler bleiben aktiv).", 'info');
                 }
             }
         } catch (err) {
             console.error("Fehler bei gvDossierToggleWahljahr:", err);
         }
 
-        await gvDossierSyncActiveNumbering();
+        await gvDossierSyncActiveNumbering(true);
         await loadGVDossierData();
         renderLeftPanel();
         gvDossierUpdateStammdatenDirtyState();
+        if (state.activeRightTab === 'preview-pdf' && typeof window.gvDossierRefreshPreview === 'function') {
+            await window.gvDossierRefreshPreview();
+        }
     };
 
     // =========================================================================
@@ -2715,7 +2968,7 @@
             curDraft.number = parseInt(numEl.value, 10) || curDraft.number || 100;
             curDraft.datum = document.getElementById('gv-stamm-datum')?.value || '';
             curDraft.zeit = document.getElementById('gv-stamm-zeit')?.value?.trim() || '19:30';
-            curDraft.ort = document.getElementById('gv-stamm-ort')?.value?.trim() || 'Schützenhaus Muhen';
+            curDraft.ort = document.getElementById('gv-stamm-ort')?.value?.trim() || '';
             if (wahlSwitch) curDraft.is_election_year = Boolean(wahlSwitch.checked);
             curDraft.amtsdauer_text = document.getElementById('gv-stamm-amtsdauer')?.value?.trim() || curDraft.amtsdauer_text || '';
             curDraft.datum_vorjahr = document.getElementById('gv-stamm-vorjahr')?.value || '';
@@ -2732,9 +2985,11 @@
             curDraft.einladung_titel = pdfTitelEl.value?.trim() || '';
             curDraft.einladung_intro = document.getElementById('gv-pdf-intro')?.value || '';
             curDraft.antragsfrist_hinweis = document.getElementById('gv-pdf-hinweis')?.value || '';
-            curDraft.praesident_name = document.getElementById('gv-pdf-praesi-name')?.value?.trim() || '';
             curDraft.grussformel = document.getElementById('gv-pdf-gruss')?.value || '';
         }
+
+        // Präsident wird immer live aus Mitglieder/Vorstand aufgelöst (nicht per entferntem Input überschreiben)
+        curDraft.praesident_name = state.activePresident?.fullName || curDraft.praesident_name || '';
 
         const origMailsStr = Array.isArray(curDraft.vorstand_mails)
             ? curDraft.vorstand_mails.join('; ')
@@ -2745,7 +3000,7 @@
             number: curDraft.number || 100,
             datum: curDraft.datum || '',
             zeit: curDraft.zeit || '19:30',
-            ort: curDraft.ort || 'Schützenhaus Muhen',
+            ort: curDraft.ort || '',
             is_election_year: Boolean(curDraft.is_election_year),
             amtsdauer_text: curDraft.amtsdauer_text || '',
             datum_vorjahr: curDraft.datum_vorjahr || '',
@@ -2773,7 +3028,7 @@
         if (cur.number !== (orig.number || 100)) diffCount++;
         if (cur.datum !== (orig.datum || '')) diffCount++;
         if (cur.zeit !== (orig.zeit || '19:30')) diffCount++;
-        if (cur.ort !== (orig.ort || 'Schützenhaus Muhen')) diffCount++;
+        if (cur.ort !== (orig.ort || '')) diffCount++;
         if (cur.is_election_year !== Boolean(orig.is_election_year)) diffCount++;
         if (cur.amtsdauer_text !== (orig.amtsdauer_text || '')) diffCount++;
         if (cur.datum_vorjahr !== (orig.datum_vorjahr || '')) diffCount++;
@@ -2785,7 +3040,6 @@
         if (cur.einladung_titel !== (orig.einladung_titel || '')) diffCount++;
         if (cur.einladung_intro !== (orig.einladung_intro || '')) diffCount++;
         if (cur.antragsfrist_hinweis !== (orig.antragsfrist_hinweis || '')) diffCount++;
-        if (cur.praesident_name !== (orig.praesident_name || '')) diffCount++;
         if (cur.grussformel !== (orig.grussformel || '')) diffCount++;
 
         if (window.SaveButtonKit) {
@@ -3080,12 +3334,18 @@
                 gvNummer: draft.number || inst.number || 100,
                 datum: draft.datum || inst.datum || '',
                 zeit: draft.zeit || inst.zeit || '19:30',
-                ort: draft.ort || inst.ort || 'Schützenhaus Muhen',
+                ort: draft.ort !== undefined ? draft.ort : (inst.ort || ''),
                 datumVorjahr: draft.datum_vorjahr || inst.datum_vorjahr || '',
+                abmelde_datum: draft.abmelde_datum || inst.abmelde_datum || '',
+                mahn_datum: draft.mahn_datum || inst.mahn_datum || '',
+                amtsdauer_text: draft.amtsdauer_text || inst.amtsdauer_text || '',
+                is_election_year: Boolean(draft.is_election_year ?? inst.is_election_year),
                 einladung_titel: draft.einladung_titel || inst.einladung_titel || '',
                 einladung_intro: draft.einladung_intro || inst.einladung_intro || '',
                 antragsfrist_hinweis: draft.antragsfrist_hinweis || inst.antragsfrist_hinweis || '',
-                praesident_name: draft.praesident_name || inst.praesident_name || 'Andrea Rossi',
+                praesident_name: state.activePresident?.fullName || draft.praesident_name || inst.praesident_name || '',
+                praesident_vorname: state.activePresident?.firstName || '',
+                praesident_nachname: state.activePresident?.lastName || '',
                 grussformel: draft.grussformel || inst.grussformel || '',
                 vorname: curMember.first_name || '',
                 nachname: curMember.last_name || '',
@@ -3153,12 +3413,18 @@
             gvNummer: draft.number || inst.number || 100,
             datum: draft.datum || inst.datum || '',
             zeit: draft.zeit || inst.zeit || '19:30',
-            ort: draft.ort || inst.ort || 'Schützenhaus Muhen',
+            ort: draft.ort !== undefined ? draft.ort : (inst.ort || ''),
             datumVorjahr: draft.datum_vorjahr || inst.datum_vorjahr || '',
+            abmelde_datum: draft.abmelde_datum || inst.abmelde_datum || '',
+            mahn_datum: draft.mahn_datum || inst.mahn_datum || '',
+            amtsdauer_text: draft.amtsdauer_text || inst.amtsdauer_text || '',
+            is_election_year: Boolean(draft.is_election_year ?? inst.is_election_year),
             einladung_titel: draft.einladung_titel || inst.einladung_titel || '',
             einladung_intro: draft.einladung_intro || inst.einladung_intro || '',
             antragsfrist_hinweis: draft.antragsfrist_hinweis || inst.antragsfrist_hinweis || '',
-            praesident_name: draft.praesident_name || inst.praesident_name || 'Andrea Rossi',
+            praesident_name: state.activePresident?.fullName || draft.praesident_name || inst.praesident_name || '',
+            praesident_vorname: state.activePresident?.firstName || '',
+            praesident_nachname: state.activePresident?.lastName || '',
             grussformel: draft.grussformel || inst.grussformel || '',
             vorname: curMember.first_name || '',
             nachname: curMember.last_name || '',
@@ -3196,16 +3462,28 @@
                 throw new Error("Mail-Engine nicht verfügbar.");
             }
 
-            const subj = (document.getElementById('gv-camp-subj')?.value || state.campaign?.email_subject || 'Einladung GV')
-                .replace(/{{mitglied\.vorname}}/gi, curMember.first_name || 'Hans')
-                .replace(/{{mitglied\.nachname}}/gi, curMember.last_name || 'Muster');
+            const gvInstMail = state.gvDraft || state.gvInstance || {};
+            const rawZeitMail = String(gvInstMail.zeit || '19:30').trim();
+            const gvZeitMail = rawZeitMail ? (rawZeitMail.toLowerCase().includes('uhr') ? rawZeitMail : `${rawZeitMail} Uhr`) : '';
+            const presNameMail = state.activePresident?.fullName || gvInstMail.praesident_name || '';
 
-            let bodyHtml = getGVCampaignMailBody()
-                .replace(/{{mitglied\.vorname}}/gi, curMember.first_name || 'Hans')
-                .replace(/{{mitglied\.nachname}}/gi, curMember.last_name || 'Muster')
-                .replace(/{{mitglied\.anrede}}/gi, `Lieber ${curMember.first_name || 'Hans'}`)
-                .replace(/{{event\.datum_formatiert}}/gi, formatSwissDate(state.gvInstance?.datum) || `im März ${state.year}`)
-                .replace(/{{dossier\.download_url}}/gi, `<a href="${state.compiledPdfUrl || '#'}" target="_blank">GV-Dossier ${state.year} herunterladen (PDF)</a>`);
+            const mailVarsTest = [
+                ['mitglied\\.vorname', curMember.first_name || 'Hans'],
+                ['mitglied\\.nachname', curMember.last_name || 'Muster'],
+                ['mitglied\\.anrede', `Lieber ${curMember.first_name || 'Hans'}`],
+                ['event\\.datum_formatiert', formatSwissDate(gvInstMail.datum, true) || `im März ${state.year}`],
+                ['event\\.ort', gvInstMail.ort || ''],
+                ['event\\.zeit', gvZeitMail],
+                ['gv\\.ort', gvInstMail.ort || ''],
+                ['gv\\.zeit', gvZeitMail],
+                ['gv\\.nummer', String(gvInstMail.number || '')],
+                ['abmelde_datum', formatSwissDate(gvInstMail.abmelde_datum, true) || ''],
+                ['praesident\\.name', presNameMail],
+                ['dossier\\.download_url', `<a href="${state.compiledPdfUrl || '#'}" target="_blank">GV-Dossier ${state.year} herunterladen (PDF)</a>`]
+            ];
+
+            const subj = replaceGvPlaceholders(document.getElementById('gv-camp-subj')?.value || state.campaign?.email_subject || 'Einladung GV', mailVarsTest);
+            let bodyHtml = replaceGvPlaceholders(getGVCampaignMailBody(), mailVarsTest);
 
             if (window.ClubWysiwyg && typeof window.ClubWysiwyg.cleanHtml === 'function') {
                 bodyHtml = window.ClubWysiwyg.cleanHtml(bodyHtml);
@@ -3282,17 +3560,28 @@
             const subjTpl = document.getElementById('gv-camp-subj')?.value || state.campaign?.email_subject || 'Einladung GV';
             const bodyTpl = getGVCampaignMailBody();
 
-            for (const m of validMembers) {
-                const personalizedSubj = subjTpl
-                    .replace(/{{mitglied\.vorname}}/gi, m.first_name || '')
-                    .replace(/{{mitglied\.nachname}}/gi, m.last_name || '');
+            const gvInstDisp = state.gvDraft || state.gvInstance || {};
+            const rawZeitDisp = String(gvInstDisp.zeit || '19:30').trim();
+            const gvZeitDisp = rawZeitDisp ? (rawZeitDisp.toLowerCase().includes('uhr') ? rawZeitDisp : `${rawZeitDisp} Uhr`) : '';
+            const presNameDisp = state.activePresident?.fullName || gvInstDisp.praesident_name || '';
 
-                let personalizedBody = bodyTpl
-                    .replace(/{{mitglied\.vorname}}/gi, m.first_name || '')
-                    .replace(/{{mitglied\.nachname}}/gi, m.last_name || '')
-                    .replace(/{{mitglied\.anrede}}/gi, `Lieber ${m.first_name || ''}`)
-                    .replace(/{{event\.datum_formatiert}}/gi, formatSwissDate(state.gvInstance?.datum) || `im März ${state.year}`)
-                    .replace(/{{dossier\.download_url}}/gi, `<a href="${state.compiledPdfUrl || '#'}" target="_blank">GV-Dossier ${state.year} herunterladen (PDF)</a>`);
+            for (const m of validMembers) {
+                const mailVarsDisp = [
+                    ['mitglied\\.vorname', m.first_name || ''],
+                    ['mitglied\\.nachname', m.last_name || ''],
+                    ['mitglied\\.anrede', `Lieber ${m.first_name || ''}`],
+                    ['event\\.datum_formatiert', formatSwissDate(gvInstDisp.datum, true) || `im März ${state.year}`],
+                    ['event\\.ort', gvInstDisp.ort || ''],
+                    ['event\\.zeit', gvZeitDisp],
+                    ['gv\\.ort', gvInstDisp.ort || ''],
+                    ['gv\\.zeit', gvZeitDisp],
+                    ['gv\\.nummer', String(gvInstDisp.number || '')],
+                    ['abmelde_datum', formatSwissDate(gvInstDisp.abmelde_datum, true) || ''],
+                    ['praesident\\.name', presNameDisp],
+                    ['dossier\\.download_url', `<a href="${state.compiledPdfUrl || '#'}" target="_blank">GV-Dossier ${state.year} herunterladen (PDF)</a>`]
+                ];
+                const personalizedSubj = replaceGvPlaceholders(subjTpl, mailVarsDisp);
+                let personalizedBody = replaceGvPlaceholders(bodyTpl, mailVarsDisp);
 
                 if (window.ClubWysiwyg && typeof window.ClubWysiwyg.cleanHtml === 'function') {
                     personalizedBody = window.ClubWysiwyg.cleanHtml(personalizedBody);
@@ -3335,7 +3624,8 @@
     };
 
     window.gvDossierSetLeftTab = function (tabKey) {
-        if (window._gvDossierState.activeLeftTab === 'stammdaten') {
+        const curTab = window._gvDossierState.activeLeftTab;
+        if (curTab === 'stammdaten' || curTab === 'einladung_pdf') {
             gvDossierCollectStammdatenFormValues();
         }
         window._gvDossierState.activeLeftTab = tabKey;
@@ -3640,9 +3930,9 @@
         const gvData = {
             gvNummer: state.gvInstance?.number || 100,
             datum: state.gvInstance?.datum || '',
-            datumFormatiert: formatSwissDate(state.gvInstance?.datum) || '',
+            datumFormatiert: formatSwissDate(state.gvInstance?.datum, true) || '',
             zeit: state.gvInstance?.zeit || '19:30',
-            ort: state.gvInstance?.ort || 'Schützenhaus Muhen'
+            ort: state.gvInstance?.ort || ''
         };
 
         // Nur angemeldete Mitglieder abbilden + Leerzeilen
@@ -3685,9 +3975,9 @@
             const gvData = {
                 gvNummer: state.gvInstance?.number || 100,
                 datum: state.gvInstance?.datum || '',
-                datumFormatiert: formatSwissDate(state.gvInstance?.datum) || '',
+                datumFormatiert: formatSwissDate(state.gvInstance?.datum, true) || '',
                 zeit: state.gvInstance?.zeit || '19:30',
-                ort: state.gvInstance?.ort || 'Schützenhaus Muhen'
+                ort: state.gvInstance?.ort || ''
             };
 
             // Nur angemeldete Mitglieder abbilden + Leerzeilen
