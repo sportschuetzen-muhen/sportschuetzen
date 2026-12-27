@@ -190,6 +190,9 @@
                   <i class="fas fa-shield-alt me-1"></i>
                   Automatisch empfangene Resultate werden <strong>niemals automatisch verbucht</strong>.
                   Du prüfst jeden Anhang zuerst und gibst ihn bewusst frei.
+                  <div class="mt-1">
+                    <strong>Tipp für den Mail-Betreff:</strong> Damit Resultate-Mails an <code>info@sportschuetzen-muhen.ch</code> automatisch erkannt werden, sollte der Betreff ein passendes Stichwort enthalten (z. B. <em>Mannschaft / SMM</em>, <em>Gruppe / SGM</em>, <em>Grenzland</em>, <em>Vereinswettschiessen</em>, <em>Verbandsschiessen</em>, <em>Kantonalstich</em> oder bei Anhängen <em>Standblatt / Rangliste / Resultate</em>). Erlaubte Formate: <code>.xlsx</code>, <code>.xlsm</code>, <code>.csv</code>, <code>.pdf</code> (max. 10 MB, kein <code>.xls</code>).
+                  </div>
                 </div>
                 <div id="rm-inbox-list-container"></div>
               </div>
