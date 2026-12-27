@@ -661,8 +661,8 @@
                         <button id="btn-save-gv-global" class="btn btn-sm btn-outline-secondary write-protected" disabled onclick="gvDossierSaveStammdaten()">
                             💾 Gespeichert
                         </button>
-                        <button class="btn btn-sm btn-outline-secondary rounded-3" onclick="gvDossierReload()" title="Alle Daten neu laden">
-                            <i class="fas fa-sync-alt me-1"></i> Aktualisieren
+                        <button class="btn btn-sm btn-outline-secondary rounded-3" onclick="gvDossierReload()" title="Alle GV-Daten neu laden">
+                            <i class="fas fa-sync-alt me-1"></i> Daten neu laden
                         </button>
                     </div>
                 </div>
@@ -739,9 +739,6 @@
                                         <i class="fas fa-utensils me-1"></i> Gastronomie &amp; Wirt
                                     </button>
                                 </div>
-                                <button class="btn btn-xs btn-outline-primary" onclick="gvDossierRefreshPreview()" title="Vorschau live neu generieren">
-                                    <i class="fas fa-redo me-1"></i> Vorschau aktualisieren
-                                </button>
                             </div>
                             <!-- LIVE EMPFÄNGERAUSWAHL -->
                             <div class="d-flex align-items-center gap-1.5">
@@ -1154,9 +1151,6 @@
                     <div class="d-flex gap-2">
                         <button id="btn-save-gv-pdf-texts" class="btn btn-sm btn-outline-secondary write-protected" disabled onclick="gvDossierSaveStammdaten()">
                             💾 Texte gespeichert
-                        </button>
-                        <button class="btn btn-sm btn-primary py-1 px-2.5 rounded-2 fw-semibold shadow-sm" onclick="gvDossierRefreshLivePdfPreview()">
-                            <i class="fas fa-sync-alt me-1"></i> Vorschau aktualisieren
                         </button>
                     </div>
                 </div>
@@ -1779,7 +1773,7 @@
                     <div class="d-flex justify-content-between align-items-center p-2 bg-light border-bottom">
                         <span class="small text-muted"><i class="fas fa-file-pdf text-danger me-1"></i> Aktuelle PDF-Vorschau</span>
                         <div class="d-flex gap-1">
-                            <button class="btn btn-xs btn-outline-primary" onclick="gvDossierRefreshPreview()" title="Vorschau neu kompilieren">
+                            <button class="btn btn-xs btn-outline-primary" onclick="gvDossierRefreshPreview(this)" title="Vorschau neu kompilieren">
                                 <i class="fas fa-sync-alt me-1"></i> Vorschau neu generieren
                             </button>
                             <a href="${pdfUrl}" target="_blank" class="btn btn-xs btn-outline-secondary" title="In neuem Tab öffnen">
@@ -1797,7 +1791,7 @@
                         <p class="small text-muted mb-3" style="max-width: 340px;">
                             Klicke auf <strong>«Vorschau jetzt generieren»</strong>, um die Einladung mit den aktuellen Traktanden und Terminen druckfertig zu rendern.
                         </p>
-                        <button class="btn btn-primary btn-sm rounded-3 fw-semibold shadow-sm" onclick="gvDossierRefreshPreview()">
+                        <button class="btn btn-primary btn-sm rounded-3 fw-semibold shadow-sm" onclick="gvDossierRefreshPreview(this)">
                             <i class="fas fa-magic me-1"></i> Vorschau jetzt generieren
                         </button>
                     </div>
@@ -3395,7 +3389,10 @@
     /**
      * Rendert die PDF-Vorschau der Einladung live neu
      */
-    window.gvDossierRefreshPreview = async function () {
+    window.gvDossierRefreshPreview = async function (triggerBtn) {
+        if (typeof gvDossierCollectStammdatenFormValues === 'function') {
+            gvDossierCollectStammdatenFormValues();
+        }
         const state = window._gvDossierState;
         const year = state.year;
 
@@ -3404,44 +3401,52 @@
             return;
         }
 
-        const draft = state.gvDraft || {};
-        const inst = state.gvInstance || {};
-        const curMember = state.members.find(m => m.id === state.selectedMemberId) || state.members[0] || {};
+        const run = async () => {
+            const draft = state.gvDraft || {};
+            const inst = state.gvInstance || {};
+            const curMember = state.members.find(m => m.id === state.selectedMemberId) || state.members[0] || {};
 
-        const gvData = {
-            gvId: inst.id || `gv_${year}`,
-            gvNummer: draft.number || inst.number || 100,
-            datum: draft.datum || inst.datum || '',
-            zeit: draft.zeit || inst.zeit || '19:30',
-            ort: draft.ort !== undefined ? draft.ort : (inst.ort || ''),
-            datumVorjahr: draft.datum_vorjahr || inst.datum_vorjahr || '',
-            abmelde_datum: draft.abmelde_datum || inst.abmelde_datum || '',
-            mahn_datum: draft.mahn_datum || inst.mahn_datum || '',
-            amtsdauer_text: draft.amtsdauer_text || inst.amtsdauer_text || '',
-            is_election_year: Boolean(draft.is_election_year ?? inst.is_election_year),
-            einladung_titel: draft.einladung_titel || inst.einladung_titel || '',
-            einladung_intro: draft.einladung_intro || inst.einladung_intro || '',
-            antragsfrist_hinweis: draft.antragsfrist_hinweis || inst.antragsfrist_hinweis || '',
-            praesident_name: state.activePresident?.fullName || draft.praesident_name || inst.praesident_name || '',
-            praesident_vorname: state.activePresident?.firstName || '',
-            praesident_nachname: state.activePresident?.lastName || '',
-            grussformel: draft.grussformel || inst.grussformel || '',
-            vorname: curMember.first_name || '',
-            nachname: curMember.last_name || '',
-            anrede: curMember.first_name ? `Lieber ${curMember.first_name}` : 'Liebe Schützinnen und Schützen',
-            traktanden: state.traktanden || []
+            const gvData = {
+                gvId: inst.id || `gv_${year}`,
+                gvNummer: draft.number || inst.number || 100,
+                datum: draft.datum || inst.datum || '',
+                zeit: draft.zeit || inst.zeit || '19:30',
+                ort: draft.ort !== undefined ? draft.ort : (inst.ort || ''),
+                datumVorjahr: draft.datum_vorjahr || inst.datum_vorjahr || '',
+                abmelde_datum: draft.abmelde_datum || inst.abmelde_datum || '',
+                mahn_datum: draft.mahn_datum || inst.mahn_datum || '',
+                amtsdauer_text: draft.amtsdauer_text || inst.amtsdauer_text || '',
+                is_election_year: Boolean(draft.is_election_year ?? inst.is_election_year),
+                einladung_titel: draft.einladung_titel || inst.einladung_titel || '',
+                einladung_intro: draft.einladung_intro || inst.einladung_intro || '',
+                antragsfrist_hinweis: draft.antragsfrist_hinweis || inst.antragsfrist_hinweis || '',
+                praesident_name: state.activePresident?.fullName || draft.praesident_name || inst.praesident_name || '',
+                praesident_vorname: state.activePresident?.firstName || '',
+                praesident_nachname: state.activePresident?.lastName || '',
+                grussformel: draft.grussformel || inst.grussformel || '',
+                vorname: curMember.first_name || '',
+                nachname: curMember.last_name || '',
+                anrede: curMember.first_name ? `Lieber ${curMember.first_name}` : 'Liebe Schützinnen und Schützen',
+                traktanden: state.traktanden || []
+            };
+
+            const res = await window.gvGenerateInvitationPdf(year, gvData, {
+                forceRecreate: true,
+                openInNewTab: false
+            });
+
+            if (res && res.success && res.pdfUrl) {
+                state.compiledPdfUrl = res.pdfUrl;
+                state.activeRightTab = 'preview-pdf';
+                renderRightPanel();
+                if (typeof showToast === 'function') showToast("Vorschau aktualisiert!", 'success');
+            }
         };
 
-        const res = await window.gvGenerateInvitationPdf(year, gvData, {
-            forceRecreate: true,
-            openInNewTab: false
-        });
-
-        if (res && res.success && res.pdfUrl) {
-            state.compiledPdfUrl = res.pdfUrl;
-            state.activeRightTab = 'preview-pdf';
-            renderRightPanel();
-            if (typeof showToast === 'function') showToast("Vorschau aktualisiert!", 'success');
+        if (triggerBtn && window.UIButtonKit && typeof window.UIButtonKit.withLoading === 'function') {
+            await window.UIButtonKit.withLoading(triggerBtn, run);
+        } else {
+            await run();
         }
     };
 
