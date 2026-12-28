@@ -1769,6 +1769,37 @@ function updateMailBadge(count) {
 }
 window.updateMailBadge = updateMailBadge;
 
+function updateResultateBadge(totalCount, ssvCount, mailCount) {
+    window._resultateInboxCount = parseInt(totalCount) || 0;
+    window._resultateSsvCount = parseInt(ssvCount) || 0;
+    window._resultateMailCount = parseInt(mailCount) || 0;
+    const navBadge = document.getElementById('resultate-nav-badge');
+    const tileBadge = document.getElementById('resultate-tile-badge');
+    const parts = [];
+    if (window._resultateSsvCount > 0) {
+        parts.push(window._resultateSsvCount === 1 ? '1 SSV-Rangliste' : `${window._resultateSsvCount} SSV-Ranglisten`);
+    }
+    if (window._resultateMailCount > 0) {
+        parts.push(window._resultateMailCount === 1 ? '1 Resultate-Mail' : `${window._resultateMailCount} Resultate-Mails`);
+    }
+    const tip = parts.length > 0 ? `${parts.join(' & ')} zur Prüfung` : 'Resultate-Pendenzen zur Prüfung';
+
+    [navBadge, tileBadge].forEach(el => {
+        if (!el) return;
+        if (window._resultateInboxCount > 0) {
+            el.innerText = window._resultateInboxCount;
+            el.title = tip;
+            el.classList.remove('d-none');
+        } else {
+            el.classList.add('d-none');
+            el.removeAttribute('title');
+        }
+    });
+    if (typeof window.updateMobileGlobalBadge === 'function') window.updateMobileGlobalBadge();
+    if (typeof window.renderDashboardPendenzenWidget === 'function') window.renderDashboardPendenzenWidget();
+}
+window.updateResultateBadge = updateResultateBadge;
+
 async function refreshAllPortalPendenzenBadges() {
     try {
         const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
@@ -1792,6 +1823,13 @@ async function refreshAllPortalPendenzenBadges() {
                 }
                 if (typeof window.updateJMInboxBadge === 'function') {
                     window.updateJMInboxBadge(data.board_ocr || 0);
+                }
+                if (typeof window.updateResultateBadge === 'function') {
+                    window.updateResultateBadge(
+                        data.board_resultate_total || 0,
+                        data.board_ssv_rankings || 0,
+                        data.board_result_mails || 0
+                    );
                 }
             }
         }
@@ -1877,6 +1915,25 @@ function renderDashboardPendenzenWidget() {
         });
     }
 
+    const resultateCount = window._resultateInboxCount || 0;
+    if (resultateCount > 0) {
+        const resParts = [];
+        if ((window._resultateSsvCount || 0) > 0) {
+            resParts.push(window._resultateSsvCount === 1 ? '1 SSV-Rangliste' : `${window._resultateSsvCount} SSV-Ranglisten`);
+        }
+        if ((window._resultateMailCount || 0) > 0) {
+            resParts.push(window._resultateMailCount === 1 ? '1 Resultate-Mail' : `${window._resultateMailCount} Resultate-Mails`);
+        }
+        items.push({
+            icon: '🏆',
+            title: 'Resultate & SSV-Ranglisten',
+            count: resultateCount,
+            desc: resParts.length > 0 ? `${resParts.join(' & ')} zur Prüfung` : `${resultateCount} offene Prüfungen`,
+            action: "navTo('resultate')",
+            actionLabel: 'Prüfen'
+        });
+    }
+
     const mailCount = window._mailInboxCount || 0;
     if (mailCount > 0) {
         items.push({
@@ -1937,6 +1994,7 @@ function updateMobileGlobalBadge() {
     const invBadge = document.getElementById('rechnungen-nav-badge');
     const umfBadge = document.getElementById('umfragen-nav-badge');
     const mailBadge = document.getElementById('mail-nav-badge');
+    const resultateBadge = document.getElementById('resultate-nav-badge');
 
     const jmCount = (typeof window._jmInboxCount === 'number')
         ? window._jmInboxCount
@@ -1956,8 +2014,11 @@ function updateMobileGlobalBadge() {
     const mailCount = (typeof window._mailInboxCount === 'number')
         ? window._mailInboxCount
         : ((mailBadge && !mailBadge.classList.contains('d-none')) ? (parseInt(mailBadge.innerText) || 0) : 0);
+    const resultateCount = (typeof window._resultateInboxCount === 'number')
+        ? window._resultateInboxCount
+        : ((resultateBadge && !resultateBadge.classList.contains('d-none')) ? (parseInt(resultateBadge.innerText) || 0) : 0);
 
-    const total = jmCount + galCount + rentalCount + invCount + umfCount + mailCount;
+    const total = jmCount + galCount + rentalCount + invCount + umfCount + mailCount + resultateCount;
     if (mobileBadge) {
         if (total > 0) {
             mobileBadge.innerText = total > 99 ? '99+' : String(total);

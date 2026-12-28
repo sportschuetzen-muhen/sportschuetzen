@@ -454,6 +454,7 @@
           );
         }
         await loadInboxItems();
+        if (typeof window.refreshAllPortalPendenzenBadges === 'function') window.refreshAllPortalPendenzenBadges();
       } catch (err) {
         await UIConfirmKit.alert({
           title: 'Fehler beim Mail-Scan',
@@ -707,6 +708,7 @@
       if (typeof showToast === 'function') showToast('Zuordnung gespeichert.', 'success');
       await openReviewModal(item.id);
       await loadInboxItems();
+      if (typeof window.refreshAllPortalPendenzenBadges === 'function') window.refreshAllPortalPendenzenBadges();
     });
   }
 
@@ -736,6 +738,7 @@
       if (typeof showToast === 'function') showToast('Anhang wurde abgelehnt.', 'info');
       bootstrap.Modal.getInstance(document.getElementById('rm-review-modal'))?.hide();
       await loadInboxItems();
+      if (typeof window.refreshAllPortalPendenzenBadges === 'function') window.refreshAllPortalPendenzenBadges();
     });
   }
 
@@ -864,6 +867,7 @@
 
         bootstrap.Modal.getInstance(document.getElementById('rm-review-modal'))?.hide();
         await loadInboxItems();
+        if (typeof window.refreshAllPortalPendenzenBadges === 'function') window.refreshAllPortalPendenzenBadges();
       } catch (err) {
         // Bei Netzwerkabbruch zuerst den tatsaechlichen DB-Status pruefen (B1, T28)
         const { data: checkRow } = await supa
@@ -880,6 +884,7 @@
           });
           bootstrap.Modal.getInstance(document.getElementById('rm-review-modal'))?.hide();
           await loadInboxItems();
+          if (typeof window.refreshAllPortalPendenzenBadges === 'function') window.refreshAllPortalPendenzenBadges();
           return;
         }
         await UIConfirmKit.alert({

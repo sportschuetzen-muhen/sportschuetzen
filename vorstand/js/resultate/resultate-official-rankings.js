@@ -44,8 +44,11 @@
 
   let _state = {
     filterStatus: 'all', // 'open' | 'approved' | 'all' | 'rejected'
+    filterStatusUserSet: false,
     filterKat: 'all',    // 'all' | 'elite' | 'u21'
+    lastComp: null,
     docs: [],
+    openDocsAllYears: [],
     statusInfo: null,
     currentDoc: null,
     currentEntries: [],
@@ -300,6 +303,7 @@
         const action = el.dataset.ssvAction;
         if (action === 'filter-status') {
           _state.filterStatus = el.dataset.ssvFilter || 'all';
+          _state.filterStatusUserSet = true;
           renderPanelDocs();
         } else if (action === 'filter-kat') {
           _state.filterKat = el.dataset.ssvKat || 'all';
@@ -333,6 +337,18 @@
     }
   }
 
+  function applyBadgeEl(el, count, tip) {
+    if (!el) return;
+    if (count > 0) {
+      el.textContent = String(count);
+      if (tip) el.title = tip;
+      el.classList.remove('d-none');
+    } else {
+      el.classList.add('d-none');
+      el.removeAttribute('title');
+    }
+  }
+
   async function refreshBadge() {
     const supa = getSupa();
     if (!supa) return 0;
@@ -340,17 +356,25 @@
       const { data, error } = await supa.rpc('get_official_ranking_sync_status');
       if (error) return 0;
       _state.statusInfo = data || null;
+      const openSmm = Number(data?.open_smm) || 0;
+      const openSgm = Number(data?.open_sgm) || 0;
       const comp = getCurrentComp();
-      const count = comp === 'sgm' ? (Number(data?.open_sgm) || 0) : (Number(data?.open_smm) || 0);
-      const badge = document.getElementById('resultate-ssv-open-badge');
-      if (badge) {
-        if (count > 0) {
-          badge.textContent = String(count);
-          badge.classList.remove('d-none');
-        } else {
-          badge.classList.add('d-none');
-        }
-      }
+      const count = comp === 'sgm' ? openSgm : openSmm;
+      applyBadgeEl(
+        document.getElementById('resultate-ssv-open-badge'),
+        count,
+        count === 1 ? '1 offene SSV-Rangliste zur Prüfung' : `${count} offene SSV-Ranglisten zur Prüfung`
+      );
+      applyBadgeEl(
+        document.getElementById('resultate-tab-badge-mannschaft'),
+        openSmm,
+        openSmm === 1 ? '1 offene SMM-Rangliste zur Prüfung' : `${openSmm} offene SMM-Ranglisten zur Prüfung`
+      );
+      applyBadgeEl(
+        document.getElementById('resultate-tab-badge-gruppe'),
+        openSgm,
+        openSgm === 1 ? '1 offene SGM-Rangliste zur Prüfung' : `${openSgm} offene SGM-Ranglisten zur Prüfung`
+      );
       return count;
     } catch (_) {
       return 0;
@@ -368,6 +392,10 @@
 
     const comp = getCurrentComp();
     const year = getCurrentYear();
+    if (_state.lastComp !== comp) {
+      _state.lastComp = comp;
+      _state.filterStatusUserSet = false;
+    }
     wrapEl.innerHTML = `<div class="text-center py-4 text-muted"><div class="spinner-border spinner-border-sm text-primary me-2"></div>Lade offizielle SSV-Ranglisten (${esc(comp.toUpperCase())}-G50, ${esc(year || 'Alle')})…</div>`;
 
     try {
@@ -376,18 +404,37 @@
         .select('*, entries:official_ranking_entries(*)')
         .eq('wettbewerb', comp)
         .order('saison_jahr', { ascending: false })
+        .order('runde', { ascending: true, nullsFirst: false })
         .order('datum', { ascending: false, nullsFirst: false })
         .order('revision_no', { ascending: false })
         .limit(120);
       if (year) query = query.eq('saison_jahr', year);
 
-      const [statusRes, docsRes] = await Promise.all([
+      const openQuery = supa
+        .from('official_ranking_documents')
+        .select('*, entries:official_ranking_entries(*)')
+        .eq('wettbewerb', comp)
+        .in('status', ['draft', 'needs_review'])
+        .order('saison_jahr', { ascending: false })
+        .order('runde', { ascending: true, nullsFirst: false })
+        .order('datum', { ascending: false, nullsFirst: false })
+        .order('revision_no', { ascending: false })
+        .limit(200);
+
+      const [statusRes, docsRes, openRes] = await Promise.all([
         supa.rpc('get_official_ranking_sync_status'),
-        query
+        query,
+        openQuery
       ]);
       if (docsRes.error) throw docsRes.error;
+      if (openRes.error) throw openRes.error;
       _state.statusInfo = statusRes.error ? null : statusRes.data;
       _state.docs = Array.isArray(docsRes.data) ? docsRes.data : [];
+      _state.openDocsAllYears = Array.isArray(openRes.data) ? openRes.data : [];
+
+      if (!_state.filterStatusUserSet) {
+        _state.filterStatus = _state.openDocsAllYears.length > 0 ? 'open' : 'all';
+      }
 
       const st = _state.statusInfo;
       const cronTxt = st?.cron_active
@@ -432,15 +479,31 @@
     }
   }
 
+  function sortRankingDocs(list) {
+    return list.slice().sort((a, b) => {
+      const yrDiff = (Number(b.saison_jahr) || 0) - (Number(a.saison_jahr) || 0);
+      if (yrDiff !== 0) return yrDiff;
+      const ra = a.runde !== null && a.runde !== undefined && a.runde !== '' ? Number(a.runde) : 999;
+      const rb = b.runde !== null && b.runde !== undefined && b.runde !== '' ? Number(b.runde) : 999;
+      if (ra !== rb) return ra - rb;
+      const da = a.datum ? String(a.datum) : '';
+      const db = b.datum ? String(b.datum) : '';
+      if (da !== db) return db.localeCompare(da);
+      return (Number(b.revision_no) || 0) - (Number(a.revision_no) || 0);
+    });
+  }
+
   function renderPanelDocs() {
     const filtersEl = document.getElementById('ssv-rankings-filters');
     const listEl = document.getElementById('ssv-rankings-list');
     if (!filtersEl || !listEl) return;
 
     const comp = getCurrentComp();
+    const currentYear = getCurrentYear();
+    const openCountAll = _state.openDocsAllYears.length;
     const sBtns = [
       { k: 'all', label: 'Alle / Historie' },
-      { k: 'open', label: 'Offen zur Prüfung' },
+      { k: 'open', label: openCountAll > 0 ? `Offen zur Prüfung <span class="badge rounded-pill bg-danger ms-1">${openCountAll}</span>` : 'Offen zur Prüfung' },
       { k: 'approved', label: 'Freigegeben' },
       { k: 'rejected', label: 'Abgelehnt' }
     ].map((b) => `<button type="button" class="btn btn-sm ${_state.filterStatus === b.k ? 'btn-primary fw-bold' : 'btn-outline-secondary'}" data-ssv-action="filter-status" data-ssv-filter="${b.k}">${b.label}</button>`).join('');
@@ -457,10 +520,8 @@
 
     filtersEl.innerHTML = `<div class="btn-group btn-group-sm" role="group">${sBtns}</div>${katBtns}`;
 
-    let filtered = _state.docs;
-    if (_state.filterStatus === 'open') {
-      filtered = filtered.filter((d) => d.status === 'draft' || d.status === 'needs_review');
-    } else if (_state.filterStatus === 'approved') {
+    let filtered = _state.filterStatus === 'open' ? _state.openDocsAllYears.slice() : _state.docs.slice();
+    if (_state.filterStatus === 'approved') {
       filtered = filtered.filter((d) => d.status === 'approved');
     } else if (_state.filterStatus === 'rejected') {
       filtered = filtered.filter((d) => d.status === 'rejected');
@@ -468,6 +529,17 @@
     if (comp === 'sgm' && _state.filterKat !== 'all') {
       filtered = filtered.filter((d) => d.kategorie === _state.filterKat);
     }
+    filtered = sortRankingDocs(filtered);
+
+    const otherYears = _state.filterStatus === 'open' && currentYear
+      ? [...new Set(filtered.map((d) => Number(d.saison_jahr)).filter((y) => y && y !== currentYear))].sort((a, b) => b - a)
+      : [];
+    const crossYearHintHtml = otherYears.length > 0
+      ? `<div class="alert alert-warning py-2 px-3 small rounded-3 mb-2">
+           <i class="fas fa-info-circle me-1"></i>
+           Hier werden alle offenen Prüfungen für <strong>${esc(comp.toUpperCase())}-G50</strong> über alle Saisonjahre angezeigt (inkl. Saison ${otherYears.map(esc).join(', ')}).
+         </div>`
+      : '';
 
     if (filtered.length === 0) {
       listEl.innerHTML = `
@@ -498,6 +570,9 @@
           }).join('')
         : `<span class="small text-muted fst-italic">Keine Muhen-Teams automatisch zugeordnet (${esc(d.parse_status)})</span>`;
 
+      const yearBadge = d.saison_jahr
+        ? `<span class="badge bg-secondary-subtle text-dark border ms-1">${esc(d.saison_jahr)}</span>`
+        : '';
       const katBadge = comp === 'sgm'
         ? `<span class="badge ${d.kategorie === 'u21' ? 'bg-info-subtle text-info-emphasis' : 'bg-light text-dark'} border ms-1">${esc(KAT_LABELS[d.kategorie] || d.kategorie)}</span>`
         : '';
@@ -507,7 +582,7 @@
       return `
         <tr>
           <td>
-            <div class="fw-semibold text-dark">${esc(d.dokument_titel)}${katBadge}${revBadge}</div>
+            <div class="fw-semibold text-dark">${esc(d.dokument_titel)}${yearBadge}${katBadge}${revBadge}</div>
             <div class="small text-muted">
               ${d.stand ? `Stand: ${esc(d.stand)}` : (d.source_version_label ? `Datum: ${esc(d.source_version_label)}` : '')}
               · Hash: <code>${esc(String(d.source_sha256 || '').slice(0, 10))}</code>
@@ -527,6 +602,7 @@
     }).join('');
 
     listEl.innerHTML = `
+      ${crossYearHintHtml}
       <div class="table-responsive rounded-3 border bg-white">
         <table class="table table-sm table-hover align-middle mb-0">
           <thead class="table-light small text-muted">
@@ -618,6 +694,7 @@
         const wrap = document.getElementById('resultate-wrap');
         if (window._resultateViewMode === 'ssv' && wrap) await renderPanel(wrap);
         else await refreshBadge();
+        if (typeof window.refreshAllPortalPendenzenBadges === 'function') window.refreshAllPortalPendenzenBadges();
       } catch (err) {
         await UIConfirmKit.alert({ title: 'Fehler beim SSV-Abruf', message: esc(err.message || String(err)), type: 'danger' });
       }
@@ -703,6 +780,8 @@
 
         const wrap = document.getElementById('resultate-wrap');
         if (window._resultateViewMode === 'ssv' && wrap) await renderPanel(wrap);
+        else await refreshBadge();
+        if (typeof window.refreshAllPortalPendenzenBadges === 'function') window.refreshAllPortalPendenzenBadges();
         if (json.document_id) await openReviewModal(json.document_id);
       } catch (err) {
         await UIConfirmKit.alert({ title: 'Upload fehlgeschlagen', message: esc(err.message || String(err)), type: 'danger' });
@@ -1036,27 +1115,28 @@
       }
       const wrap = document.getElementById('resultate-wrap');
       if (window._resultateViewMode === 'ssv' && wrap) await renderPanel(wrap);
+      else await refreshBadge();
+      if (typeof window.refreshAllPortalPendenzenBadges === 'function') window.refreshAllPortalPendenzenBadges();
     });
   }
 
   async function rejectCurrentDoc() {
     const doc = _state.currentDoc;
     if (!doc) return;
-    const res = await UIConfirmKit.prompt({
+    const ok = await UIConfirmKit.confirm({
       title: 'SSV-Rangliste ablehnen',
       message: `Möchtest du <strong>${esc(doc.dokument_titel)} (v${esc(doc.revision_no)})</strong> ablehnen? Das PDF bleibt für das Audit gespeichert.`,
+      type: 'danger',
       confirmText: 'Ablehnen',
-      cancelText: 'Abbrechen',
-      fields: [{ name: 'reason', label: 'Begründung (mindestens 3 Zeichen) *', required: true }],
-      validate: (vals) => (String(vals.reason || '').trim().length < 3 ? 'Bitte gib mindestens 3 Zeichen als Begründung an.' : null)
+      cancelText: 'Abbrechen'
     });
-    if (!res) return;
+    if (!ok) return;
 
     await UIButtonKit.withLoading('#ssv-btn-reject', async () => {
       const supa = getSupa();
       const { error } = await supa.rpc('reject_official_ranking_document', {
         p_document_id: doc.id,
-        p_reason: String(res.reason).trim()
+        p_reason: null
       });
       if (error) {
         await UIConfirmKit.alert({ title: 'Ablehnen fehlgeschlagen', message: esc(error.message || String(error)), type: 'danger' });
@@ -1066,6 +1146,8 @@
       bootstrap.Modal.getInstance(document.getElementById('ssv-ranking-review-modal'))?.hide();
       const wrap = document.getElementById('resultate-wrap');
       if (window._resultateViewMode === 'ssv' && wrap) await renderPanel(wrap);
+      else await refreshBadge();
+      if (typeof window.refreshAllPortalPendenzenBadges === 'function') window.refreshAllPortalPendenzenBadges();
     });
   }
 

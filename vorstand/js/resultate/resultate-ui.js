@@ -331,8 +331,8 @@ function ensureResultateShell(forceRebuild = false) {
 
           <!-- Wettbewerbs-Auswahl Pills -->
           <div class="btn-group btn-group-sm" role="group" aria-label="Wettbewerb wählen">
-            <button type="button" class="btn btn-outline-primary ${currentContest === 'mannschaft' ? 'active fw-bold' : ''}" onclick="switchResultateContest('mannschaft')">👥 Mannschaft</button>
-            <button type="button" class="btn btn-outline-primary ${currentContest === 'gruppe' ? 'active fw-bold' : ''}" onclick="switchResultateContest('gruppe')">🎯 Gruppe</button>
+            <button type="button" class="btn btn-outline-primary ${currentContest === 'mannschaft' ? 'active fw-bold' : ''}" onclick="switchResultateContest('mannschaft')">👥 Mannschaft<span id="resultate-tab-badge-mannschaft" class="badge rounded-pill bg-danger ms-1 d-none">0</span></button>
+            <button type="button" class="btn btn-outline-primary ${currentContest === 'gruppe' ? 'active fw-bold' : ''}" onclick="switchResultateContest('gruppe')">🎯 Gruppe<span id="resultate-tab-badge-gruppe" class="badge rounded-pill bg-danger ms-1 d-none">0</span></button>
             <button type="button" class="btn btn-outline-primary ${currentContest === 'grenzland' ? 'active fw-bold' : ''}" onclick="switchResultateContest('grenzland')">🛡️ Grenzland</button>
           </div>
 
