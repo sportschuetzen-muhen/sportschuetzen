@@ -11,7 +11,7 @@ interface SendPushPayload {
   action?: "send" | "test_connection";
   title?: string;
   message?: string;
-  target_group?: "alle" | "aktiv" | "passiv" | "vorstand" | "individual";
+  target_group?: "alle" | "aktiv" | "passiv" | "ehren" | "vorstand" | "individual";
   target_distance?: "all" | "10m" | "50m";
   target_category?: "all" | "A" | "B";
   target_person_number?: number;
@@ -392,11 +392,9 @@ Deno.serve(async (req: Request) => {
       oneSignalPayload.include_aliases = { external_id: [lizenz6] };
     } else if (target_group === "aktiv") {
       const { data: activeMembers, error: actErr } = await supa
-        .from("members")
+        .from("v_member_segments")
         .select("person_number, address_number")
-        .eq("is_active", true)
-        .eq("deceased", false)
-        .eq("is_passive", false);
+        .eq("member_segment", "aktiv_lizenz");
 
       if (actErr) {
         return new Response(
@@ -445,11 +443,9 @@ Deno.serve(async (req: Request) => {
       oneSignalPayload.include_aliases = { external_id: externalIds };
     } else if (target_group === "passiv") {
       const { data: passiveMembers, error: passErr } = await supa
-        .from("members")
+        .from("v_member_segments")
         .select("address_number")
-        .eq("is_active", true)
-        .eq("deceased", false)
-        .eq("is_passive", true);
+        .eq("member_segment", "passiv");
 
       if (passErr) {
         return new Response(
@@ -471,30 +467,38 @@ Deno.serve(async (req: Request) => {
       }
       oneSignalPayload.target_channel = "push";
       oneSignalPayload.include_aliases = { external_id: externalIds };
-    } else if (target_group === "vorstand") {
-      const { data: admins, error: admErr } = await supa
-        .from("admin_profiles")
-        .select("person_number")
-        .eq("is_active", true)
-        .not("person_number", "is", null);
+    } else if (target_group === "ehren") {
+      const { data: honoraryMembers, error: honErr } = await supa
+        .from("v_member_segments")
+        .select("address_number")
+        .eq("is_club_member", true)
+        .eq("is_honorary", true);
 
-      if (admErr) {
+      if (honErr) {
         return new Response(
-          JSON.stringify({ success: false, error: "Konnte Vorstandsprofile nicht laden: " + admErr.message }),
+          JSON.stringify({ success: false, error: "Konnte Ehrenmitglieder nicht laden: " + honErr.message }),
           { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
-      const boardPns = Array.from(new Set((admins || []).map((a: any) => Number(a.person_number)).filter((n: number) => Number.isInteger(n) && n > 0)));
-      if (boardPns.length === 0) {
+      const idSet = new Set<string>();
+      for (const m of honoraryMembers || []) {
+        const lizenz6 = formatLizenz6(m.address_number);
+        if (lizenz6) idSet.add(lizenz6);
+      }
+      const externalIds = Array.from(idSet);
+      if (externalIds.length === 0) {
         return new Response(
-          JSON.stringify({ success: false, error: "Keine aktiven Vorstandsmitglieder gefunden." }),
+          JSON.stringify({ success: false, error: "Keine Ehrenmitglieder mit gültiger Lizenznummer gefunden." }),
           { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
+      oneSignalPayload.target_channel = "push";
+      oneSignalPayload.include_aliases = { external_id: externalIds };
+    } else if (target_group === "vorstand") {
       const { data: boardMembers, error: bmErr } = await supa
-        .from("members")
+        .from("v_member_segments")
         .select("address_number")
-        .in("person_number", boardPns);
+        .eq("is_real_board", true);
 
       if (bmErr) {
         return new Response(

@@ -11,15 +11,21 @@ function mglRenderListe(data) {
   const canEdit = typeof hasWriteAccess === 'function' ? hasWriteAccess('members') : (typeof userHasRole === 'function' ? userHasRole('admin') : false);
 
   const allList = Array.isArray(data) ? data : (Array.isArray(window._mglData) ? window._mglData : []);
-  const cntDeceased = allList.filter(m => m.Deceased == 1 || m.Deceased === true || m.Deceased === '1').length;
-  const cntAustritt = allList.filter(m => !(m.Deceased == 1 || m.Deceased === true || m.Deceased === '1') && !m.IsActive && !m._istPassiv && !m._istEhren).length;
-  const cntAlle = allList.filter(m => !(m.Deceased == 1 || m.Deceased === true || m.Deceased === '1') && (m.IsActive || m._istPassiv || m._istEhren)).length;
-  const cntMitLiz = allList.filter(m => !(m.Deceased == 1 || m.Deceased === true || m.Deceased === '1') && m.IsActive && Number(m._aktiveLizenzenCount || 0) > 0).length;
-  const cntOhneLiz = allList.filter(m => !(m.Deceased == 1 || m.Deceased === true || m.Deceased === '1') && m.IsActive && Number(m._aktiveLizenzenCount || 0) === 0).length;
-  const cntU21 = allList.filter(m => !(m.Deceased == 1 || m.Deceased === true || m.Deceased === '1') && m.IsActive && (typeof mglIsU21 === 'function' ? mglIsU21(m) : !!m._isU21)).length;
-  const cntPassiv = allList.filter(m => !(m.Deceased == 1 || m.Deceased === true || m.Deceased === '1') && m._istPassiv).length;
-  const cntEhren = allList.filter(m => !(m.Deceased == 1 || m.Deceased === true || m.Deceased === '1') && m._istEhren).length;
-  const cntVorstand = allList.filter(m => !(m.Deceased == 1 || m.Deceased === true || m.Deceased === '1') && Boolean(m._istVorstand)).length;
+  const getSeg = m => m._segment || (typeof window.mglClassifyMember === 'function' ? window.mglClassifyMember(m).segment : 'passiv');
+  const isClub = m => m._isClubMember !== undefined ? Boolean(m._isClubMember) : (typeof window.mglClassifyMember === 'function' ? window.mglClassifyMember(m).isClubMember : Boolean(m.IsActive || m._istPassiv || m._istEhren));
+
+  if (window._mglFilterType === 'ohne-lizenz') {
+    window._mglFilterType = 'passiv';
+  }
+
+  const cntDeceased = allList.filter(m => getSeg(m) === 'verstorben').length;
+  const cntAustritt = allList.filter(m => getSeg(m) === 'ausgetreten').length;
+  const cntAlle = allList.filter(isClub).length;
+  const cntMitLiz = allList.filter(m => getSeg(m) === 'aktiv_lizenz').length;
+  const cntU21 = allList.filter(m => isClub(m) && (typeof mglIsU21 === 'function' ? mglIsU21(m) : !!m._isU21)).length;
+  const cntPassiv = allList.filter(m => getSeg(m) === 'passiv').length;
+  const cntEhren = allList.filter(m => isClub(m) && Boolean(m._istEhren)).length;
+  const cntVorstand = allList.filter(m => isClub(m) && Boolean(m._istVorstand)).length;
 
   // Aufbau der progressiv eingeblendeten Unter-Chips für Lizenzen
   const subFiltersHtml = window._mglFilterType === 'mit-lizenz' 
@@ -113,15 +119,12 @@ function mglRenderListe(data) {
         Alle <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${cntAlle}</span>
       </div>
       <div class="mgl-pill-tab ${window._mglFilterType === 'mit-lizenz' ? 'active' : ''}" onclick="mglSetTypeFilter('mit-lizenz')">
-        Aktiv mit Lizenz <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${cntMitLiz}</span>
-      </div>
-      <div class="mgl-pill-tab ${window._mglFilterType === 'ohne-lizenz' ? 'active' : ''}" onclick="mglSetTypeFilter('ohne-lizenz')">
-        Aktiv ohne Lizenz <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${cntOhneLiz}</span>
+        Aktiv (mit Lizenz) <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${cntMitLiz}</span>
       </div>
       <div class="mgl-pill-tab ${window._mglFilterType === 'u21' ? 'active' : ''}" onclick="mglSetTypeFilter('u21')" title="Nachwuchs & Jugendliche unter 21 Jahren (U21)">
         <i class="fas fa-child text-info me-1"></i>Jugend (U21) <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${cntU21}</span>
       </div>
-      <div class="mgl-pill-tab ${window._mglFilterType === 'passiv' ? 'active' : ''}" onclick="mglSetTypeFilter('passiv')">
+      <div class="mgl-pill-tab ${window._mglFilterType === 'passiv' ? 'active' : ''}" onclick="mglSetTypeFilter('passiv')" title="Passivmitglieder inkl. im SSV als Aktiv ohne Lizenz geführte Personen">
         Passiv <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${cntPassiv}</span>
       </div>
       <div class="mgl-pill-tab ${window._mglFilterType === 'ehren' ? 'active' : ''}" onclick="mglSetTypeFilter('ehren')">
@@ -458,33 +461,29 @@ function mglFilter() {
       addrNum.toLowerCase().includes(search) ||
       birthDateStr.includes(search);
 
-    const aktiveLiz = Number(m._aktiveLizenzenCount || 0);
-    const isAktiv = m.IsActive == 1 || m.IsActive === true || m.IsActive === '1';
-    const isPassiv = !!m._istPassiv;
-    const isEhren = !!m._istEhren;
-    const isDeceased = m.Deceased == 1 || m.Deceased === true || m.Deceased === '1';
+    const seg = m._segment || (typeof window.mglClassifyMember === 'function' ? window.mglClassifyMember(m).segment : 'passiv');
+    const isClubMember = m._isClubMember !== undefined ? Boolean(m._isClubMember) : (typeof window.mglClassifyMember === 'function' ? window.mglClassifyMember(m).isClubMember : true);
+    const isEhren = Boolean(m._istEhren);
     const hasFn = Boolean(m._istVorstand);
 
-    // Aufteilung der Vereinsmitglieder in exklusive Gruppen
+    // Einheitliche Aufteilung der Vereinsmitglieder (Single Source of Truth)
     const matchStatus =
-      typeMode === 'alle' 
-        ? (!isDeceased && (isAktiv || isPassiv || isEhren))
-        : typeMode === 'mit-lizenz' 
-          ? (!isDeceased && isAktiv && aktiveLiz > 0)
-        : typeMode === 'ohne-lizenz' 
-          ? (!isDeceased && isAktiv && aktiveLiz === 0)
+      typeMode === 'alle'
+        ? isClubMember
+        : typeMode === 'mit-lizenz'
+          ? (seg === 'aktiv_lizenz')
         : typeMode === 'u21'
-          ? (!isDeceased && isAktiv && (typeof mglIsU21 === 'function' ? mglIsU21(m) : !!m._isU21))
-        : typeMode === 'passiv' 
-          ? (!isDeceased && isPassiv)
-        : typeMode === 'ehren' 
-          ? (!isDeceased && isEhren)
-        : typeMode === 'vorstand' 
-          ? (!isDeceased && hasFn)
-        : typeMode === 'inaktiv' 
-          ? (!isDeceased && !isAktiv && !isPassiv && !isEhren)
-        : typeMode === 'verstorben' 
-          ? isDeceased
+          ? (isClubMember && (typeof mglIsU21 === 'function' ? mglIsU21(m) : !!m._isU21))
+        : (typeMode === 'passiv' || typeMode === 'ohne-lizenz')
+          ? (seg === 'passiv')
+        : typeMode === 'ehren'
+          ? (isClubMember && isEhren)
+        : typeMode === 'vorstand'
+          ? (isClubMember && hasFn)
+        : typeMode === 'inaktiv'
+          ? (seg === 'ausgetreten')
+        : typeMode === 'verstorben'
+          ? (seg === 'verstorben')
           : true;
 
     // Feinere Lizenzunterteilung bei "Aktiv mit Lizenz"

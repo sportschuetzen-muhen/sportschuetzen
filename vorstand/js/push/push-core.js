@@ -21,10 +21,14 @@ const PushCore = {
         total_members: 0,
         active_members: 0,
         passive_members: 0,
+        honorary_members: 0,
+        honorary_without_license: 0,
         board_members: 0,
         total_with_push: 0,
         active_with_push: 0,
         passive_with_push: 0,
+        honorary_with_push: 0,
+        honorary_without_license_with_push: 0,
         board_with_push: 0
       };
     }
@@ -35,18 +39,16 @@ const PushCore = {
     const supa = this.getClient();
     if (!supa) return [];
 
-    // Alle Mitglieder, aktive Lizenzen, Vorstandsprofile & Abonnements parallel laden
+    // Alle lebenden Vereinsmitglieder (Single Source of Truth: v_member_segments), Lizenzen & Abos parallel laden
     const [
       { data: members, error: mErr },
       { data: licenses },
-      { data: admins },
       { data: subs }
     ] = await Promise.all([
       supa
-        .from('members')
-        .select('person_number, address_number, first_name, last_name, is_active, is_passive')
-        .eq('is_active', true)
-        .eq('deceased', false)
+        .from('v_member_segments')
+        .select('person_number, address_number, first_name, last_name, is_active, is_passive, is_honorary, is_real_board, member_segment, personenkreis, is_aktiv_ohne_lizenz')
+        .eq('is_club_member', true)
         .order('last_name', { ascending: true }),
       supa
         .from('member_licenses')
@@ -54,17 +56,11 @@ const PushCore = {
         .eq('is_active', true)
         .is('exit_date', null),
       supa
-        .from('admin_profiles')
-        .select('person_number')
-        .eq('is_active', true),
-      supa
         .from('push_subscriptions')
         .select('person_number, device_type, permission_status, last_active_at')
     ]);
 
     if (mErr || !members) return [];
-
-    const boardPns = new Set((admins || []).map(a => a.person_number).filter(Boolean));
 
     const licMap = new Map();
     (licenses || []).forEach(l => {
@@ -92,7 +88,7 @@ const PushCore = {
 
     return members.map(m => {
       const sub = subMap.get(m.person_number);
-      const isBoard = boardPns.has(m.person_number);
+      const isBoard = Boolean(m.is_real_board);
       const activeLics = licMap.get(m.person_number) || [];
       const rawAddr = String(m.address_number || '').replace(/\s+/g, '').trim();
       const lizenz6 = rawAddr ? (/^\d+$/.test(rawAddr) ? rawAddr.padStart(6, '0') : rawAddr) : '';
@@ -122,7 +118,10 @@ const PushCore = {
         display_name: `${m.first_name || ''} ${m.last_name || ''}`.trim(),
         vorname: m.first_name || '',
         nachname: m.last_name || '',
-        personenkreis: m.is_passive ? 'passiv' : 'aktiv',
+        member_segment: m.member_segment || 'passiv',
+        personenkreis: m.personenkreis || 'passiv',
+        is_honorary: Boolean(m.is_honorary),
+        is_aktiv_ohne_lizenz: Boolean(m.is_aktiv_ohne_lizenz),
         is_board: isBoard,
         active_licenses: activeLics,
         license_badges: Array.from(badgeSet),

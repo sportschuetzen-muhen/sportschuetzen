@@ -83,12 +83,24 @@ function mglOpenDetail(pn) {
 
     const initials = `${(m.FirstName || '').charAt(0)}${(m.LastName || '').charAt(0)}`.trim() || '??';
     const mitgliedSeit = m._mitgliedSeit || m.ClubEntryDate || m.FirstClubEntryDateSSV || m.EntryDate || m.HonoraryMemberSince || '';
-    const isDeceased = m.Deceased == 1 || m.Deceased === true || m.Deceased === '1';
-    const badgeAktiv = (m._badgeAktiv || (m.IsActive == 1 || m.IsActive === true || m.IsActive === '1')) && !m._istPassiv && !isDeceased;
+    const cls = typeof window.mglClassifyMember === 'function' ? window.mglClassifyMember(m) : null;
+    const seg = m._segment || (cls ? cls.segment : 'passiv');
+    const isDeceased = seg === 'verstorben';
+    const isAktivOhneLiz = Boolean(m._istAktivOhneLizenz || (cls && cls.isAktivOhneLizenz));
     const badgeLizenz = m._badgeLizenzText || `${Number(m._aktiveLizenzenCount || 0)} aktiv`;
-    const badgeEhren = m._badgeEhren || m.IsHonoraryMember == 1 || m.IsHonoraryMember === true;
+    const badgeEhren = m._badgeEhren || m._istEhren || m.IsHonoraryMember == 1 || m.IsHonoraryMember === true;
     const isU21 = typeof mglIsU21 === 'function' ? mglIsU21(m) : !!m._isU21;
     const yrEhren = m._ernennungsjahr || (m.HonoraryMemberSince ? (window.mglExtractYear ? window.mglExtractYear(m.HonoraryMemberSince) : new Date(m.HonoraryMemberSince).getFullYear()) : null);
+    let statusChipHtml = '<span class="mgl-chip gray">Inaktiv</span>';
+    if (isDeceased) {
+      statusChipHtml = '<span class="mgl-chip gray">† Verstorben</span>';
+    } else if (seg === 'aktiv_lizenz') {
+      statusChipHtml = '<span class="mgl-chip green">Aktiv</span>';
+    } else if (seg === 'ehren_ohne_lizenz') {
+      statusChipHtml = '<span class="mgl-chip gray">Ohne Lizenz</span>';
+    } else if (seg === 'passiv') {
+      statusChipHtml = `<span class="mgl-chip gray">Passiv${isAktivOhneLiz ? ' (Aktiv o. Liz.)' : ''}</span>`;
+    }
 
     document.getElementById('mglDetailTitle').textContent = `${m.FirstName || ''} ${m.LastName || ''} ${isDeceased ? '†' : ''}`;
 
@@ -208,7 +220,7 @@ function mglOpenDetail(pn) {
                 Mitglied seit ${mitgliedSeit ? mglFmtDate(mitgliedSeit) : '–'} • Lizenz-Nr. ${m.AddressNumber ? escapeHtml(String(m.AddressNumber).padStart(6, '0')) : '–'} • SSV-Nr. ${escapeHtml(String(m.PersonNumber || '–'))}
               </div>
               <div class="mgl-badge-row">
-                ${isDeceased ? `<span class="mgl-chip gray">† Verstorben</span>` : (badgeAktiv ? `<span class="mgl-chip green">Aktiv</span>` : `<span class="mgl-chip gray">Inaktiv</span>`)}
+                ${statusChipHtml}
                 <span class="mgl-chip blue">${escapeHtml(badgeLizenz)}</span>
                 ${isU21 ? '<span class="mgl-chip" style="background:#0dcaf0;color:#000;font-weight:600;"><i class="fas fa-child me-1"></i>Jugend (U21)</span>' : ''}
                 ${badgeEhren ? `<span class="mgl-chip gold"><i class="fas fa-medal me-1"></i>Ehrenmitglied${yrEhren ? ' (' + yrEhren + ')' : ''}</span>` : ''}

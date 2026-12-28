@@ -331,14 +331,17 @@ function filterHistorieData() {
 async function loadUmfragenPersonenkreise(force = false) {
     const listAktiv = document.getElementById('list-pk-aktiv');
     const listPassiv = document.getElementById('list-pk-passiv');
+    const listEhren = document.getElementById('list-pk-ehren');
     const listAlle = document.getElementById('list-pk-alle');
     if (!listAktiv || !listPassiv || !listAlle) return;
 
     const hasMembers = rawUmfragenMembers.length > 0;
     if (force || !hasMembers) {
-        listAktiv.innerHTML = `<li class="list-group-item text-center text-muted py-3"><div class="spinner-border spinner-border-sm text-primary me-2"></div>Lade...</li>`;
-        listPassiv.innerHTML = `<li class="list-group-item text-center text-muted py-3"><div class="spinner-border spinner-border-sm text-primary me-2"></div>Lade...</li>`;
-        listAlle.innerHTML = `<li class="list-group-item text-center text-muted py-3"><div class="spinner-border spinner-border-sm text-primary me-2"></div>Lade...</li>`;
+        const loadingHtml = `<li class="list-group-item text-center text-muted py-3"><div class="spinner-border spinner-border-sm text-primary me-2"></div>Lade...</li>`;
+        listAktiv.innerHTML = loadingHtml;
+        listPassiv.innerHTML = loadingHtml;
+        if (listEhren) listEhren.innerHTML = loadingHtml;
+        listAlle.innerHTML = loadingHtml;
     }
 
     try {
@@ -350,25 +353,23 @@ async function loadUmfragenPersonenkreise(force = false) {
                 }
             }
             if (window._mglData && window._mglData.length > 0) {
-                console.log("⚡ loadUmfragenPersonenkreise: Verwende Mitglieder-Daten aus Supabase...");
-                const isTrue = val => val === true || val === 1 || val === '1' || String(val).toLowerCase() === 'ja' || String(val).toLowerCase() === 'true';
+                console.log("⚡ loadUmfragenPersonenkreise: Verwende einheitliche Mitglieder-Segmente aus Supabase...");
                 data = window._mglData.filter(m => {
-                    if (isTrue(m.Deceased)) return false;
-                    const isAct = isTrue(m.IsActive);
-                    const isPass = isTrue(m._istPassiv) || isTrue(m.IsPassive) || String(m._kategorie || '').toLowerCase().includes('passiv');
-                    const isEhren = isTrue(m._istEhren) || isTrue(m.IsHonoraryMember) || String(m._kategorie || '').toLowerCase().includes('ehren');
-                    return isAct || isPass || isEhren;
+                    if (m._isClubMember !== undefined) return Boolean(m._isClubMember);
+                    return typeof window.mglClassifyMember === 'function' ? window.mglClassifyMember(m).isClubMember : true;
                 }).map(m => {
-                    const isPass = isTrue(m._istPassiv) || isTrue(m.IsPassive) || String(m._kategorie || '').toLowerCase().includes('passiv');
-                    let gruppe = 'aktiv';
-                    if (isPass) {
-                        gruppe = 'passiv';
-                    }
+                    const cls = typeof window.mglClassifyMember === 'function' ? window.mglClassifyMember(m) : null;
+                    const seg = m._segment || (cls ? cls.segment : 'passiv');
+                    const isEhren = Boolean(m._istEhren || (cls && cls.isHon));
+                    const isAktivOhneLizenz = Boolean(m._istAktivOhneLizenz || (cls && cls.isAktivOhneLizenz));
                     return {
                         name: `${m.LastName || ''} ${m.FirstName || ''}`.trim() || m.PrimaryEmail || 'Unbekannt',
                         mail: String(m.PrimaryEmail || m.AdditionalEmail || '').trim(),
-                        lizenz: String(m.PersonNumber || m.AddressNumber || '').trim(),
-                        gruppe: gruppe
+                        lizenz: String(m.AddressNumber ? String(m.AddressNumber).padStart(6, '0') : (m.PersonNumber || '')).trim(),
+                        segment: seg,
+                        isHonorary: isEhren,
+                        isAktivOhneLizenz,
+                        gruppe: seg === 'aktiv_lizenz' ? 'aktiv' : (seg === 'ehren_ohne_lizenz' ? 'ehren' : 'passiv')
                     };
                 });
             }
@@ -378,15 +379,18 @@ async function loadUmfragenPersonenkreise(force = false) {
         filterPersonenkreise();
 
     } catch (e) {
-        listAktiv.innerHTML = `<li class="list-group-item text-center text-danger py-3">Fehler: ${escapeHtml(e.message)}</li>`;
-        listPassiv.innerHTML = `<li class="list-group-item text-center text-danger py-3">Fehler: ${escapeHtml(e.message)}</li>`;
-        listAlle.innerHTML = `<li class="list-group-item text-center text-danger py-3">Fehler: ${escapeHtml(e.message)}</li>`;
+        const errHtml = `<li class="list-group-item text-center text-danger py-3">Fehler: ${escapeHtml(e.message)}</li>`;
+        listAktiv.innerHTML = errHtml;
+        listPassiv.innerHTML = errHtml;
+        if (listEhren) listEhren.innerHTML = errHtml;
+        listAlle.innerHTML = errHtml;
     }
 }
 
 function filterPersonenkreise() {
     const listAktiv = document.getElementById('list-pk-aktiv');
     const listPassiv = document.getElementById('list-pk-passiv');
+    const listEhren = document.getElementById('list-pk-ehren');
     const listAlle = document.getElementById('list-pk-alle');
     if (!listAktiv || !listPassiv || !listAlle) return;
 
@@ -401,26 +405,31 @@ function filterPersonenkreise() {
 
     const buildItem = (m) => {
         const mailStr = m.mail ? `<div class="text-muted small mt-1"><i class="fa-regular fa-envelope me-1"></i>${escapeHtml(m.mail)}</div>` : '';
+        const aolBadge = m.isAktivOhneLizenz ? ' <span class="badge bg-light text-secondary border ms-1" style="font-size:0.65rem;">Aktiv o. Liz.</span>' : '';
+        const ehrenBadge = m.isHonorary && m.segment === 'ehren_ohne_lizenz' ? ' <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-1" style="font-size:0.65rem;">o. Liz.</span>' : '';
         return `
             <li class="list-group-item py-2 px-3 hover-item">
                 <div class="d-flex justify-content-between align-items-start">
                     <div>
-                        <div class="fw-bold text-dark">${escapeHtml(m.name)}</div>
+                        <div class="fw-bold text-dark">${escapeHtml(m.name)}${aolBadge}${ehrenBadge}</div>
                         ${mailStr}
                     </div>
-                    <span class="badge bg-light text-dark border small text-muted font-monospace">${escapeHtml(m.lizenz)}</span>
+                    <span class="badge bg-light text-dark border small text-muted font-monospace">${escapeHtml(m.lizenz || '–')}</span>
                 </div>
             </li>
         `;
     };
 
-    const aktivMembers = filtered.filter(m => String(m.gruppe).toLowerCase() === 'aktiv');
-    const passivMembers = filtered.filter(m => String(m.gruppe).toLowerCase() === 'passiv');
+    const aktivMembers = filtered.filter(m => m.segment === 'aktiv_lizenz');
+    const passivMembers = filtered.filter(m => m.segment === 'passiv');
+    const ehrenMembers = filtered.filter(m => Boolean(m.isHonorary));
     const alleMembers = filtered;
 
     // Counts aktualisieren
     document.getElementById('count-pk-aktiv').innerText = aktivMembers.length;
     document.getElementById('count-pk-passiv').innerText = passivMembers.length;
+    const ehrenCountEl = document.getElementById('count-pk-ehren');
+    if (ehrenCountEl) ehrenCountEl.innerText = ehrenMembers.length;
     document.getElementById('count-pk-alle').innerText = alleMembers.length;
 
     // Listen aktualisieren
@@ -434,6 +443,14 @@ function filterPersonenkreise() {
         listPassiv.innerHTML = `<li class="list-group-item text-center text-muted py-3">Keine passiven Mitglieder</li>`;
     } else {
         listPassiv.innerHTML = passivMembers.map(buildItem).join('');
+    }
+
+    if (listEhren) {
+        if (ehrenMembers.length === 0) {
+            listEhren.innerHTML = `<li class="list-group-item text-center text-muted py-3">Keine Ehrenmitglieder</li>`;
+        } else {
+            listEhren.innerHTML = ehrenMembers.map(buildItem).join('');
+        }
     }
 
     if (alleMembers.length === 0) {

@@ -233,7 +233,7 @@ function renderUmfragenUI(container) {
                     </div>
                 </div>
                 <div class="row g-3">
-                    <div class="col-md-4">
+                    <div class="col-md-6 col-xl-3">
                         <div class="card h-100 border-light shadow-sm">
                             <div class="card-header bg-primary text-white py-2 d-flex justify-content-between align-items-center">
                                 <span class="fw-bold">🎯 Aktiv-Verteiler</span>
@@ -244,10 +244,10 @@ function renderUmfragenUI(container) {
                             </div>
                         </div>
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-6 col-xl-3">
                         <div class="card h-100 border-light shadow-sm">
                             <div class="card-header bg-secondary text-white py-2 d-flex justify-content-between align-items-center">
-                                <span class="fw-bold">📁 Passiv-Verteiler</span>
+                                <span class="fw-bold">☕ Passiv-Verteiler</span>
                                 <span class="badge bg-light text-secondary" id="count-pk-passiv">0</span>
                             </div>
                             <div class="card-body p-0" style="max-height: 450px; overflow-y: auto;">
@@ -255,7 +255,18 @@ function renderUmfragenUI(container) {
                             </div>
                         </div>
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-6 col-xl-3">
+                        <div class="card h-100 border-light shadow-sm">
+                            <div class="card-header bg-warning text-dark py-2 d-flex justify-content-between align-items-center">
+                                <span class="fw-bold">🏅 Ehrenmitglieder</span>
+                                <span class="badge bg-light text-dark" id="count-pk-ehren">0</span>
+                            </div>
+                            <div class="card-body p-0" style="max-height: 450px; overflow-y: auto;">
+                                <ul class="list-group list-group-flush small" id="list-pk-ehren"></ul>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-6 col-xl-3">
                         <div class="card h-100 border-light shadow-sm">
                             <div class="card-header bg-dark text-white py-2 d-flex justify-content-between align-items-center">
                                 <span class="fw-bold">👥 Alle Mitglieder</span>

@@ -13,7 +13,7 @@ window._mglHistoryCache = window._mglHistoryCache || {};
 
 // Globaler Singleton-Promise zur Vermeidung paralleler Anfragen
 window._mglLoadPromise = null;
-window.MGL_CACHE_SCHEMA_VERSION = 3;
+window.MGL_CACHE_SCHEMA_VERSION = 4;
 
 // Ermittelt das Alter einer Person
 function mglCalcAge(birthDate) {
@@ -497,6 +497,58 @@ function mglBuildOfficeTenureRows(membersList, targetYear = new Date().getFullYe
 }
 window.mglBuildOfficeTenureRows = mglBuildOfficeTenureRows;
 
+// Zentrale Klassifizierung analog public.v_member_segments (Single Source of Truth)
+function mglClassifyMember(m) {
+  if (!m) {
+    return {
+      isClubMember: false,
+      segment: 'ausgetreten',
+      personenkreis: 'inaktiv',
+      isAktivOhneLizenz: false,
+      hasActiveLic: false,
+      isHon: false,
+      isRawActive: false,
+      isRawPassive: false,
+      isDeceased: false,
+      hasExit: false
+    };
+  }
+  const isDeceased = Boolean(m.Deceased == 1 || m.Deceased === true || m.Deceased === '1' || m.deceased);
+  const hasExit = Boolean(m.Vereinsaustritt || m.club_exit_date);
+  const activeLics = Array.isArray(m._aktiveLizenzen) ? m._aktiveLizenzen : [];
+  const hasActiveLic = activeLics.length > 0;
+  const isHon = Boolean(m._istEhren || m.IsHonoraryMember == 1 || m.IsHonoraryMember === true || m.is_honorary);
+  const isRawActive = Boolean(m.IsActive == 1 || m.IsActive === true || m.IsActive === '1' || m.is_active);
+  const isRawPassive = Boolean(m._istPassiv || m.IsPassive == 1 || m.IsPassive === true || m.is_passive);
+  const isClubMember = !isDeceased && !hasExit && (isRawActive || isRawPassive || isHon);
+
+  let segment = 'passiv';
+  if (isDeceased) segment = 'verstorben';
+  else if (!isClubMember) segment = 'ausgetreten';
+  else if (hasActiveLic) segment = 'aktiv_lizenz';
+  else if (isHon) segment = 'ehren_ohne_lizenz';
+
+  const personenkreis = segment === 'aktiv_lizenz'
+    ? 'aktiv'
+    : (segment === 'ehren_ohne_lizenz' ? 'ehren' : (segment === 'passiv' ? 'passiv' : 'inaktiv'));
+
+  const isAktivOhneLizenz = segment === 'passiv' && isRawActive && !isRawPassive;
+
+  return {
+    isClubMember,
+    segment,
+    personenkreis,
+    isAktivOhneLizenz,
+    hasActiveLic,
+    isHon,
+    isRawActive,
+    isRawPassive,
+    isDeceased,
+    hasExit
+  };
+}
+window.mglClassifyMember = mglClassifyMember;
+
 // Zentrale Anreicherung für ALLE Ladepfade (Supabase-Fetch, RAM-Cache, AppCache)
 function mglEnrichMembersWithFunctions(membersList) {
   const list = Array.isArray(membersList) ? membersList : [];
@@ -517,14 +569,24 @@ function mglEnrichMembersWithFunctions(membersList) {
 
     m._aktiveLizenzenCount = m._aktiveLizenzen.length;
     m._aktiveFunktionenCount = m._aktiveFunktionen.length;
-    m._istVorstand = m._aktiveVorstandFunktionen.length > 0;
+
+    const cls = mglClassifyMember(m);
+    m._isClubMember = cls.isClubMember;
+    m._segment = cls.segment;
+    m._personenkreis = cls.personenkreis;
+    m._istAktivLizenz = (cls.segment === 'aktiv_lizenz');
+    m._istPassivEffektiv = (cls.segment === 'passiv');
+    m._istEhrenOhneLizenz = (cls.segment === 'ehren_ohne_lizenz');
+    m._istAktivOhneLizenz = cls.isAktivOhneLizenz;
+    m._istEhren = cls.isHon;
+    m._istVorstand = cls.isClubMember && m._aktiveVorstandFunktionen.length > 0;
+    m._badgeAktiv = (cls.segment === 'aktiv_lizenz');
 
     // _kategorien für andere Module & Badges befüllen
     const kats = m._aktiveLizenzen.map(l => l.MembershipCategory).filter(Boolean);
     if (kats.length === 0) {
-      if (m._istEhren) kats.push('Ehrenmitglied');
-      else if (m._istPassiv) kats.push('Passiv');
-      else if (m.IsActive) kats.push('Aktiv');
+      if (m._istEhrenOhneLizenz) kats.push('Ehrenmitglied');
+      else if (m._istPassivEffektiv) kats.push('Passiv');
     }
     m._kategorien = kats;
     m._kategorie = kats.join(', ');

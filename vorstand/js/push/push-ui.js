@@ -40,7 +40,7 @@ const PushUI = {
   },
 
   memberMatchesActiveSubFilters(m, dist = this.state.targetDistance, cat = this.state.targetCategory) {
-    if (m.personenkreis !== 'aktiv') return false;
+    if (m.member_segment !== 'aktiv_lizenz') return false;
     if (dist === 'all' && cat === 'all') return true;
     const lics = m.active_licenses || [];
     return lics.some(l => {
@@ -64,8 +64,9 @@ const PushUI = {
     const g = this.state.targetGroup;
     if (g === 'alle') return subs;
     if (g === 'aktiv') return subs.filter(m => this.memberMatchesActiveSubFilters(m));
-    if (g === 'passiv') return subs.filter(m => m.personenkreis === 'passiv');
-    if (g === 'vorstand') return subs.filter(m => m.is_board);
+    if (g === 'passiv') return subs.filter(m => m.member_segment === 'passiv');
+    if (g === 'ehren') return subs.filter(m => m.is_honorary === true);
+    if (g === 'vorstand') return subs.filter(m => m.is_board === true);
     if (g === 'individual') {
       const mem = subs.find(m => m.person_number === this.state.selectedMemberPn);
       return mem ? [mem] : [];
@@ -86,6 +87,7 @@ const PushUI = {
       aktiv_10m_A: '🎯 10m Aktiv-A',
       aktiv_10m_B: '🎯 10m Aktiv-B',
       passiv: '☕ Passive',
+      ehren: '🏅 Ehrenmitglieder',
       vorstand: '👑 Vorstand'
     };
     if (labels[group]) return labels[group];
@@ -243,6 +245,9 @@ const PushUI = {
 
                 <input type="radio" class="btn-check" name="push-target-radio" id="tg-passiv" value="passiv" ${this.state.targetGroup === 'passiv' ? 'checked' : ''} onchange="PushUI.onTargetGroupChange('passiv')">
                 <label class="btn btn-outline-primary btn-sm px-3" for="tg-passiv">☕ Nur Passive</label>
+
+                <input type="radio" class="btn-check" name="push-target-radio" id="tg-ehren" value="ehren" ${this.state.targetGroup === 'ehren' ? 'checked' : ''} onchange="PushUI.onTargetGroupChange('ehren')">
+                <label class="btn btn-outline-primary btn-sm px-3" for="tg-ehren">🏅 Ehrenmitglieder</label>
 
                 <input type="radio" class="btn-check" name="push-target-radio" id="tg-vorstand" value="vorstand" ${this.state.targetGroup === 'vorstand' ? 'checked' : ''} onchange="PushUI.onTargetGroupChange('vorstand')">
                 <label class="btn btn-outline-primary btn-sm px-3" for="tg-vorstand">👑 Nur Vorstand</label>
@@ -435,20 +440,29 @@ const PushUI = {
     }
 
     const recipients = this.getMatchingRecipients();
+    const withLizCount = recipients.filter(m => Boolean(m.lizenz)).length;
+    const missingLizCount = recipients.length - withLizCount;
     const countBadge = document.getElementById('push-prev-recipients-count');
     if (countBadge) {
-      countBadge.innerText = `${recipients.length} ${recipients.length === 1 ? 'Person' : 'Personen'}`;
+      countBadge.innerText = missingLizCount > 0
+        ? `${withLizCount} / ${recipients.length} erreichbar`
+        : `${recipients.length} ${recipients.length === 1 ? 'Person' : 'Personen'}`;
     }
 
     if (targetDesc) {
+      const missingNote = missingLizCount > 0
+        ? ` <span class="text-warning-emphasis">(${missingLizCount} ohne 6-stellige Lizenz-Nr.)</span>`
+        : '';
       if (this.state.targetGroup === 'alle') {
-        targetDesc.innerHTML = 'Mitteilung erreicht <strong>alle Abonnenten</strong> (Aktive &amp; Passive).';
+        targetDesc.innerHTML = `Mitteilung erreicht <strong>alle Abonnenten</strong> (Aktive, Passive &amp; Ehrenmitglieder).${missingNote}`;
       } else if (this.state.targetGroup === 'aktiv') {
         targetDesc.innerHTML = `Zielgruppe: <strong>${escapePushHtml(this.getActiveFilterLabel())}</strong> (6-stellige Lizenz an OneSignal).`;
       } else if (this.state.targetGroup === 'passiv') {
-        targetDesc.innerHTML = 'Mitteilung erreicht ausschliesslich <strong>Passivmitglieder</strong>.';
+        targetDesc.innerHTML = 'Mitteilung erreicht ausschliesslich <strong>Passivmitglieder</strong> (inkl. Aktiv ohne Lizenz).';
+      } else if (this.state.targetGroup === 'ehren') {
+        targetDesc.innerHTML = `Mitteilung erreicht alle <strong>Ehrenmitglieder</strong> (mit und ohne Lizenz).${missingNote}`;
       } else if (this.state.targetGroup === 'vorstand') {
-        targetDesc.innerHTML = 'Mitteilung erreicht ausschliesslich <strong>Vorstandsmitglieder</strong>.';
+        targetDesc.innerHTML = 'Mitteilung erreicht ausschliesslich den <strong>echten Vorstand</strong>.';
       } else if (this.state.targetGroup === 'individual') {
         const mem = this.state.subscribers.find(s => s.person_number === this.state.selectedMemberPn);
         targetDesc.innerHTML = mem
@@ -512,10 +526,12 @@ const PushUI = {
     }
 
     let groupDesc = targetGroup;
-    if (targetGroup === 'alle') groupDesc = `Alle Abonnenten (${recipients.length} Mitglieder)`;
-    else if (targetGroup === 'aktiv') groupDesc = `${this.getActiveFilterLabel()} (${recipients.length} ${recipients.length === 1 ? 'Mitglied' : 'Mitglieder'})`;
-    else if (targetGroup === 'passiv') groupDesc = `Passivmitglieder (${recipients.length})`;
-    else if (targetGroup === 'vorstand') groupDesc = `Vorstand (${recipients.length})`;
+    const reachableCount = recipients.filter(m => Boolean(m.lizenz)).length;
+    if (targetGroup === 'alle') groupDesc = `Alle Abonnenten (${reachableCount} erreichbare Mitglieder)`;
+    else if (targetGroup === 'aktiv') groupDesc = `${this.getActiveFilterLabel()} (${reachableCount} ${reachableCount === 1 ? 'Mitglied' : 'Mitglieder'})`;
+    else if (targetGroup === 'passiv') groupDesc = `Passivmitglieder (${reachableCount})`;
+    else if (targetGroup === 'ehren') groupDesc = `Ehrenmitglieder (${reachableCount} mit Lizenz-Nr.)`;
+    else if (targetGroup === 'vorstand') groupDesc = `Vorstand (${reachableCount})`;
     else if (targetGroup === 'individual' && recipients[0]) groupDesc = `${recipients[0].display_name || recipients[0].name} (Lizenz ${recipients[0].lizenz || '–'})`;
 
     const confirmMsg = `Möchtest du die Push-Mitteilung «${title}» jetzt an ${groupDesc} senden?`;
@@ -587,12 +603,15 @@ const PushUI = {
       active_with_push: 0,
       passive_members: 0,
       passive_with_push: 0,
+      honorary_members: 0,
+      honorary_with_push: 0,
       board_members: 0,
       board_with_push: 0
     };
 
     const actPct = s.active_members > 0 ? Math.round((s.active_with_push / s.active_members) * 100) : 0;
     const passPct = s.passive_members > 0 ? Math.round((s.passive_with_push / s.passive_members) * 100) : 0;
+    const honPct = s.honorary_members > 0 ? Math.round((s.honorary_with_push / s.honorary_members) * 100) : 0;
     const boardPct = s.board_members > 0 ? Math.round((s.board_with_push / s.board_members) * 100) : 0;
 
     // Filter anwenden
@@ -600,14 +619,15 @@ const PushUI = {
     const gFilter = this.state.subGroupFilter;
 
     const filtered = this.state.subscribers.filter(m => {
-      if (gFilter === 'aktiv' && m.personenkreis !== 'aktiv') return false;
-      if (gFilter === 'aktiv_50m' && !(m.personenkreis === 'aktiv' && m.has_50m)) return false;
-      if (gFilter === 'aktiv_50m_a' && !(m.personenkreis === 'aktiv' && m.has_50m_a)) return false;
-      if (gFilter === 'aktiv_50m_b' && !(m.personenkreis === 'aktiv' && m.has_50m_b)) return false;
-      if (gFilter === 'aktiv_10m' && !(m.personenkreis === 'aktiv' && m.has_10m)) return false;
-      if (gFilter === 'aktiv_10m_a' && !(m.personenkreis === 'aktiv' && m.has_10m_a)) return false;
-      if (gFilter === 'aktiv_10m_b' && !(m.personenkreis === 'aktiv' && m.has_10m_b)) return false;
-      if (gFilter === 'passiv' && m.personenkreis !== 'passiv') return false;
+      if (gFilter === 'aktiv' && m.member_segment !== 'aktiv_lizenz') return false;
+      if (gFilter === 'aktiv_50m' && !(m.member_segment === 'aktiv_lizenz' && m.has_50m)) return false;
+      if (gFilter === 'aktiv_50m_a' && !(m.member_segment === 'aktiv_lizenz' && m.has_50m_a)) return false;
+      if (gFilter === 'aktiv_50m_b' && !(m.member_segment === 'aktiv_lizenz' && m.has_50m_b)) return false;
+      if (gFilter === 'aktiv_10m' && !(m.member_segment === 'aktiv_lizenz' && m.has_10m)) return false;
+      if (gFilter === 'aktiv_10m_a' && !(m.member_segment === 'aktiv_lizenz' && m.has_10m_a)) return false;
+      if (gFilter === 'aktiv_10m_b' && !(m.member_segment === 'aktiv_lizenz' && m.has_10m_b)) return false;
+      if (gFilter === 'passiv' && m.member_segment !== 'passiv') return false;
+      if (gFilter === 'ehren' && !m.is_honorary) return false;
       if (gFilter === 'vorstand' && !m.is_board) return false;
       if (gFilter === 'granted' && !m.has_push) return false;
       if (query) {
@@ -624,39 +644,52 @@ const PushUI = {
     target.innerHTML = `
       <!-- REICHWEITEN KARTEN -->
       <div class="row g-3 mb-4">
-        <div class="col-md-4">
+        <div class="col-md-6 col-xl-3">
           <div class="card p-3 border-0 shadow-sm rounded-4 h-100" style="background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);">
             <div class="d-flex justify-content-between align-items-center mb-2">
               <span class="fw-bold text-primary">🎯 Aktive Schützen</span>
               <span class="badge bg-primary rounded-pill">${actPct}% aktiv</span>
             </div>
-            <div class="fs-4 fw-bold text-dark mb-1">${s.active_with_push} <span class="fs-6 fw-normal text-muted">von ${s.active_members} Mitgliedern</span></div>
+            <div class="fs-4 fw-bold text-dark mb-1">${s.active_with_push} <span class="fs-6 fw-normal text-muted">von ${s.active_members}</span></div>
             <div class="progress" style="height: 6px;">
               <div class="progress-bar bg-primary" role="progressbar" style="width: ${actPct}%"></div>
             </div>
           </div>
         </div>
 
-        <div class="col-md-4">
+        <div class="col-md-6 col-xl-3">
           <div class="card p-3 border-0 shadow-sm rounded-4 h-100" style="background: linear-gradient(135deg, #fefce8 0%, #fef08a 100%);">
             <div class="d-flex justify-content-between align-items-center mb-2">
               <span class="fw-bold text-warning-emphasis">☕ Passiv-Mitglieder</span>
               <span class="badge bg-warning text-dark rounded-pill">${passPct}% aktiv</span>
             </div>
-            <div class="fs-4 fw-bold text-dark mb-1">${s.passive_with_push} <span class="fs-6 fw-normal text-muted">von ${s.passive_members} Mitgliedern</span></div>
+            <div class="fs-4 fw-bold text-dark mb-1">${s.passive_with_push} <span class="fs-6 fw-normal text-muted">von ${s.passive_members}</span></div>
             <div class="progress" style="height: 6px;">
               <div class="progress-bar bg-warning" role="progressbar" style="width: ${passPct}%"></div>
             </div>
           </div>
         </div>
 
-        <div class="col-md-4">
+        <div class="col-md-6 col-xl-3">
+          <div class="card p-3 border-0 shadow-sm rounded-4 h-100" style="background: linear-gradient(135deg, #fff7ed 0%, #fed7aa 100%);">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <span class="fw-bold text-warning-emphasis">🏅 Ehrenmitglieder</span>
+              <span class="badge bg-warning text-dark rounded-pill">${honPct}% aktiv</span>
+            </div>
+            <div class="fs-4 fw-bold text-dark mb-1">${s.honorary_with_push || 0} <span class="fs-6 fw-normal text-muted">von ${s.honorary_members || 0}</span></div>
+            <div class="progress" style="height: 6px;">
+              <div class="progress-bar bg-warning" role="progressbar" style="width: ${honPct}%"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-md-6 col-xl-3">
           <div class="card p-3 border-0 shadow-sm rounded-4 h-100" style="background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%);">
             <div class="d-flex justify-content-between align-items-center mb-2">
-              <span class="fw-bold text-success">👑 Vorstandsmitglieder</span>
+              <span class="fw-bold text-success">👑 Vorstand</span>
               <span class="badge bg-success rounded-pill">${boardPct}% aktiv</span>
             </div>
-            <div class="fs-4 fw-bold text-dark mb-1">${s.board_with_push} <span class="fs-6 fw-normal text-muted">von ${s.board_members} Mitgliedern</span></div>
+            <div class="fs-4 fw-bold text-dark mb-1">${s.board_with_push} <span class="fs-6 fw-normal text-muted">von ${s.board_members}</span></div>
             <div class="progress" style="height: 6px;">
               <div class="progress-bar bg-success" role="progressbar" style="width: ${boardPct}%"></div>
             </div>
@@ -679,6 +712,7 @@ const PushUI = {
               <option value="aktiv_10m_a" ${gFilter === 'aktiv_10m_a' ? 'selected' : ''}>Nur 10m Aktiv-A</option>
               <option value="aktiv_10m_b" ${gFilter === 'aktiv_10m_b' ? 'selected' : ''}>Nur 10m Aktiv-B</option>
               <option value="passiv" ${gFilter === 'passiv' ? 'selected' : ''}>Nur Passive</option>
+              <option value="ehren" ${gFilter === 'ehren' ? 'selected' : ''}>Nur Ehrenmitglieder</option>
               <option value="vorstand" ${gFilter === 'vorstand' ? 'selected' : ''}>Nur Vorstand</option>
               <option value="granted" ${gFilter === 'granted' ? 'selected' : ''}>Nur mit aktivem Push</option>
             </select>
@@ -708,9 +742,12 @@ const PushUI = {
                   <td class="fw-bold">${escapePushHtml(m.display_name || m.name)}</td>
                   <td><code>${escapePushHtml(m.lizenz || '–')}</code></td>
                   <td>
-                    <span class="badge ${m.personenkreis === 'aktiv' ? 'bg-primary-subtle text-primary border border-primary-subtle' : 'bg-warning-subtle text-warning-emphasis border border-warning-subtle'}">
-                      ${m.personenkreis === 'aktiv' ? '🎯 Aktiv' : '☕ Passiv'}
-                    </span>
+                    ${m.member_segment === 'aktiv_lizenz'
+                      ? '<span class="badge bg-primary-subtle text-primary border border-primary-subtle">🎯 Aktiv</span>'
+                      : (m.member_segment === 'ehren_ohne_lizenz'
+                          ? '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">🏅 Ehrenmitglied (o. Liz.)</span>'
+                          : `<span class="badge bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle">☕ Passiv</span>${m.is_aktiv_ohne_lizenz ? ' <span class="badge bg-light text-secondary border" style="font-size:0.7rem;" title="Im SSV als Aktiv ohne Lizenz geführt – im Verein bei Passiv eingeordnet">Aktiv o. Liz.</span>' : ''}`)}
+                    ${m.is_honorary && m.member_segment === 'aktiv_lizenz' ? ' <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size:0.7rem;">🏅 Ehrenmitglied</span>' : ''}
                     ${(m.license_badges || []).map(b => `<span class="badge bg-light text-secondary border ms-1" style="font-size:0.7rem;">${escapePushHtml(b.replace('Aktiv-', ''))}</span>`).join('')}
                   </td>
                   <td>

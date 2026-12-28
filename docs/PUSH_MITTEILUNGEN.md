@@ -47,18 +47,19 @@ Im OneSignal Dashboard (**App `Sportschuetzen_Muhen` → Settings → Push & in-
 - **An OneSignal (`External ID` & Tag `lizenz`):** Immer die **6-stellige `members.address_number`** (z. B. `125638`, gepadded via `padStart(6, '0')`). Niemals die 7-stellige `person_number` an OneSignal übergeben!
 - **In Supabase (`push_subscriptions.person_number`, `push_notifications.target_person_number`):** Immer die **7-stellige `members.person_number`** (z. B. `1073722`, Foreign Key auf `public.members(person_number)`).
 
-Pro Benutzer erlaubt der OneSignal Free Plan maximal **6 Data Tags**: `vorname`, `nachname`, `name`, `lizenz` (6-stellig), `personenkreis` (`aktiv` | `passiv`), `is_board` (`true` | `false`).
+Pro Benutzer erlaubt der OneSignal Free Plan maximal **6 Data Tags**: `vorname`, `nachname`, `name`, `lizenz` (6-stellig), `personenkreis` (`aktiv` | `passiv` | `ehren`), `is_board` (`true` | `false`, auf Basis von `v_member_segments.is_real_board`).
 
 ### Versand-Logik in `send-push-notification`
 
-Alle gezielten Gruppen werden serverseitig direkt aus Supabase (`public.members`, `public.member_licenses`, `public.admin_profiles`) auf die eindeutigen 6-stelligen `address_number`-Werte aufgelöst und via `include_aliases: { external_id: [...] }` + `target_channel: "push"` zugestellt:
+Alle gezielten Gruppen werden serverseitig direkt aus Supabase (`public.v_member_segments`, `public.member_licenses`) auf die eindeutigen 6-stelligen `address_number`-Werte aufgelöst und via `include_aliases: { external_id: [...] }` + `target_channel: "push"` zugestellt:
 
 | Zielgruppe im Cockpit | Auflösung / OneSignal-Payload |
 | --- | --- |
-| `alle` | `included_segments: ["Total Subscriptions"]` |
-| `aktiv` *(optional Filter: Distanz `10m`/`50m` & Kategorie `Aktiv-A`/`Aktiv-B`)* | Aktive, nicht-passive Mitglieder (bei Unterfilter muss eine aktive Lizenz in `member_licenses` mit `is_active = true AND exit_date IS NULL` beide Kriterien gleichzeitig erfüllen) → `include_aliases.external_id` |
-| `passiv` | Aktive Passivmitglieder → `include_aliases.external_id` |
-| `vorstand` | Aktive `admin_profiles` → `members.address_number` → `include_aliases.external_id` |
+| `alle` | `included_segments: ["Total Subscriptions"]` *(Vorschau: alle `is_club_member = true`, Versand an alle mit 6-stelliger `address_number`)* |
+| `aktiv` *(optional Filter: Distanz `10m`/`50m` & Kategorie `Aktiv-A`/`Aktiv-B`)* | `member_segment = 'aktiv_lizenz'` (inkl. schiessender Ehrenmitglieder; bei Unterfilter muss eine aktive Lizenz in `member_licenses` mit `is_active = true AND exit_date IS NULL` beide Kriterien gleichzeitig erfüllen) → `include_aliases.external_id` |
+| `passiv` | `member_segment = 'passiv'` (alle Passivmitglieder inkl. SSV `Aktiv ohne Liz.`, ohne Ehrenmitglieder) → `include_aliases.external_id` |
+| `ehren` | `is_club_member = true AND is_honorary = true` (alle Ehrenmitglieder mit und ohne Lizenz, soweit 6-stellige `address_number` vorhanden) → `include_aliases.external_id` |
+| `vorstand` | `is_real_board = true` (ausschliesslich echter Vorstand gemäss `mglIsBoardFunction`) → `include_aliases.external_id` |
 | `individual` (Name im Dropdown) | `members.address_number` via `target_person_number` → `include_aliases.external_id` *(darf **nicht** mit `filters` oder `included_segments` kombiniert werden)* |
 
 Im Cockpit (*Mitteilung verfassen*) zeigt die Live-Empfängerliste rechts unter der Vorschau alle zutreffenden Mitglieder mit **Vorname Nachname**, 6-stelliger Lizenznummer und Distanz-/Kategorie-Badges (`50m A`, `10m A`, `50m B`, `10m B`).

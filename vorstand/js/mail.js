@@ -2,12 +2,14 @@
 // mail.js – Mail-Baustein Sportschützen Muhen
 // ============================================================
 
+const _mailGetSeg = m => m._segment || (typeof window.mglClassifyMember === 'function' ? window.mglClassifyMember(m).segment : 'passiv');
+
 const MAIL_GRUPPEN_CONFIG = [
   {
     key: 'vorstand',
-    label: '⭐ Vorstand & Funktionäre',
+    label: '⭐ Vorstand',
     haupt: true,
-    filter: m => Boolean(m._istVorstand || (Number(m._aktiveFunktionenCount || 0) > 0))
+    filter: m => Boolean(m._istVorstand)
   },
   {
     key: 'alle',
@@ -19,34 +21,37 @@ const MAIL_GRUPPEN_CONFIG = [
     key: 'aktiv',
     label: '🎯 Alle Aktiven Schützen',
     haupt: false,
-    filter: m => (m.IsActive == 1 || m.IsActive === true) && !m._istPassiv &&
-                 ((Number(m._aktiveLizenzenCount || 0) > 0) || (m._kategorien && m._kategorien.some(k => !['Passiv', 'Ehrenmitglied'].includes(k))))
+    filter: m => _mailGetSeg(m) === 'aktiv_lizenz'
   },
   {
     key: 'g50m',
     label: 'Gewehr 50m Schützen',
     haupt: false,
-    filter: m => (m._kategorien && m._kategorien.some(k => k.toLowerCase().includes('50m'))) ||
-                 (m._lizenzen && m._lizenzen.some(l => (l.MembershipCategory || '').toLowerCase().includes('50m') && (l.IsActive == 1 || l.IsActive === true) && !l.ExitDate))
+    filter: m => _mailGetSeg(m) === 'aktiv_lizenz' && (
+      (m._aktiveLizenzen && m._aktiveLizenzen.some(l => String(l.MembershipCategory || l.LicenseType || '').toLowerCase().includes('50m'))) ||
+      (m._lizenzen && m._lizenzen.some(l => String(l.MembershipCategory || l.LicenseType || '').toLowerCase().includes('50m') && (l.IsActive == 1 || l.IsActive === true) && !l.ExitDate))
+    )
   },
   {
     key: 'g10m',
     label: 'Gewehr 10m Schützen',
     haupt: false,
-    filter: m => (m._kategorien && m._kategorien.some(k => k.toLowerCase().includes('10m'))) ||
-                 (m._lizenzen && m._lizenzen.some(l => (l.MembershipCategory || '').toLowerCase().includes('10m') && (l.IsActive == 1 || l.IsActive === true) && !l.ExitDate))
+    filter: m => _mailGetSeg(m) === 'aktiv_lizenz' && (
+      (m._aktiveLizenzen && m._aktiveLizenzen.some(l => String(l.MembershipCategory || l.LicenseType || '').toLowerCase().includes('10m'))) ||
+      (m._lizenzen && m._lizenzen.some(l => String(l.MembershipCategory || l.LicenseType || '').toLowerCase().includes('10m') && (l.IsActive == 1 || l.IsActive === true) && !l.ExitDate))
+    )
   },
   {
     key: 'ehren',
-    label: 'Ehrenmitglieder',
+    label: '🏅 Ehrenmitglieder',
     haupt: false,
-    filter: m => m._istEhren === true || (m._kategorien && m._kategorien.includes('Ehrenmitglied'))
+    filter: m => Boolean(m._istEhren)
   },
   {
     key: 'passiv',
-    label: 'Passivmitglieder',
+    label: '☕ Passivmitglieder',
     haupt: false,
-    filter: m => m._istPassiv === true || (m._kategorien && m._kategorien.includes('Passiv'))
+    filter: m => _mailGetSeg(m) === 'passiv'
   }
 ];
 
@@ -199,6 +204,14 @@ async function loadMailData(forceReload = false) {
         if (!fnMap[pn]) fnMap[pn] = [];
         fnMap[pn].push(f);
       });
+      const isBoardFn = f => {
+        if (typeof window.mglIsBoardFunction === 'function') return window.mglIsBoardFunction(f);
+        const cat = String(f?.official_function_category || '');
+        if (/revisor|anlagewart|hausmeister|hauswart/i.test(cat)) return false;
+        const rab = String(f?.rabattkategorie || '').trim().toUpperCase();
+        if (rab === 'RA002') return false;
+        return rab === 'RA001' || f?.use_on_board_and_functionary_report === true || /vorstand/i.test(cat);
+      };
       const todayEnd = new Date();
       todayEnd.setHours(23, 59, 59, 999);
       list = (members || []).map(r => {
@@ -207,11 +220,19 @@ async function loadMailData(forceReload = false) {
         const mFns = fnMap[pn] || [];
         const activeLics = mLics.filter(l => l.IsActive === 1 && (!l.ExitDate || new Date(l.ExitDate).getTime() > todayEnd.getTime()));
         const activeFns = mFns.filter(f => !f.official_function_exit_date || new Date(f.official_function_exit_date).getTime() > todayEnd.getTime());
+        const activeBoardFns = activeFns.filter(isBoardFn);
+        const isDeceased = Boolean(r.deceased);
+        const isClubMember = !isDeceased && !r.club_exit_date && Boolean(r.is_active || r.is_passive || r.is_honorary);
+        let segment = 'passiv';
+        if (isDeceased) segment = 'verstorben';
+        else if (!isClubMember) segment = 'ausgetreten';
+        else if (activeLics.length > 0) segment = 'aktiv_lizenz';
+        else if (r.is_honorary) segment = 'ehren_ohne_lizenz';
+        const isAktivOhneLizenz = segment === 'passiv' && Boolean(r.is_active) && !Boolean(r.is_passive);
         const kats = activeLics.map(l => l.MembershipCategory).filter(Boolean);
         if (kats.length === 0) {
-          if (r.is_honorary) kats.push('Ehrenmitglied');
-          else if (r.is_passive) kats.push('Passiv');
-          else if (r.is_active) kats.push('Aktiv');
+          if (segment === 'ehren_ohne_lizenz') kats.push('Ehrenmitglied');
+          else if (segment === 'passiv') kats.push('Passiv');
         }
         return {
           PersonNumber: r.person_number,
@@ -226,11 +247,14 @@ async function loadMailData(forceReload = false) {
           Vereinsaustritt: r.club_exit_date,
           _istEhren: Boolean(r.is_honorary),
           _istPassiv: Boolean(r.is_passive),
+          _isClubMember: isClubMember,
+          _segment: segment,
+          _istAktivOhneLizenz: isAktivOhneLizenz,
           _lizenzen: mLics,
           _aktiveLizenzen: activeLics,
           _aktiveLizenzenCount: activeLics.length,
           _aktiveFunktionenCount: activeFns.length,
-          _istVorstand: activeFns.length > 0,
+          _istVorstand: isClubMember && activeBoardFns.length > 0,
           _kategorien: kats,
           _kategorie: kats.join(', ')
         };
@@ -662,7 +686,7 @@ function _mailGetVisibleCandidates() {
       const pn = m.PersonNumber || m.person_number || '';
       const ln = m.LastName || m.last_name || '';
       const fn = m.FirstName || m.first_name || '';
-      const boardTag = (m._istVorstand || Number(m._aktiveFunktionenCount || 0) > 0) ? 'vorstand' : '';
+      const boardTag = m._istVorstand ? 'vorstand' : '';
       const hay = `${pn} ${ln} ${fn} ${res.primary} ${res.additional} ${_getKatLabel(m)} ${boardTag}`.toLowerCase();
       if (!hay.includes(search)) return false;
     }
@@ -814,7 +838,7 @@ function _mailBuildRowHtml(m) {
   // Kategorie & Funktion Badges
   let katHtml = '–';
   const badges = [];
-  if (m._istVorstand || (m._aktiveFunktionenCount && m._aktiveFunktionenCount > 0)) {
+  if (m._istVorstand) {
     badges.push('<span class="badge bg-info text-dark">Vorstand</span>');
   }
   if (m._kategorien && m._kategorien.length > 0) {
@@ -823,6 +847,12 @@ function _mailBuildRowHtml(m) {
     });
   } else if (m._kategorie) {
     badges.push(typeof mglKatBadge === 'function' ? mglKatBadge(m._kategorie) : `<span class="badge bg-secondary">${escapeHtml(m._kategorie)}</span>`);
+  }
+  if (m._istEhren && !(m._kategorien || []).includes('Ehrenmitglied')) {
+    badges.push('<span class="badge bg-warning text-dark">Ehrenmitglied</span>');
+  }
+  if (m._istAktivOhneLizenz) {
+    badges.push('<span class="badge bg-light text-secondary border" title="Im SSV als Aktiv ohne Lizenz geführt – im Verein bei Passiv eingeordnet">Aktiv o. Liz.</span>');
   }
   if (badges.length > 0) katHtml = `<div class="d-flex flex-wrap gap-1">${badges.join(' ')}</div>`;
 

@@ -2119,14 +2119,14 @@ async function syncPortalOneSignal() {
     const info = getPortalPushUserInfo();
     if (!info.person_number && !info.address_number) return;
 
-    // 6-stellige Lizenznummer (address_number) nachladen, falls noch nicht gecacht
-    if (!info.address_number && info.person_number) {
+    // 6-stellige Lizenznummer (address_number), personenkreis & echten Vorstand nachladen
+    if (info.person_number) {
         try {
             const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
             if (supa) {
                 const { data: mem } = await supa
-                    .from('members')
-                    .select('address_number, first_name, last_name, is_passive')
+                    .from('v_member_segments')
+                    .select('address_number, first_name, last_name, personenkreis, is_real_board')
                     .eq('person_number', info.person_number)
                     .maybeSingle();
                 if (mem && mem.address_number) {
@@ -2138,7 +2138,8 @@ async function syncPortalOneSignal() {
                     if (!info.vorname && mem.first_name) info.vorname = mem.first_name;
                     if (!info.nachname && mem.last_name) info.nachname = mem.last_name;
                     if (!info.name && (mem.first_name || mem.last_name)) info.name = `${mem.first_name || ''} ${mem.last_name || ''}`.trim();
-                    if (!info.personenkreis && typeof mem.is_passive === 'boolean') info.personenkreis = mem.is_passive ? 'passiv' : 'aktiv';
+                    if (mem.personenkreis) info.personenkreis = mem.personenkreis;
+                    info.is_real_board = Boolean(mem.is_real_board);
                 }
             }
         } catch (_) {}
@@ -2159,7 +2160,7 @@ async function syncPortalOneSignal() {
 
             const tagsToSet = {
                 lizenz: pid,
-                is_board: 'true'
+                is_board: String(Boolean(info.is_real_board))
             };
             if (info.name) tagsToSet.name = info.name;
             if (info.vorname) tagsToSet.vorname = info.vorname;

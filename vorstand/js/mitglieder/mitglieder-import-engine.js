@@ -219,22 +219,34 @@
   // --- 3. EXTRAKTOREN (1:1 aus extractors.js) ---
 
   function extractMembershipStatus(rows) {
+    const isActiveStatusRow = r => {
+      const exitNorm = normalizeDateValue(r.ExitDate);
+      return !exitNorm || isFutureDate(exitNorm);
+    };
+
     const statusRows = rows.filter(
       r => r.MembershipCategory && !r.OfficialFunctionCategory && isStatusCategory(r.MembershipCategory)
     );
-    const passiveRows = statusRows.filter(
-      r => String(r.MembershipCategory).trim().toLowerCase() === 'passiv'
+    const activePassiveRows = statusRows.filter(
+      r => String(r.MembershipCategory).trim().toLowerCase() === 'passiv' && isActiveStatusRow(r)
     );
     const honoraryRows = statusRows.filter(
       r => /^ehren/i.test(String(r.MembershipCategory).trim())
     );
+    const activeHonoraryRows = honoraryRows.filter(isActiveStatusRow);
+    const hasActiveLicense = rows.some(
+      r => r.MembershipCategory && !r.OfficialFunctionCategory && isLicenseCategory(r.MembershipCategory) && isTruthy(r.IsActive) && isActiveStatusRow(r)
+    );
+    const hasActiveWithoutLicense = rows.some(
+      r => !r.OfficialFunctionCategory && /aktiv\s+ohne\s+liz/i.test(String(r.MembershipCategory || '').trim()) && isActiveStatusRow(r)
+    );
 
-    const passiveSince = passiveRows
+    const passiveSince = activePassiveRows
       .map(r => normalizeDateValue(r.EntryDate))
       .filter(Boolean)
       .sort()[0] || '';
 
-    const honorarySince = honoraryRows
+    const honorarySince = (activeHonoraryRows.length ? activeHonoraryRows : honoraryRows)
       .map(r => normalizeDateValue(r.EntryDate))
       .filter(Boolean)
       .sort()[0] || '';
@@ -248,15 +260,19 @@
       .filter(Boolean)
       .sort();
 
+    // Passiv gilt nur, wenn keine aktive Lizenz und keine aktive Ehrenmitglied-Zeile vorliegt
+    const isPassive = (!hasActiveLicense && activeHonoraryRows.length === 0 && activePassiveRows.length > 0) ? 1 : 0;
+
     return {
       IsActive: isActive,
       Deceased: isDeceased,
-      IsPassive: passiveRows.length ? 1 : 0,
+      IsPassive: isPassive,
       PassiveSince: passiveSince,
-      IsHonoraryMember: honoraryRows.length ? 1 : 0,
+      IsHonoraryMember: activeHonoraryRows.length ? 1 : 0,
       HonoraryMemberSince: honorarySince,
       HonoraryMemberSinceSource: honorarySince ? 'ssvsync' : '',
-      FirstClubEntryDateSSV: entryDates[0] || ''
+      FirstClubEntryDateSSV: entryDates[0] || '',
+      HasActiveWithoutLicense: hasActiveWithoutLicense
     };
   }
 

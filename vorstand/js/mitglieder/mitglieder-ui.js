@@ -144,6 +144,12 @@ function renderMitgliederView(data) {
               • <strong>Ehrenmitglied (<code>JB004</code>):</strong> Grundbeitrag <span id="mglGuideFeeJB004" class="fw-semibold">wird geladen…</span> (Lizenzen, Schützenhaus und Wettkämpfe werden regulär verrechnet).
             </li>
             <li>
+              <strong>Einheitliche Gruppen im Portal (Mitglieder, Mail, Push, Umfragen, GV):</strong><br>
+              • <strong>Aktiv (mit Lizenz):</strong> Alle lebenden Mitglieder mit mind. einer aktiven SSV-Lizenz (inkl. schiessender Ehrenmitglieder).<br>
+              • <strong>Passiv:</strong> Passivmitglieder <em>sowie</em> im SSV als <code>Aktiv ohne Liz.</code> geführte Personen (ohne Ehrenmitglieder).<br>
+              • <strong>Ehrenmitglieder:</strong> Immer in <em>Alle Mitglieder</em> und separat unter <em>Ehrenmitglieder</em>. Ehrenmitglieder ohne Lizenz erscheinen weder bei <em>Aktiv</em> noch bei <em>Passiv</em>.
+            </li>
+            <li>
               <strong>Was du direkt hier im Portal pflegen kannst (SSV-quellgeschützt):</strong><br>
               Im Mitglieds-Detail pflegst du ausschliesslich folgende vereinsinterne Angaben, die beim SSV-Import erhalten bleiben: <strong>Porträtfoto</strong>, <strong>IBAN / Zahlungsdaten</strong>, <strong>Rechnungsversand</strong>, <strong>«Nie mahnen»</strong> sowie im Tab <em>«Funktionen»</em> die <strong>Homepage-Sichtbarkeit</strong> aktiver Vorstandsfunktionen.
             </li>
@@ -264,23 +270,29 @@ function mglSwitchTab(tab) {
 }
 
 function mglStatusBadge(m) {
-  const isDeceased = m.Deceased == 1 || m.Deceased === true || m.Deceased === '1';
-  const isEhren = m._istEhren || m.IsHonoraryMember == 1 || m.IsHonoraryMember === true;
-  const isPassiv = m._istPassiv || m.IsPassive == 1 || m.IsPassive === true;
-  const isAktiv = m.IsActive == 1 || m.IsActive === true || m.IsActive === '1';
-  const hatAktLiz = Number(m._aktiveLizenzenCount || 0) > 0;
+  const cls = typeof window.mglClassifyMember === 'function' ? window.mglClassifyMember(m) : null;
+  const seg = m._segment || (cls ? cls.segment : 'passiv');
+  const isEhren = Boolean(m._istEhren || (cls && cls.isHon));
+  const isAktivOhneLiz = Boolean(m._istAktivOhneLizenz || (cls && cls.isAktivOhneLizenz));
   const isU21 = typeof mglIsU21 === 'function' ? mglIsU21(m) : false;
   const u21Badge = isU21 ? ' <span class="badge bg-info text-dark ms-1" title="Nachwuchs / Jugend (U21)"><i class="fas fa-child me-1"></i>U21</span>' : '';
 
-  if (isDeceased) return '<span class="badge bg-dark">† Verstorben</span>';
+  if (seg === 'verstorben') return '<span class="badge bg-dark">† Verstorben</span>';
   if (isEhren) {
     const yr = m._ernennungsjahr || (m.HonoraryMemberSince ? (window.mglExtractYear ? window.mglExtractYear(m.HonoraryMemberSince) : new Date(m.HonoraryMemberSince).getFullYear()) : null);
     const yrBadge = yr && !isNaN(yr) ? ` (${yr})` : '';
-    return `<span class="badge bg-warning text-dark" title="Ehrenmitglied${yrBadge ? ' seit ' + yr : ''}"><i class="fas fa-medal me-1"></i>Ehrenmitglied${yrBadge}</span>${u21Badge}`;
+    const ohneLizBadge = seg === 'ehren_ohne_lizenz'
+      ? ' <span class="badge bg-light text-secondary border ms-1" title="Ehrenmitglied ohne aktive SSV-Lizenz">ohne Lizenz</span>'
+      : '';
+    return `<span class="badge bg-warning text-dark" title="Ehrenmitglied${yrBadge ? ' seit ' + yr : ''}"><i class="fas fa-medal me-1"></i>Ehrenmitglied${yrBadge}</span>${ohneLizBadge}${u21Badge}`;
   }
-  if (isPassiv) return `<span class="badge bg-secondary">Passiv</span>${u21Badge}`;
-  if (isAktiv && hatAktLiz) return `<span class="badge bg-success">Aktiv</span>${u21Badge}`;
-  if (isAktiv && !hatAktLiz) return `<span class="badge bg-success opacity-75">Aktiv</span>${u21Badge}`;
+  if (seg === 'passiv') {
+    const aolBadge = isAktivOhneLiz
+      ? ' <span class="badge bg-light text-secondary border ms-1" title="Im SSV als Aktiv ohne Lizenz geführt – im Verein bei Passiv eingeordnet">Aktiv o. Liz.</span>'
+      : '';
+    return `<span class="badge bg-secondary">Passiv</span>${aolBadge}${u21Badge}`;
+  }
+  if (seg === 'aktiv_lizenz') return `<span class="badge bg-success">Aktiv</span>${u21Badge}`;
   return `<span class="badge bg-dark">Inaktiv</span>${u21Badge}`;
 }
 
@@ -387,23 +399,17 @@ window.mglAltersklasseBadge = mglAltersklasseBadge;
 function mglRenderAnalyse(data) {
   const isTrue = val => val === true || val === 1 || val === '1' || String(val).toLowerCase() === 'ja' || String(val).toLowerCase() === 'true';
 
-  // Filter active, living members for analysis base (include active, passive, and honorary members who are alive)
-  const activeMembers = data.filter(m => 
-    !isTrue(m.Deceased) && 
-    (
-      isTrue(m.IsActive) || 
-      isTrue(m.IsPassive) || 
-      isTrue(m.IsHonoraryMember) || 
-      isTrue(m._istPassiv) || 
-      isTrue(m._istEhren) ||
-      String(m._kategorie || '').toLowerCase().includes('passiv') ||
-      String(m._kategorie || '').toLowerCase().includes('ehren')
-    )
+  // Einheitliche Basis: alle lebenden Vereinsmitglieder (Single Source of Truth)
+  const getSeg = m => m._segment || (typeof window.mglClassifyMember === 'function' ? window.mglClassifyMember(m).segment : 'passiv');
+  const activeMembers = data.filter(m =>
+    m._isClubMember !== undefined
+      ? Boolean(m._isClubMember)
+      : (typeof window.mglClassifyMember === 'function' ? window.mglClassifyMember(m).isClubMember : !isTrue(m.Deceased))
   );
-  
+
   const total = activeMembers.length;
-  const totalPassive = activeMembers.filter(m => isTrue(m._istPassiv) || isTrue(m.IsPassive) || String(m._kategorie || '').toLowerCase().includes('passiv')).length;
-  const totalEhren = activeMembers.filter(m => isTrue(m._istEhren) || isTrue(m.IsHonoraryMember) || String(m._kategorie || '').toLowerCase().includes('ehren')).length;
+  const totalPassive = activeMembers.filter(m => getSeg(m) === 'passiv').length;
+  const totalEhren = activeMembers.filter(m => Boolean(m._istEhren)).length;
   
   const femaleCount = activeMembers.filter(m => m.Gender === 'F' || m.Gender === 'W' || String(m.Gender).toLowerCase().startsWith('w')).length;
   const maleCount = activeMembers.filter(m => m.Gender === 'M' || String(m.Gender).toLowerCase().startsWith('m')).length;
@@ -767,7 +773,7 @@ function mglRenderAnalyse(data) {
     .sort((a, b) => String(a.LastName || '').localeCompare(String(b.LastName || '')));
 
   const passivListe = activeMembers
-    .filter(m => m._istPassiv)
+    .filter(m => getSeg(m) === 'passiv')
     .sort((a, b) => String(a.LastName || '').localeCompare(String(b.LastName || '')));
 
   document.getElementById('mglTabContent').innerHTML = `

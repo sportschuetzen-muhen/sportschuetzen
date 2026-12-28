@@ -113,7 +113,7 @@
             if (!error && Array.isArray(rows) && rows.length > 0) {
                 const hit = rows.find(r => {
                     const m = Array.isArray(r.members) ? r.members[0] : r.members;
-                    return m && m.is_active === true && !m.deceased && !m.club_exit_date;
+                    return m && !m.deceased && !m.club_exit_date;
                 });
                 if (hit) {
                     const m = Array.isArray(hit.members) ? hit.members[0] : hit.members;
@@ -304,20 +304,25 @@
         const curYear = state.year;
 
         try {
-            // 1. Mitglieder laden (person_number ist Primärschlüssel in public.members)
+            // 1. Mitglieder laden (alle lebenden Vereinsmitglieder ab 16 Jahren im GV-Jahr: Aktive, Passive, Ehrenmitglieder, Junioren 16–20 J.)
             const { data: mData, error: mErr } = await supa
-                .from('members')
-                .select('person_number, first_name, last_name, street, post_code, city, primary_email, is_active')
-                .eq('is_active', true)
-                .eq('deceased', false)
-                .is('club_exit_date', null)
+                .from('v_member_segments')
+                .select('person_number, first_name, last_name, street, post_code, city, primary_email, additional_email, birth_date, address_number, is_active, is_passive, is_honorary, member_segment')
+                .eq('is_club_member', true)
                 .order('last_name', { ascending: true });
 
             if (mErr) {
                 console.warn("⚠️ Warnung beim Laden der Mitglieder:", mErr);
             }
 
-            state.members = (mData || []).map(m => ({
+            const eligibleGvMembers = (mData || []).filter(m => {
+                if (!m.birth_date) return true;
+                const birthYr = parseInt(String(m.birth_date).slice(0, 4), 10);
+                if (!Number.isFinite(birthYr) || birthYr <= 1900) return true;
+                return (curYear - birthYr) >= 16;
+            });
+
+            state.members = eligibleGvMembers.map(m => ({
                 ...m,
                 id: String(m.person_number)
             }));
@@ -498,17 +503,21 @@
 
         try {
             const [membersRes, responsesRes, praesenzRes] = await Promise.allSettled([
-                supa.from('members')
-                    .select('person_number, first_name, last_name, primary_email, is_active, address_number')
-                    .eq('is_active', true)
-                    .eq('deceased', false)
-                    .is('club_exit_date', null)
+                supa.from('v_member_segments')
+                    .select('person_number, first_name, last_name, primary_email, additional_email, birth_date, is_active, is_passive, is_honorary, member_segment, address_number')
+                    .eq('is_club_member', true)
                     .order('last_name', { ascending: true }),
                 eventId ? supa.from('poll_responses').select('*').eq('event_id', eventId) : Promise.resolve({ data: [] }),
                 supa.from('gv_praesenz').select('*').eq('gv_id', gvId)
             ]);
 
-            const members = (membersRes.status === 'fulfilled' && !membersRes.value.error) ? (membersRes.value.data || []) : [];
+            const rawMembers = (membersRes.status === 'fulfilled' && !membersRes.value.error) ? (membersRes.value.data || []) : [];
+            const members = rawMembers.filter(m => {
+                if (!m.birth_date) return true;
+                const birthYr = parseInt(String(m.birth_date).slice(0, 4), 10);
+                if (!Number.isFinite(birthYr) || birthYr <= 1900) return true;
+                return (curYear - birthYr) >= 16;
+            });
             const responses = (responsesRes.status === 'fulfilled' && !responsesRes.value.error) ? (responsesRes.value.data || []) : [];
             const praesenzList = (praesenzRes.status === 'fulfilled' && !praesenzRes.value.error) ? (praesenzRes.value.data || []) : [];
 

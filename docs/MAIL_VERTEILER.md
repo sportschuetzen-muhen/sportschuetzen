@@ -53,7 +53,9 @@ Das Modul **Mail-Verteiler** dient dem Vorstand und den Funktionären der Sports
 | :--- | :--- | :--- |
 | `public.members` | `person_number`, `first_name`, `last_name`, `primary_email`, `additional_email`, `is_active`, `is_passive`, `is_honorary`, `deceased`, `club_exit_date` | **Hygienefilter:** `deceased = false` UND `club_exit_date IS NULL`. Mindestens eines der Flags `is_active`, `is_passive` oder `is_honorary` muss `true` sein. |
 | `public.member_licenses` | `person_number`, `membership_category`, `is_active`, `exit_date` | Lizenzen steuern die Schützenkategorien (`G50m`, `G10m`). Nur aktive Lizenzen ohne Austrittsdatum (`is_active = true` AND `exit_date IS NULL`) qualifizieren für Schützen-Verteiler. |
-| `public.member_functions` | `person_number`, `official_function_category`, `official_function_exit_date` | Steuert den Hauptverteiler **«Vorstand»**. Mitglieder mit aktiven Funktionen (`exit_date IS NULL OR exit_date > NOW()`) bilden diese Gruppe. |
+| `public.member_functions` | `person_number`, `official_function_category`, `official_function_exit_date` | Steuert den Hauptverteiler **«Vorstand»**. Ausschliesslich **echte Vorstandsmitglieder** gemäss `mglIsBoardFunction` / `v_member_segments.is_real_board` (ohne Revisoren, Fähnrich, Trainer C, Anlagewart/Hausmeister) bilden diese Gruppe. |
+
+> **Einheitliche Gruppenlogik (`20261228`):** Der Mail-Verteiler nutzt dieselben Segmente wie `public.v_member_segments` und `mglClassifyMember(m)`: **Alle Mitglieder** (`_isClubMember`), **Aktive Schützen / G50m / G10m** (ausschliesslich `aktiv_lizenz`), **Passivmitglieder** (`passiv`, inkl. SSV `Aktiv ohne Liz.`, ohne nicht-schiessende Ehrenmitglieder) sowie **Ehrenmitglieder** (`_istEhren`, alle mit und ohne Lizenz).
 
 ### 3.2 Adress-Kaskade (Resolution Contract)
 

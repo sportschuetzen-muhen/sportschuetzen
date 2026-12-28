@@ -33,8 +33,15 @@ Die Mitgliederverwaltung ist das zentrale personelle Stammdaten-Rückgrat des ge
 * Die Tabellen des Mitgliederbereichs (Hauptliste `#mgl-table`, Jubiläen-Rangliste `#mgl-jubilaeen-table`, Import-Vorschau `#mglImportDiffTable` und Detail-Tabellen für Lizenzen und Funktionen) nutzen das globale `TableKit` (`ui-table-kit.js`, u. a. heller Sticky-Header, persistente Spaltenbreiten via `makeResizable`, Spaltenauswahl via `setupColumnToggle` und Spaltensortierung/`initTable` bei Hauptliste und Jubiläen). Dialoge, Ladezustände und Tabellen-Exporte laufen durchgängig über `UIConfirmKit`, `UIButtonKit` und `UIExportKit`.
 
 ### 2.2 Warum zwingender Quellschutz für Passiv- & Ehrenmitglieder?
-* **Invariante:** Der SSV-Export enthält ausschliesslich lizenzierte Aktivschützen. Passivmitglieder, Gönner, Veteranen und Ehrenmitglieder ohne Schiesslizenz tauchen in der Verbandsdatei nicht auf.
-* **Schutzmechanismus:** Das Feld `is_passive_source = 'manual'` bzw. Status `ehrenmitglied` / `passiv` ist gegen automatisches Löschen oder Deaktivieren durch den SSV-Import gesperrt. Sie verbleiben dauerhaft im Verein, selbst wenn sie im SSV-Auszug fehlen.
+* **Invariante & Realität im SSV-Export:** Der aktuelle SSV-Export enthält heute **sowohl** lizenzierte Aktivschützen **als auch** `Passiv`, `Ehrenmitglied` (mit und ohne Lizenz) sowie `Aktiv ohne Liz.` (`LicenseCategory = 'Keine'`). Rein manuell geführte Vereins-Ehrenmitglieder ohne SSV-Eintrag (z. B. Andreas Suter, `9000074`) tauchen im Export nicht auf.
+* **Schutzmechanismus:** Das Feld `is_passive_source = 'manual'` bzw. Status `ehrenmitglied` / `passiv` ist gegen automatisches Löschen oder Deaktivieren durch den SSV-Import gesperrt. Zusätzlich prüft `extractMembershipStatus` in `mitglieder-import-engine.js` bei `Passiv`- und `Ehrenmitglied`-Zeilen zwingend das `ExitDate`, sodass beendete historische `Passiv`-Zeilen kein dauerhaftes `is_passive = true` bei Ehrenmitgliedern mehr auslösen.
+
+### 2.2.1 Verbindliches 3+2-Gruppenmodell (`public.v_member_segments`, Migration `20261228`)
+* **Single Source of Truth:** Die RLS-respektierende View `public.v_member_segments` (`WITH (security_invoker = true)`, `anon` gesperrt) und das Frontend-Pendant `mglClassifyMember(m)` (`MGL_CACHE_SCHEMA_VERSION = 4`) teilen alle lebenden Vereinsmitglieder (`is_club_member = true`, ohne `deceased`/`club_exit_date`) überschneidungsfrei in **3 Hauptsegmente** ein:
+  1. `aktiv_lizenz` (*Aktiv mit Lizenz*): mind. 1 aktive SSV-Lizenz (inkl. schiessender Ehrenmitglieder).
+  2. `passiv` (*Passiv*): keine aktive Lizenz und `is_honorary = false` – umfasst `Passiv` **und** `Aktiv ohne Liz.` (`is_aktiv_ohne_lizenz = true`).
+  3. `ehren_ohne_lizenz` (*Ehrenmitglied ohne Lizenz*): keine aktive Lizenz und `is_honorary = true` (erscheint weder unter *Aktiv* noch unter *Passiv*).
+* **Zwei orthogonale Zusatzgruppen:** `is_honorary = true` (alle Ehrenmitglieder mit und ohne Lizenz) sowie `is_real_board = true` (echter Vorstand analog `mglIsBoardFunction`, ohne Revisoren, Fähnrich, Trainer C und Anlagewart/Hausmeister). Alle Fachmodule (Mitglieder, Mail, Push, Umfragen, GV-Dossier ab 16 Jahren) greifen verbindlich auf diese gemeinsame Definition zu.
 
 ### 2.3 Warum lückenloser Audit-Trail in `public.member_history`?
 * **Revisionssicherheit:** Jede Mutation an einem Mitglied (Adresse, Telefon, E-Mail, Statuswechsel) erzeugt einen unveränderbaren Eintrag in `public.member_history` (inkl. Zeitstempel, ausführendem Vorstandskonto und `diff`-JSONB).
