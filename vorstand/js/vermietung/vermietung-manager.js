@@ -47,16 +47,16 @@ function openVermietungModal(rowOrId) {
     
     <div class="row g-4 mt-2">
       <!-- Linke Spalte: Kontaktdaten & Buchung -->
-      <div class="col-md-6 border-end">
+      <div class="col-12 col-md-6 vm-modal-col-divider">
         <h6 class="fw-bold text-primary mb-3 border-bottom pb-1">
-          <i class="fas fa-address-card me-2"></i>Kontaktdaten & Buchung
+          <i class="fas fa-address-card me-2"></i>Kontaktdaten &amp; Buchung
         </h6>
-        <table class="table table-sm table-borderless align-middle" style="font-size:0.88rem;">
+        <table class="table table-sm table-borderless align-middle exclude-responsive" style="font-size:0.88rem;">
           <tr><td class="text-muted fw-semibold" style="width: 120px;">Vertragsnr.</td><td><strong>${escapeHtml(d.vertragsnr)}</strong></td></tr>
           <tr><td class="text-muted fw-semibold">Mieter</td><td>${escapeHtml((d.anrede ? d.anrede + ' ' : '') + d.vorname + ' ' + d.nachname)}</td></tr>
-          <tr><td class="text-muted fw-semibold">Adresse</td><td>${escapeHtml(d.strasse || '–')}, ${escapeHtml(d.plz || '')} ${escapeHtml(d.wohnort || '')}</td></tr>
+          <tr><td class="text-muted fw-semibold">Adresse</td><td class="text-break">${escapeHtml(d.strasse || '–')}, ${escapeHtml(d.plz || '')} ${escapeHtml(d.wohnort || '')}</td></tr>
           <tr><td class="text-muted fw-semibold">E-Mail</td>
-              <td><a href="mailto:${escapeHtml(d.email)}" class="text-decoration-none"><i class="far fa-envelope me-1"></i>${escapeHtml(d.email)}</a></td></tr>
+              <td class="text-break"><a href="mailto:${escapeHtml(d.email)}" class="text-decoration-none"><i class="far fa-envelope me-1"></i>${escapeHtml(d.email)}</a></td></tr>
           <tr><td class="text-muted fw-semibold">Telefon</td>
               <td><a href="tel:${escapeHtml(d.telefon)}" class="text-decoration-none"><i class="fas fa-phone-alt me-1"></i>${escapeHtml(d.telefon)}</a></td></tr>
           <tr><td class="text-muted fw-semibold">Mietdatum</td><td><span class="badge bg-light text-dark border fw-semibold">${escapeHtml(d.mietdatum)}</span></td></tr>
@@ -65,37 +65,37 @@ function openVermietungModal(rowOrId) {
         </table>
         
         <div class="d-flex flex-wrap gap-2 mt-3">
-          <button class="btn btn-xs btn-outline-secondary" style="font-size:0.75rem; font-weight:600;" onclick="copyReservationDetails('${d.id || d.row}')">
+          <button type="button" class="btn btn-sm btn-outline-secondary" style="font-size:0.75rem; font-weight:600;" onclick="copyReservationDetails('${d.id || d.row}')">
             <i class="far fa-copy me-1"></i>Details kopieren
           </button>
           ${!istStorniert && !(d.status === 'inquiry' || d.status === '00') ? `
-            <button class="btn btn-xs btn-outline-success" style="font-size:0.75rem; font-weight:600;" onclick="vmGenerateRentalContractPdf('${d.vertragsnr || d.id}')">
+            <button type="button" class="btn btn-sm btn-outline-success" style="font-size:0.75rem; font-weight:600;" onclick="vmGenerateRentalContractPdf('${d.vertragsnr || d.id}')">
               <i class="fas fa-file-pdf me-1"></i>PDF QR-Vertrag
             </button>` : ''}
           ${d.contract_file_url ? `
-            <a href="${escapeHtml(d.contract_file_url)}" target="_blank" class="btn btn-xs btn-outline-primary" style="font-size:0.75rem; font-weight:600;">
+            <a href="${escapeHtml(d.contract_file_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-primary" style="font-size:0.75rem; font-weight:600;">
               <i class="fas fa-external-link-alt me-1"></i>PDF öffnen
             </a>` : ''}
           ${!istStorniert && !(d.status === 'inquiry' || d.status === '00') ? `
-            <button class="btn btn-xs btn-outline-info" style="font-size:0.75rem; font-weight:600;" onclick="vermietungAktion('vertrag_mail', '${d.id || d.row}')">
+            <button type="button" class="btn btn-sm btn-outline-info" style="font-size:0.75rem; font-weight:600;" onclick="vermietungAktion('vertrag_mail', '${d.id || d.row}')">
               <i class="far fa-paper-plane me-1"></i>Vertrag per Mail
             </button>` : ''}
-          <button class="btn btn-xs btn-outline-warning" style="font-size:0.75rem; font-weight:600;" onclick="vermietungAktion('info_wirtschaft', '${d.id || d.row}')" title="Info-Mail an Wirtschaftsverantwortliche senden">
+          <button type="button" class="btn btn-sm btn-outline-warning" style="font-size:0.75rem; font-weight:600;" onclick="vermietungAktion('info_wirtschaft', '${d.id || d.row}')" title="Info-Mail an Wirtschaftsverantwortliche senden">
             <i class="fas fa-bullhorn me-1"></i>Info Wirtschaftsteam
           </button>
         </div>
       </div>
 
       <!-- Rechte Spalte: Protokolle & Workflow-Notizen -->
-      <div class="col-md-6">
+      <div class="col-12 col-md-6">
         <h6 class="fw-bold text-primary mb-3 border-bottom pb-1">
-          <i class="fas fa-clipboard-check me-2"></i>Statusprotokoll & Audit
+          <i class="fas fa-clipboard-check me-2"></i>Statusprotokoll &amp; Audit
         </h6>
         <div class="p-2 rounded mb-3 text-center"
              style="background:${statusColor}18; border: 1px solid ${statusColor}33; color: ${statusColor}; font-weight:bold; font-size:0.9rem;">
           Status: ${escapeHtml(statusLabel)}
         </div>
-        <table class="table table-sm table-borderless" style="font-size: 0.82rem;">
+        <table class="table table-sm table-borderless exclude-responsive" style="font-size: 0.82rem;">
           <tr><td class="text-muted" style="width: 140px;">Mietvertrag versandt</td><td>${escapeHtml(d.datum_vertrag || '–')}</td></tr>
           <tr><td class="text-muted">Mahnung versandt</td><td>${escapeHtml(d.datum_mahnung || '–')}</td></tr>
           <tr>
@@ -1022,15 +1022,15 @@ function openNewReservationModal() {
         <input type="tel" class="form-control form-control-sm" id="new-res-phone" required placeholder="079 000 00 00">
       </div>
 
-      <div class="col-md-6">
+      <div class="col-12 col-md-5">
         <label class="form-label small fw-bold text-muted">Strasse / Nr.</label>
         <input type="text" class="form-control form-control-sm" id="new-res-street" placeholder="Musterweg 1">
       </div>
-      <div class="col-md-2">
+      <div class="col-4 col-md-3">
         <label class="form-label small fw-bold text-muted">PLZ</label>
         <input type="text" class="form-control form-control-sm" id="new-res-plz" placeholder="5037">
       </div>
-      <div class="col-md-4">
+      <div class="col-8 col-md-4">
         <label class="form-label small fw-bold text-muted">Ort</label>
         <input type="text" class="form-control form-control-sm" id="new-res-city" placeholder="Muhen">
       </div>

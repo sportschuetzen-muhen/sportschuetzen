@@ -2,6 +2,35 @@
 
 let currentSortField = 'datum';
 
+// Gemeinsamer Helper für den Zahlungsstatus-Badge (Desktop-Tabelle & Mobile-Cards)
+function getVermietungPaymentBadgeHtml(d) {
+  const sRaiff = String(d.status_raiffeisen || (d.raw && d.raw.status_raiffeisen) || '').toLowerCase();
+  const isFibu = sRaiff === 'fibu_gebucht';
+  const isBankNotified = sRaiff === 'bank_notified' || sRaiff === 'info_mail' || (d.is_paid && !isFibu);
+
+  if (isFibu) {
+    return `
+      <div class="mt-1">
+        <span class="badge rounded-pill text-white px-2 py-1"
+              style="background-color: #166534; font-size: 0.69rem; font-weight: 600; letter-spacing: 0.2px;"
+              title="Zahlung in FIBU via CAMT verbucht (${escapeHtml(d.datum_raiffeisen || '')})">
+          <i class="fas fa-check-double me-1" aria-hidden="true"></i>FIBU gebucht
+        </span>
+      </div>`;
+  }
+  if (isBankNotified) {
+    return `
+      <div class="mt-1">
+        <span class="badge rounded-pill px-2 py-1"
+              style="background-color: #dcfce7; color: #15803d; border: 1px solid #86efac; font-size: 0.69rem; font-weight: 600; letter-spacing: 0.2px;"
+              title="Info-Mail Bank erhalten (${escapeHtml(d.datum_raiffeisen || '')})">
+          <i class="fas fa-envelope-open-text me-1" aria-hidden="true"></i>Info-Mail Bank
+        </span>
+      </div>`;
+  }
+  return '';
+}
+
 // Generiert Tabellenzeilen für Reservationen mit modernem Hover-Effekt und TableKit Spalten-IDs
 function renderVermietungRows(daten) {
   if (!daten || daten.length === 0) {
@@ -11,31 +40,7 @@ function renderVermietungRows(daten) {
     const statusColor = getStatusColor(d.status);
     const statusLabel = getStatusLabel(d.status);
     const rowId = d.id || d.row;
-
-    const sRaiff = String(d.status_raiffeisen || (d.raw && d.raw.status_raiffeisen) || '').toLowerCase();
-    const isFibu = sRaiff === 'fibu_gebucht';
-    const isBankNotified = sRaiff === 'bank_notified' || sRaiff === 'info_mail' || (d.is_paid && !isFibu);
-
-    let paymentBadge = '';
-    if (isFibu) {
-      paymentBadge = `
-        <div class="mt-1">
-          <span class="badge rounded-pill text-white px-2 py-1" 
-                style="background-color: #166534; font-size: 0.69rem; font-weight: 600; letter-spacing: 0.2px;" 
-                title="Zahlung in FIBU via CAMT verbucht (${escapeHtml(d.datum_raiffeisen || '')})">
-            <i class="fas fa-check-double me-1"></i>FIBU gebucht
-          </span>
-        </div>`;
-    } else if (isBankNotified) {
-      paymentBadge = `
-        <div class="mt-1">
-          <span class="badge rounded-pill px-2 py-1" 
-                style="background-color: #dcfce7; color: #15803d; border: 1px solid #86efac; font-size: 0.69rem; font-weight: 600; letter-spacing: 0.2px;" 
-                title="Info-Mail Bank erhalten (${escapeHtml(d.datum_raiffeisen || '')})">
-            <i class="fas fa-envelope-open-text me-1"></i>Info-Mail Bank
-          </span>
-        </div>`;
-    }
+    const paymentBadge = getVermietungPaymentBadgeHtml(d);
 
     return `
       <tr style="cursor:pointer; vertical-align: middle;" onclick="openVermietungModal('${rowId}')">
@@ -52,7 +57,8 @@ function renderVermietungRows(daten) {
           ${paymentBadge}
         </td>
         <td data-col-id="aktionen" class="text-end">
-          <button class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size:0.8rem; font-weight:bold;"
+          <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size:0.8rem; font-weight:bold;"
+                  aria-label="Details öffnen"
                   onclick="event.stopPropagation();openVermietungModal('${rowId}')">›
           </button>
         </td>
@@ -60,17 +66,74 @@ function renderVermietungRows(daten) {
   }).join('');
 }
 
+// Rendert Reservationen als Mobile- & iPad-Hochformat-Cards (bis 991px) ohne verschachtelte interaktive Elemente
+function renderVermietungMobileCards(daten) {
+  if (!daten || daten.length === 0) {
+    return '<div class="col-12"><div class="text-center text-muted py-4 border rounded bg-white"><i class="fas fa-inbox fa-2x mb-2 text-muted" style="opacity:0.3;" aria-hidden="true"></i><br>Keine Reservationen gefunden</div></div>';
+  }
+  return daten.map((d, idx) => {
+    const statusColor = getStatusColor(d.status);
+    const statusLabel = getStatusLabel(d.status);
+    const rowId = String(d.id || d.row || '');
+    const fullName = `${d.vorname || ''} ${d.nachname || ''}`.trim() || '–';
+    const paymentBadge = getVermietungPaymentBadgeHtml(d);
+    const contactText = d.email || d.telefon || '';
+    const hasFestbeginn = d.festbeginn && d.festbeginn !== '–';
+
+    return `
+      <div class="col-12 col-md-6" role="listitem">
+        <article class="card vm-mobile-card border-0 shadow-sm h-100 position-relative p-3"
+                 style="border-left: 4px solid ${statusColor} !important;"
+                 aria-labelledby="vm-card-title-${idx}">
+          <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+            <span class="fw-bold text-dark text-nowrap">${escapeHtml(d.mietdatum || '–')}</span>
+            <div class="text-end">
+              <span class="badge px-2 py-1 rounded-pill" style="background:${statusColor}22; color:${statusColor}; border: 1px solid ${statusColor}44; font-size:0.74rem; font-weight:600;">
+                ${escapeHtml(statusLabel)}
+              </span>
+              ${paymentBadge}
+            </div>
+          </div>
+
+          <h6 id="vm-card-title-${idx}" class="fw-bold text-dark mb-2">${escapeHtml(fullName)}</h6>
+
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <span class="badge bg-light text-dark border fw-semibold">${escapeHtml(d.vertragsnr || '–')}</span>
+            <span class="fw-bold text-dark text-nowrap">${escapeHtml(d.mietbetrag || '–')}</span>
+          </div>
+
+          ${(hasFestbeginn || contactText) ? `
+          <div class="small text-muted mb-2 text-break">
+            ${hasFestbeginn ? `<span class="me-2 text-nowrap"><i class="far fa-clock me-1" aria-hidden="true"></i>${escapeHtml(d.festbeginn)}</span>` : ''}
+            ${contactText ? `<span><i class="far fa-envelope me-1" aria-hidden="true"></i>${escapeHtml(contactText)}</span>` : ''}
+          </div>` : ''}
+
+          <div class="mt-auto pt-2 border-top d-flex justify-content-end">
+            <button type="button"
+                    class="btn btn-sm btn-outline-primary stretched-link vm-card-detail-btn"
+                    data-vm-open-id="${escapeHtml(rowId)}"
+                    aria-label="Details für ${escapeHtml(fullName)} (${escapeHtml(d.vertragsnr || d.mietdatum || '')}) öffnen">
+              Details <i class="fas fa-chevron-right ms-1" aria-hidden="true"></i>
+            </button>
+          </div>
+        </article>
+      </div>`;
+  }).join('');
+}
+
 // Filtert Reservationen über Klick-Pill-Schaltflächen
 function filterVermietungPill(filter) {
   aktuellerFilter = filter;
   
-  // Alle Pills aktualisieren (Aktiv/Inaktiv Klasse setzen)
+  // Alle Pills aktualisieren (Aktiv/Inaktiv Klasse & aria-pressed setzen)
   const pills = document.querySelectorAll('#vermietung-filter-pills .filter-pill');
-  pills.forEach(pill => pill.classList.remove('active'));
-  
   const mapping = { alle: 0, offen: 1, gemahnt: 2, bezahlt: 3, storniert: 4, anfragen: 5 };
-  const idx = mapping[filter];
-  if (pills[idx]) pills[idx].classList.add('active');
+  pills.forEach((pill, i) => {
+    const pillFilter = pill.getAttribute('data-filter');
+    const isActive = pillFilter ? pillFilter === filter : i === mapping[filter];
+    pill.classList.toggle('active', isActive);
+    pill.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+  });
 
   applyFiltersAndSearch();
 }
@@ -131,14 +194,23 @@ function applyFiltersAndSearch() {
   const tbody = document.getElementById('vermietung-tbody');
   if (tbody) {
     tbody.innerHTML = renderVermietungRows(gefiltert);
-    // TableKit Spaltenreihenfolge nach Tabellen-Neuaufbau anwenden
-    if (window._vmColReorder && typeof window._vmColReorder.apply === 'function') {
-      window._vmColReorder.apply();
+    // Bestehenden TableKit-Zustand synchronisieren, ohne TableKit neu zu initialisieren
+    if (window._vmTableController && typeof window._vmTableController.sync === 'function') {
+      window._vmTableController.sync();
+    } else {
+      if (window._vmColReorder && typeof window._vmColReorder.apply === 'function') {
+        window._vmColReorder.apply();
+      }
+      if (window._vmColToggle && typeof window._vmColToggle.apply === 'function') {
+        window._vmColToggle.apply();
+      }
     }
-    // TableKit Spaltensichtbarkeit nach Tabellen-Neuaufbau anwenden
-    if (window._vmColToggle && typeof window._vmColToggle.apply === 'function') {
-      window._vmColToggle.apply();
-    }
+  }
+
+  // Mobile- & iPad-Hochformat-Cards synchron aus demselben gefilterten Datensatz aktualisieren
+  const mobileCards = document.getElementById('vermietung-mobile-cards');
+  if (mobileCards) {
+    mobileCards.innerHTML = renderVermietungMobileCards(gefiltert);
   }
 }
 
@@ -171,7 +243,7 @@ function renderFeedbackCards() {
     const isUrgent = Boolean(f.is_urgent || (f.grund && f.grund.includes("bereits getätigt")));
     return `
       <div class="card feedback-card ${isUrgent ? 'urgent' : ''} shadow-sm mb-3 p-3 border-0">
-        <div class="d-flex justify-content-between align-items-center mb-2">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
           <span class="badge rounded-pill ${isUrgent ? 'bg-danger text-white' : 'bg-secondary-subtle text-secondary border border-secondary-subtle'} px-2 py-1" style="font-size: 0.72rem; font-weight:600;">
             ${isUrgent ? '⚠️ Dringend: Zahlung erfolgt' : 'Storno-Rückmeldung'}
           </span>
@@ -189,9 +261,51 @@ function renderFeedbackCards() {
   }).join('');
 }
 
+// Synchronisiert Desktop-Tabellenheader (aria-sort/Icons) und mobiles Sortier-Control auf denselben Zustand
+function syncVermietungSortUi() {
+  const activeColId = currentSortField === 'datum' ? 'mietdatum' : (currentSortField === 'betrag' ? 'mietbetrag' : currentSortField);
+
+  document.querySelectorAll('#vermietung-table th.tk-sortable').forEach(th => {
+    th.classList.remove('tk-sort-asc', 'tk-sort-desc');
+    th.setAttribute('aria-sort', 'none');
+    const icon = th.querySelector('.tk-sort-icon');
+    if (icon) icon.className = 'fas fa-sort text-muted ms-1 tk-sort-icon';
+  });
+
+  const activeTh = document.querySelector(`#vermietung-table th[data-col-id="${activeColId}"]`);
+  if (activeTh) {
+    activeTh.classList.add(sortAsc ? 'tk-sort-asc' : 'tk-sort-desc');
+    activeTh.setAttribute('aria-sort', sortAsc ? 'ascending' : 'descending');
+    const icon = activeTh.querySelector('.tk-sort-icon');
+    if (icon) {
+      icon.className = `fas fa-sort-${sortAsc ? 'up' : 'down'} text-primary ms-1 tk-sort-icon`;
+    }
+  }
+
+  const fieldSelect = document.getElementById('vm-mobile-sort-field');
+  if (fieldSelect && fieldSelect.value !== currentSortField) {
+    fieldSelect.value = currentSortField;
+  }
+
+  const dirBtn = document.getElementById('vm-mobile-sort-dir');
+  if (dirBtn) {
+    dirBtn.setAttribute('aria-pressed', sortAsc ? 'false' : 'true');
+    dirBtn.setAttribute('aria-label', sortAsc ? 'Aktuell aufsteigend – auf absteigend umstellen' : 'Aktuell absteigend – auf aufsteigend umstellen');
+    dirBtn.innerHTML = sortAsc
+      ? '<i class="fas fa-sort-amount-down-alt me-1" aria-hidden="true"></i>Aufsteigend'
+      : '<i class="fas fa-sort-amount-up me-1" aria-hidden="true"></i>Absteigend';
+  }
+}
+
 // Sortiert die Reservationen flexibel nach beliebigen Spalten auf- oder absteigend
-function sortVermietung(field = 'datum') {
-  if (currentSortField === field) {
+function sortVermietung(field = 'datum', opts = {}) {
+  const options = (opts && typeof opts === 'object') ? opts : {};
+  if (options.toggleDirection) {
+    currentSortField = field || currentSortField;
+    sortAsc = !sortAsc;
+  } else if (options.preserveDirection) {
+    currentSortField = field;
+  } else if (currentSortField === field) {
     sortAsc = !sortAsc;
   } else {
     currentSortField = field;
@@ -206,23 +320,23 @@ function sortVermietung(field = 'datum') {
 
   const sorted = [...vermietungDaten].sort((a, b) => {
     let res = 0;
-    if (field === 'datum') {
+    if (currentSortField === 'datum') {
       res = toDate(a) - toDate(b);
-    } else if (field === 'name') {
+    } else if (currentSortField === 'name') {
       const na = `${a.last_name || a.nachname || ''} ${a.first_name || a.vorname || ''}`.toLowerCase();
       const nb = `${b.last_name || b.nachname || ''} ${b.first_name || b.vorname || ''}`.toLowerCase();
       res = na.localeCompare(nb, 'de');
-    } else if (field === 'vertragsnr') {
+    } else if (currentSortField === 'vertragsnr') {
       res = (a.vertragsnr || '').localeCompare(b.vertragsnr || '');
-    } else if (field === 'festbeginn') {
+    } else if (currentSortField === 'festbeginn') {
       res = (a.festbeginn || '').localeCompare(b.festbeginn || '');
-    } else if (field === 'kontakt') {
+    } else if (currentSortField === 'kontakt') {
       res = (a.email || a.telefon || '').localeCompare(b.email || b.telefon || '');
-    } else if (field === 'betrag') {
+    } else if (currentSortField === 'betrag') {
       const amtA = Number(a.betrag_raw || 0);
       const amtB = Number(b.betrag_raw || 0);
       res = amtA - amtB;
-    } else if (field === 'status') {
+    } else if (currentSortField === 'status') {
       res = (a.status || '').localeCompare(b.status || '');
     }
     return sortAsc ? res : -res;
@@ -230,21 +344,6 @@ function sortVermietung(field = 'datum') {
 
   vermietungDaten = sorted;
   applyFiltersAndSearch();
-
-  // Sort-Icon im Header aktualisieren
-  document.querySelectorAll('#vermietung-table th.tk-sortable').forEach(th => {
-    th.classList.remove('tk-sort-asc', 'tk-sort-desc');
-    const icon = th.querySelector('.tk-sort-icon');
-    if (icon) icon.className = 'fas fa-sort text-muted ms-1 tk-sort-icon';
-  });
-
-  const activeTh = document.querySelector(`#vermietung-table th[data-col-id="${field === 'datum' ? 'mietdatum' : (field === 'betrag' ? 'mietbetrag' : field)}"]`);
-  if (activeTh) {
-    activeTh.classList.add(sortAsc ? 'tk-sort-asc' : 'tk-sort-desc');
-    const icon = activeTh.querySelector('.tk-sort-icon');
-    if (icon) {
-      icon.className = `fas fa-sort-${sortAsc ? 'up' : 'down'} text-primary ms-1 tk-sort-icon`;
-    }
-  }
+  syncVermietungSortUi();
 }
 
