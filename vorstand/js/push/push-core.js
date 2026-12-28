@@ -144,16 +144,30 @@ const PushCore = {
     return true;
   },
 
-  async testConnection() {
-    const session = (typeof window.getAuthSession === 'function') ? window.getAuthSession() : null;
-    const token = session?.access_token || '';
-
-    const headers = {
-      'Content-Type': 'application/json'
-    };
+  async getAuthHeaders() {
+    const headers = { 'Content-Type': 'application/json' };
+    let token = '';
+    try {
+      if (typeof window.getPortalAccessToken === 'function') {
+        token = (await window.getPortalAccessToken()) || '';
+      }
+      const supa = this.getClient();
+      if (!token && supa && supa.auth && typeof supa.auth.getSession === 'function') {
+        const { data } = await supa.auth.getSession();
+        token = data?.session?.access_token || '';
+      }
+      if (supa && supa.supabaseKey) {
+        headers['apikey'] = supa.supabaseKey;
+      }
+    } catch (_) {}
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
     }
+    return headers;
+  },
+
+  async testConnection() {
+    const headers = await this.getAuthHeaders();
 
     const res = await fetch(this.EDGE_FUNCTION_URL, {
       method: 'POST',
@@ -169,15 +183,7 @@ const PushCore = {
   },
 
   async sendPushNotification(payload) {
-    const session = (typeof window.getAuthSession === 'function') ? window.getAuthSession() : null;
-    const token = session?.access_token || '';
-
-    const headers = {
-      'Content-Type': 'application/json'
-    };
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
-    }
+    const headers = await this.getAuthHeaders();
 
     const res = await fetch(this.EDGE_FUNCTION_URL, {
       method: 'POST',
