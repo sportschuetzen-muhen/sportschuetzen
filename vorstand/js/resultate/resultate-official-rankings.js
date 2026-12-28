@@ -518,7 +518,7 @@
         `</div>`
       : '';
 
-    filtersEl.innerHTML = `<div class="btn-group btn-group-sm" role="group">${sBtns}</div>${katBtns}`;
+    filtersEl.innerHTML = `<div class="btn-group btn-group-sm resultate-ssv-filter-pills" role="group" aria-label="Status-Filter">${sBtns}</div>${katBtns}`;
 
     let filtered = _state.filterStatus === 'open' ? _state.openDocsAllYears.slice() : _state.docs.slice();
     if (_state.filterStatus === 'approved') {

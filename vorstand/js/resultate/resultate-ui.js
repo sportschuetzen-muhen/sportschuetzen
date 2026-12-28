@@ -318,11 +318,11 @@ function ensureResultateShell(forceRebuild = false) {
   host.innerHTML = `
     <div id="resultate-app">
       <!-- 1. HEADER-TOOLBAR MIT WETTBEWERB, SAISON & AKTIONEN -->
-      <div class="d-flex justify-content-between align-items-center mb-3 sticky-top bg-white p-2.5 shadow-sm rounded-3 border" style="z-index: 600;">
-        <div class="d-flex align-items-center gap-3 flex-wrap">
+      <div class="resultate-header-bar d-flex justify-content-between align-items-center mb-3 sticky-top bg-white p-2.5 shadow-sm rounded-3 border" style="z-index: 600;">
+        <div class="resultate-header-left d-flex align-items-center gap-3 flex-wrap">
           <div>
-            <div class="d-flex align-items-center gap-2">
-              <h4 class="m-0 fw-bold">🏁 Resultate</h4>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+              <h4 class="m-0 fw-bold resultate-title">🏁 Resultate</h4>
               <span class="badge bg-primary-subtle text-primary border">${contestBadge}</span>
               ${statusBadgeHtml}
             </div>
@@ -330,14 +330,14 @@ function ensureResultateShell(forceRebuild = false) {
           </div>
 
           <!-- Wettbewerbs-Auswahl Pills -->
-          <div class="btn-group btn-group-sm" role="group" aria-label="Wettbewerb wählen">
+          <div class="btn-group btn-group-sm resultate-contest-tabs" role="group" aria-label="Wettbewerb wählen">
             <button type="button" class="btn btn-outline-primary ${currentContest === 'mannschaft' ? 'active fw-bold' : ''}" onclick="switchResultateContest('mannschaft')">👥 Mannschaft<span id="resultate-tab-badge-mannschaft" class="badge rounded-pill bg-danger ms-1 d-none">0</span></button>
             <button type="button" class="btn btn-outline-primary ${currentContest === 'gruppe' ? 'active fw-bold' : ''}" onclick="switchResultateContest('gruppe')">🎯 Gruppe<span id="resultate-tab-badge-gruppe" class="badge rounded-pill bg-danger ms-1 d-none">0</span></button>
             <button type="button" class="btn btn-outline-primary ${currentContest === 'grenzland' ? 'active fw-bold' : ''}" onclick="switchResultateContest('grenzland')">🛡️ Grenzland</button>
           </div>
 
           <!-- Saison / Jahr Selector -->
-          <div class="d-flex align-items-center gap-1.5 ms-1">
+          <div class="resultate-season-wrap d-flex align-items-center gap-1.5 ms-1">
             <label for="resultate-year-select" class="small text-muted fw-semibold mb-0">Saison:</label>
             <select id="resultate-year-select" class="form-select form-select-sm" style="width: auto; min-width: 125px;" onchange="onResultateYearChange(this.value)">
               <option value="${activeYear}">${activeYear}</option>
@@ -346,7 +346,7 @@ function ensureResultateShell(forceRebuild = false) {
         </div>
 
         <!-- Rechte Werkzeugleiste (Mail-Inbox + Aktionen-Dropdown + SaveButtonKit) -->
-        <div class="d-flex gap-2 flex-wrap align-items-center">
+        <div class="resultate-header-actions d-flex gap-2 flex-wrap align-items-center">
           <button id="btn-resultate-mail-inbox" class="btn btn-outline-primary btn-sm position-relative fw-semibold" type="button" onclick="window.ResultMailInbox && window.ResultMailInbox.openModal('resultate')" title="Automatisch empfangene Resultate-Mails prüfen">
             <i class="fas fa-envelope-open-text me-1"></i>Mail-Inbox
             <span id="resultate-mail-inbox-badge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none">0</span>
@@ -451,7 +451,7 @@ function ensureResultateShell(forceRebuild = false) {
 
       <!-- 4. HAUPT-INHALT -->
       <div class="card shadow-sm border-0">
-        <div class="card-body p-3">
+        <div class="card-body p-2 p-md-3">
           <div id="resultate-wrap"></div>
         </div>
       </div>
@@ -725,12 +725,32 @@ function injectStylesOnce() {
     .round-6 { border-left-color: #0dcaf0; }
     .round-7 { border-left-color: #20c997; }
 
+    @property --res-fade-start {
+      syntax: "<length>";
+      inherits: false;
+      initial-value: 0px;
+    }
+    @property --res-fade-end {
+      syntax: "<length>";
+      inherits: false;
+      initial-value: 0px;
+    }
+
+    .resultate-header-bar {
+      padding: 0.65rem 0.75rem;
+    }
+    .resultate-title {
+      white-space: nowrap;
+    }
+
     .team-card {
       border: 1px solid #e1e7ed;
       border-radius: 0.5rem;
     }
     .team-card-body {
       overflow-x: auto;
+      container: team-card / inline-size;
+      padding: 0.65rem;
     }
     .team-badge {
       font-size: 0.8rem;
@@ -801,6 +821,281 @@ function injectStylesOnce() {
       font-size: 10px;
       padding: 2px 5px;
     }
+
+    .resultate-matrix-wrap table {
+      border-collapse: separate;
+      border-spacing: 0;
+    }
+    .resultate-matrix-sticky-col {
+      position: sticky;
+      left: 0;
+      z-index: 2;
+      background-color: #ffffff;
+      box-shadow: 2px 0 6px -2px rgba(15, 58, 93, 0.12);
+    }
+    .resultate-matrix-wrap thead .resultate-matrix-sticky-col {
+      background-color: #f8f9fa;
+      z-index: 4;
+    }
+    .resultate-matrix-wrap tbody tr:hover .resultate-matrix-sticky-col {
+      background-color: #f1f5f9;
+    }
+
+    /* Container Queries: kompaktes 2-Zeilen-Layout nur auf Mobile/Tablet (< 1200px), wenn Team-Karte zu schmal ist (Desktop >= 1200px bleibt 100 % unverändert) */
+    @media (max-width: 1199.98px) {
+      @container team-card (max-width: 390px) {
+        .rowline-header { display: none; }
+        .rowline {
+          grid-template-columns: minmax(0, 1fr) 92px;
+          grid-template-rows: auto auto;
+          gap: 6px 8px;
+          padding-bottom: 10px;
+          margin-bottom: 10px !important;
+          border-bottom: 1px solid #eef2f6;
+        }
+        .rowline:last-child {
+          padding-bottom: 0;
+          margin-bottom: 0 !important;
+          border-bottom: 0;
+        }
+        .rowline .name-cell {
+          grid-column: 1 / -1;
+          white-space: normal;
+          overflow: visible;
+          text-overflow: clip;
+          font-size: 0.95rem;
+        }
+        .rowline .shooter-team-select,
+        .rowline .shooter-points-input {
+          min-height: 38px;
+          font-size: 0.92rem;
+        }
+      }
+
+      @container team-card (max-width: 470px) {
+        .rowline-gruppe-header { display: none; }
+        .rowline-gruppe {
+          min-width: 0;
+          grid-template-columns: minmax(0, 1fr) 68px 68px;
+          grid-template-rows: auto auto;
+          gap: 6px;
+          padding-bottom: 10px;
+          margin-bottom: 10px !important;
+          border-bottom: 1px solid #eef2f6;
+        }
+        .rowline-gruppe:last-child {
+          padding-bottom: 0;
+          margin-bottom: 0 !important;
+          border-bottom: 0;
+        }
+        .rowline-gruppe .name-cell {
+          grid-column: 1 / 2;
+          grid-row: 1;
+          white-space: normal;
+          overflow: visible;
+          text-overflow: clip;
+          font-size: 0.95rem;
+        }
+        .rowline-gruppe .gruppe-stellung-cell {
+          grid-column: 2 / 3;
+          grid-row: 1;
+        }
+        .rowline-gruppe .gruppe-sum-badge {
+          grid-column: 3 / 4;
+          grid-row: 1;
+          height: 26px !important;
+          font-size: 0.8rem;
+        }
+        .rowline-gruppe .gruppe-team-select {
+          grid-column: 1 / 2;
+          grid-row: 2;
+          min-height: 38px;
+        }
+        .rowline-gruppe .gruppe-p1-input {
+          grid-column: 2 / 3;
+          grid-row: 2;
+          min-height: 38px;
+        }
+        .rowline-gruppe .gruppe-p2-input {
+          grid-column: 3 / 4;
+          grid-row: 2;
+          min-height: 38px;
+        }
+      }
+    }
+
+    /* Touch-Zielgrössen auf Touch-Geräten */
+    @media (pointer: coarse) {
+      #resultate-app .shooter-team-select,
+      #resultate-app .shooter-points-input,
+      #resultate-app .gruppe-team-select,
+      #resultate-app .gruppe-p1-input,
+      #resultate-app .gruppe-p2-input {
+        min-height: 40px;
+      }
+      #resultate-app .resultate-round-pills > .btn,
+      #resultate-app .resultate-contest-tabs > .btn,
+      #resultate-app .resultate-header-actions > .btn,
+      #resultate-app .resultate-header-actions > .dropdown > .btn {
+        min-height: 40px;
+      }
+    }
+
+    /* Tablet & Mobile (< 1200px) — Desktop >= 1200px bleibt unverändert */
+    @media (max-width: 1199.98px) {
+      .resultate-header-bar {
+        flex-wrap: wrap;
+        align-items: flex-start !important;
+        gap: 0.75rem;
+      }
+      .resultate-header-left {
+        flex: 1 1 100%;
+        min-width: 0;
+        gap: 0.6rem !important;
+      }
+      .resultate-header-actions {
+        flex: 1 1 100%;
+        min-width: 0;
+      }
+      .resultate-round-nav-left {
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+      }
+      .resultate-round-pills {
+        display: flex !important;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scroll-snap-type: x proximity;
+        max-width: 100%;
+        width: 100%;
+        gap: 6px;
+        padding: 6px 4px 6px 0;
+        scrollbar-width: thin;
+      }
+      .resultate-round-pills > .btn {
+        flex: 0 0 auto;
+        white-space: nowrap;
+        scroll-snap-align: start;
+        border-radius: 0.5rem !important;
+        margin-left: 0 !important;
+      }
+      .resultate-round-pills #resultate-ssv-open-badge {
+        position: static !important;
+        transform: none !important;
+        margin-left: 0.35rem;
+        vertical-align: middle;
+      }
+    }
+
+    @supports (animation-timeline: scroll(self inline)) {
+      @media (max-width: 1199.98px) {
+        .resultate-round-pills {
+          --res-fade-size: 2rem;
+          scroll-padding-inline: var(--res-fade-size);
+          mask:
+            linear-gradient(black, black) no-clip subtract,
+            linear-gradient(to right, black, transparent) 0 0 / var(--res-fade-start) 100% no-repeat no-clip,
+            linear-gradient(to right, transparent, black) 100% 0 / var(--res-fade-end) 100% no-repeat no-clip;
+          animation: res-reveal-fade-start linear both, res-hide-fade-end linear both;
+          animation-timeline: scroll(self inline);
+          animation-range: 0 var(--res-fade-size), calc(100% - var(--res-fade-size)) 100%;
+        }
+      }
+    }
+    @keyframes res-reveal-fade-start {
+      to { --res-fade-start: var(--res-fade-size); }
+    }
+    @keyframes res-hide-fade-end {
+      from { --res-fade-end: var(--res-fade-size); }
+    }
+
+    /* Mobile (< 768px) */
+    @media (max-width: 767.98px) {
+      .resultate-header-bar {
+        position: static !important;
+        padding: 0.75rem !important;
+        gap: 0.65rem;
+      }
+      .resultate-header-left {
+        flex-direction: column;
+        align-items: stretch !important;
+      }
+      .resultate-contest-tabs {
+        display: flex !important;
+        width: 100%;
+      }
+      .resultate-contest-tabs > .btn {
+        flex: 1 1 0;
+        min-width: 0;
+        padding: 0.45rem 0.35rem;
+        font-size: 0.82rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 0.2rem;
+        min-height: 40px;
+      }
+      .resultate-season-wrap {
+        width: 100%;
+        margin-left: 0 !important;
+        justify-content: space-between;
+      }
+      .resultate-season-wrap select {
+        flex: 1 1 auto;
+        min-height: 38px;
+      }
+      .resultate-header-actions {
+        display: grid !important;
+        grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+        gap: 0.5rem !important;
+        width: 100%;
+      }
+      .resultate-header-actions > .btn,
+      .resultate-header-actions > .dropdown,
+      .resultate-header-actions > .dropdown > .btn {
+        width: 100%;
+        min-height: 40px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .resultate-header-actions #resultate-mail-inbox-badge {
+        position: static !important;
+        transform: none !important;
+        margin-left: 0.35rem;
+      }
+      .resultate-export-actions {
+        width: 100%;
+      }
+      .resultate-export-actions > .btn {
+        flex: 1 1 auto;
+        justify-content: center;
+        margin-left: 0 !important;
+        min-height: 38px;
+      }
+      .resultate-ssv-filter-pills {
+        display: flex !important;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        max-width: 100%;
+        width: 100%;
+        gap: 6px;
+        padding-bottom: 4px;
+      }
+      .resultate-ssv-filter-pills > .btn {
+        flex: 0 0 auto;
+        white-space: nowrap;
+        border-radius: 0.5rem !important;
+        margin-left: 0 !important;
+      }
+      .team-card-body {
+        padding: 0.55rem;
+      }
+    }
   `;
   document.head.appendChild(s);
 }
@@ -860,22 +1155,33 @@ function renderRoundNavigation() {
   }
 
   container.innerHTML = `
-    <div class="d-flex align-items-center gap-2 flex-wrap">
+    <div class="resultate-round-nav-left d-flex align-items-center gap-2 flex-wrap">
       <span class="small text-muted fw-semibold me-1"><i class="fas fa-filter me-1"></i>Ansicht:</span>
-      <div class="btn-group btn-group-sm" role="group">
+      <div class="btn-group btn-group-sm resultate-round-pills" role="group" aria-label="Runden und Ansichten">
         ${pillsHtml}
       </div>
-      <button type="button" class="btn btn-sm btn-success fw-bold shadow-sm d-inline-flex align-items-center ms-1" onclick="exportResultateMatrixToExcel()" title="Kompakt-Matrix als Excel-Datei (.xlsx) herunterladen">
-        <i class="fas fa-file-excel me-1.5"></i>Excel Export
-      </button>
-      <button type="button" class="btn btn-sm btn-outline-success fw-bold shadow-sm d-inline-flex align-items-center ms-1 btn-export-excel-v2" onclick="exportResultateExcelV2()" title="Konsolidierte 6-Reiter Excel-Arbeitsmappe (Mannschaft, Gruppe, Grenzland – 3x Auswertung sortiert nach Schnitt, 3x Rohdaten)">
-        <i class="fas fa-file-excel me-1.5 text-success"></i>📊 Excel (3-in-1 Mappe)
-      </button>
+      <div class="resultate-export-actions d-flex align-items-center gap-2 flex-wrap">
+        <button type="button" class="btn btn-sm btn-success fw-bold shadow-sm d-inline-flex align-items-center ms-1" onclick="exportResultateMatrixToExcel()" title="Kompakt-Matrix als Excel-Datei (.xlsx) herunterladen">
+          <i class="fas fa-file-excel me-1.5"></i>Excel Export
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-success fw-bold shadow-sm d-inline-flex align-items-center ms-1 btn-export-excel-v2" onclick="exportResultateExcelV2()" title="Konsolidierte 6-Reiter Excel-Arbeitsmappe (Mannschaft, Gruppe, Grenzland – 3x Auswertung sortiert nach Schnitt, 3x Rohdaten)">
+          <i class="fas fa-file-excel me-1.5 text-success"></i>📊 Excel (3-in-1 Mappe)
+        </button>
+      </div>
     </div>
     <div class="small text-muted">
       <strong>${resultateState.rows.length}</strong> Schützen | Team-Limit: <strong>${limit}</strong> / Team
     </div>
   `;
+
+  requestAnimationFrame(() => {
+    const scroller = container.querySelector('.resultate-round-pills');
+    if (!scroller || scroller.scrollWidth <= scroller.clientWidth) return;
+    const activeBtn = scroller.querySelector('.btn-primary, .btn-dark, .btn-warning');
+    if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+      activeBtn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  });
 }
 
 function renderMemberDropdown() {
@@ -1029,7 +1335,7 @@ function renderMatrixView(wrap) {
 
     rowsHtml += `
       <tr>
-        <td class="fw-bold align-middle">${escapeHtml(row.name)}</td>
+        <td class="fw-bold align-middle resultate-matrix-sticky-col">${escapeHtml(row.name)}</td>
         <td class="align-middle">${stellungBadge}</td>
         ${roundsCells}
         <td class="text-center align-middle fw-bold fs-6">${shooterTotal > 0 ? shooterTotal : '–'}</td>
@@ -1051,11 +1357,11 @@ function renderMatrixView(wrap) {
         </button>
       </div>
     </div>
-    <div class="table-responsive rounded-3 border">
+    <div class="table-responsive rounded-3 border resultate-matrix-wrap" tabindex="0" role="region" aria-label="Resultate Kompakt-Matrix">
       <table class="table table-sm table-hover align-middle mb-0">
         <thead class="table-light sticky-top">
           <tr>
-            <th style="min-width: 160px;">Schütze</th>
+            <th class="resultate-matrix-sticky-col" style="min-width: 160px;">Schütze</th>
             <th style="width: 80px;">Stellung</th>
             ${tableHeaderCols}
             <th class="text-center" style="width: 80px;">Total</th>
@@ -1148,14 +1454,15 @@ function renderRoundSection(title, roundKey, roundClass, teamsPlusPool) {
       ? `${tableHeader}${list.map(({r, idx}) => renderShooterLine(idx, roundKey, teamsPlusPool)).join("")}`
       : `<div class="text-muted small p-3 text-center">— Keine Schützen zugeteilt —</div>`;
 
-    // Bei Gruppe: 2 breite Spalten (col-12 col-lg-6), bei mannschaft/grenzland: 3 Spalten (col-12 col-md-6 col-xl-4)
-    const colClass = (contestType === "gruppe") ? "col-12 col-lg-6" : "col-12 col-md-6 col-xl-4";
+    // Bei Gruppe: 1 Spalte auf Mobile & iPad, 2 Spalten ab Desktop (xl >= 1200px)
+    // Bei Mannschaft/Grenzland: 1 Spalte auf Mobile & iPad Hochformat (<992px), 2 Spalten auf iPad Querformat (lg), 3 Spalten ab Desktop (xl >= 1200px)
+    const colClass = (contestType === "gruppe") ? "col-12 col-xl-6" : "col-12 col-lg-6 col-xl-4";
 
     return `
       <div class="${colClass}">
         <div class="card team-card h-100 shadow-sm border">
           ${header}
-          <div class="card-body p-2.5 team-card-body">
+          <div class="card-body team-card-body">
             ${body}
           </div>
         </div>
@@ -1165,7 +1472,7 @@ function renderRoundSection(title, roundKey, roundClass, teamsPlusPool) {
 
   return `
     <div class="p-2 mb-3 rounded-3 round-head ${roundClass}">
-      <div class="d-flex justify-content-between align-items-center">
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-1">
         <h5 class="m-0 fw-bold">${escapeHtml(title)}</h5>
         <div class="small text-muted">Team-Limit: ${limit} (Pool unbegrenzt)</div>
       </div>
@@ -1207,15 +1514,15 @@ function renderShooterLine(rowIndex, roundKey, teamsPlusPool) {
     return `
       <div class="rowline-gruppe mb-2">
         <div class="name-cell text-truncate fw-bold" title="${escapeHtml(r.name)}">${escapeHtml(r.name)}</div>
-        <div>${stellungBadge}</div>
-        <select class="form-select form-select-sm"
+        <div class="gruppe-stellung-cell">${stellungBadge}</div>
+        <select class="form-select form-select-sm gruppe-team-select"
                 data-row="${rowIndex}"
                 data-round="${roundKey}"
                 ${canWrite ? '' : 'disabled'}
                 onchange="onTeamChangeEvent(event)">
           ${opts}
         </select>
-        <input class="form-control form-control-sm points-input ${invalidP1}"
+        <input class="form-control form-control-sm points-input gruppe-p1-input ${invalidP1}"
                data-row="${rowIndex}"
                data-round="${roundKey}"
                data-part="p1"
@@ -1224,7 +1531,7 @@ function renderShooterLine(rowIndex, roundKey, teamsPlusPool) {
                ${canWriteScores ? '' : 'disabled readonly'}
                value="${escapeHtml(r[p1Field] ?? "")}"
                oninput="onPointsInputEvent(event)">
-        <input class="form-control form-control-sm points-input ${invalidP2}"
+        <input class="form-control form-control-sm points-input gruppe-p2-input ${invalidP2}"
                data-row="${rowIndex}"
                data-round="${roundKey}"
                data-part="p2"
@@ -1233,7 +1540,7 @@ function renderShooterLine(rowIndex, roundKey, teamsPlusPool) {
                ${canWriteScores ? '' : 'disabled readonly'}
                value="${escapeHtml(r[p2Field] ?? "")}"
                oninput="onPointsInputEvent(event)">
-        <span id="sum-${roundKey}-${rowIndex}" class="badge bg-dark fw-bold text-center d-flex align-items-center justify-content-center" style="height: 31px;">${sumText}</span>
+        <span id="sum-${roundKey}-${rowIndex}" class="badge bg-dark fw-bold text-center d-flex align-items-center justify-content-center gruppe-sum-badge" style="height: 31px;">${sumText}</span>
       </div>
     `;
   }
@@ -1243,14 +1550,14 @@ function renderShooterLine(rowIndex, roundKey, teamsPlusPool) {
   return `
     <div class="rowline mb-2">
       <div class="name-cell text-truncate fw-bold" title="${escapeHtml(r.name)}">${escapeHtml(r.name)}</div>
-      <select class="form-select form-select-sm"
+      <select class="form-select form-select-sm shooter-team-select"
               data-row="${rowIndex}"
               data-round="${roundKey}"
               ${canWrite ? '' : 'disabled'}
               onchange="onTeamChangeEvent(event)">
         ${opts}
       </select>
-      <input class="form-control form-control-sm points-input ${invalidP1}"
+      <input class="form-control form-control-sm points-input shooter-points-input ${invalidP1}"
              data-row="${rowIndex}"
              data-round="${roundKey}"
              data-part="p1"
