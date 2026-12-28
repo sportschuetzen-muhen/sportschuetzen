@@ -193,16 +193,21 @@ function renderOverviewTab(canEdit, years) {
     return !hasInv && Math.abs(Number(r.Gesamt || 0)) >= 0.01;
   }).length;
 
-  const yearOptions = years.map(y =>
-    `<option value="${y}" ${y == _jbYear ? 'selected' : ''}>${y}</option>`
-  ).join('');
+  const yearSelectorHtml = (typeof window.jbBuildYearSelectorHtml === 'function')
+    ? window.jbBuildYearSelectorHtml({
+        selectId: 'jbYearSel',
+        popoverId: 'jbOverviewYearHint',
+        years,
+        showPrefixLabel: false,
+        selectClass: 'form-select form-select-sm',
+        selectStyle: 'width: 96px;'
+      })
+    : `<select class="form-select form-select-sm" style="width:100px" id="jbYearSel" onchange="jbChangeYear(this.value)">${years.map(y => `<option value="${y}" ${y == _jbYear ? 'selected' : ''}>${y}</option>`).join('')}</select>`;
 
   return `
     <!-- Toolbar -->
     <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
-      <select class="form-select form-select-sm" style="width:100px" id="jbYearSel" onchange="jbChangeYear(this.value)">
-        ${yearOptions}
-      </select>
+      ${yearSelectorHtml}
       <input type="text" class="form-control form-control-sm" style="width:220px"
              id="jbSearch" placeholder="🔍 Name / PersonenNummer…" oninput="jbFilter()">
       <!-- Kategorie Multi-Select Filter -->

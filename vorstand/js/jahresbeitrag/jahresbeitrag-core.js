@@ -834,6 +834,217 @@ function jbSwitchTab(tabName) {
 }
 
 // ============================================================
+// JAHRESAUSWAHL & FOLGEJAHR-TOGGLETIP (POPOVER="HINT")
+// ============================================================
+function jbWireToggletipAria(root = document) {
+  if (!root || typeof root.querySelectorAll !== 'function') return;
+  const normalize = (str) => String(str || '').replace(/\s+/g, ' ').trim();
+  const getAccessibleName = (el) => {
+    const labelledBy = el.getAttribute('aria-labelledby');
+    if (labelledBy) {
+      const text = labelledBy
+        .split(/\s+/)
+        .map(id => document.getElementById(id)?.textContent || '')
+        .join(' ');
+      const norm = normalize(text);
+      if (norm) return norm;
+    }
+    const ariaLabel = normalize(el.getAttribute('aria-label'));
+    if (ariaLabel) return ariaLabel;
+    const altText = Array.from(el.querySelectorAll('img[alt]')).map(img => img.getAttribute('alt') || '').join(' ');
+    const textContent = normalize(`${el.textContent || ''} ${altText}`);
+    if (textContent) return textContent;
+    return normalize(el.getAttribute('title'));
+  };
+
+  root.querySelectorAll('[interestfor]').forEach(trigger => {
+    const targetId = trigger.getAttribute('interestfor');
+    if (!targetId) return;
+    const target = document.getElementById(targetId);
+    if (!target || target.getAttribute('popover') !== 'hint') return;
+
+    const hintText = normalize(target.textContent);
+    const triggerName = getAccessibleName(trigger);
+    if (hintText && triggerName && hintText === triggerName) return;
+
+    if (!target.hasAttribute('role')) {
+      target.setAttribute('role', 'tooltip');
+    }
+
+    if (!triggerName) {
+      if (!trigger.hasAttribute('aria-labelledby')) {
+        trigger.setAttribute('aria-labelledby', targetId);
+      }
+      return;
+    }
+
+    const opensOnActivation =
+      trigger.getAttribute('popovertarget') === targetId ||
+      trigger.getAttribute('commandfor') === targetId;
+
+    if (opensOnActivation) {
+      if (!trigger.hasAttribute('aria-expanded')) {
+        let isOpen = false;
+        try {
+          isOpen = target.matches(':popover-open');
+        } catch (_) {
+          isOpen = target.classList.contains(':popover-open');
+        }
+        trigger.setAttribute('aria-expanded', String(isOpen));
+        trigger.dataset.jbToggletipOwned = '1';
+      }
+    } else if (!trigger.hasAttribute('aria-describedby')) {
+      trigger.setAttribute('aria-describedby', targetId);
+    }
+  });
+}
+
+function jbEnsureYearToggletipSupport() {
+  if (window._jbYearToggletipSupportInit) return;
+  window._jbYearToggletipSupportInit = true;
+
+  if (!document.getElementById('jb-year-toggletip-styles')) {
+    const style = document.createElement('style');
+    style.id = 'jb-year-toggletip-styles';
+    style.textContent = `
+      .jb-year-hint-btn {
+        border-top-right-radius: 0.25rem !important;
+        border-bottom-right-radius: 0.25rem !important;
+      }
+      .jb-year-hint-btn[interestfor] {
+        --interest-delay-start: 0.2s;
+        interest-delay-start: var(--interest-delay-start);
+        --interest-delay-end: 0.15s;
+        interest-delay-end: var(--interest-delay-end);
+      }
+      .jb-year-hint-btn:is(:interest-source, .interest-source) {
+        background-color: #e2e8f0;
+        border-color: #94a3b8;
+        color: #0d6efd;
+      }
+      .jb-year-toggletip[popover] {
+        max-width: 320px;
+        padding: 0.75rem 0.9rem;
+        border: 1px solid #cbd5e1;
+        border-radius: 10px;
+        background: #ffffff;
+        color: #1e293b;
+        box-shadow: 0 10px 25px rgba(15, 23, 42, 0.14);
+        font-size: 0.82rem;
+        line-height: 1.45;
+        text-align: left;
+        white-space: normal;
+      }
+      @supports not selector(:popover-open) {
+        .jb-year-toggletip[popover]:not(.\\:popover-open) {
+          display: none;
+        }
+      }
+      .jb-year-toggletip[popover]:is(:popover-open, .\\:popover-open) {
+        display: block;
+      }
+      @supports (position-area: block-end) {
+        .jb-year-toggletip[popover] {
+          inset: auto;
+          margin: 6px 0 0 0;
+          position-area: block-end span-inline-end;
+          position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+        }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  // aria-expanded für skript-verwaltete Toggletip-Trigger zentral via Capture-Listener synchronisieren
+  document.addEventListener('toggle', (event) => {
+    const target = event.target;
+    if (!target || target.nodeType !== 1 || !target.id) return;
+    if (target.getAttribute('popover') !== 'hint') return;
+    const escapedId = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
+      ? CSS.escape(target.id)
+      : target.id.replace(/["\\]/g, '\\$&');
+    const expanded = event.newState === 'open' ? 'true' : 'false';
+    document.querySelectorAll(`[data-jb-toggletip-owned="1"][interestfor="${escapedId}"]`).forEach(trigger => {
+      trigger.setAttribute('aria-expanded', expanded);
+    });
+  }, true);
+
+  // Safari-/Fallback-Probe nur wenn natives popover auf HTMLElement existiert (sonst Polyfill-Accessor nicht überschatten)
+  if (Object.hasOwn(HTMLElement.prototype, 'popover')) {
+    const probe = document.createElement('div');
+    probe.popover = 'hint';
+    if (probe.popover !== 'hint') {
+      document.addEventListener('beforetoggle', (event) => {
+        const target = event.target;
+        if (!target || target.nodeType !== 1 || !target.id) return;
+        const escapedId = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
+          ? CSS.escape(target.id)
+          : target.id.replace(/["\\]/g, '\\$&');
+        const toggletip = target.getAttribute('popover') === 'hint'
+          && document.querySelector(`[popovertarget="${escapedId}"]`);
+        if (event.newState === 'open' && toggletip) {
+          target.popover = 'auto';
+        }
+      }, true);
+    }
+  }
+
+  // Polyfills bedingt über jsDelivr laden (CSP-konform gemäss _headers)
+  if (!Object.hasOwn(HTMLElement.prototype, 'popover')) {
+    import('https://cdn.jsdelivr.net/npm/@oddbird/popover-polyfill@latest/dist/popover.min.js').catch(() => {});
+  }
+  if (!('interestForElement' in HTMLButtonElement.prototype)) {
+    import('https://cdn.jsdelivr.net/npm/interestfor@latest/+esm').catch(() => {});
+  }
+}
+
+function jbBuildYearSelectorHtml({
+  selectId,
+  popoverId,
+  years,
+  showPrefixLabel = false,
+  selectClass = 'form-select form-select-sm',
+  selectStyle = 'width: 96px;'
+}) {
+  const currentYear = new Date().getFullYear();
+  const nextYear = currentYear + 1;
+  const list = Array.isArray(years) ? years : [];
+  const nextYearOption = `<option value="" disabled>${nextYear} (ab 01.01.${nextYear})</option>`;
+  const yearOptions = nextYearOption + list.map(y =>
+    `<option value="${y}" ${Number(y) === Number(_jbYear) ? 'selected' : ''}>${y}</option>`
+  ).join('');
+
+  const prefixHtml = showPrefixLabel
+    ? `<span class="input-group-text bg-light fw-bold text-muted"><i class="fas fa-calendar-alt me-1"></i>Jahr</span>`
+    : '';
+
+  return `
+    <div class="input-group input-group-sm" style="width: auto;">
+      ${prefixHtml}
+      <select class="${selectClass}" id="${selectId}" style="${selectStyle}" onchange="jbChangeYear(this.value)" aria-label="Beitragsjahr auswählen">
+        ${yearOptions}
+      </select>
+      <button type="button"
+              class="btn btn-outline-secondary jb-year-hint-btn"
+              interestfor="${popoverId}"
+              popovertarget="${popoverId}"
+              popovertargetaction="show"
+              aria-label="Hinweis zum Wechsel ins Beitragsjahr ${nextYear}">
+        <i class="fas fa-info-circle" aria-hidden="true"></i>
+      </button>
+      <div id="${popoverId}" popover="hint" class="jb-year-toggletip">
+        <div class="fw-semibold text-primary mb-1"><i class="fas fa-calendar-plus me-1" aria-hidden="true"></i>Wechsel ins Beitragsjahr ${nextYear}</div>
+        <div>Das neue Beitragsjahr <strong>${nextYear}</strong> wird automatisch ab dem <strong>01.01.${nextYear}</strong> freigeschaltet und vorausgewählt. So starten Stammdaten, SSV-Lizenzen und Gebühren sauber ins neue Jahr. Über die Auswahl kannst du jederzeit in frühere Jahre zurückwechseln.</div>
+      </div>
+    </div>
+  `;
+}
+
+window.jbWireToggletipAria = jbWireToggletipAria;
+window.jbEnsureYearToggletipSupport = jbEnsureYearToggletipSupport;
+window.jbBuildYearSelectorHtml = jbBuildYearSelectorHtml;
+
+// ============================================================
 // RENDER GENERAL VIEW
 // ============================================================
 function renderJahresbeitragView() {
@@ -879,7 +1090,10 @@ function renderJahresbeitragView() {
     contentHTML = typeof renderGebuehrenConfigTab === 'function' ? renderGebuehrenConfigTab() : '<div class="alert alert-info">Lade Gebührenmodul…</div>';
   }
 
-  document.getElementById('jahresbeitrag-container').innerHTML = tabControlHTML + contentHTML;
+  const jbContainer = document.getElementById('jahresbeitrag-container');
+  jbContainer.innerHTML = tabControlHTML + contentHTML;
+  jbWireToggletipAria(jbContainer);
+  jbEnsureYearToggletipSupport();
 
   if (_jbActiveTab === 'overview') {
     if (typeof jbOverviewUpdateCategoryDropdownUI === 'function') jbOverviewUpdateCategoryDropdownUI();
@@ -908,10 +1122,16 @@ function renderJahresbeitragView() {
 }
 
 function jbChangeYear(year) {
-  _jbYear = Number(year);
+  const parsedYear = Number(year);
+  if (!Number.isFinite(parsedYear) || parsedYear < 2000) return;
+  _jbYear = parsedYear;
   
   if (_jbAllBeitraege) {
     _jbData = _jbAllBeitraege.filter(h => Number(h.year) === Number(_jbYear));
+  }
+
+  if (typeof jbMergeInvoicesIntoData === 'function') {
+    jbMergeInvoicesIntoData(window._jbAllInvoices || window._invoices || []);
   }
   
   if (_jbAllParticipations) {

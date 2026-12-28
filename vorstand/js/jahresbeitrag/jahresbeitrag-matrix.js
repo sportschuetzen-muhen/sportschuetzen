@@ -137,9 +137,21 @@ function jbMatrixUpdateStatusDropdownUI() {
 // HAUPT-RENDERER DES MATRIX-TABS
 // ============================================================
 function renderMatrixTab(canEdit, years) {
-  const yearOptions = (years || []).map(y => 
-    `<option value="${y}" ${Number(y) === Number(_jbYear) ? 'selected' : ''}>${y}</option>`
-  ).join('');
+  const yearSelectorHtml = (typeof window.jbBuildYearSelectorHtml === 'function')
+    ? window.jbBuildYearSelectorHtml({
+        selectId: 'jbMatrixYearSelect',
+        popoverId: 'jbMatrixYearHint',
+        years,
+        showPrefixLabel: true,
+        selectClass: 'form-select form-select-sm fw-bold text-primary',
+        selectStyle: 'width: 95px;'
+      })
+    : `<div class="input-group input-group-sm" style="width: auto;">
+         <span class="input-group-text bg-light fw-bold text-muted"><i class="fas fa-calendar-alt me-1"></i>Jahr</span>
+         <select class="form-select form-select-sm fw-bold text-primary" id="jbMatrixYearSelect" onchange="jbChangeYear(this.value)" style="width: 95px;">
+           ${(years || []).map(y => `<option value="${y}" ${Number(y) === Number(_jbYear) ? 'selected' : ''}>${y}</option>`).join('')}
+         </select>
+       </div>`;
 
   return `
     <div class="card border-0 shadow-sm p-4 bg-white rounded-3 mb-4 jb-matrix-root">
@@ -157,12 +169,7 @@ function renderMatrixTab(canEdit, years) {
 
         <div class="d-flex align-items-center gap-2 flex-wrap">
           <!-- Beitragsjahr Wechsler -->
-          <div class="input-group input-group-sm" style="width: auto;">
-            <span class="input-group-text bg-light fw-bold text-muted"><i class="fas fa-calendar-alt me-1"></i>Jahr</span>
-            <select class="form-select form-select-sm fw-bold text-primary" id="jbMatrixYearSelect" onchange="jbChangeYear(this.value)" style="width: 95px;">
-              ${yearOptions}
-            </select>
-          </div>
+          ${yearSelectorHtml}
 
           <!-- Drucken Button -->
           <button class="btn btn-sm btn-outline-secondary shadow-sm fw-semibold" onclick="jbPrintMatrix()" title="Matrix im Querformat drucken / als PDF speichern">

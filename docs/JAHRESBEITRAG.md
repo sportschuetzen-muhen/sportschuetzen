@@ -406,6 +406,10 @@ Wird eine Jahresbeitrags-Rechnung (`JB-26-XXXX`) im Rechnungsmodul gelöscht –
 * **Negative Gesamtsalden bei `1301`:** Neben `RA002` (Anlagewart/Hausmeister) heben nun auch Gruppen-/Einzelgewinne (`source_field = '1301'` / `konto = '1301'`) den CHF-0.00-Floor in `calculate_member_contributions`, `jahresbeitrag-calc.js`, `jahresbeitrag-schnellerfassung.js` und `jahresbeitrag-gebuehren.js` auf.
 * **Strikt aktive Lizenzen in Schnellerfassung & Matrix:** `jahresbeitrag-schnellerfassung.js` (`ownLiz` / `fremd`) und `jahresbeitrag-core.js` (Kategorie-Tags) filtern strikt auf `(IsActive == 1 || IsActive === true) && !ExitDate`, damit beendete Alt-Lizenzen weder `LI001`–`LI003` noch veraltete Disziplin-Tags auslösen.
 
+### 8.17 Jahreswechsel-Sync & Folgejahr-Hinweis (Dezember 2026)
+* **Vollständiger Rechnungs-Sync bei Jahrwechsel:** `jbChangeYear()` validiert das gewählte Jahr und führt `jbMergeInvoicesIntoData(window._jbAllInvoices || window._invoices || [])` aus, damit `mail_status`, `pdf_url`, offene Beträge und Zahlungsstatus beim Wechsel zwischen Jahren ohne Neuladen konsistent bleiben.
+* **Folgejahr-Vorschau & Toggletip:** Die Jahresauswahl in Beitrags-Übersicht und Beitragsmatrix (`jbBuildYearSelectorHtml`) zeigt das kommende Kalenderjahr als deaktivierte Info-Option (`YYYY (ab 01.01.YYYY)`) und bietet daneben einen nativen `popover="hint"`-Toggletip (`interestfor` + `popovertargetaction="show"` mit progressiven Browser-Fallbacks), der den automatischen Wechsel ab dem 01.01. erläutert.
+
 
 
 
