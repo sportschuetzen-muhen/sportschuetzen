@@ -3258,7 +3258,10 @@ dialog::backdrop {
     flex-wrap: wrap;
     gap: 0.5rem;
     margin-top: auto;
-    padding-top: 0.25rem;
+    padding: 0.25rem 0 0;
+    background: transparent;
+    border-top: none;
+    color: inherit;
 }
 
 .ssv-pdf-link {
@@ -3298,9 +3301,175 @@ dialog::backdrop {
     text-underline-offset: 2px;
 }
 
-:where(.ssv-table-disclosure > summary, .ssv-pdf-link, .ssv-table-scroll, .ssv-source-footer a):focus-visible {
+:where(.ssv-table-disclosure > summary, .ssv-pdf-link, .ssv-table-scroll, .ssv-source-footer a, .ssv-round-tab, .ssv-history-round-btn, .ssv-inline-pdf-link):focus-visible {
     outline: 2px solid var(--primary-color);
     outline-offset: 2px;
+}
+
+.ssv-round-tablist {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 0.35rem;
+    padding-bottom: 0.15rem;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+}
+
+.ssv-round-tablist::-webkit-scrollbar {
+    display: none;
+}
+
+.ssv-round-tab {
+    appearance: none;
+    position: relative;
+    flex: none;
+    min-height: 36px;
+    padding: 0.35rem 0.78rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 0.5rem;
+    background: #f8fafc;
+    color: #334155;
+    font-size: 0.82rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.ssv-round-tab:hover {
+    background: #eef2f6;
+}
+
+.ssv-round-tab[aria-selected="true"] {
+    background: #eef4f8;
+    color: var(--primary-color);
+    border-color: var(--primary-color);
+}
+
+.ssv-round-tab[aria-selected="true"]::after {
+    content: "";
+    position: absolute;
+    inset: auto 0.45rem 0.15rem;
+    border-block-end: 2.5px solid var(--primary-color);
+}
+
+.ssv-rank-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-shrink: 0;
+}
+
+.ssv-rank-delta {
+    font-size: 0.76rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.ssv-rank-delta.is-up { color: #15803d; }
+.ssv-rank-delta.is-down { color: #b91c1c; }
+.ssv-rank-delta.is-same { color: #64748b; }
+
+.ssv-history-list {
+    list-style: none;
+    margin: 0.5rem 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.ssv-history-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    padding: 0.42rem 0.55rem;
+    border-radius: 0.45rem;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    font-size: 0.8rem;
+}
+
+.ssv-history-item.is-current {
+    border-color: var(--primary-color);
+    background: #f0f6fb;
+}
+
+.ssv-history-item.win { border-left: 3px solid #16a34a; }
+.ssv-history-item.loss { border-left: 3px solid #dc2626; }
+
+.ssv-history-round-btn {
+    appearance: none;
+    border: none;
+    background: none;
+    padding: 0;
+    font: inherit;
+    font-weight: 800;
+    color: var(--primary-color);
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.ssv-history-meta {
+    color: #334155;
+    flex: 1 1 auto;
+    min-width: 140px;
+}
+
+.ssv-history-pdf {
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--primary-color);
+    text-decoration: none;
+    padding: 0.18rem 0.45rem;
+    border-radius: 0.35rem;
+    border: 1px solid rgba(15, 60, 92, 0.22);
+    background: #fff;
+    white-space: nowrap;
+}
+
+.ssv-history-pdf:hover {
+    background: rgba(15, 60, 92, 0.08);
+}
+
+.ssv-inline-round-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem 0.75rem;
+    padding: 0.55rem 0.75rem;
+    margin-bottom: 0.85rem;
+    border-radius: 0.5rem;
+    background: #f0f6fb;
+    border: 1px solid #cbdbe9;
+    border-left: 3px solid var(--primary-color);
+    font-size: 0.84rem;
+    color: #1e293b;
+    font-variant-numeric: tabular-nums;
+}
+
+.ssv-inline-round-banner.win { background: #f0fdf4; border-color: #bbf7d0; border-left-color: #16a34a; }
+.ssv-inline-round-banner.loss { background: #fef2f2; border-color: #fecaca; border-left-color: #dc2626; }
+
+.ssv-inline-pdf-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.22rem 0.55rem;
+    border-radius: 0.35rem;
+    background: var(--primary-color);
+    color: #fff;
+    font-size: 0.76rem;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
 }
 
 

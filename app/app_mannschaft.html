@@ -26,10 +26,15 @@
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
             background: var(--bg);
             margin: 0;
-            padding: 10px;
-            padding-bottom: calc(100px + env(safe-area-inset-bottom));
+            padding: 10px 8px calc(95px + env(safe-area-inset-bottom));
             color: var(--text);
             overscroll-behavior-y: contain; /* Verhindert Browser-Refresh beim Ziehen */
+        }
+
+        @media (max-width: 480px) {
+            body {
+                padding: 8px 6px calc(95px + env(safe-area-inset-bottom));
+            }
         }
 
         .visually-hidden:where(:not(:focus-within, :active)) {
@@ -41,55 +46,93 @@
             width: 1px;
         }
 
-        :where(button, [tabindex]):focus-visible {
+        :where(button, [tabindex], a):focus-visible {
             outline: 2.5px solid #0b57d0;
             outline-offset: 2px;
         }
 
-        .subtitle { color: #666; margin-bottom: 12px; font-size: 13px; padding-left: 5px; }
+        .subtitle { color: #666; margin-bottom: 10px; font-size: 13px; padding-left: 4px; }
 
-        /* TABELLE: STABILES %-LAYOUT */
-        .table-wrapper { width: 100%; overflow: hidden; }
+        /* TABELLE: RESPONSIVES LAYOUT MIT STICKY TEAM-SPALTE */
+        .table-wrapper {
+            width: 100%;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            background: #fff;
+            container-type: inline-size;
+        }
 
         table {
             width: 100%;
-            table-layout: fixed; /* Zwingt Spaltenbreiten */
-            border-collapse: collapse;
+            min-width: 336px;
+            table-layout: fixed;
+            border-collapse: separate;
+            border-spacing: 0;
             background: #fff;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-            border-radius: 8px;
-            overflow: hidden;
+            box-shadow: none;
+            border-radius: 0;
         }
 
         thead th {
             background: var(--primary);
             color: #fff;
-            font-size: 13px;
-            font-weight: 600;
-            padding: 12px 0;
+            font-size: 12px;
+            font-weight: 700;
+            padding: 10px 2px;
             text-align: center;
+            border-bottom: 1px solid rgba(255,255,255,0.16);
         }
 
         td {
-            padding: 12px 0;
+            padding: 11px 1px;
             text-align: center;
             border-bottom: 1px solid var(--line);
-            font-size: 14px;
+            font-size: 12px;
             font-variant-numeric: tabular-nums;
         }
 
-        /* Spalten-Verteilung: Team 28%, 7 Runden teilen sich den Rest */
-        .team-header, .team { 
-            width: 28%; 
-            text-align: left; 
-            padding-left: 10px; 
-            overflow: hidden; 
-            text-overflow: ellipsis; 
-            white-space: nowrap; 
+        /* Spalten-Verteilung: Team 22% (sticky), 7 Runden teilen sich 78% */
+        .team-header, .team {
+            width: 22%;
+            min-width: 72px;
+            text-align: left;
+            padding: 10px 4px 10px 8px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            position: sticky;
+            inset-inline-start: 0;
+            z-index: 2;
+            border-right: 1px solid rgba(0,0,0,0.08);
         }
-        .round, .cell { width: 10.28%; font-weight: bold; }
+        .team-header {
+            background: var(--primary);
+            z-index: 3;
+        }
+        .team {
+            background: #fff;
+            font-weight: 600;
+            font-size: 12.5px;
+            color: var(--primary);
+        }
+        .round, .cell { width: 11.14%; font-weight: 700; }
 
-        .cell { cursor: pointer; color: var(--primary); transition: background-color 0.2s; }
+        .cell {
+            cursor: pointer;
+            color: var(--primary);
+            letter-spacing: -0.02em;
+            border-right: 1px solid rgba(0,0,0,0.05);
+            transition: background-color 0.2s;
+        }
+        .cell:last-child { border-right: none; }
+
+        @media (min-width: 480px) {
+            thead th { font-size: 13px; padding: 11px 4px; }
+            td.cell { font-size: 13.5px; padding: 12px 4px; letter-spacing: 0; }
+            .team { font-size: 13.5px; padding-left: 10px; }
+        }
 
         /* HEATMAP KLASSEN */
         .hm-low { background-color: var(--low); }
@@ -98,17 +141,54 @@
         .hm-top { background-color: var(--top); color: #856404 !important; }
 
         /* DETAIL ANSICHT UNTER DER ZEILE */
-        .detail { 
-            display: none; 
-            background: #fdfdfd; 
-            padding: 15px; 
-            border-bottom: 2px solid var(--primary); 
+        .detail-td { padding: 0; border: 0; }
+        .detail {
+            display: none;
+            background: #fdfdfd;
+            padding: 12px;
+            border-bottom: 2px solid var(--primary);
             animation: fadeIn 0.2s ease-out;
+            position: sticky;
+            inset-inline-start: 0;
+            inline-size: min(100cqi, 100%);
+            text-align: left;
         }
         @keyframes fadeIn { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
 
-        .detail h2 { font-size: 15px; margin: 0 0 12px 0; color: var(--primary); }
-        .player-row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #eee; font-size: 14px; font-variant-numeric: tabular-nums; }
+        .detail h2 { font-size: 15px; margin: 0 0 8px 0; color: var(--primary); }
+        .ssv-inline-banner {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px 10px;
+            padding: 7px 10px;
+            margin-bottom: 10px;
+            border-radius: 7px;
+            background: #f0f6fb;
+            border: 1px solid #cbdbe9;
+            border-left: 3px solid var(--primary);
+            font-size: 12px;
+            line-height: 1.35;
+            color: #1e293b;
+            font-variant-numeric: tabular-nums;
+        }
+        .ssv-inline-banner.win { background: #f0fdf4; border-color: #bbf7d0; border-left-color: #16a34a; }
+        .ssv-inline-banner.loss { background: #fef2f2; border-color: #fecaca; border-left-color: #dc2626; }
+        .ssv-inline-pdf {
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            padding: 3px 8px;
+            border-radius: 5px;
+            background: var(--primary);
+            color: #fff;
+            font-size: 11px;
+            font-weight: 700;
+            text-decoration: none;
+            white-space: nowrap;
+        }
+        .player-row { display: flex; justify-content: space-between; padding: 9px 0; border-bottom: 1px solid #eee; font-size: 14px; font-variant-numeric: tabular-nums; }
         .total-row { display: flex; justify-content: space-between; margin-top: 10px; padding-top: 10px; border-top: 2px solid var(--primary); font-weight: bold; font-size: 15px; font-variant-numeric: tabular-nums; }
 
         /* PULL-TO-REFRESH SPINNER */
@@ -138,11 +218,11 @@
                 transition-duration: 0.01ms !important;
             }
         }
-        /* === OFFIZIELLE SSV-KLASSIERUNG (LAYOUT 1: KOMPAKTE PILLS + DETAIL) === */
+        /* === OFFIZIELLE SSV-KLASSIERUNG (RUNDEN-LEISTE + VOLLBREITE TEAM-ZEILEN + HISTORIE) === */
         .ssv-bar {
             background: #fff;
             border-radius: 10px;
-            padding: 10px 12px;
+            padding: 10px;
             margin-bottom: 12px;
             box-shadow: 0 2px 8px rgba(0,0,0,0.08);
             border: 1px solid #e2e8f0;
@@ -154,7 +234,7 @@
             justify-content: space-between;
             gap: 8px;
             flex-wrap: wrap;
-            font-size: 12px;
+            font-size: 12.5px;
             font-weight: 700;
             color: var(--primary);
             margin-bottom: 8px;
@@ -164,48 +244,143 @@
             font-weight: 600;
             color: #64748b;
         }
-        .ssv-pills {
+        .ssv-round-tablist {
             display: flex;
-            flex-wrap: wrap;
+            flex-wrap: nowrap;
+            overflow-x: auto;
+            gap: 6px;
+            margin-bottom: 8px;
+            padding-bottom: 2px;
+            scrollbar-width: none;
+            -webkit-overflow-scrolling: touch;
+        }
+        .ssv-round-tablist::-webkit-scrollbar { display: none; }
+        .ssv-round-tab {
+            appearance: none;
+            position: relative;
+            flex: none;
+            min-height: 36px;
+            padding: 6px 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            background: #f8fafc;
+            color: #334155;
+            font-size: 12.5px;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            cursor: pointer;
+            transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+        }
+        .ssv-round-tab[aria-selected="true"] {
+            background: #eef4f8;
+            color: var(--primary);
+            border-color: var(--primary);
+        }
+        .ssv-round-tab[aria-selected="true"]::after {
+            content: "";
+            position: absolute;
+            inset: auto 8px 3px;
+            border-block-end: 2.5px solid var(--primary);
+        }
+        .ssv-team-list {
+            display: flex;
+            flex-direction: column;
             gap: 6px;
         }
-        .ssv-pill {
+        .ssv-team-row {
             appearance: none;
-            border: 1.5px solid #cbd5e1;
-            background: #f8fafc;
-            color: #1e293b;
-            border-radius: 999px;
-            padding: 6px 11px;
-            min-height: 36px;
-            font-size: 12.5px;
-            font-weight: 600;
-            display: inline-flex;
+            width: 100%;
+            min-height: 44px;
+            display: flex;
             align-items: center;
-            gap: 5px;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 8px 10px;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            background: #f8fafc;
+            color: #0f172a;
+            font: inherit;
+            font-size: 13px;
+            text-align: left;
             cursor: pointer;
             font-variant-numeric: tabular-nums;
             transition: background-color 0.15s, border-color 0.15s;
         }
-        .ssv-pill[aria-expanded="true"] {
+        .ssv-team-row[aria-expanded="true"] {
             background: var(--primary);
             color: #fff;
             border-color: var(--primary);
         }
-        .ssv-pill-rank {
-            font-weight: 800;
+        .ssv-team-row-left {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            min-width: 0;
+            flex-wrap: wrap;
+        }
+        .ssv-team-name {
+            font-weight: 700;
+            white-space: nowrap;
+        }
+        .ssv-liga-badge {
+            font-size: 11px;
+            font-weight: 600;
             padding: 1px 6px;
             border-radius: 999px;
             background: #e2e8f0;
-            color: var(--primary);
-            font-size: 11.5px;
+            color: #334155;
+            white-space: nowrap;
         }
-        .ssv-pill[aria-expanded="true"] .ssv-pill-rank {
+        .ssv-team-row[aria-expanded="true"] .ssv-liga-badge {
+            background: rgba(255,255,255,0.18);
+            color: #fff;
+        }
+        .ssv-team-row-right {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+        .ssv-rank-delta {
+            font-size: 11px;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+        .ssv-rank-delta.is-up { color: #15803d; }
+        .ssv-rank-delta.is-down { color: #b91c1c; }
+        .ssv-rank-delta.is-same { color: #64748b; }
+        .ssv-team-row[aria-expanded="true"] .ssv-rank-delta {
+            color: rgba(255,255,255,0.92);
+        }
+        .ssv-pill-rank {
+            font-weight: 800;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: #e2e8f0;
+            color: var(--primary);
+            font-size: 12px;
+            min-width: 30px;
+            text-align: center;
+        }
+        .ssv-team-row[aria-expanded="true"] .ssv-pill-rank {
             background: rgba(255,255,255,0.22);
             color: #fff;
         }
+        .ssv-chevron {
+            font-size: 16px;
+            font-weight: 700;
+            line-height: 1;
+            color: #64748b;
+            transition: transform 0.15s ease;
+        }
+        .ssv-team-row[aria-expanded="true"] .ssv-chevron {
+            color: #fff;
+            transform: rotate(90deg);
+        }
         .ssv-detail-panel {
-            margin-top: 10px;
-            padding: 10px 12px;
+            margin-top: 8px;
+            padding: 10px 11px;
             background: #f8fafc;
             border: 1px solid #cbd5e1;
             border-radius: 8px;
@@ -238,6 +413,50 @@
         }
         .ssv-duel-chip.win { border-left-color: #16a34a; background: #f0fdf4; }
         .ssv-duel-chip.loss { border-left-color: #dc2626; background: #fef2f2; }
+        .ssv-history-label {
+            font-size: 11px;
+            font-weight: 700;
+            color: #475569;
+            margin: 6px 0 4px;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+        }
+        .ssv-history-strip {
+            display: flex;
+            flex-wrap: nowrap;
+            overflow-x: auto;
+            gap: 5px;
+            margin-bottom: 8px;
+            padding-bottom: 2px;
+            scrollbar-width: none;
+            -webkit-overflow-scrolling: touch;
+        }
+        .ssv-history-strip::-webkit-scrollbar { display: none; }
+        .ssv-history-chip {
+            appearance: none;
+            position: relative;
+            flex: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            min-height: 32px;
+            padding: 4px 8px;
+            border-radius: 6px;
+            border: 1px solid #cbd5e1;
+            background: #fff;
+            color: #334155;
+            font-size: 11.5px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+            cursor: pointer;
+        }
+        .ssv-history-chip.win { border-color: #86efac; background: #f0fdf4; color: #166534; }
+        .ssv-history-chip.loss { border-color: #fca5a5; background: #fef2f2; color: #991b1b; }
+        .ssv-history-chip[aria-current="true"] {
+            border-color: var(--primary);
+            box-shadow: inset 0 -2px 0 var(--primary);
+            font-weight: 800;
+        }
         .ssv-table-scroll {
             overflow: auto;
             max-width: 100%;
@@ -249,6 +468,7 @@
         }
         .ssv-league-table {
             width: 100%;
+            min-width: 0;
             table-layout: auto;
             box-shadow: none;
             border-radius: 0;
@@ -452,7 +672,7 @@
             document.getElementById("overview").innerHTML = `<div style="background:#fff; padding:18px; border-radius:8px; text-align:center; color:#64748b; box-shadow:0 2px 6px rgba(0,0,0,.06);">Noch keine Resultate für ${escapeHtml(resolvedYear)}.</div>`;
             return;
         }
-        let html = `<div class="table-wrapper"><table><thead><tr>
+        let html = `<div class="table-wrapper" tabindex="0" role="region" aria-label="Mannschaftsresultate nach Runden"><table><thead><tr>
             <th scope="col" class="team-header">Team</th>`;
         for (let r = 1; r <= 7; r++) html += `<th scope="col" class="round">R${r}</th>`;
         html += `</tr></thead><tbody>`;
@@ -471,13 +691,50 @@
                     html += `<td class="cell">–</td>`;
                 }
             }
-            html += `</tr><tr><td colspan="8" style="padding:0; border:0;">`;
+            html += `</tr><tr><td colspan="8" class="detail-td">`;
             for (let r = 1; r <= 7; r++) {
                 html += `<div id="det-${tIdx}-${r}" class="detail"></div>`;
             }
             html += `</td></tr>`;
         });
         document.getElementById("overview").innerHTML = html + `</tbody></table></div>`;
+    }
+
+    function buildInlineOfficialBannerSMM(team, round) {
+        const entry = findOfficialSmmEntry(team, round);
+        if (!entry) return '';
+        const mr = String(entry.extra_meta?.match_result || '').toLowerCase();
+        const cls = mr === 'sieg' ? 'ssv-inline-banner win' : (mr === 'niederlage' ? 'ssv-inline-banner loss' : 'ssv-inline-banner');
+        const mrLbl = mr === 'sieg' ? 'Sieg' : (mr === 'niederlage' ? 'Niederlage' : (mr === 'unentschieden' ? 'Unentschieden' : ''));
+        const rangPart = entry.rang ? `${escapeHtml(entry.rang)}. Rang` : '–';
+        const mpPart = `${fmtChInt(entry.match_punkte)} MP`;
+        const duelPart = entry.gegner
+            ? ` · vs. ${escapeHtml(entry.gegner)} (${fmtChInt(entry.runden_punkte)}:${fmtChInt(entry.gegner_punkte)}${mrLbl ? `, ${escapeHtml(mrLbl)}` : ''})`
+            : '';
+        const pdfCode = String(entry.share_code || '').trim();
+        const pdfUrl = SSV_SHARE_CODE_RE.test(pdfCode) ? `https://rangliste.sportschuetzen-muhen.ch/d/${pdfCode}` : '';
+        return `<div class="${cls}">
+            <span>🏆 <strong>Offiziell R${escapeHtml(round)}:</strong> ${rangPart} · ${mpPart}${duelPart}</span>
+            ${pdfUrl ? `<a class="ssv-inline-pdf" href="${escapeAttr(pdfUrl)}" target="_blank" rel="noopener noreferrer">📄 PDF</a>` : ''}
+        </div>`;
+    }
+
+    function renderDetailContent(targetDiv, team, round) {
+        const list = raw.filter(p => p[`r${round}Team`] === team && p[`r${round}Pkt`] > 0);
+        if (list.length === 0) return false;
+
+        let total = 0;
+        let html = `<h2>${escapeHtml(team)} – Runde ${round}</h2>`;
+        html += buildInlineOfficialBannerSMM(team, round);
+        list.forEach(p => {
+            const val = p[`r${round}Pkt`];
+            total += val;
+            const pClass = getHeatmapClass(val);
+            html += `<div class="player-row"><span>${escapeHtml(p.name)}</span><span class="${pClass}" style="padding:2px 6px; border-radius:4px; font-weight:bold;">${val}</span></div>`;
+        });
+        html += `<div class="total-row"><span>Gesamt</span><span>${total}</span></div>`;
+        targetDiv.innerHTML = html;
+        return true;
     }
 
     function toggleDetail(team, round, tIdx) {
@@ -487,32 +744,36 @@
         const trigger = document.querySelector(`.cell[data-tidx="${tIdx}"][data-round="${round}"]`);
         const isCurrentlyOpen = targetDiv.style.display === 'block';
 
-        document.querySelectorAll('.detail').forEach(d => d.style.display = 'none');
+        document.querySelectorAll('.detail').forEach(d => {
+            d.style.display = 'none';
+            delete d.dataset.openTeam;
+            delete d.dataset.openRound;
+        });
         document.querySelectorAll('.cell[aria-expanded]').forEach(c => c.setAttribute('aria-expanded', 'false'));
         
         if (!isCurrentlyOpen) {
-            const list = raw.filter(p => p[`r${round}Team`] === team && p[`r${round}Pkt`] > 0);
-            if (list.length === 0) return;
-
-            let total = 0;
-            let html = `<h2>${escapeHtml(team)} – Runde ${round}</h2>`;
-            list.forEach(p => {
-                const val = p[`r${round}Pkt`];
-                total += val;
-                const pClass = getHeatmapClass(val);
-                html += `<div class="player-row"><span>${escapeHtml(p.name)}</span><span class="${pClass}" style="padding:2px 6px; border-radius:4px; font-weight:bold;">${val}</span></div>`;
-            });
-            html += `<div class="total-row"><span>Gesamt</span><span>${total}</span></div>`;
-            targetDiv.innerHTML = html;
+            if (!renderDetailContent(targetDiv, team, round)) return;
+            targetDiv.dataset.openTeam = team;
+            targetDiv.dataset.openRound = String(round);
             targetDiv.style.display = 'block';
             if (trigger) trigger.setAttribute('aria-expanded', 'true');
         }
     }
 
-    // === OFFIZIELLE SSV-KLASSIERUNG (SMM-G50, LAYOUT 1: PILLS + DETAIL) ===
+    function refreshOpenDetailBannerSMM() {
+        document.querySelectorAll('.detail[data-open-team]').forEach(d => {
+            if (d.style.display === 'block') {
+                renderDetailContent(d, d.dataset.openTeam, Number(d.dataset.openRound));
+            }
+        });
+    }
+
+    // === OFFIZIELLE SSV-KLASSIERUNG (SMM-G50: RUNDEN-HISTORIE + VOLLBREITE TEAM-ZEILEN) ===
     const SSV_SHARE_CODE_RE = /^[A-Za-z0-9_-]{12,32}$/;
-    let ssvEntriesSMM = [];
-    let ssvActiveIdxSMM = -1;
+    let ssvAllRowsSMM = [];
+    let ssvAvailableRoundsSMM = [];
+    let ssvSelectedRoundSMM = null;
+    let ssvActiveTeamSMM = null;
 
     function fmtChInt(val) {
         if (val === null || val === undefined || val === '') return '–';
@@ -537,33 +798,103 @@
         if (mB) return mB[1] ? `NLB ${mB[1].toUpperCase()}` : 'NLB';
         const mL = s.match(/liga\s*(\d+)/i);
         if (mL) return `${mL[1]}. Liga`;
-        return s.slice(0, 12);
+        return s.slice(0, 14);
+    }
+
+    function normTeamKey(name) {
+        return String(name || '').trim().toLowerCase();
+    }
+
+    function dedupeOfficialRows(rows) {
+        const map = new Map();
+        (Array.isArray(rows) ? rows : []).forEach(r => {
+            const rnd = Number(r.runde);
+            const rKey = Number.isFinite(rnd) && rnd >= 1 ? String(rnd) : 'none';
+            const key = `${rKey}::${normTeamKey(r.mannschaft)}`;
+            if (!map.has(key) || r.wertungstyp === 'kumuliert_gesamt') {
+                map.set(key, r);
+            }
+        });
+        return Array.from(map.values());
+    }
+
+    function findOfficialSmmEntry(team, round) {
+        const tKey = normTeamKey(team);
+        const rNum = Number(round);
+        return ssvAllRowsSMM.find(r => normTeamKey(r.mannschaft) === tKey && Number(r.runde) === rNum) || null;
+    }
+
+    function getTeamHistorySMM(teamName) {
+        const tKey = normTeamKey(teamName);
+        return ssvAllRowsSMM
+            .filter(r => normTeamKey(r.mannschaft) === tKey && Number.isFinite(Number(r.runde)) && Number(r.runde) >= 1)
+            .sort((a, b) => Number(a.runde) - Number(b.runde));
+    }
+
+    function getRankDeltaHtml(currentRow, prevRow) {
+        const cur = Number(currentRow?.rang);
+        const prev = Number(prevRow?.rang);
+        if (!Number.isFinite(cur) || cur < 1 || !Number.isFinite(prev) || prev < 1) return '';
+        const diff = prev - cur; // kleinerer Rang ist besser
+        if (diff > 0) return `<span class="ssv-rank-delta is-up" aria-label="${diff} Rang besser">▲${diff}</span>`;
+        if (diff < 0) return `<span class="ssv-rank-delta is-down" aria-label="${Math.abs(diff)} Rang tiefer">▼${Math.abs(diff)}</span>`;
+        return `<span class="ssv-rank-delta is-same" aria-label="Rang unverändert">=</span>`;
     }
 
     function renderSsvBarSMM() {
         const bar = document.getElementById('ssv-official-bar');
         if (!bar) return;
-        if (ssvEntriesSMM.length === 0) {
+        if (ssvAllRowsSMM.length === 0) {
             bar.hidden = true;
             bar.innerHTML = '';
             return;
         }
-        const rounds = ssvEntriesSMM.map(e => Number(e.runde)).filter(n => Number.isFinite(n) && n >= 1);
-        const maxR = rounds.length > 0 ? Math.max(...rounds) : null;
-        const metaTxt = maxR === 7 ? `Schlussrangliste (R7)` : (maxR ? `nach Runde ${maxR}` : 'Offiziell');
-        const pillsHtml = ssvEntriesSMM.map((e, idx) => {
-            const expanded = idx === ssvActiveIdxSMM ? 'true' : 'false';
+        const entries = (ssvSelectedRoundSMM !== null
+            ? ssvAllRowsSMM.filter(r => Number(r.runde) === ssvSelectedRoundSMM)
+            : ssvAllRowsSMM.slice()
+        ).sort((a, b) => String(a.mannschaft || '').localeCompare(String(b.mannschaft || ''), 'de', { numeric: true }));
+
+        const latestRound = ssvAvailableRoundsSMM.length > 0 ? ssvAvailableRoundsSMM[ssvAvailableRoundsSMM.length - 1] : null;
+        const shownRound = ssvSelectedRoundSMM ?? latestRound;
+        const metaTxt = shownRound === 7
+            ? 'Schlussrangliste (R7)'
+            : (shownRound ? (shownRound === latestRound ? `nach Runde ${shownRound}` : `Stand Runde ${shownRound} (Archiv)`) : 'Offiziell');
+
+        const tabsHtml = ssvAvailableRoundsSMM.length > 1
+            ? `<div class="ssv-round-tablist" role="tablist" aria-label="Runde der offiziellen Rangliste auswählen">
+                ${ssvAvailableRoundsSMM.map(r => `<button type="button" role="tab" class="ssv-round-tab" data-ssv-round="${r}" aria-selected="${r === ssvSelectedRoundSMM ? 'true' : 'false'}">R${r}</button>`).join('')}
+              </div>`
+            : '';
+
+        const rowsHtml = entries.map(e => {
+            const teamName = String(e.mannschaft || '');
+            const isExpanded = ssvActiveTeamSMM !== null && normTeamKey(ssvActiveTeamSMM) === normTeamKey(teamName);
             const liga = shortLiga(e.liga_gruppe);
             const rang = e.rang ? `${e.rang}.` : '–';
-            return `<button type="button" class="ssv-pill" data-ssv-pill-idx="${idx}" aria-expanded="${expanded}" aria-controls="ssv-smm-detail">
-                <span>${escapeHtml(e.mannschaft)}${liga ? ` · ${escapeHtml(liga)}` : ''}</span>
-                <span class="ssv-pill-rank">${escapeHtml(rang)}</span>
+            const history = getTeamHistorySMM(teamName);
+            const curIdx = history.findIndex(h => Number(h.runde) === Number(e.runde));
+            const prevRow = curIdx > 0 ? history[curIdx - 1] : null;
+            const deltaHtml = getRankDeltaHtml(e, prevRow);
+
+            return `<button type="button" class="ssv-team-row" data-ssv-team="${escapeAttr(teamName)}" aria-expanded="${isExpanded ? 'true' : 'false'}" aria-controls="ssv-smm-detail">
+                <span class="ssv-team-row-left">
+                    <span class="ssv-team-name">${escapeHtml(teamName)}</span>
+                    ${liga ? `<span class="ssv-liga-badge">${escapeHtml(liga)}</span>` : ''}
+                </span>
+                <span class="ssv-team-row-right">
+                    ${deltaHtml}
+                    <span class="ssv-pill-rank">${escapeHtml(rang)}</span>
+                    <span class="ssv-chevron" aria-hidden="true">›</span>
+                </span>
             </button>`;
         }).join('');
 
         let detailHtml = '';
-        if (ssvActiveIdxSMM >= 0 && ssvEntriesSMM[ssvActiveIdxSMM]) {
-            const e = ssvEntriesSMM[ssvActiveIdxSMM];
+        const activeEntry = ssvActiveTeamSMM !== null
+            ? entries.find(e => normTeamKey(e.mannschaft) === normTeamKey(ssvActiveTeamSMM))
+            : null;
+        if (activeEntry) {
+            const e = activeEntry;
             const mr = String(e.extra_meta?.match_result || '').toLowerCase();
             const duelCls = mr === 'sieg' ? 'ssv-duel-chip win' : (mr === 'niederlage' ? 'ssv-duel-chip loss' : 'ssv-duel-chip');
             const mrLbl = mr === 'sieg' ? ' · Sieg' : (mr === 'niederlage' ? ' · Niederlage' : (mr === 'unentschieden' ? ' · Unentschieden' : ''));
@@ -571,6 +902,19 @@
             const pdfCode = String(e.share_code || '').trim();
             const pdfUrl = SSV_SHARE_CODE_RE.test(pdfCode) ? `https://rangliste.sportschuetzen-muhen.ch/d/${pdfCode}` : '';
             const extUrl = safeHttps(e.quelle_uebersichts_url);
+            const history = getTeamHistorySMM(e.mannschaft);
+            const historyHtml = history.length > 1
+                ? `<div class="ssv-history-label">Rundenverlauf</div>
+                   <div class="ssv-history-strip" role="group" aria-label="Rundenverlauf ${escapeAttr(e.mannschaft)}">
+                     ${history.map(h => {
+                         const hMr = String(h.extra_meta?.match_result || '').toLowerCase();
+                         const hCls = hMr === 'sieg' ? 'win' : (hMr === 'niederlage' ? 'loss' : '');
+                         const hShort = hMr === 'sieg' ? ' · S' : (hMr === 'niederlage' ? ' · N' : (hMr === 'unentschieden' ? ' · U' : ''));
+                         const isCurrent = Number(h.runde) === Number(e.runde);
+                         return `<button type="button" class="ssv-history-chip ${hCls}" data-ssv-round="${escapeAttr(h.runde)}"${isCurrent ? ' aria-current="true"' : ''}>R${escapeHtml(h.runde)}: ${h.rang ? `${escapeHtml(h.rang)}.` : '–'}${escapeHtml(hShort)}</button>`;
+                     }).join('')}
+                   </div>`
+                : '';
 
             detailHtml = `<div id="ssv-smm-detail" class="ssv-detail-panel">
                 <div class="ssv-detail-title">
@@ -579,6 +923,7 @@
                 </div>
                 <div class="ssv-detail-stats"><strong>${fmtChInt(e.match_punkte)} MP</strong> · <strong>${fmtChInt(e.punkte)} Pkt</strong>${e.stand ? ` · Stand ${escapeHtml(e.stand)}` : ''}</div>
                 ${e.gegner ? `<div class="${duelCls}">R${escapeHtml(e.runde ?? '–')} vs. ${escapeHtml(e.gegner)}: <strong>${fmtChInt(e.runden_punkte)} : ${fmtChInt(e.gegner_punkte)}</strong>${escapeHtml(mrLbl)}</div>` : ''}
+                ${historyHtml}
                 ${gt.length > 0 ? `<div class="ssv-table-scroll" tabindex="0" role="region" aria-label="Ligatabelle ${escapeAttr(e.liga_gruppe || e.mannschaft)}">
                     <table class="ssv-league-table">
                         <thead><tr><th scope="col">#</th><th scope="col">Mannschaft</th><th scope="col" class="num">MP</th><th scope="col" class="num">Ges.</th></tr></thead>
@@ -586,15 +931,20 @@
                     </table>
                 </div>` : ''}
                 <div class="ssv-detail-actions">
-                    ${pdfUrl ? `<a class="ssv-pdf-btn" href="${escapeAttr(pdfUrl)}" target="_blank" rel="noopener noreferrer">📄 Rangliste PDF</a>` : ''}
+                    ${pdfUrl ? `<a class="ssv-pdf-btn" href="${escapeAttr(pdfUrl)}" target="_blank" rel="noopener noreferrer">📄 Rangliste R${escapeHtml(e.runde ?? '')} PDF</a>` : ''}
                     ${extUrl ? `<a class="ssv-ext-link" href="${escapeAttr(extUrl)}" target="_blank" rel="noopener noreferrer">Quelle: Swiss Shooting ↗</a>` : ''}
                 </div>
             </div>`;
         }
 
         bar.innerHTML = `<div class="ssv-bar-head"><span>🏆 Offizielle SSV-Klassierung</span><span class="ssv-bar-meta">${escapeHtml(metaTxt)}</span></div>
-            <div class="ssv-pills">${pillsHtml}</div>${detailHtml}`;
+            ${tabsHtml}
+            <div class="ssv-team-list">${rowsHtml}</div>${detailHtml}`;
         bar.hidden = false;
+        const activeTab = bar.querySelector('.ssv-round-tab[aria-selected="true"]');
+        if (activeTab && typeof activeTab.scrollIntoView === 'function') {
+            activeTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
     }
 
     async function loadOfficialSmmBar(targetYear) {
@@ -602,27 +952,24 @@
         if (!bar) return;
         const headers = { 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${SUPABASE_ANON_KEY}` };
         try {
-            const resp = await fetch(`${SUPABASE_REST_URL}/v_public_official_rankings?wettbewerb=eq.smm&saison_jahr=eq.${encodeURIComponent(targetYear)}&order=runde.desc.nullslast,mannschaft.asc`, { headers });
+            const resp = await fetch(`${SUPABASE_REST_URL}/v_public_official_rankings?wettbewerb=eq.smm&saison_jahr=eq.${encodeURIComponent(targetYear)}&order=runde.asc.nullslast,mannschaft.asc`, { headers });
             if (!resp.ok) throw new Error('HTTP ' + resp.status);
             const data = await resp.json();
-            const rows = Array.isArray(data) ? data : [];
-            const numericRounds = rows.map(r => Number(r.runde)).filter(n => Number.isFinite(n) && n >= 1);
-            let picked = rows;
-            if (numericRounds.length > 0) {
-                const maxR = Math.max(...numericRounds);
-                picked = rows.filter(r => Number(r.runde) === maxR);
-            }
-            const byTeam = new Map();
-            picked.forEach(r => {
-                const k = String(r.mannschaft || '');
-                if (!byTeam.has(k) || r.wertungstyp === 'kumuliert_gesamt') byTeam.set(k, r);
-            });
-            ssvEntriesSMM = Array.from(byTeam.values()).sort((a, b) => String(a.mannschaft || '').localeCompare(String(b.mannschaft || ''), 'de', { numeric: true }));
-            ssvActiveIdxSMM = -1;
+            ssvAllRowsSMM = dedupeOfficialRows(data);
+            ssvAvailableRoundsSMM = [...new Set(
+                ssvAllRowsSMM.map(r => Number(r.runde)).filter(n => Number.isFinite(n) && n >= 1)
+            )].sort((a, b) => a - b);
+            ssvSelectedRoundSMM = ssvAvailableRoundsSMM.length > 0
+                ? ssvAvailableRoundsSMM[ssvAvailableRoundsSMM.length - 1]
+                : null;
+            ssvActiveTeamSMM = null;
             renderSsvBarSMM();
+            refreshOpenDetailBannerSMM();
         } catch {
-            ssvEntriesSMM = [];
-            ssvActiveIdxSMM = -1;
+            ssvAllRowsSMM = [];
+            ssvAvailableRoundsSMM = [];
+            ssvSelectedRoundSMM = null;
+            ssvActiveTeamSMM = null;
             bar.hidden = true;
             bar.innerHTML = '';
         }
@@ -633,11 +980,39 @@
         if (ssvBar && ssvBar.dataset.bound !== '1') {
             ssvBar.dataset.bound = '1';
             ssvBar.addEventListener('click', (e) => {
-                const btn = e.target.closest('[data-ssv-pill-idx]');
-                if (!btn) return;
-                const idx = Number(btn.dataset.ssvPillIdx);
-                ssvActiveIdxSMM = (ssvActiveIdxSMM === idx) ? -1 : idx;
+                const roundBtn = e.target.closest('[data-ssv-round]');
+                if (roundBtn) {
+                    const nextRound = Number(roundBtn.dataset.ssvRound);
+                    if (Number.isFinite(nextRound) && nextRound !== ssvSelectedRoundSMM) {
+                        ssvSelectedRoundSMM = nextRound;
+                        renderSsvBarSMM();
+                    }
+                    return;
+                }
+                const teamBtn = e.target.closest('[data-ssv-team]');
+                if (!teamBtn) return;
+                const teamName = teamBtn.dataset.ssvTeam;
+                ssvActiveTeamSMM = (ssvActiveTeamSMM !== null && normTeamKey(ssvActiveTeamSMM) === normTeamKey(teamName)) ? null : teamName;
                 renderSsvBarSMM();
+            });
+            ssvBar.addEventListener('keydown', (e) => {
+                const tab = e.target.closest('.ssv-round-tab[role="tab"]');
+                if (!tab) return;
+                const tabs = Array.from(ssvBar.querySelectorAll('.ssv-round-tab[role="tab"]'));
+                const idx = tabs.indexOf(tab);
+                if (idx < 0 || tabs.length < 2) return;
+                let nextIdx = -1;
+                if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+                else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+                else if (e.key === 'Home') nextIdx = 0;
+                else if (e.key === 'End') nextIdx = tabs.length - 1;
+                if (nextIdx < 0) return;
+                e.preventDefault();
+                const nextRound = Number(tabs[nextIdx].dataset.ssvRound);
+                ssvSelectedRoundSMM = nextRound;
+                renderSsvBarSMM();
+                const focusTarget = ssvBar.querySelector(`.ssv-round-tab[data-ssv-round="${nextRound}"]`);
+                if (focusTarget) focusTarget.focus();
             });
         }
         const overviewEl = document.getElementById('overview');

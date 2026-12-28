@@ -549,6 +549,7 @@ async function loadGruppeGrenzland(yearParam) {
     const cacheKeyGC = `res_cache_v3_gc_${gcYear}`;
 
     loadOfficialSsvRankings('sgm', yearParam);
+    loadOfficialSsvRankings('grenzland', yearParam);
 
     const CONTEST_COLS = 'id,contest_type,year,name,stellung,r1_team,r1_p1,r1_p2,r2_team,r2_p1,r2_p2,r3_team,r3_p1,r3_p2';
     fetchWithSWRCache(
@@ -692,8 +693,9 @@ window.toggleGroupDetail = (type, team, round, tIdx) => {
     let html = `
         <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid var(--glass-border); padding-bottom: 0.5rem; margin-bottom: 1rem;">
             <h4 style="margin: 0; color: var(--primary-color);">${escapeHtml(team)} &ndash; Runde ${round} Details</h4>
-            <button type="button" class="btn btn-secondary" style="padding: 4px 8px; font-size: 0.75rem; cursor:pointer;" onclick="document.getElementById('${detailRowId}').style.display='none'">Schliessen &times;</button>
+            <button type="button" class="btn btn-secondary" style="padding: 4px 8px; font-size: 0.75rem; cursor:pointer; white-space:nowrap; flex-shrink:0;" onclick="document.getElementById('${detailRowId}').style.display='none'">Schliessen &times;</button>
         </div>
+        ${buildInlineOfficialBannerHtml(type === 'gm' ? 'sgm' : 'grenzland', team, round)}
         <div style="display: flex; flex-direction: column; gap: 0.5rem;">
     `;
 
@@ -927,8 +929,9 @@ window.toggleMannschaftDetail = (team, round, tIdx) => {
     let html = `
         <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid var(--glass-border); padding-bottom: 0.5rem; margin-bottom: 1rem;">
             <h4 style="margin: 0; color: var(--primary-color); font-size:1.1rem;">${escapeHtml(team)} &ndash; Runde ${round}</h4>
-            <button type="button" class="btn btn-secondary" style="padding: 4px 8px; font-size: 0.75rem; cursor:pointer;" onclick="document.getElementById('${detailRowId}').style.display='none'">Schliessen &times;</button>
+            <button type="button" class="btn btn-secondary" style="padding: 4px 8px; font-size: 0.75rem; cursor:pointer; white-space:nowrap; flex-shrink:0;" onclick="document.getElementById('${detailRowId}').style.display='none'">Schliessen &times;</button>
         </div>
+        ${buildInlineOfficialBannerHtml('smm', team, round)}
         <div style="display: flex; flex-direction: column; gap: 0.5rem;">
     `;
 
@@ -1396,8 +1399,17 @@ async function loadEndschiessen(selectedYear) {
     }
 }
 
-// === OFFIZIELLE SWISS-SHOOTING-RANGLISTEN (LAYOUT 1: STATUS-KARTEN ÜBER TABELLE) ===
+// === OFFIZIELLE SWISS-SHOOTING-RANGLISTEN (LAYOUT 1: STATUS-KARTEN + RUNDEN-HISTORIE) ===
 const SSV_SHARE_CODE_RE = /^[A-Za-z0-9_-]{12,32}$/;
+const ssvOfficialState = {
+    smm: { containerId: 'ssv-official-smm', rows: [], year: null, selectedRound: null },
+    sgm: { containerId: 'ssv-official-sgm', rows: [], year: null, selectedRound: null },
+    grenzland: { containerId: 'ssv-official-grenzland', rows: [], year: null, selectedRound: null }
+};
+
+function normSsvKey(val) {
+    return String(val || '').trim().toLowerCase();
+}
 
 function fmtSwissInt(val) {
     if (val === null || val === undefined || val === '') return '–';
@@ -1423,46 +1435,82 @@ function buildSharePdfUrl(shareCode) {
     return SSV_SHARE_CODE_RE.test(code) ? `https://rangliste.sportschuetzen-muhen.ch/d/${code}` : '';
 }
 
-function pickLatestOfficialEntries(rows, wettbewerb) {
-    if (!Array.isArray(rows) || rows.length === 0) return [];
-    const byKat = new Map();
-    rows.forEach((r) => {
-        const kat = String(r.kategorie || 'elite').toLowerCase();
-        if (!byKat.has(kat)) byKat.set(kat, []);
-        byKat.get(kat).push(r);
-    });
-
-    const selected = [];
-    byKat.forEach((list) => {
-        const numericRounds = list
-            .map((r) => Number(r.runde))
-            .filter((n) => Number.isFinite(n) && n >= 1);
-        let picked = list;
-        if (numericRounds.length > 0) {
-            const maxRound = Math.max(...numericRounds);
-            picked = list.filter((r) => Number(r.runde) === maxRound);
+function dedupeOfficialRows(rows) {
+    const map = new Map();
+    (Array.isArray(rows) ? rows : []).forEach((r) => {
+        const rnd = Number(r.runde);
+        const rKey = Number.isFinite(rnd) && rnd >= 1 ? String(rnd) : 'none';
+        const kat = normSsvKey(r.kategorie || 'elite');
+        const key = `${rKey}::${kat}::${normSsvKey(r.mannschaft)}`;
+        if (!map.has(key) || r.wertungstyp === 'kumuliert_gesamt') {
+            map.set(key, r);
         }
-        // Dedupliziere pro Mannschaft (falls mehrere wertungstyp-Zeilen existieren)
-        const byTeam = new Map();
-        picked.forEach((r) => {
-            const key = String(r.mannschaft || '');
-            if (!byTeam.has(key) || (r.wertungstyp === 'kumuliert_gesamt')) {
-                byTeam.set(key, r);
-            }
-        });
-        selected.push(...byTeam.values());
+    });
+    return Array.from(map.values());
+}
+
+function getAvailableOfficialRounds(rows) {
+    return [...new Set(
+        (Array.isArray(rows) ? rows : [])
+            .map((r) => Number(r.runde))
+            .filter((n) => Number.isFinite(n) && n >= 1)
+    )].sort((a, b) => a - b);
+}
+
+function pickOfficialEntriesForRound(rows, wettbewerb, targetRound) {
+    if (!Array.isArray(rows) || rows.length === 0) return [];
+    let picked = rows;
+    if (Number.isFinite(targetRound) && targetRound >= 1) {
+        const exact = rows.filter((r) => Number(r.runde) === targetRound);
+        if (exact.length > 0) {
+            picked = exact;
+        }
+    } else {
+        const rounds = getAvailableOfficialRounds(rows);
+        if (rounds.length > 0) {
+            const maxRound = rounds[rounds.length - 1];
+            picked = rows.filter((r) => Number(r.runde) === maxRound);
+        }
+    }
+
+    const byKatTeam = new Map();
+    picked.forEach((r) => {
+        const kat = normSsvKey(r.kategorie || 'elite');
+        const key = `${kat}::${normSsvKey(r.mannschaft)}`;
+        if (!byKatTeam.has(key) || r.wertungstyp === 'kumuliert_gesamt') {
+            byKatTeam.set(key, r);
+        }
     });
 
+    const selected = Array.from(byKatTeam.values());
     const katOrder = { elite: 0, u21: 1, auflage: 2, alle: 3 };
     selected.sort((a, b) => {
         if (wettbewerb === 'sgm') {
-            const ka = katOrder[String(a.kategorie || 'elite').toLowerCase()] ?? 9;
-            const kb = katOrder[String(b.kategorie || 'elite').toLowerCase()] ?? 9;
+            const ka = katOrder[normSsvKey(a.kategorie || 'elite')] ?? 9;
+            const kb = katOrder[normSsvKey(b.kategorie || 'elite')] ?? 9;
             if (ka !== kb) return ka - kb;
         }
         return String(a.mannschaft || '').localeCompare(String(b.mannschaft || ''), 'de', { numeric: true });
     });
     return selected;
+}
+
+function getOfficialTeamHistory(rows, mannschaft, kategorie) {
+    const tKey = normSsvKey(mannschaft);
+    const kKey = normSsvKey(kategorie || 'elite');
+    return (Array.isArray(rows) ? rows : [])
+        .filter((r) => normSsvKey(r.mannschaft) === tKey && normSsvKey(r.kategorie || 'elite') === kKey && Number.isFinite(Number(r.runde)) && Number(r.runde) >= 1)
+        .sort((a, b) => Number(a.runde) - Number(b.runde));
+}
+
+function buildRankDeltaHtml(curr, prev) {
+    const curRank = Number(curr?.rang);
+    const prevRank = Number(prev?.rang);
+    if (!Number.isFinite(curRank) || curRank < 1 || !Number.isFinite(prevRank) || prevRank < 1) return '';
+    const diff = prevRank - curRank;
+    if (diff > 0) return `<span class="ssv-rank-delta is-up" title="${diff} Rang besser als in der Vorrunde">▲${diff}</span>`;
+    if (diff < 0) return `<span class="ssv-rank-delta is-down" title="${Math.abs(diff)} Rang tiefer als in der Vorrunde">▼${Math.abs(diff)}</span>`;
+    return `<span class="ssv-rank-delta is-same" title="Gleicher Rang wie in der Vorrunde">=</span>`;
 }
 
 function getRankBadgeClass(rang) {
@@ -1473,17 +1521,31 @@ function getRankBadgeClass(rang) {
     return 'ssv-rank-badge';
 }
 
-function buildOfficialStatusLabel(entries, wettbewerb, year) {
-    const maxRounds = wettbewerb === 'smm' ? 7 : 3;
+function buildOfficialStatusLabel(entries, wettbewerb, year, allRounds) {
+    const maxSeasonRounds = wettbewerb === 'smm' ? 7 : 3;
     const nums = entries.map((e) => Number(e.runde)).filter((n) => Number.isFinite(n) && n >= 1);
     const currentRound = nums.length > 0 ? Math.max(...nums) : null;
-    if (currentRound === maxRounds) {
+    const latestRound = Array.isArray(allRounds) && allRounds.length > 0 ? allRounds[allRounds.length - 1] : currentRound;
+    if (currentRound === maxSeasonRounds) {
         return `Schlussrangliste nach Runde ${currentRound} (${year})`;
     }
     if (currentRound) {
-        return `Zwischenstand nach Runde ${currentRound} (${year})`;
+        const suffix = (latestRound && currentRound < latestRound) ? ' – Archivstand' : '';
+        return `Stand nach Runde ${currentRound} (${year})${suffix}`;
     }
     return `Offizieller Stand (${year})`;
+}
+
+function buildRoundTablistHtml(wettbewerb, rounds, selectedRound) {
+    if (!Array.isArray(rounds) || rounds.length <= 1) return '';
+    const ariaLbl = wettbewerb === 'smm'
+        ? 'Runde der offiziellen SMM-Rangliste wählen'
+        : wettbewerb === 'sgm'
+            ? 'Runde der offiziellen SGM-Rangliste wählen'
+            : 'Runde der offiziellen Rangliste wählen';
+    return `<div class="ssv-round-tablist" role="tablist" aria-label="${escapeHtml(ariaLbl)}">
+        ${rounds.map((r) => `<button type="button" role="tab" class="ssv-round-tab" data-ssv-switch-comp="${escapeHtml(wettbewerb)}" data-ssv-switch-round="${r}" aria-selected="${r === selectedRound ? 'true' : 'false'}">R${r}</button>`).join('')}
+    </div>`;
 }
 
 function renderSourceFooterHtml(entries) {
@@ -1497,16 +1559,91 @@ function renderSourceFooterHtml(entries) {
     `;
 }
 
-function renderOfficialSmmCards(container, rawRows, year) {
-    const entries = pickLatestOfficialEntries(rawRows, 'smm');
+function buildInlineOfficialBannerHtml(wettbewerb, team, round) {
+    const st = ssvOfficialState[wettbewerb];
+    if (!st || !Array.isArray(st.rows) || st.rows.length === 0) return '';
+    const tKey = normSsvKey(team);
+    const rNum = Number(round);
+    const matches = st.rows.filter((r) => normSsvKey(r.mannschaft) === tKey && Number(r.runde) === rNum);
+    if (matches.length === 0) return '';
+    const e = matches.find((r) => normSsvKey(r.kategorie) === 'elite') || matches[0];
+    const pdfUrl = buildSharePdfUrl(e.share_code);
+    const rangTxt = e.rang ? `${escapeHtml(e.rang)}. Rang` : '–';
+    let cls = 'ssv-inline-round-banner';
+    let detail = '';
+
+    if (wettbewerb === 'smm') {
+        const mr = String(e.extra_meta?.match_result || '').toLowerCase();
+        if (mr === 'sieg') cls += ' win';
+        else if (mr === 'niederlage') cls += ' loss';
+        const mrLbl = mr === 'sieg' ? 'Sieg' : (mr === 'niederlage' ? 'Niederlage' : (mr === 'unentschieden' ? 'Unentschieden' : ''));
+        detail = `${fmtSwissInt(e.match_punkte)} MP`;
+        if (e.gegner) {
+            detail += ` · vs. ${escapeHtml(e.gegner)} (${fmtSwissInt(e.runden_punkte)}:${fmtSwissInt(e.gegner_punkte)}${mrLbl ? `, ${escapeHtml(mrLbl)}` : ''})`;
+        }
+    } else {
+        const q = String(e.qualifikation_flag || '').trim().toUpperCase();
+        const qTxt = q === 'F' ? ' · Final' : (q === 'R' ? ' · Reserve' : '');
+        detail = `Total ${fmtSwissInt(e.punkte)} Pkt${escapeHtml(qTxt)}`;
+    }
+
+    return `<div class="${cls}">
+        <span>🏆 <strong>Offiziell R${escapeHtml(round)}:</strong> ${rangTxt} · ${detail}</span>
+        ${pdfUrl ? `<a class="ssv-inline-pdf-link" href="${escapeHtml(pdfUrl)}" target="_blank" rel="noopener noreferrer">📄 PDF</a>` : ''}
+    </div>`;
+}
+
+function buildTeamHistoryDisclosureHtml(wettbewerb, history, currentRound) {
+    if (!Array.isArray(history) || history.length <= 1) return '';
+    const firstR = history[0].runde;
+    const lastR = history[history.length - 1].runde;
+    const itemsHtml = history.map((h) => {
+        const isCurrent = Number(h.runde) === Number(currentRound);
+        const hPdfUrl = buildSharePdfUrl(h.share_code);
+        const rangTxt = h.rang ? `${escapeHtml(h.rang)}. Rang` : '–';
+        let itemCls = 'ssv-history-item';
+        let meta = '';
+        if (wettbewerb === 'smm') {
+            const mr = String(h.extra_meta?.match_result || '').toLowerCase();
+            if (mr === 'sieg') itemCls += ' win';
+            else if (mr === 'niederlage') itemCls += ' loss';
+            const mrLbl = mr === 'sieg' ? 'Sieg' : (mr === 'niederlage' ? 'Niederlage' : (mr === 'unentschieden' ? 'Unentschieden' : ''));
+            meta = `<strong>${rangTxt}</strong> · ${fmtSwissInt(h.match_punkte)} MP · ${fmtSwissInt(h.punkte)} Pkt`;
+            if (h.gegner) {
+                meta += ` · vs. ${escapeHtml(h.gegner)} (${fmtSwissInt(h.runden_punkte)}:${fmtSwissInt(h.gegner_punkte)}${mrLbl ? `, ${escapeHtml(mrLbl)}` : ''})`;
+            }
+        } else {
+            meta = `<strong>${rangTxt}</strong> · ${fmtSwissInt(h.punkte)} Pkt`;
+        }
+        if (isCurrent) itemCls += ' is-current';
+        return `<li class="${itemCls}">
+            <button type="button" class="ssv-history-round-btn" data-ssv-switch-comp="${escapeHtml(wettbewerb)}" data-ssv-switch-round="${escapeHtml(h.runde)}"${isCurrent ? ' aria-current="true"' : ''}>R${escapeHtml(h.runde)}</button>
+            <span class="ssv-history-meta">${meta}</span>
+            ${hPdfUrl ? `<a class="ssv-history-pdf" href="${escapeHtml(hPdfUrl)}" target="_blank" rel="noopener noreferrer">PDF</a>` : ''}
+        </li>`;
+    }).join('');
+
+    return `<details class="ssv-table-disclosure">
+        <summary>Rundenverlauf (R${escapeHtml(firstR)}–R${escapeHtml(lastR)})</summary>
+        <ul class="ssv-history-list">${itemsHtml}</ul>
+    </details>`;
+}
+
+function renderOfficialSmmCards(container, rawRows, year, selectedRound) {
+    const allRounds = getAvailableOfficialRounds(rawRows);
+    const entries = pickOfficialEntriesForRound(rawRows, 'smm', selectedRound);
     if (entries.length === 0) {
         container.hidden = true;
         container.innerHTML = '';
         return;
     }
 
-    const statusLabel = buildOfficialStatusLabel(entries, 'smm', year);
+    const statusLabel = buildOfficialStatusLabel(entries, 'smm', year, allRounds);
     const cardsHtml = entries.map((e, idx) => {
+        const history = getOfficialTeamHistory(rawRows, e.mannschaft, e.kategorie);
+        const hIdx = history.findIndex((h) => Number(h.runde) === Number(e.runde));
+        const prevRow = hIdx > 0 ? history[hIdx - 1] : null;
+        const deltaHtml = buildRankDeltaHtml(e, prevRow);
         const rangTxt = e.rang ? `${escapeHtml(e.rang)}. Rang${e.ist_geteilter_rang ? ' (get.)' : ''}` : '–';
         const matchResult = String(e.extra_meta?.match_result || '').toLowerCase();
         const duelCls = matchResult === 'sieg'
@@ -1559,11 +1696,12 @@ function renderOfficialSmmCards(container, rawRows, year) {
                </details>`
             : '';
 
+        const historyHtml = buildTeamHistoryDisclosureHtml('smm', history, e.runde);
         const pdfUrl = buildSharePdfUrl(e.share_code);
         const footerHtml = pdfUrl
-            ? `<footer class="ssv-card-footer">
-                 <a class="ssv-pdf-link" href="${escapeHtml(pdfUrl)}" target="_blank" rel="noopener noreferrer">📄 Offizielle Rangliste (PDF)</a>
-               </footer>`
+            ? `<div class="ssv-card-footer">
+                 <a class="ssv-pdf-link" href="${escapeHtml(pdfUrl)}" target="_blank" rel="noopener noreferrer">📄 Offizielle Rangliste R${escapeHtml(e.runde ?? '')} (PDF)</a>
+               </div>`
             : '';
 
         return `
@@ -1573,7 +1711,7 @@ function renderOfficialSmmCards(container, rawRows, year) {
                         <h4 class="ssv-card-title">${escapeHtml(e.mannschaft)}</h4>
                         <p class="ssv-card-subtitle">${escapeHtml(e.liga_gruppe || 'SMM-G50')}</p>
                     </div>
-                    <span class="${getRankBadgeClass(e.rang)}">${rangTxt}</span>
+                    <span class="ssv-rank-group">${deltaHtml}<span class="${getRankBadgeClass(e.rang)}">${rangTxt}</span></span>
                 </header>
                 <div class="ssv-meta-chips">
                     <span class="ssv-chip">${fmtSwissInt(e.match_punkte)} MP</span>
@@ -1581,6 +1719,7 @@ function renderOfficialSmmCards(container, rawRows, year) {
                 </div>
                 ${duelHtml}
                 ${tableHtml}
+                ${historyHtml}
                 ${footerHtml}
             </article>
         `;
@@ -1590,6 +1729,7 @@ function renderOfficialSmmCards(container, rawRows, year) {
         <div class="ssv-section-header">
             <h3 class="ssv-section-title">🏆 Offizielle SSV-Klassierung (SMM-G50)</h3>
             <span class="ssv-section-meta">${escapeHtml(statusLabel)}</span>
+            ${buildRoundTablistHtml('smm', allRounds, selectedRound)}
         </div>
         <div class="ssv-cards-grid">${cardsHtml}</div>
         ${renderSourceFooterHtml(entries)}
@@ -1597,17 +1737,25 @@ function renderOfficialSmmCards(container, rawRows, year) {
     container.hidden = false;
 }
 
-function renderOfficialSgmCards(container, rawRows, year) {
-    const entries = pickLatestOfficialEntries(rawRows, 'sgm');
+function renderOfficialSgmCards(container, rawRows, year, selectedRound, wettbewerb = 'sgm') {
+    const allRounds = getAvailableOfficialRounds(rawRows);
+    const entries = pickOfficialEntriesForRound(rawRows, wettbewerb, selectedRound);
     if (entries.length === 0) {
         container.hidden = true;
         container.innerHTML = '';
         return;
     }
 
-    const statusLabel = buildOfficialStatusLabel(entries, 'sgm', year);
+    const sectionTitle = wettbewerb === 'grenzland'
+        ? '🏆 Offizielle Rangliste (Grenzlandcup)'
+        : '🏆 Offizielle SSV-Klassierung (SGM-G50)';
+    const statusLabel = buildOfficialStatusLabel(entries, wettbewerb, year, allRounds);
     const cardsHtml = entries.map((e, idx) => {
-        const kat = String(e.kategorie || 'elite').toLowerCase();
+        const history = getOfficialTeamHistory(rawRows, e.mannschaft, e.kategorie);
+        const hIdx = history.findIndex((h) => Number(h.runde) === Number(e.runde));
+        const prevRow = hIdx > 0 ? history[hIdx - 1] : null;
+        const deltaHtml = buildRankDeltaHtml(e, prevRow);
+        const kat = normSsvKey(e.kategorie || 'elite');
         const katLabel = kat === 'u21' ? 'U21 Junioren' : 'Elite';
         const katChipCls = kat === 'u21' ? 'ssv-chip ssv-chip-kat-u21' : 'ssv-chip';
         const rangTxt = e.rang ? `${escapeHtml(e.rang)}. Rang${e.ist_geteilter_rang ? ' (get.)' : ''}` : '–';
@@ -1625,11 +1773,12 @@ function renderOfficialSgmCards(container, rawRows, year) {
             ? `<div class="ssv-round-pills">${roundKeys.map((k) => `<span class="ssv-round-pill">R${escapeHtml(k)}: <strong>${fmtSwissInt(roundScores[k])}</strong></span>`).join('')}</div>`
             : '';
 
+        const historyHtml = buildTeamHistoryDisclosureHtml(wettbewerb, history, e.runde);
         const pdfUrl = buildSharePdfUrl(e.share_code);
         const footerHtml = pdfUrl
-            ? `<footer class="ssv-card-footer">
-                 <a class="ssv-pdf-link" href="${escapeHtml(pdfUrl)}" target="_blank" rel="noopener noreferrer">📄 Offizielle Rangliste (PDF)</a>
-               </footer>`
+            ? `<div class="ssv-card-footer">
+                 <a class="ssv-pdf-link" href="${escapeHtml(pdfUrl)}" target="_blank" rel="noopener noreferrer">📄 Offizielle Rangliste R${escapeHtml(e.runde ?? '')} (PDF)</a>
+               </div>`
             : '';
 
         return `
@@ -1637,17 +1786,18 @@ function renderOfficialSgmCards(container, rawRows, year) {
                 <header class="ssv-card-header">
                     <div class="ssv-card-title-group">
                         <h4 class="ssv-card-title">${escapeHtml(e.mannschaft)}</h4>
-                        <p class="ssv-card-subtitle">${escapeHtml(e.liga_gruppe || 'SGM-G50')}</p>
+                        <p class="ssv-card-subtitle">${escapeHtml(e.liga_gruppe || (wettbewerb === 'grenzland' ? 'Grenzlandcup' : 'SGM-G50'))}</p>
                     </div>
-                    <span class="${getRankBadgeClass(e.rang)}">${rangTxt}</span>
+                    <span class="ssv-rank-group">${deltaHtml}<span class="${getRankBadgeClass(e.rang)}">${rangTxt}</span></span>
                 </header>
                 <div class="ssv-meta-chips">
-                    <span class="${katChipCls}">${escapeHtml(katLabel)}</span>
+                    ${wettbewerb === 'sgm' ? `<span class="${katChipCls}">${escapeHtml(katLabel)}</span>` : ''}
                     <span class="ssv-chip">${fmtSwissInt(e.punkte)} Pkt</span>
                     ${qualiChip}
                     ${awardChip}
                 </div>
                 ${roundsHtml}
+                ${historyHtml}
                 ${footerHtml}
             </article>
         `;
@@ -1655,8 +1805,9 @@ function renderOfficialSgmCards(container, rawRows, year) {
 
     container.innerHTML = `
         <div class="ssv-section-header">
-            <h3 class="ssv-section-title">🏆 Offizielle SSV-Klassierung (SGM-G50)</h3>
+            <h3 class="ssv-section-title">${escapeHtml(sectionTitle)}</h3>
             <span class="ssv-section-meta">${escapeHtml(statusLabel)}</span>
+            ${buildRoundTablistHtml(wettbewerb, allRounds, selectedRound)}
         </div>
         <div class="ssv-cards-grid">${cardsHtml}</div>
         ${renderSourceFooterHtml(entries)}
@@ -1664,28 +1815,97 @@ function renderOfficialSgmCards(container, rawRows, year) {
     container.hidden = false;
 }
 
+function renderOfficialSsvSection(wettbewerb) {
+    const st = ssvOfficialState[wettbewerb];
+    if (!st) return;
+    const container = document.getElementById(st.containerId);
+    if (!container) return;
+    if (wettbewerb === 'smm') {
+        renderOfficialSmmCards(container, st.rows, st.year, st.selectedRound);
+    } else {
+        renderOfficialSgmCards(container, st.rows, st.year, st.selectedRound, wettbewerb);
+    }
+}
+
+function bindOfficialSsvInteractions(wettbewerb) {
+    const st = ssvOfficialState[wettbewerb];
+    const container = st ? document.getElementById(st.containerId) : null;
+    if (!container || container.dataset.ssvBound === '1') return;
+    container.dataset.ssvBound = '1';
+
+    container.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-ssv-switch-comp][data-ssv-switch-round]');
+        if (!btn) return;
+        const comp = btn.dataset.ssvSwitchComp;
+        const nextRound = Number(btn.dataset.ssvSwitchRound);
+        if (comp !== wettbewerb || !Number.isFinite(nextRound)) return;
+        if (st.selectedRound !== nextRound) {
+            st.selectedRound = nextRound;
+            renderOfficialSsvSection(wettbewerb);
+            const focusTarget = container.querySelector(`.ssv-round-tab[data-ssv-switch-round="${nextRound}"]`);
+            if (focusTarget && typeof focusTarget.scrollIntoView === 'function') {
+                focusTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            }
+        }
+    });
+
+    container.addEventListener('keydown', (e) => {
+        const tab = e.target.closest('.ssv-round-tab[role="tab"]');
+        if (!tab) return;
+        const tabs = Array.from(container.querySelectorAll('.ssv-round-tab[role="tab"]'));
+        const idx = tabs.indexOf(tab);
+        if (idx < 0 || tabs.length < 2) return;
+        let nextIdx = -1;
+        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = tabs.length - 1;
+        if (nextIdx < 0) return;
+        e.preventDefault();
+        const nextRound = Number(tabs[nextIdx].dataset.ssvSwitchRound);
+        st.selectedRound = nextRound;
+        renderOfficialSsvSection(wettbewerb);
+        const focusTarget = container.querySelector(`.ssv-round-tab[data-ssv-switch-round="${nextRound}"]`);
+        if (focusTarget) {
+            focusTarget.focus();
+            if (typeof focusTarget.scrollIntoView === 'function') {
+                focusTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            }
+        }
+    });
+}
+
 async function loadOfficialSsvRankings(wettbewerb, yearParam) {
-    const containerId = wettbewerb === 'smm' ? 'ssv-official-smm' : 'ssv-official-sgm';
-    const container = document.getElementById(containerId);
+    const st = ssvOfficialState[wettbewerb];
+    if (!st) return;
+    const container = document.getElementById(st.containerId);
     if (!container) return;
 
-    const contestType = wettbewerb === 'smm' ? 'mannschaft' : 'gruppe';
+    bindOfficialSsvInteractions(wettbewerb);
+
+    const contestType = wettbewerb === 'smm' ? 'mannschaft' : (wettbewerb === 'grenzland' ? 'grenzland' : 'gruppe');
     const resolvedYear = resolveExplicitContestYear(contestType, yearParam);
-    const cacheKey = `res_cache_v1_ssv_${wettbewerb}_${resolvedYear}`;
-    const url = `${SUPABASE_REST_URL}/v_public_official_rankings?wettbewerb=eq.${encodeURIComponent(wettbewerb)}&saison_jahr=eq.${encodeURIComponent(resolvedYear)}&order=runde.desc.nullslast,mannschaft.asc`;
+    const cacheKey = `res_cache_v2_ssv_${wettbewerb}_${resolvedYear}`;
+    const url = `${SUPABASE_REST_URL}/v_public_official_rankings?wettbewerb=eq.${encodeURIComponent(wettbewerb)}&saison_jahr=eq.${encodeURIComponent(resolvedYear)}&order=runde.asc.nullslast,mannschaft.asc`;
 
     fetchWithSWRCache(
         url,
         cacheKey,
         (data) => {
-            const rows = Array.isArray(data) ? data : [];
-            if (wettbewerb === 'smm') {
-                renderOfficialSmmCards(container, rows, resolvedYear);
-            } else {
-                renderOfficialSgmCards(container, rows, resolvedYear);
+            const rows = dedupeOfficialRows(data);
+            const rounds = getAvailableOfficialRounds(rows);
+            const prevYear = st.year;
+            st.rows = rows;
+            st.year = resolvedYear;
+            if (prevYear !== resolvedYear || !rounds.includes(st.selectedRound)) {
+                st.selectedRound = rounds.length > 0 ? rounds[rounds.length - 1] : null;
             }
+            renderOfficialSsvSection(wettbewerb);
         },
         () => {
+            st.rows = [];
+            st.year = resolvedYear;
+            st.selectedRound = null;
             container.hidden = true;
             container.innerHTML = '';
         }
