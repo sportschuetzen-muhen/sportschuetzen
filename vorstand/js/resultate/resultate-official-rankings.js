@@ -171,7 +171,7 @@
               <div class="modal-body p-4">
                 <p class="small text-muted mb-3">
                   Der Abruf liest die öffentlichen Resultate-Seiten von <strong>swissshooting.ch</strong> (SMM-G50 / SGM-G50).
-                  Neue PDFs werden zuerst als <strong>Entwurf</strong> gespeichert – es wird nichts automatisch veröffentlicht.
+                  Es werden ausschliesslich Dokumente mit <strong>Stand ab 01.01.2027</strong> berücksichtigt; neue PDFs landen zuerst als <strong>Entwurf</strong> – es wird nichts automatisch veröffentlicht.
                 </p>
                 <div class="mb-3">
                   <label for="ssv-sync-year" class="form-label small fw-bold">Ziel-Saisonjahr</label>

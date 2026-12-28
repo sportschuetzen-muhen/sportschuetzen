@@ -154,12 +154,22 @@ export function parseSwissDateToIso(str: string | null | undefined): string | nu
   if (!str) return null;
   const m = String(str).match(/\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/);
   if (!m) return null;
-  const d = m[1].padStart(2, "0");
-  const mo = m[2].padStart(2, "0");
-  const y = m[3];
-  const dt = new Date(`${y}-${mo}-${d}T00:00:00Z`);
-  if (isNaN(dt.getTime())) return null;
-  return `${y}-${mo}-${d}`;
+  const day = parseInt(m[1], 10);
+  const month = parseInt(m[2], 10);
+  const year = parseInt(m[3], 10);
+  if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (
+    isNaN(dt.getTime()) ||
+    dt.getUTCFullYear() !== year ||
+    dt.getUTCMonth() + 1 !== month ||
+    dt.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 export function parsePdfCreationDate(raw: unknown): string | null {

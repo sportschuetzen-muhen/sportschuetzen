@@ -23,6 +23,7 @@ import {
   parseSgmG50FromPages,
   parseSmmG50FromPages,
   parseSsvResultLinks,
+  parseSwissDateToIso,
   sanitizePdfFilename,
   SSV_COMPETITIONS,
   SSV_FALLBACK_MAIL_KEY,
@@ -35,10 +36,52 @@ const MAX_PDF_BYTES = 15 * 1024 * 1024; // 15 MiB
 const LEASE_TTL_SECONDS = 240;
 const HEARTBEAT_INTERVAL_MS = 30_000;
 const FETCH_TIMEOUT_MS = 25_000;
+const MIN_DOCUMENT_DATE_ISO = "2027-01-01";
 const USER_AGENT =
   "SportschuetzenMuhen-Portal/1.0 (+https://www.sportschuetzen-muhen.ch; info@sportschuetzen-muhen.ch)";
 const STORAGE_BUCKET = "jm-ranglisten";
 const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-
+
+function isValidIsoDate(val: string | null | undefined): val is string {
+  if (!val) return false;
+  const m = String(val).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return false;
+  const year = parseInt(m[1], 10);
+  const month = parseInt(m[2], 10);
+  const day = parseInt(m[3], 10);
+  if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return (
+    !isNaN(dt.getTime()) &&
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() + 1 === month &&
+    dt.getUTCDate() === day
+  );
+}
+
+function parseHttpDateToIso(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const dt = new Date(raw);
+  if (isNaN(dt.getTime())) return null;
+  const year = dt.getUTCFullYear();
+  if (year < 2000 || year > 2100) return null;
+  const month = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(dt.getUTCDate()).padStart(2, "0");
+  return `${String(year).padStart(4, "0")}-${month}-${day}`;
+}
+
+function resolveEffectiveDocumentDateIso(
+  stand: string | null | undefined,
+  datum: string | null | undefined,
+  lastModified: string | null | undefined
+): string | null {
+  const fromStand = parseSwissDateToIso(stand);
+  if (fromStand) return fromStand;
+  if (isValidIsoDate(datum)) return datum;
+  return parseHttpDateToIso(lastModified);
+}
 
 function isPdfBytes(bytes: Uint8Array): boolean {
   if (bytes.length < PDF_MAGIC.length) return false;
@@ -581,7 +624,7 @@ Deno.serve(async (req) => {
       const ssrHtml = await ssrResp.text();
       links = parseSsvResultLinks(ssrHtml, comp);
 
-      // Fallback ueber sprechende Kalender-URL falls competitionKey geaendert wurde
+      // Fallback nur zur Aktualisierung des competitionKey (niemals Reglemente/Archiv von der Kalenderseite laden!)
       if (links.length === 0) {
         const calResp = await fetch(cfg.calendarUrl, {
           headers: { "User-Agent": USER_AGENT, Accept: "text/html" },
@@ -601,29 +644,35 @@ Deno.serve(async (req) => {
               links = parseSsvResultLinks(await retryResp.text(), comp);
             }
           }
-          if (links.length === 0) {
-            links = parseSsvResultLinks(calHtml, comp);
-          }
         }
       }
 
+      const effectiveMinDateIso = `${Math.max(Number(MIN_DOCUMENT_DATE_ISO.slice(0, 4)), targetYear)}-01-01`;
+
       counters.discovered_links += links.length;
 
-      // Vorhandene source_urls fuer Conditional Requests laden
-      const urlMetaMap = new Map<string, { etag: string | null; lastModified: string | null; sha: string }>();
+      // Vorhandene source_urls (inkl. rejected!) fuer Conditional Requests & Re-Import-Schutz laden
+      const urlMetaMap = new Map<string, { etag: string | null; lastModified: string | null; shas: Set<string> }>();
       if (!dryRun && links.length > 0) {
         const { data: existingRows } = await supabase
           .from("official_ranking_documents")
-          .select("source_url, source_etag, source_last_modified, source_sha256")
+          .select("source_url, source_etag, source_last_modified, source_sha256, created_at")
           .in("source_url", links.map((l) => l.url))
-          .in("status", ["draft", "needs_review", "approved", "superseded"]);
+          .in("status", ["draft", "needs_review", "approved", "superseded", "rejected"])
+          .order("created_at", { ascending: false });
         for (const r of existingRows || []) {
-          if (r.source_url) {
+          if (!r.source_url) continue;
+          const existing = urlMetaMap.get(r.source_url);
+          if (!existing) {
+            const shas = new Set<string>();
+            if (r.source_sha256) shas.add(r.source_sha256);
             urlMetaMap.set(r.source_url, {
               etag: r.source_etag || null,
               lastModified: r.source_last_modified || null,
-              sha: r.source_sha256,
+              shas,
             });
+          } else if (r.source_sha256) {
+            existing.shas.add(r.source_sha256);
           }
         }
       }
@@ -637,6 +686,12 @@ Deno.serve(async (req) => {
       for (const link of toProcess) {
         await touchLeaseIfNeeded();
         try {
+          // Stufe 1: Stichtagsfilter vor PDF-Download
+          if (link.isoDate && link.isoDate < effectiveMinDateIso) {
+            counters.skipped_unchanged++;
+            continue;
+          }
+
           const prev = urlMetaMap.get(link.url);
           const reqHeaders: Record<string, string> = { "User-Agent": USER_AGENT };
           if (prev?.etag) reqHeaders["If-None-Match"] = prev.etag;
@@ -671,7 +726,7 @@ Deno.serve(async (req) => {
           }
 
           const sha = await sha256Hex(bytes);
-          if (prev && prev.sha === sha) {
+          if (prev && prev.shas.has(sha)) {
             counters.skipped_unchanged++;
             continue;
           }
@@ -689,6 +744,16 @@ Deno.serve(async (req) => {
               runde: link.runde,
               isoDate: link.isoDate,
             });
+            const effectiveDocDateIso = resolveEffectiveDocumentDateIso(
+              parsed.stand,
+              parsed.datum || link.isoDate,
+              lastModified
+            );
+            // Stufe 2 (fail-closed): undatierte oder zu alte PDFs verwerfen
+            if (!effectiveDocDateIso || effectiveDocDateIso < effectiveMinDateIso) {
+              counters.skipped_unchanged++;
+              continue;
+            }
             dryRunResults.push({
               wettbewerb: comp,
               title: link.title,
@@ -696,6 +761,7 @@ Deno.serve(async (req) => {
               size_bytes: bytes.byteLength,
               sha256: sha,
               etag,
+              effective_date: effectiveDocDateIso,
               parsed_status: parsed.parse_status,
               kategorie: parsed.kategorie,
               round_code: parsed.round_code,
@@ -716,15 +782,15 @@ Deno.serve(async (req) => {
             continue;
           }
 
-          // Vorab-Duplikatprüfung per SHA-256 vor Storage-Upload
-          const { data: dupRow } = await supabase
+          // Vorab-Duplikatprüfung per SHA-256 vor Storage-Upload (inkl. rejected; limit(1) gegen PGRST116)
+          const { data: dupRows } = await supabase
             .from("official_ranking_documents")
             .select("id")
             .eq("source_sha256", sha)
-            .in("status", ["draft", "needs_review", "approved", "superseded"])
-            .maybeSingle();
+            .in("status", ["draft", "needs_review", "approved", "superseded", "rejected"])
+            .limit(1);
 
-          if (dupRow) {
+          if (Array.isArray(dupRows) && dupRows.length > 0) {
             counters.duplicate_documents++;
             continue;
           }
@@ -738,6 +804,17 @@ Deno.serve(async (req) => {
             runde: link.runde,
             isoDate: link.isoDate,
           });
+
+          // Stufe 2 (fail-closed): vor Storage-Upload und DB-Ingest gegen Stichtag pruefen
+          const effectiveDocDateIso = resolveEffectiveDocumentDateIso(
+            parsed.stand,
+            parsed.datum || link.isoDate,
+            lastModified
+          );
+          if (!effectiveDocDateIso || effectiveDocDateIso < effectiveMinDateIso) {
+            counters.skipped_unchanged++;
+            continue;
+          }
 
           const finalKat: SsvCategory = parsed.kategorie || link.kategorie || "elite";
           const finalYear = parsed.saison_jahr || targetYear;
