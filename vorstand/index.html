@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Portal | Sportschützen Muhen</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
@@ -110,7 +110,11 @@
             box-shadow: var(--shadow-md);
             transition: var(--transition);
         }
-        .card:hover {
+        .card.portal-cluster-card:hover,
+        .card.hover-lift:hover,
+        .card.rn-kpi-clickable:hover,
+        .card.card-interactive:hover,
+        .card[onclick]:hover {
             transform: translateY(-2px);
             box-shadow: var(--shadow-lg);
         }
@@ -289,12 +293,28 @@
             flex: 1;
             min-width: 0;
             padding: 24px;
-            padding-bottom: calc(100px + env(safe-area-inset-bottom));
+            padding-bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+            scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
             overflow-y: auto;
             overflow-x: hidden;
             -webkit-overflow-scrolling: touch;
             position: relative;
             background: var(--bg);
+        }
+
+        :is(button, a, input, select, textarea, [tabindex], .nav-link):focus-visible {
+            outline: 2px solid var(--primary);
+            outline-offset: 2px;
+        }
+
+        @media (pointer: coarse) {
+            input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+            select,
+            textarea,
+            .form-control,
+            .form-select {
+                font-size: max(1rem, 1em);
+            }
         }
         .module-view { display: none; animation: fadeIn 0.35s cubic-bezier(0.4, 0, 0.2, 1); min-width: 0; width: 100%; }
         .module-view.active { display: block; }
@@ -460,12 +480,49 @@
         .mobile-header {
             display: none;
             background: white;
-            padding: 10px 20px;
+            padding: max(6px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 6px max(12px, env(safe-area-inset-left, 0px));
             align-items: center;
             justify-content: space-between;
+            gap: 8px;
             border-bottom: 1px solid var(--border);
             flex-shrink: 0;
             z-index: 1200;
+        }
+        .mobile-header-menu-btn {
+            min-width: 44px;
+            min-height: 44px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            border-radius: 10px;
+            overflow: visible;
+        }
+        .mobile-header-brand {
+            min-width: 0;
+            flex: 1 1 auto;
+        }
+        .mobile-header-title {
+            font-size: clamp(0.76rem, 2.8vw, 0.9rem);
+            line-height: 1.15;
+            white-space: normal;
+            text-wrap: balance;
+            overflow-wrap: break-word;
+            max-width: 100%;
+        }
+        .mobile-header-actions {
+            flex-shrink: 0;
+        }
+        .mobile-header-action-btn {
+            min-width: 44px;
+            min-height: 44px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1rem;
+            border-radius: 10px;
+            padding: 0;
+            line-height: 1;
         }
 
         /* Responsive Tables & compact styling */
@@ -658,6 +715,363 @@
         .rn-status-pill.active {
             box-shadow: 0 2px 4px rgba(0,0,0,0.12);
             font-weight: 700;
+        }
+
+        /* =========================================================
+           NEWS KI – RESPONSIVER WORKSPACE (Paket A: Desktop, iPad, Mobil)
+           ========================================================= */
+        #view-news .news-view-header {
+            max-width: 1180px;
+            margin-inline: auto;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+        }
+        #view-news .news-view-header h2 {
+            text-wrap: balance;
+        }
+        #view-news .news-workspace-shell {
+            container: news-workspace / inline-size;
+            max-width: 1180px;
+            margin-inline: auto;
+        }
+        #view-news .news-workspace-card {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border-radius: 20px;
+            overflow: visible;
+        }
+        #view-news .news-workspace-card > .card-header {
+            border-top-left-radius: 20px;
+            border-top-right-radius: 20px;
+            overflow: hidden;
+            background: #f8fafc;
+            border-bottom: 1px solid var(--border);
+        }
+        #view-news #newsTabs {
+            display: flex;
+            flex-wrap: nowrap;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: none;
+            gap: 4px;
+            padding: 8px 10px 0;
+            border-bottom: 0;
+            background: transparent;
+        }
+        #view-news #newsTabs::-webkit-scrollbar {
+            display: none;
+        }
+        #view-news #newsTabs .nav-item {
+            flex: 1 0 auto;
+        }
+        #view-news #newsTabs .nav-link {
+            width: 100%;
+            white-space: nowrap;
+            min-height: 46px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.45rem;
+            border: 0;
+            border-left: 0;
+            border-bottom: 3px solid transparent;
+            border-radius: 10px 10px 0 0;
+            padding: 0.65rem 1rem;
+            font-size: 0.92rem;
+            font-weight: 700;
+            color: var(--text-muted);
+            background: transparent;
+            transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+        }
+        #view-news #newsTabs .nav-link i {
+            width: auto;
+            font-size: 1rem;
+        }
+        #view-news #newsTabs .nav-link:hover {
+            background: rgba(15, 58, 93, 0.05);
+            color: var(--primary);
+        }
+        #view-news #newsTabs .nav-link.active {
+            background: #ffffff;
+            border-bottom-color: var(--primary);
+            color: var(--primary) !important;
+        }
+        #view-news .news-card-body {
+            padding: 1.5rem;
+        }
+        #view-news .news-workspace-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            gap: 1.25rem;
+        }
+        #view-news .news-main-col,
+        #view-news .news-side-col {
+            min-width: 0;
+        }
+        #view-news .news-panel-box {
+            background: #f8fafc;
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 1rem;
+        }
+        #view-news .news-model-box {
+            background: #f8fafc;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 0.75rem 0.9rem;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+        }
+        #view-news .news-model-info {
+            min-width: 0;
+            flex: 1 1 200px;
+        }
+        #view-news .news-dropzone {
+            background: #ffffff;
+            border: 2px dashed #cbd5e1;
+            border-radius: 12px;
+            padding: 1rem;
+            transition: border-color 0.2s ease, background-color 0.2s ease;
+        }
+        #view-news .news-dropzone-actions .btn {
+            min-height: 44px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.45rem;
+            flex: 1 1 180px;
+        }
+        #view-news .news-dropzone-hint {
+            font-size: 0.76rem;
+        }
+        #view-news .news-photo-card {
+            overflow: hidden;
+            border-radius: 10px;
+        }
+        #view-news .news-photo-card img {
+            width: 100%;
+            height: auto;
+            aspect-ratio: 4 / 3;
+            object-fit: cover;
+            display: block;
+        }
+        #view-news .news-photo-remove-btn {
+            min-width: 36px;
+            min-height: 36px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+            border-radius: 8px;
+        }
+        #view-news .news-photo-cover-btn {
+            min-height: 36px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.25rem;
+            font-size: 0.78rem;
+        }
+        #view-news .news-channel-list {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+        #view-news .news-channel-tile {
+            display: flex;
+            align-items: flex-start;
+            gap: 0.75rem;
+            min-height: 48px;
+            padding: 0.65rem 0.85rem;
+            margin: 0;
+            background: #ffffff;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            cursor: pointer;
+            transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+        }
+        #view-news .news-channel-tile:hover {
+            border-color: rgba(15, 58, 93, 0.35);
+            background: #f8fbff;
+        }
+        #view-news .news-channel-tile:has(input:checked) {
+            border-color: rgba(15, 58, 93, 0.4);
+            background: #f0f6ff;
+            box-shadow: 0 1px 4px rgba(15, 58, 93, 0.08);
+        }
+        #view-news .news-channel-tile .form-check-input {
+            margin: 0.18rem 0 0 0;
+            float: none;
+            flex-shrink: 0;
+            width: 2.35rem;
+            height: 1.25rem;
+            cursor: pointer;
+        }
+        #view-news .news-channel-meta {
+            min-width: 0;
+            flex: 1 1 auto;
+            line-height: 1.25;
+        }
+        #view-news .news-channel-sub {
+            font-size: 0.74rem;
+            color: var(--text-muted);
+            margin-top: 0.15rem;
+        }
+        #view-news .editor-toolbar {
+            gap: 6px;
+        }
+        #view-news .editor-toolbar > .btn,
+        #view-news .editor-toolbar > .dropdown > .btn {
+            min-width: 36px;
+            min-height: 36px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #view-news #news-draft-editor {
+            min-height: 300px;
+            line-height: 1.6;
+            border-top: none;
+            border-top-left-radius: 0;
+            border-top-right-radius: 0;
+        }
+        #view-news .news-hashtag-btn {
+            min-height: 34px;
+            font-size: 0.76rem;
+        }
+        #view-news .news-form-actions {
+            display: flex;
+            flex-direction: column;
+            gap: 0.6rem;
+        }
+        #view-news .news-form-actions .btn {
+            min-height: 46px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.45rem;
+        }
+        #view-news .news-published-title {
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+            overflow-wrap: break-word;
+            line-height: 1.35;
+        }
+        #view-news .news-published-actions {
+            display: flex;
+            gap: 0.5rem;
+        }
+        #view-news .news-published-actions .btn {
+            min-height: 38px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            white-space: nowrap;
+        }
+        #view-news #news-check-social-btn,
+        #view-news #news-ai-status-btn {
+            min-height: 36px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #view-news .news-admin-override-btn {
+            min-width: 36px;
+            min-height: 36px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        @container news-workspace (inline-size >= 860px) {
+            #view-news .news-workspace-grid {
+                grid-template-columns: minmax(0, 1.5fr) minmax(310px, 0.95fr);
+                gap: 1.75rem;
+                align-items: start;
+            }
+            #view-news .news-side-col {
+                position: sticky;
+                top: 0.5rem;
+            }
+        }
+        @container news-workspace (inline-size >= 560px) and (inline-size < 860px) {
+            #view-news .news-channel-list {
+                display: grid;
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+            }
+            #view-news .news-form-actions {
+                flex-direction: row;
+            }
+            #view-news .news-form-actions .btn {
+                flex: 1 1 0;
+            }
+        }
+        @media (max-width: 767px) {
+            #view-news .news-card-body {
+                padding: 1rem;
+            }
+            #view-news #newsTabs .nav-link {
+                padding: 0.65rem 0.85rem;
+                font-size: 0.86rem;
+            }
+            #view-news .news-form-actions {
+                position: sticky;
+                bottom: 0;
+                z-index: 20;
+                background: rgba(255, 255, 255, 0.96);
+                backdrop-filter: blur(8px);
+                -webkit-backdrop-filter: blur(8px);
+                margin: 1rem -1rem -1rem;
+                padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom, 0px));
+                border-top: 1px solid var(--border);
+                border-bottom-left-radius: 20px;
+                border-bottom-right-radius: 20px;
+                flex-direction: row;
+            }
+            #view-news .news-form-actions .btn {
+                flex: 1 1 0;
+            }
+        }
+        @media (max-width: 575px) {
+            #view-news #draftChannelTabs {
+                width: 100%;
+                display: flex;
+            }
+            #view-news #draftChannelTabs .btn {
+                flex: 1 1 0;
+                min-height: 44px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                padding-inline: 0.45rem;
+                font-size: 0.82rem;
+            }
+            #view-news .news-published-actions {
+                width: 100%;
+            }
+            #view-news .news-published-actions .btn {
+                flex: 1 1 0;
+            }
+        }
+        @media (pointer: coarse) {
+            #view-news .editor-toolbar > .btn,
+            #view-news .editor-toolbar > .dropdown > .btn,
+            #view-news .news-photo-remove-btn,
+            #view-news .news-photo-cover-btn,
+            #view-news .news-hashtag-btn,
+            #view-news .news-published-actions .btn,
+            #view-news #news-check-social-btn,
+            #view-news #news-ai-status-btn,
+            #view-news .news-admin-override-btn {
+                min-width: 44px;
+                min-height: 44px;
+            }
+            #view-news .news-channel-tile .form-check-input {
+                margin-top: 0.25rem;
+            }
         }
 
     </style>
@@ -860,19 +1274,19 @@
 
     <!-- MOBILE HEADER -->
     <div class="mobile-header">
-        <button class="btn btn-link text-dark p-0 position-relative" onclick="toggleSidebar()" aria-label="Menü öffnen" style="overflow: visible;">
-            <i class="fas fa-bars fa-lg"></i>
-            <span id="mobile-global-badge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none" style="font-size: 0.65rem; padding: 0.25em 0.45em; border: 1.5px solid #fff; z-index: 10;">0</span>
+        <button type="button" class="btn btn-link text-dark p-0 position-relative mobile-header-menu-btn" onclick="toggleSidebar()" aria-label="Menü öffnen">
+            <i class="fas fa-bars fa-lg" aria-hidden="true"></i>
+            <span id="mobile-global-badge" class="position-absolute badge rounded-pill bg-danger d-none" style="top: 4px; right: 2px; font-size: 0.65rem; padding: 0.25em 0.45em; border: 1.5px solid #fff; z-index: 10;">0</span>
         </button>
-        <div class="d-flex flex-column align-items-center text-center">
-            <span class="fw-bold text-primary" style="font-size: 0.9rem; line-height: 1.2;">SPORTSCHÜTZEN MUHEN</span>
+        <div class="d-flex flex-column align-items-center text-center mobile-header-brand">
+            <span class="fw-bold text-primary mobile-header-title">SPORTSCHÜTZEN MUHEN</span>
             <div id="mobile-presence-banner" class="small text-muted" style="font-size: 0.65rem; font-weight: 500;"></div>
         </div>
-        <div class="d-flex align-items-center gap-1">
-            <a id="mobile-link-webapp" href="#" class="btn btn-sm btn-light border py-1 px-2" style="font-size: 0.75rem; border-radius: 8px;" title="Zur Schützen-App">🎯</a>
-            <a id="mobile-link-website" href="#" class="btn btn-sm btn-light border py-1 px-2" style="font-size: 0.75rem; border-radius: 8px;" title="Zur Vereins-Website">🌐</a>
-            <a id="mobile-link-intern" href="#" class="btn btn-sm btn-light border py-1 px-2" style="font-size: 0.75rem; border-radius: 8px;" title="Zum Mitgliederbereich &amp; Archiv">🔐</a>
-            <span id="user-badge-mobile" class="badge bg-secondary ms-1">Gast</span>
+        <div class="d-flex align-items-center gap-1 mobile-header-actions">
+            <a id="mobile-link-webapp" href="#" class="btn btn-light border mobile-header-action-btn" title="Zur Schützen-App" aria-label="Zur Schützen-App">🎯</a>
+            <a id="mobile-link-website" href="#" class="btn btn-light border mobile-header-action-btn" title="Zur Vereins-Website" aria-label="Zur Vereins-Website">🌐</a>
+            <a id="mobile-link-intern" href="#" class="btn btn-light border mobile-header-action-btn" title="Zum Mitgliederbereich &amp; Archiv" aria-label="Zum Mitgliederbereich und Archiv">🔐</a>
+            <span id="user-badge-mobile" class="badge bg-secondary ms-1 d-none d-sm-inline-block">Gast</span>
         </div>
     </div>
 
@@ -1670,380 +2084,391 @@
 
 <!-- NEWS AI -->
 <div id="view-news" class="module-view">
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <h2>🗞️ KI-Berichte Generator</h2>
+    <div class="d-flex justify-content-between align-items-center mb-3 news-view-header">
+        <h2 class="mb-0">🗞️ KI-Berichte Generator</h2>
         <div class="d-flex align-items-center gap-2">
-            <span id="news-header-ai-chip" class="badge rounded-pill bg-success-subtle text-success border border-success-subtle px-3 py-2 shadow-sm" style="cursor: pointer; font-size: 0.8rem;" onclick="openAiHealthModal()" title="KI-Infrastruktur & Status prüfen">
-                <i class="fas fa-circle fa-2xs me-1"></i>KI betriebsbereit
+            <span id="news-header-ai-chip" class="badge rounded-pill bg-success-subtle text-success border border-success-subtle px-3 py-2 shadow-sm" style="cursor: pointer; font-size: 0.8rem;" onclick="openAiHealthModal()" title="KI-Infrastruktur &amp; Status prüfen">
+                <i class="fas fa-circle fa-2xs me-1" aria-hidden="true"></i>KI betriebsbereit
             </span>
         </div>
     </div>
-    
-    <div class="card border-0 shadow-lg overflow-hidden mx-auto" style="max-width: 650px; background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(12px); border-radius: 20px;">
-        <div class="card-header border-0 bg-transparent p-0">
-            <ul class="nav nav-tabs nav-fill" id="newsTabs" role="tablist" style="background: #f8f9fa;">
-                <li class="nav-item">
-                    <button class="nav-link active py-3 fw-bold border-0 text-primary" id="ki-tab" type="button" role="tab" aria-controls="ki-panel" aria-selected="true" onclick="switchNewsMode('ki')">
-                        <i class="fas fa-robot me-2"></i>KI-Bericht erstellen
-                    </button>
-                </li>
-                <li class="nav-item">
-                    <button class="nav-link py-3 fw-bold border-0 text-muted" id="doc-tab" type="button" role="tab" aria-controls="doc-panel" aria-selected="false" onclick="switchNewsMode('doc')">
-                        <i class="fas fa-file-word me-2"></i>Fertigen Text einfügen / Word (.docx)
-                    </button>
-                </li>
-                <li class="nav-item">
-                    <button class="nav-link py-3 fw-bold border-0 text-muted" id="published-tab" type="button" role="tab" aria-controls="published-panel" aria-selected="false" onclick="switchNewsMode('published')">
-                        <i class="fas fa-newspaper me-2"></i>Publizierte Berichte
-                    </button>
-                </li>
-            </ul>
-        </div>
-        
-        <div class="card-body p-4">
-            <form id="newsForm">
-                <!-- Gemeinsamer Titel & Berichtsdatum -->
-                <div class="row g-3 mb-3">
-                    <div class="col-md-8">
-                        <label class="form-label fw-bold" for="news-title">Titel des Berichts</label>
-                        <input type="text" id="news-title" class="form-control" placeholder="z.B. Erfolgreiches Feldschiessen 2026" required>
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label fw-bold" for="news-date">Berichtsdatum <span class="text-muted fw-normal small">(optional)</span></label>
-                        <input type="date" id="news-date" class="form-control">
-                        <div class="form-text small">Leer lassen für heutiges Datum (auch Rückdatierung möglich).</div>
-                    </div>
-                </div>
 
-                <div class="tab-content" id="newsTabContent">
-                    <!-- Tab 1: KI Generator -->
-                    <div class="tab-pane active" id="ki-panel" role="tabpanel" aria-labelledby="ki-tab">
-                        <div class="mb-3">
-                            <label class="form-label fw-bold">Stichworte für die KI</label>
-                            <textarea id="news-keywords" class="form-control" rows="4" placeholder="z.B. Wetter war regnerisch. 30 Teilnehmer. Max Muster gewann mit 69 Punkten. Gute Stimmung." required></textarea>
-                            <small class="text-muted">Geben Sie Stichworte ein, aus denen die KI einen Fließtext formulieren soll.</small>
-                        </div>
-                        
-                        <div class="mb-3">
-                            <!-- Standard / Endbenutzer-Ansicht: Vollkommen autonom, beruhigend & elegant -->
-                            <div class="p-2.5 px-3 rounded-3 bg-light border d-flex justify-content-between align-items-center shadow-xs">
-                                <div class="d-flex align-items-center">
-                                    <div class="me-2 text-primary" style="font-size: 1.15rem;">
-                                        <i class="fas fa-wand-magic-sparkles"></i>
+    <div class="news-workspace-shell">
+        <div class="card border-0 shadow-lg news-workspace-card">
+            <div class="card-header border-0 p-0">
+                <ul class="nav nav-tabs" id="newsTabs" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link active text-primary" id="ki-tab" type="button" role="tab" aria-controls="ki-panel" aria-selected="true" onclick="switchNewsMode('ki')">
+                            <i class="fas fa-robot" aria-hidden="true"></i><span>KI-Bericht</span>
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link text-muted" id="doc-tab" type="button" role="tab" aria-controls="doc-panel" aria-selected="false" onclick="switchNewsMode('doc')">
+                            <i class="fas fa-file-word" aria-hidden="true"></i><span>Text / Word (.docx)</span>
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link text-muted" id="published-tab" type="button" role="tab" aria-controls="published-news-panel" aria-selected="false" onclick="switchNewsMode('published')">
+                            <i class="fas fa-newspaper" aria-hidden="true"></i><span>Publizierte Berichte</span>
+                        </button>
+                    </li>
+                </ul>
+            </div>
+
+            <div class="card-body news-card-body">
+                <form id="newsForm">
+                    <div class="news-workspace-grid">
+                        <!-- LINKE HAUPTSPALTE: Inhalt, KI/Word & Beitrags-Entwurf -->
+                        <div class="news-main-col">
+                            <!-- Gemeinsamer Titel -->
+                            <div class="mb-3">
+                                <label class="form-label fw-bold" for="news-title">Titel des Berichts</label>
+                                <input type="text" id="news-title" class="form-control" placeholder="z. B. Erfolgreiches Feldschiessen 2026" required>
+                            </div>
+
+                            <div class="tab-content" id="newsTabContent">
+                                <!-- Tab 1: KI Generator -->
+                                <div class="tab-pane active" id="ki-panel" role="tabpanel" aria-labelledby="ki-tab">
+                                    <div class="mb-3">
+                                        <label class="form-label fw-bold" for="news-keywords">Stichworte für die KI</label>
+                                        <textarea id="news-keywords" class="form-control" rows="5" placeholder="z. B. Wetter war regnerisch. 30 Teilnehmer. Max Muster gewann mit 69 Punkten. Gute Stimmung." required></textarea>
+                                        <div class="form-text small">Gib Stichworte ein, aus denen die KI einen Fliesstext formulieren soll.</div>
                                     </div>
-                                    <div>
-                                        <div class="fw-semibold small text-dark" id="news-active-model-label">Smarte KI (Autonom & Ausfallsicher)</div>
-                                        <div class="text-muted" style="font-size: 0.73rem;" id="news-active-model-sub">Wählt automatisch das aktuell schnellste & stabilste Google-Modell</div>
+
+                                    <div class="mb-3">
+                                        <!-- Standard / Endbenutzer-Ansicht: Vollkommen autonom, beruhigend & elegant -->
+                                        <div class="news-model-box d-flex justify-content-between align-items-center shadow-xs">
+                                            <div class="d-flex align-items-center news-model-info">
+                                                <div class="me-2 text-primary flex-shrink-0" style="font-size: 1.15rem;">
+                                                    <i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i>
+                                                </div>
+                                                <div class="min-w-0">
+                                                    <div class="fw-semibold small text-dark" id="news-active-model-label">Smarte KI (Autonom &amp; Ausfallsicher)</div>
+                                                    <div class="text-muted" style="font-size: 0.75rem;" id="news-active-model-sub">Wählt automatisch das aktuell schnellste &amp; stabilste Google-Modell</div>
+                                                </div>
+                                            </div>
+                                            <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                                                <button type="button" id="news-ai-status-btn" class="btn btn-sm btn-white bg-white border py-1 px-2" style="font-size: 0.78rem;" onclick="window.openAiHealthModal()" title="KI-Diagnose &amp; Healthcheck öffnen">
+                                                    <i class="fas fa-heartbeat text-danger me-1" aria-hidden="true"></i>Status
+                                                </button>
+                                                <button type="button" class="btn btn-sm btn-link text-decoration-none text-muted py-1 px-2 role-protected news-admin-override-btn" data-roles="admin" data-bs-toggle="collapse" data-bs-target="#news-admin-model-collapse" title="Modell manuell erzwingen (Admin)" aria-label="Admin-Override: Modell manuell festlegen">
+                                                    <i class="fas fa-sliders" aria-hidden="true"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <!-- Für Admins: Erweiterte manuelle Modell-Auswahl (Collapse) -->
+                                        <div class="collapse mt-2" id="news-admin-model-collapse">
+                                            <div class="card card-body p-3 bg-white border rounded-3 shadow-sm">
+                                                <div class="d-flex justify-content-between align-items-center mb-1 gap-2 flex-wrap">
+                                                    <label class="form-label fw-bold small text-muted text-uppercase mb-0" for="news-model">Admin-Override: Modell manuell festlegen</label>
+                                                    <span class="badge bg-secondary-subtle text-secondary" style="font-size: 0.65rem;">Experten-Modus</span>
+                                                </div>
+                                                <select id="news-model" class="form-select form-select-sm">
+                                                    <option value="auto" selected>✨ Automatische Selbstwahl (Empfohlen)</option>
+                                                    <option value="gemini-3.5-flash">Gemini 3.5 Flash (Aktuell Primär)</option>
+                                                    <option value="gemini-flash-lite-latest">Gemini Flash Lite Latest (Schnell)</option>
+                                                    <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite</option>
+                                                    <option value="gemini-3-flash-preview">Gemini 3 Flash Preview</option>
+                                                </select>
+                                                <div id="news-model-desc" class="form-text text-muted mt-1 small" style="font-size: 0.74rem;">Das System wählt automatisch das gesündeste Modell aus dem Healthcheck.</div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <label class="news-channel-tile form-switch mb-3" for="news-use-image-content">
+                                        <input class="form-check-input" type="checkbox" id="news-use-image-content" checked>
+                                        <span class="news-channel-meta">
+                                            <span class="fw-semibold text-dark d-block small">Titelbild in Textanalyse einbeziehen</span>
+                                            <span class="news-channel-sub d-block">Aktiviert: Die Premium-KI analysiert das Titelbild und bezieht erkennbare Details direkt in den Berichtstext ein.</span>
+                                        </span>
+                                    </label>
+                                </div>
+
+                                <!-- Tab 2: Word Einlesen oder direkt einfügen -->
+                                <div class="tab-pane" id="doc-panel" role="tabpanel" aria-labelledby="doc-tab" style="display: none;">
+                                    <div class="mb-3">
+                                        <label class="form-label fw-bold">Option A: Word-Dokument hochladen (.docx)</label>
+                                        <div class="news-dropzone text-center" style="cursor:pointer;" role="button" tabindex="0" onclick="document.getElementById('news-doc-file').click()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();document.getElementById('news-doc-file').click();}">
+                                            <i class="fas fa-file-word fa-2x text-primary mb-2" id="news-doc-icon" aria-hidden="true"></i>
+                                            <p class="mb-0 text-muted small" id="news-doc-text">Tippe oder klicke hier, um eine Word-Datei (.docx) hochzuladen.</p>
+                                            <div class="spinner-border spinner-border-sm text-primary mt-2 d-none" id="news-doc-spinner" role="status"></div>
+                                        </div>
+                                        <input type="file" id="news-doc-file" accept=".docx" style="display:none">
+                                        <div class="text-danger small mt-2" style="font-size: 0.78rem;">
+                                            <i class="fas fa-exclamation-triangle me-1" aria-hidden="true"></i><strong>Hinweis:</strong> PDF-Dateien werden <u>nicht unterstützt</u>, da PDFs keine Formatierungen (Fett, Kursiv, Überschriften) übernehmen. Bitte nur Word (.docx) oder direktes Einfügen (Option B) nutzen.
+                                        </div>
+                                    </div>
+                                    <div class="alert alert-info py-2 px-3 small border-0 mb-2">
+                                        <i class="fas fa-keyboard me-1" aria-hidden="true"></i> <strong>Option B: Direktes Einfügen (Copy &amp; Paste):</strong><br>
+                                        Kopiere deinen Text einfach (z. B. aus Word mit Strg+C) und füge ihn unten direkt in den <strong>Bericht-Entwurf</strong> ein (Strg+V). Fett, Kursiv und Absätze werden 1:1 übernommen!
+                                    </div>
+
+                                    <!-- Neuer Button: Social-Media Texte aus dem Web-Text generieren -->
+                                    <div class="mt-2 p-3 border rounded-3 bg-white text-center">
+                                        <button type="button" class="btn btn-outline-info w-100 py-2 fw-semibold" style="min-height: 44px;" id="news-generate-social-btn" onclick="generateSocialFromDoc()">
+                                            <i class="fas fa-magic me-1" aria-hidden="true"></i> <span id="news-social-btn-text">✨ Social-Texte mit KI generieren (Instagram &amp; Facebook)</span>
+                                            <span class="spinner-border spinner-border-sm d-none" id="news-social-spinner" role="status" aria-hidden="true"></span>
+                                        </button>
+                                        <div class="form-text small text-muted mt-1" style="font-size: 0.74rem;">
+                                            Die KI liest deinen eingefügten Text und formuliert massgeschneiderte, Smartphone-optimierte Beiträge für Instagram und Facebook.
+                                        </div>
                                     </div>
                                 </div>
-                                <div class="d-flex align-items-center gap-1">
-                                    <button type="button" class="btn btn-sm btn-white border py-1 px-2" style="font-size: 0.72rem;" onclick="window.openAiHealthModal()" title="KI-Diagnose & Healthcheck öffnen">
-                                        <i class="fas fa-heartbeat text-danger me-1"></i>Status
+                            </div>
+
+                            <!-- Gemeinsamer Editor-Bereich mit Kanal-Tabs (Webseite / Instagram / Facebook) -->
+                            <div id="news-draft-container" class="mt-3" style="display:none;">
+                                <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+                                    <label class="form-label fw-bold mb-0">
+                                        <i class="fas fa-file-pen text-primary me-1" aria-hidden="true"></i> Beitrags-Entwürfe anpassen
+                                    </label>
+                                    <div class="btn-group btn-group-sm" role="group" id="draftChannelTabs">
+                                        <button type="button" class="btn btn-primary active fw-semibold" id="tab-channel-web" onclick="switchDraftChannel('web')">
+                                            <i class="fas fa-globe me-1" aria-hidden="true"></i> Webseite
+                                        </button>
+                                        <button type="button" class="btn btn-outline-secondary fw-semibold" id="tab-channel-ig" onclick="switchDraftChannel('ig')">
+                                            <i class="fab fa-instagram text-danger me-1" aria-hidden="true"></i> Instagram <span class="badge bg-danger rounded-pill ms-1 d-none" id="badge-ig-status">Bereit</span>
+                                        </button>
+                                        <button type="button" class="btn btn-outline-secondary fw-semibold" id="tab-channel-fb" onclick="switchDraftChannel('fb')">
+                                            <i class="fab fa-facebook text-primary me-1" aria-hidden="true"></i> Facebook <span class="badge bg-primary rounded-pill ms-1 d-none" id="badge-fb-status">Bereit</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <!-- KANAL 1: WEBSEITE (HTML mit Rich-Text-Editor) -->
+                                <div id="draft-panel-web" class="channel-panel">
+                                    <!-- Formatierungsleiste -->
+                                    <div class="editor-toolbar d-flex flex-wrap bg-light p-2 border rounded-top align-items-center">
+                                        <button type="button" class="btn btn-sm btn-outline-secondary px-2" onclick="formatDoc('bold')" title="Fett" aria-label="Fett">
+                                            <i class="fas fa-bold" aria-hidden="true"></i>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary px-2" onclick="formatDoc('italic')" title="Kursiv" aria-label="Kursiv">
+                                            <i class="fas fa-italic" aria-hidden="true"></i>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary px-2" onclick="formatDoc('underline')" title="Unterstreichen" aria-label="Unterstreichen">
+                                            <i class="fas fa-underline" aria-hidden="true"></i>
+                                        </button>
+
+                                        <div class="vr mx-1 d-none d-sm-block"></div>
+
+                                        <button type="button" class="btn btn-sm btn-outline-secondary px-2" onclick="formatDoc('insertUnorderedList')" title="Aufzählung" aria-label="Aufzählung">
+                                            <i class="fas fa-list-ul" aria-hidden="true"></i>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary px-2" onclick="formatDoc('insertOrderedList')" title="Nummerierung" aria-label="Nummerierung">
+                                            <i class="fas fa-list-ol" aria-hidden="true"></i>
+                                        </button>
+
+                                        <div class="vr mx-1 d-none d-sm-block"></div>
+
+                                        <button type="button" class="btn btn-sm btn-outline-secondary px-2" onclick="formatDoc('formatBlock', 'h3')" title="Überschrift" aria-label="Überschrift">
+                                            <i class="fas fa-heading" aria-hidden="true"></i>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary px-2" onclick="formatDoc('formatBlock', 'p')" title="Normaler Absatz" aria-label="Normaler Absatz">
+                                            <i class="fas fa-paragraph" aria-hidden="true"></i>
+                                        </button>
+
+                                        <div class="vr mx-1 d-none d-sm-block"></div>
+
+                                        <button type="button" class="btn btn-sm btn-outline-secondary px-2" onclick="formatDoc('createLink')" title="Link einfügen" aria-label="Link einfügen">
+                                            <i class="fas fa-link" aria-hidden="true"></i>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary px-2" onclick="formatDoc('unlink')" title="Link entfernen" aria-label="Link entfernen">
+                                            <i class="fas fa-unlink" aria-hidden="true"></i>
+                                        </button>
+
+                                        <div class="vr mx-1 d-none d-sm-block"></div>
+
+                                        <div class="dropdown d-inline-block">
+                                            <button class="btn btn-sm btn-outline-primary dropdown-toggle py-1 px-2" type="button" data-bs-toggle="dropdown" title="Farbige Hinweis- &amp; Frist-Banner einfügen">
+                                                <i class="fas fa-bullhorn me-1" aria-hidden="true"></i>Banner
+                                            </button>
+                                            <ul class="dropdown-menu shadow-sm" style="font-size: 13px;">
+                                                <li><a class="dropdown-item py-1 text-primary" href="javascript:void(0)" onclick="insertNewsBanner('info')"><i class="fas fa-info-circle me-1.5 text-primary"></i>Info-Banner (Blau)</a></li>
+                                                <li><a class="dropdown-item py-1 text-success" href="javascript:void(0)" onclick="insertNewsBanner('success')"><i class="fas fa-calendar-check me-1.5 text-success"></i>Frist- / Termin-Banner (Grün)</a></li>
+                                                <li><a class="dropdown-item py-1 text-warning" href="javascript:void(0)" onclick="insertNewsBanner('warning')"><i class="fas fa-exclamation-triangle me-1.5 text-warning"></i>Wichtiger Hinweis (Gelb)</a></li>
+                                                <li><a class="dropdown-item py-1 text-danger" href="javascript:void(0)" onclick="insertNewsBanner('danger')"><i class="fas fa-bell me-1.5 text-danger"></i>Dringend / Mahnung (Rot)</a></li>
+                                            </ul>
+                                        </div>
+
+                                        <button type="button" class="btn btn-sm btn-outline-success py-1 px-2" onclick="insertNewsCta()" title="Klickbaren Aktions-Button einfügen">
+                                            <i class="fas fa-hand-pointer me-1" aria-hidden="true"></i>Aktions-Button
+                                        </button>
+                                    </div>
+
+                                    <div id="news-draft-editor" class="form-control" contenteditable="true"></div>
+                                    <div class="form-text small text-muted mt-1">Dieser HTML-Bericht wird auf der Vereins-Webseite im Magazin-Layout publiziert.</div>
+                                </div>
+
+                                <!-- KANAL 2: INSTAGRAM (Smartphone-optimiert) -->
+                                <div id="draft-panel-ig" class="channel-panel" style="display: none;">
+                                    <div class="bg-light p-2 border rounded-top d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                        <span class="small fw-bold text-muted"><i class="fab fa-instagram text-danger me-1" aria-hidden="true"></i> Instagram Caption (Smartphone-Feed)</span>
+                                        <div class="d-flex align-items-center gap-2">
+                                            <button type="button" class="btn btn-sm btn-outline-primary py-1 px-2 small" onclick="generateSocialFromDoc()" title="Social-Texte jetzt mit KI aus dem aktuellen Web-Bericht generieren">
+                                                <i class="fas fa-magic me-1" aria-hidden="true"></i>Aus Web-Text generieren
+                                            </button>
+                                            <span id="news-ig-counter" class="badge bg-secondary">0 / 2200</span>
+                                        </div>
+                                    </div>
+                                    <textarea id="news-ig-caption" class="form-control rounded-0" rows="9" placeholder="Instagram-Caption... (Wird von der KI automatisch generiert oder hier angepasst)" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;"></textarea>
+                                    <div class="bg-white border border-top-0 rounded-bottom p-2 small">
+                                        <div class="text-muted mb-2" style="font-size: 0.75rem;">
+                                            <i class="fas fa-mobile-screen me-1 text-primary" aria-hidden="true"></i> <strong>Mobile-Regeln:</strong> Die ersten 1–2 Zeilen sind vor dem «... mehr»-Knick sichtbar. Links im Text sind auf Instagram nicht anklickbar (daher «👉 Link in Bio»).
+                                        </div>
+                                        <div class="d-flex flex-wrap gap-2 align-items-center">
+                                            <span class="text-muted" style="font-size: 0.74rem;">Hashtags anfügen:</span>
+                                            <button type="button" class="btn btn-sm btn-light border news-hashtag-btn" onclick="appendNewsHashtag('#sportschützen')">#sportschützen</button>
+                                            <button type="button" class="btn btn-sm btn-light border news-hashtag-btn" onclick="appendNewsHashtag('#muhen')">#muhen</button>
+                                            <button type="button" class="btn btn-sm btn-light border news-hashtag-btn" onclick="appendNewsHashtag('#schiesssport')">#schiesssport</button>
+                                            <button type="button" class="btn btn-sm btn-light border news-hashtag-btn" onclick="appendNewsHashtag('#kleinkaliber')">#kleinkaliber</button>
+                                            <button type="button" class="btn btn-sm btn-light border news-hashtag-btn" onclick="appendNewsHashtag('#sportschützenmuhen')">#sportschützenmuhen</button>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- KANAL 3: FACEBOOK (Post & Webseiten-Link) -->
+                                <div id="draft-panel-fb" class="channel-panel" style="display: none;">
+                                    <div class="bg-light p-2 border rounded-top d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                        <span class="small fw-bold text-muted"><i class="fab fa-facebook text-primary me-1" aria-hidden="true"></i> Facebook Beitrag</span>
+                                        <div class="d-flex align-items-center gap-2">
+                                            <button type="button" class="btn btn-sm btn-outline-primary py-1 px-2 small" onclick="generateSocialFromDoc()" title="Social-Texte jetzt mit KI aus dem aktuellen Web-Bericht generieren">
+                                                <i class="fas fa-magic me-1" aria-hidden="true"></i>Aus Web-Text generieren
+                                            </button>
+                                            <span id="news-fb-counter" class="badge bg-secondary">0 Zeichen</span>
+                                        </div>
+                                    </div>
+                                    <textarea id="news-fb-post" class="form-control rounded-0" rows="9" placeholder="Facebook-Beitrag... (Wird von der KI automatisch generiert oder hier angepasst)"></textarea>
+                                    <div class="bg-white border border-top-0 rounded-bottom p-2 small text-muted" style="font-size: 0.75rem;">
+                                        <i class="fas fa-link text-primary me-1" aria-hidden="true"></i> <strong>Tipp:</strong> Links werden auf Facebook für Mobil- und Desktop-Nutzer als anklickbare Vorschau dargestellt.
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- RECHTE SEITEN-SPALTE: Datum, Fotos, Kanäle & Aktionen -->
+                        <div class="news-side-col d-flex flex-column gap-3">
+                            <!-- Berichtsdatum -->
+                            <div class="news-panel-box">
+                                <label class="form-label fw-bold mb-1" for="news-date">
+                                    <i class="fas fa-calendar-day text-primary me-1" aria-hidden="true"></i> Berichtsdatum <span class="text-muted fw-normal small">(optional)</span>
+                                </label>
+                                <input type="date" id="news-date" class="form-control">
+                                <div class="form-text small mb-0">Leer lassen für heutiges Datum (auch Rückdatierung möglich).</div>
+                            </div>
+
+                            <!-- Gemeinsame Bilder zum Bericht -->
+                            <div class="news-panel-box">
+                                <div class="d-flex justify-content-between align-items-center mb-2 gap-2">
+                                    <label class="form-label fw-bold mb-0">
+                                        <i class="fas fa-images text-primary me-1" aria-hidden="true"></i> Fotos <span class="text-muted fw-normal small">(optional)</span>
+                                    </label>
+                                    <span id="news-foto-count" class="badge bg-secondary">0 Fotos</span>
+                                </div>
+
+                                <!-- Upload-Optionen für Desktop & Mobiltelefon -->
+                                <div class="news-dropzone text-center" id="news-foto-dropzone">
+                                    <div class="d-flex flex-wrap gap-2 justify-content-center news-dropzone-actions">
+                                        <button type="button" class="btn btn-outline-primary" onclick="document.getElementById('news-foto').click()">
+                                            <i class="fas fa-folder-open" aria-hidden="true"></i><span>Dateien / Mediathek</span>
+                                        </button>
+                                        <button type="button" class="btn btn-outline-secondary" onclick="document.getElementById('news-foto-camera').click()">
+                                            <i class="fas fa-camera" aria-hidden="true"></i><span>Kamera</span>
+                                        </button>
+                                    </div>
+                                    <div class="form-text text-muted mt-2 mb-0 news-dropzone-hint">
+                                        Dateien hierher ziehen oder auswählen. Das mit ⭐ <strong>Titelbild</strong> markierte Foto wird als Aufmacher und für Instagram verwendet. <span class="badge bg-secondary-subtle text-secondary ms-1">JPG, PNG, HEIC, WebP</span>
+                                    </div>
+                                </div>
+
+                                <!-- Versteckte Datei-Inputs -->
+                                <input type="file" id="news-foto" accept="image/*,.heic,.heif" multiple style="display:none">
+                                <input type="file" id="news-foto-camera" accept="image/*,.heic,.heif" capture="environment" style="display:none">
+
+                                <!-- Interaktive Fotogalerie-Vorschau -->
+                                <div id="news-preview-container" class="row g-2 mt-2" style="display:none;"></div>
+                            </div>
+
+                            <!-- Social Media & Veröffentlichungs-Optionen -->
+                            <div class="news-panel-box">
+                                <div class="d-flex justify-content-between align-items-center mb-2 gap-2 flex-wrap">
+                                    <label class="form-label fw-bold mb-0">
+                                        <i class="fas fa-share-nodes text-primary me-1" aria-hidden="true"></i> Kanäle
+                                    </label>
+                                    <button type="button" class="btn btn-sm btn-outline-info py-1 px-2" id="news-check-social-btn" onclick="checkSocialMediaStatus()" title="Verbindung zu Instagram &amp; Facebook testen">
+                                        <i class="fas fa-plug me-1" aria-hidden="true"></i>Status prüfen
                                     </button>
-                                    <button type="button" class="btn btn-sm btn-link text-decoration-none text-muted py-1 px-1 role-protected" data-roles="admin" data-bs-toggle="collapse" data-bs-target="#news-admin-model-collapse" title="Modell manuell erzwingen (Admin)">
-                                        <i class="fas fa-sliders"></i>
-                                    </button>
                                 </div>
-                            </div>
-
-                            <!-- Für Admins: Erweiterte manuelle Modell-Auswahl (Collapse) -->
-                            <div class="collapse mt-2" id="news-admin-model-collapse">
-                                <div class="card card-body p-3 bg-white border rounded-3 shadow-sm">
-                                    <div class="d-flex justify-content-between align-items-center mb-1">
-                                        <label class="form-label fw-bold small text-muted text-uppercase mb-0">Admin-Override: Modell manuell festlegen</label>
-                                        <span class="badge bg-secondary-subtle text-secondary" style="font-size: 0.65rem;">Experten-Modus</span>
-                                    </div>
-                                    <select id="news-model" class="form-select form-select-sm">
-                                        <option value="auto" selected>✨ Automatische Selbstwahl (Empfohlen)</option>
-                                        <option value="gemini-3.5-flash">Gemini 3.5 Flash (Aktuell Primär)</option>
-                                        <option value="gemini-flash-lite-latest">Gemini Flash Lite Latest (Schnell)</option>
-                                        <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite</option>
-                                        <option value="gemini-3-flash-preview">Gemini 3 Flash Preview</option>
-                                    </select>
-                                    <div id="news-model-desc" class="form-text text-muted mt-1 small" style="font-size: 0.73rem;">Das System wählt automatisch das gesündeste Modell aus dem Healthcheck.</div>
+                                <div class="news-channel-list">
+                                    <label class="news-channel-tile form-switch" for="news-post-website">
+                                        <input class="form-check-input" type="checkbox" id="news-post-website" checked>
+                                        <span class="news-channel-meta">
+                                            <span class="fw-semibold text-dark d-block"><i class="fas fa-globe text-primary me-1" aria-hidden="true"></i> Vereins-Webseite</span>
+                                            <span class="news-channel-sub d-block">Magazin-Beitrag &amp; Galerie</span>
+                                        </span>
+                                    </label>
+                                    <label class="news-channel-tile form-switch" for="news-post-instagram">
+                                        <input class="form-check-input" type="checkbox" id="news-post-instagram" checked>
+                                        <span class="news-channel-meta">
+                                            <span class="fw-semibold text-dark d-block"><i class="fab fa-instagram text-danger me-1" aria-hidden="true"></i> Instagram</span>
+                                            <span class="news-channel-sub d-block">Sportschützen Muhen (erfordert 1 Foto)</span>
+                                        </span>
+                                    </label>
+                                    <label class="news-channel-tile form-switch" for="news-post-facebook">
+                                        <input class="form-check-input" type="checkbox" id="news-post-facebook" checked>
+                                        <span class="news-channel-meta">
+                                            <span class="fw-semibold text-dark d-block"><i class="fab fa-facebook text-primary me-1" aria-hidden="true"></i> Facebook</span>
+                                            <span class="news-channel-sub d-block">Sportschützen Muhen (Seite)</span>
+                                        </span>
+                                    </label>
                                 </div>
+                                <div id="news-social-status-info" class="mt-2 small d-none"></div>
                             </div>
-                        </div>
-                        
-                        <div class="form-check form-switch mb-3">
-                            <input class="form-check-input" type="checkbox" id="news-use-image-content" checked>
-                            <label class="form-check-label fw-bold text-muted small" for="news-use-image-content">Titelbild in Textanalyse einbeziehen</label>
-                            <div class="form-text small text-muted" style="font-size: 0.75rem;">Aktiviert: Die Premium-KI analysiert das Titelbild und bezieht erkennbare Details direkt in den Berichtstext ein.</div>
-                        </div>
-                    </div>
 
-                    <!-- Tab 2: Word Einlesen oder direkt einfügen -->
-                    <div class="tab-pane" id="doc-panel" role="tabpanel" aria-labelledby="doc-tab" style="display: none;">
-                        <div class="mb-3">
-                            <label class="form-label fw-bold">Option A: Word-Dokument hochladen (.docx)</label>
-                            <div class="border rounded p-3 text-center bg-light" style="cursor:pointer;" onclick="document.getElementById('news-doc-file').click()">
-                                <i class="fas fa-file-word fa-2x text-primary mb-2" id="news-doc-icon"></i>
-                                <p class="mb-0 text-muted small" id="news-doc-text">Klicken Sie hier, um eine Word-Datei (.docx) hochzuladen.</p>
-                                <div class="spinner-border spinner-border-sm text-primary mt-2 d-none" id="news-doc-spinner" role="status"></div>
-                            </div>
-                            <input type="file" id="news-doc-file" accept=".docx" style="display:none">
-                            <div class="text-danger small mt-1" style="font-size: 0.78rem;">
-                                <i class="fas fa-exclamation-triangle me-1"></i><strong>Hinweis:</strong> PDF-Dateien werden <u>nicht unterstützt</u>, da PDFs keine Formatierungen (Fett, Kursiv, Überschriften) übernehmen. Bitte nur Word (.docx) oder direktes Einfügen (Option B) nutzen.
-                            </div>
-                        </div>
-                        <div class="alert alert-info py-2 px-3 small border-0 mb-2">
-                            <i class="fas fa-keyboard me-1"></i> <strong>Option B: Direktes Einfügen (Copy & Paste):</strong><br>
-                            Kopiere deinen Text einfach (z. B. aus Word mit Strg+C) und füge ihn unten direkt in den <strong>Bericht-Entwurf</strong> ein (Strg+V). Fett, Kursiv und Absätze werden 1:1 übernommen!
-                        </div>
+                            <!-- Live Status- & Ausweich-Info Box -->
+                            <div id="news-ai-status-box" class="d-none"></div>
 
-                        <!-- Neuer Button: Social-Media Texte aus dem Web-Text generieren -->
-                        <div class="mt-2 p-2 border rounded bg-white text-center">
-                            <button type="button" class="btn btn-outline-info w-100 py-2 fw-semibold" id="news-generate-social-btn" onclick="generateSocialFromDoc()">
-                                <i class="fas fa-magic me-1"></i> <span id="news-social-btn-text">✨ Social-Texte mit KI generieren (Instagram & Facebook)</span>
-                                <span class="spinner-border spinner-border-sm d-none" id="news-social-spinner" role="status" aria-hidden="true"></span>
-                            </button>
-                            <div class="form-text small text-muted mt-1" style="font-size: 0.74rem;">
-                                Die KI liest deinen eingefügten Text und formuliert massgeschneiderte, Smartphone-optimierte Beiträge für Instagram und Facebook.
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Gemeinsame Bilder zum Bericht -->
-                <div class="mb-4">
-                    <div class="d-flex justify-content-between align-items-center mb-2">
-                        <label class="form-label fw-bold mb-0">
-                            <i class="fas fa-images text-primary me-1"></i> Fotos zum Bericht (Optional)
-                        </label>
-                        <span id="news-foto-count" class="badge bg-secondary">0 Fotos</span>
-                    </div>
-
-                    <!-- Upload-Optionen für Desktop & Mobiltelefon -->
-                    <div class="border rounded p-3 bg-light text-center mb-2" id="news-foto-dropzone" style="transition: border-color 0.2s, background-color 0.2s;">
-                        <div class="d-flex flex-wrap gap-2 justify-content-center">
-                            <button type="button" class="btn btn-outline-primary" onclick="document.getElementById('news-foto').click()">
-                                <i class="fas fa-folder-open me-1"></i> Fotos auswählen (Dateien / Mediathek)
-                            </button>
-                            <button type="button" class="btn btn-outline-secondary" onclick="document.getElementById('news-foto-camera').click()">
-                                <i class="fas fa-camera me-1"></i> Foto mit Kamera aufnehmen
-                            </button>
-                        </div>
-                        <div class="form-text small text-muted mt-2">
-                            Das mit ⭐ <strong>Titelbild</strong> markierte Foto wird als Aufmacher und für Instagram verwendet. Du kannst jedes Foto mit einem Klick zum Titelbild machen. <span class="badge bg-secondary-subtle text-secondary ms-1">Alle Formate (JPG, PNG, Apple HEIC, WebP)</span>
-                        </div>
-                    </div>
-
-                    <!-- Versteckte Datei-Inputs -->
-                    <input type="file" id="news-foto" accept="image/*,.heic,.heif" multiple style="display:none">
-                    <input type="file" id="news-foto-camera" accept="image/*,.heic,.heif" capture="environment" style="display:none">
-
-                    <!-- Interaktive Fotogalerie-Vorschau -->
-                    <div id="news-preview-container" class="row g-2 mt-2" style="display:none;"></div>
-                </div>
-
-                <!-- Gemeinsamer Editor-Bereich mit Kanal-Tabs (Webseite / Instagram / Facebook) -->
-                <div id="news-draft-container" class="mt-4" style="display:none;">
-                    <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
-                        <label class="form-label fw-bold mb-0">
-                            <i class="fas fa-file-pen text-primary me-1"></i> Beitrags-Entwürfe anpassen
-                        </label>
-                        <div class="btn-group btn-group-sm" role="group" id="draftChannelTabs">
-                            <button type="button" class="btn btn-primary active fw-semibold" id="tab-channel-web" onclick="switchDraftChannel('web')">
-                                <i class="fas fa-globe me-1"></i> Webseite
-                            </button>
-                            <button type="button" class="btn btn-outline-secondary fw-semibold" id="tab-channel-ig" onclick="switchDraftChannel('ig')">
-                                <i class="fab fa-instagram text-danger me-1"></i> Instagram <span class="badge bg-danger rounded-pill ms-1 d-none" id="badge-ig-status">Bereit</span>
-                            </button>
-                            <button type="button" class="btn btn-outline-secondary fw-semibold" id="tab-channel-fb" onclick="switchDraftChannel('fb')">
-                                <i class="fab fa-facebook text-primary me-1"></i> Facebook <span class="badge bg-primary rounded-pill ms-1 d-none" id="badge-fb-status">Bereit</span>
-                            </button>
-                        </div>
-                    </div>
-                    
-                    <!-- KANAL 1: WEBSEITE (HTML mit Rich-Text-Editor) -->
-                    <div id="draft-panel-web" class="channel-panel">
-                        <!-- Formatierungsleiste -->
-                        <div class="editor-toolbar d-flex flex-wrap gap-1 bg-light p-2 border rounded-top align-items-center">
-                            <button type="button" class="btn btn-sm btn-outline-secondary px-2" onclick="formatDoc('bold')" title="Fett">
-                                <i class="fas fa-bold"></i>
-                            </button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary px-2" onclick="formatDoc('italic')" title="Kursiv">
-                                <i class="fas fa-italic"></i>
-                            </button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary px-2" onclick="formatDoc('underline')" title="Unterstreichen">
-                                <i class="fas fa-underline"></i>
-                            </button>
-                            
-                            <div class="vr mx-1"></div>
-                            
-                            <button type="button" class="btn btn-sm btn-outline-secondary px-2" onclick="formatDoc('insertUnorderedList')" title="Aufzählung">
-                                <i class="fas fa-list-ul"></i>
-                            </button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary px-2" onclick="formatDoc('insertOrderedList')" title="Nummerierung">
-                                <i class="fas fa-list-ol"></i>
-                            </button>
-                            
-                            <div class="vr mx-1"></div>
-                            
-                            <button type="button" class="btn btn-sm btn-outline-secondary px-2" onclick="formatDoc('formatBlock', 'h3')" title="Überschrift">
-                                <i class="fas fa-heading"></i>
-                            </button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary px-2" onclick="formatDoc('formatBlock', 'p')" title="Normaler Absatz">
-                                <i class="fas fa-paragraph"></i>
-                            </button>
-                            
-                            <div class="vr mx-1"></div>
-                            
-                            <button type="button" class="btn btn-sm btn-outline-secondary px-2" onclick="formatDoc('createLink')" title="Link einfügen">
-                                <i class="fas fa-link"></i>
-                            </button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary px-2" onclick="formatDoc('unlink')" title="Link entfernen">
-                                <i class="fas fa-unlink"></i>
-                            </button>
-                            
-                            <div class="vr mx-1"></div>
-
-                            <div class="dropdown d-inline-block">
-                                <button class="btn btn-sm btn-outline-primary dropdown-toggle py-1 px-2" type="button" data-bs-toggle="dropdown" title="Farbige Hinweis- & Frist-Banner einfügen">
-                                    <i class="fas fa-bullhorn me-1"></i>Banner
+                            <!-- Aktions-Buttons -->
+                            <div class="news-form-actions">
+                                <button type="button" class="btn btn-primary fw-bold shadow-sm" id="news-generate-btn">
+                                    <i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i>
+                                    <span id="news-btn-text">KI-Entwurf generieren</span>
+                                    <span class="spinner-border spinner-border-sm d-none" id="news-spinner" role="status" aria-hidden="true"></span>
                                 </button>
-                                <ul class="dropdown-menu shadow-sm" style="font-size: 13px;">
-                                    <li><a class="dropdown-item py-1 text-primary" href="javascript:void(0)" onclick="insertNewsBanner('info')"><i class="fas fa-info-circle me-1.5 text-primary"></i>Info-Banner (Blau)</a></li>
-                                    <li><a class="dropdown-item py-1 text-success" href="javascript:void(0)" onclick="insertNewsBanner('success')"><i class="fas fa-calendar-check me-1.5 text-success"></i>Frist- / Termin-Banner (Grün)</a></li>
-                                    <li><a class="dropdown-item py-1 text-warning" href="javascript:void(0)" onclick="insertNewsBanner('warning')"><i class="fas fa-exclamation-triangle me-1.5 text-warning"></i>Wichtiger Hinweis (Gelb)</a></li>
-                                    <li><a class="dropdown-item py-1 text-danger" href="javascript:void(0)" onclick="insertNewsBanner('danger')"><i class="fas fa-bell me-1.5 text-danger"></i>Dringend / Mahnung (Rot)</a></li>
-                                </ul>
-                            </div>
-
-                            <button type="button" class="btn btn-sm btn-outline-success py-1 px-2" onclick="insertNewsCta()" title="Klickbaren Aktions-Button einfügen">
-                                <i class="fas fa-hand-pointer me-1"></i>Aktions-Button
-                            </button>
-                        </div>
-                        
-                        <div id="news-draft-editor" class="form-control" style="min-height: 250px; border-top: none; border-top-left-radius: 0; border-top-right-radius: 0;" contenteditable="true"></div>
-                        <div class="form-text small text-muted mt-1">Dieser HTML-Bericht wird auf der Vereins-Webseite im Magazin-Layout publiziert.</div>
-                    </div>
-
-                    <!-- KANAL 2: INSTAGRAM (Smartphone-optimiert) -->
-                    <div id="draft-panel-ig" class="channel-panel" style="display: none;">
-                        <div class="bg-light p-2 border rounded-top d-flex flex-wrap justify-content-between align-items-center gap-1">
-                            <span class="small fw-bold text-muted"><i class="fab fa-instagram text-danger me-1"></i> Instagram Caption (Smartphone-Feed)</span>
-                            <div class="d-flex align-items-center gap-2">
-                                <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 small" onclick="generateSocialFromDoc()" title="Social-Texte jetzt mit KI aus dem aktuellen Web-Bericht generieren">
-                                    <i class="fas fa-magic me-1"></i>Aus Web-Text generieren
+                                <button type="button" class="btn btn-success fw-bold shadow-sm d-none" id="news-publish-btn">
+                                    <i class="fas fa-paper-plane" aria-hidden="true"></i>
+                                    <span id="news-publish-btn-text">Definitiv publizieren</span>
+                                    <span class="spinner-border spinner-border-sm d-none" id="news-publish-spinner" role="status" aria-hidden="true"></span>
                                 </button>
-                                <span id="news-ig-counter" class="badge bg-secondary">0 / 2200</span>
                             </div>
-                        </div>
-                        <textarea id="news-ig-caption" class="form-control rounded-0" rows="9" placeholder="Instagram-Caption... (Wird von der KI automatisch generiert oder hier angepasst)" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;"></textarea>
-                        <div class="bg-white border border-top-0 rounded-bottom p-2 small">
-                            <div class="text-muted mb-2" style="font-size: 0.75rem;">
-                                <i class="fas fa-mobile-screen me-1 text-primary"></i> <strong>Mobile-Regeln:</strong> Die ersten 1-2 Zeilen sind vor dem «... mehr»-Knick sichtbar. Links im Text sind auf Instagram nicht anklickbar (daher «👉 Link in Bio»).
-                            </div>
-                            <div class="d-flex flex-wrap gap-1 align-items-center">
-                                <span class="text-muted me-1" style="font-size: 0.72rem;">Hashtags anfügen:</span>
-                                <button type="button" class="btn btn-sm btn-light border py-0 px-2" style="font-size: 0.72rem;" onclick="appendNewsHashtag('#sportschützen')">#sportschützen</button>
-                                <button type="button" class="btn btn-sm btn-light border py-0 px-2" style="font-size: 0.72rem;" onclick="appendNewsHashtag('#muhen')">#muhen</button>
-                                <button type="button" class="btn btn-sm btn-light border py-0 px-2" style="font-size: 0.72rem;" onclick="appendNewsHashtag('#schiesssport')">#schiesssport</button>
-                                <button type="button" class="btn btn-sm btn-light border py-0 px-2" style="font-size: 0.72rem;" onclick="appendNewsHashtag('#kleinkaliber')">#kleinkaliber</button>
-                                <button type="button" class="btn btn-sm btn-light border py-0 px-2" style="font-size: 0.72rem;" onclick="appendNewsHashtag('#sportschützenmuhen')">#sportschützenmuhen</button>
-                            </div>
+
+                            <!-- Detailliertes Veröffentlichungs-Protokoll -->
+                            <div id="news-publish-result" class="d-none"></div>
                         </div>
                     </div>
+                </form>
 
-                    <!-- KANAL 3: FACEBOOK (Post & Webseiten-Link) -->
-                    <div id="draft-panel-fb" class="channel-panel" style="display: none;">
-                        <div class="bg-light p-2 border rounded-top d-flex flex-wrap justify-content-between align-items-center gap-1">
-                            <span class="small fw-bold text-muted"><i class="fab fa-facebook text-primary me-1"></i> Facebook Beitrag</span>
-                            <div class="d-flex align-items-center gap-2">
-                                <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 small" onclick="generateSocialFromDoc()" title="Social-Texte jetzt mit KI aus dem aktuellen Web-Bericht generieren">
-                                    <i class="fas fa-magic me-1"></i>Aus Web-Text generieren
-                                </button>
-                                <span id="news-fb-counter" class="badge bg-secondary">0 Zeichen</span>
-                            </div>
-                        </div>
-                        <textarea id="news-fb-post" class="form-control rounded-0" rows="9" placeholder="Facebook-Beitrag... (Wird von der KI automatisch generiert oder hier angepasst)"></textarea>
-                        <div class="bg-white border border-top-0 rounded-bottom p-2 small text-muted" style="font-size: 0.75rem;">
-                            <i class="fas fa-link text-primary me-1"></i> <strong>Tipp:</strong> Links werden auf Facebook für Mobil- und Desktop-Nutzer als anklickbare Vorschau dargestellt.
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Social Media & Veröffentlichungs-Optionen -->
-                <div class="mt-4 p-3 bg-light rounded border">
-                    <div class="d-flex justify-content-between align-items-center mb-2">
-                        <label class="form-label fw-bold mb-0">
-                            <i class="fas fa-share-nodes text-primary me-1"></i> Kanäle für Veröffentlichung
-                        </label>
-                        <button type="button" class="btn btn-sm btn-outline-info py-0 px-2" id="news-check-social-btn" onclick="checkSocialMediaStatus()" title="Verbindung zu Instagram & Facebook testen">
-                            <i class="fas fa-plug me-1"></i>Status prüfen
+                <!-- Tab 3: Publizierte Berichte verwalten -->
+                <div id="published-news-panel" style="display: none;">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                        <h5 class="fw-bold mb-0 text-primary"><i class="fas fa-newspaper me-2" aria-hidden="true"></i>Aktive Berichte auf der Website</h5>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" style="min-height: 40px;" onclick="loadPublishedNews(true)" title="Aktualisieren">
+                            <i class="fas fa-rotate me-1" aria-hidden="true"></i>Aktualisieren
                         </button>
                     </div>
-                    <div class="row g-2">
-                        <div class="col-md-4">
-                            <div class="form-check form-switch">
-                                <input class="form-check-input" type="checkbox" id="news-post-website" checked>
-                                <label class="form-check-label fw-semibold" for="news-post-website">
-                                    <i class="fas fa-globe text-primary me-1"></i> Vereins-Webseite
-                                </label>
-                            </div>
-                        </div>
-                        <div class="col-md-4">
-                            <div class="form-check form-switch">
-                                <input class="form-check-input" type="checkbox" id="news-post-instagram" checked>
-                                <label class="form-check-label fw-semibold" for="news-post-instagram">
-                                    <i class="fab fa-instagram text-danger me-1"></i> Instagram
-                                </label>
-                                <div class="form-text text-muted small" style="font-size: 0.72rem;">Sportschützen Muhen (erfordert 1 Foto)</div>
-                            </div>
-                        </div>
-                        <div class="col-md-4">
-                            <div class="form-check form-switch">
-                                <input class="form-check-input" type="checkbox" id="news-post-facebook" checked>
-                                <label class="form-check-label fw-semibold" for="news-post-facebook">
-                                    <i class="fab fa-facebook text-primary me-1"></i> Facebook
-                                </label>
-                                <div class="form-text text-muted small" style="font-size: 0.72rem;">Sportschützen Muhen (Seite)</div>
-                            </div>
-                        </div>
+                    <div class="alert alert-info py-2 px-3 small border-0 mb-3">
+                        <i class="fas fa-info-circle me-1" aria-hidden="true"></i>Hier siehst du alle aktuell veröffentlichten Berichte. Beim Löschen wird der Bericht samt Fotos direkt aus Supabase und von der Vereins-Website entfernt.
                     </div>
-                    <div id="news-social-status-info" class="mt-2 small d-none"></div>
+                    <div id="published-news-loading" class="text-center py-4">
+                        <div class="spinner-border text-primary" role="status"></div>
+                        <p class="text-muted small mt-2">Lade Berichte...</p>
+                    </div>
+                    <div id="published-news-empty" class="alert alert-secondary text-center py-4 d-none">
+                        <i class="fas fa-inbox fa-2x mb-2 d-block text-muted" aria-hidden="true"></i>
+                        Zurzeit sind keine publizierten Berichte vorhanden.
+                    </div>
+                    <div id="published-news-list" class="d-flex flex-column gap-3"></div>
                 </div>
-
-                <!-- Live Status- & Ausweich-Info Box -->
-                <div id="news-ai-status-box" class="mt-3 d-none"></div>
-
-                <!-- Aktions-Buttons -->
-                <div class="mt-3 d-flex gap-2">
-                    <button type="button" class="btn btn-outline-primary flex-grow-1 py-2 fw-bold" id="news-generate-btn">
-                        <span id="news-btn-text">KI-Entwurf generieren</span>
-                        <span class="spinner-border spinner-border-sm d-none" id="news-spinner" role="status" aria-hidden="true"></span>
-                    </button>
-                    <button type="button" class="btn btn-success flex-grow-1 py-2 fw-bold d-none" id="news-publish-btn">
-                        <span id="news-publish-btn-text">Definitiv Publizieren</span>
-                        <span class="spinner-border spinner-border-sm d-none" id="news-publish-spinner" role="status" aria-hidden="true"></span>
-                    </button>
-                </div>
-
-                <!-- Detailliertes Veröffentlichungs-Protokoll -->
-                <div id="news-publish-result" class="mt-3 d-none"></div>
-            </form>
-
-            <!-- Tab 3: Publizierte Berichte verwalten -->
-            <div id="published-news-panel" style="display: none;">
-                <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h5 class="fw-bold mb-0 text-primary"><i class="fas fa-newspaper me-2"></i>Aktive Berichte auf der Website</h5>
-                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="loadPublishedNews(true)" title="Aktualisieren">
-                        <i class="fas fa-rotate me-1"></i>Aktualisieren
-                    </button>
-                </div>
-                <div class="alert alert-info py-2 px-3 small border-0 mb-3">
-                    <i class="fas fa-info-circle me-1"></i>Hier siehst du alle aktuell veröffentlichten Berichte. Beim Löschen wird der Bericht samt Fotos direkt aus Supabase und von der Vereins-Website entfernt.
-                </div>
-                <div id="published-news-loading" class="text-center py-4">
-                    <div class="spinner-border text-primary" role="status"></div>
-                    <p class="text-muted small mt-2">Lade Berichte...</p>
-                </div>
-                <div id="published-news-empty" class="alert alert-secondary text-center py-4 d-none">
-                    <i class="fas fa-inbox fa-2x mb-2 d-block text-muted"></i>
-                    Zurzeit sind keine publizierten Berichte vorhanden.
-                </div>
-                <div id="published-news-list" class="d-flex flex-column gap-3"></div>
             </div>
         </div>
     </div>
@@ -3124,7 +3549,7 @@
 <script src="js/logins/logins-events.js?v=20261007_1"></script>
 <!-- Globaler Vereins-WYSIWYG-Editor -->
 <script src="js/club-wysiwyg.js?v=20261220_1"></script>
-<script src="js/news.js?v=20261212_1"></script>
+<script src="js/news.js?v=20261228_1"></script>
 <script src="js/logins/logins-actions.js?v=20261007_2"></script>
 <script src="js/smm-import-shared.js?v=20261226_1"></script>
 <script src="js/result-mail-inbox.js?v=20261228_3"></script>

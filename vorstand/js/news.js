@@ -86,20 +86,20 @@ document.addEventListener('DOMContentLoaded', () => {
         previewContainer.innerHTML = base64Images.map((b64, idx) => {
             const isCover = (idx === 0);
             return `
-                <div class="col-6 col-md-4 col-lg-3">
-                    <div class="card h-100 ${isCover ? 'border-primary border-2 shadow-sm' : 'border'}">
+                <div class="col-6 col-sm-4 col-lg-6">
+                    <div class="card h-100 news-photo-card ${isCover ? 'border-primary border-2 shadow-sm' : 'border'}">
                         <div class="position-relative">
-                            <img src="${b64}" class="card-img-top" style="height: 130px; object-fit: cover;" alt="Foto ${idx + 1}">
-                            ${isCover ? '<span class="badge bg-primary position-absolute top-0 start-0 m-1 shadow-sm"><i class="fas fa-star me-1"></i>Titelbild</span>' : ''}
-                            <button type="button" class="btn btn-sm btn-danger position-absolute top-0 end-0 m-1 py-0 px-2 shadow-sm" onclick="removeNewsPhoto(${idx})" title="Foto entfernen">
-                                <i class="fas fa-trash-alt"></i>
+                            <img src="${b64}" class="card-img-top" alt="Foto ${idx + 1}">
+                            ${isCover ? '<span class="badge bg-primary position-absolute top-0 start-0 m-1 shadow-sm"><i class="fas fa-star me-1" aria-hidden="true"></i>Titelbild</span>' : ''}
+                            <button type="button" class="btn btn-sm btn-danger position-absolute top-0 end-0 m-1 shadow-sm news-photo-remove-btn" onclick="removeNewsPhoto(${idx})" title="Foto entfernen" aria-label="Foto ${idx + 1} entfernen">
+                                <i class="fas fa-trash-alt" aria-hidden="true"></i>
                             </button>
                         </div>
-                        <div class="card-body p-2 text-center bg-white">
+                        <div class="card-body p-2 text-center bg-white d-flex align-items-center justify-content-center">
                             ${isCover 
-                                ? '<span class="text-primary fw-bold small"><i class="fas fa-check-circle me-1"></i>Aufmacher & IG</span>' 
-                                : `<button type="button" class="btn btn-sm btn-outline-primary w-100 py-0 small" onclick="setCoverPhoto(${idx})" title="Als Aufmacher und Instagram-Bild festlegen">
-                                    <i class="fas fa-star me-1"></i>Als Titelbild
+                                ? '<span class="text-primary fw-bold small"><i class="fas fa-check-circle me-1" aria-hidden="true"></i>Aufmacher &amp; IG</span>' 
+                                : `<button type="button" class="btn btn-sm btn-outline-primary w-100 news-photo-cover-btn" onclick="setCoverPhoto(${idx})" title="Als Aufmacher und Instagram-Bild festlegen">
+                                    <i class="fas fa-star me-1" aria-hidden="true"></i>Als Titelbild
                                    </button>`
                             }
                         </div>
@@ -593,7 +593,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     renderNewsPhotoPreviews();
                     const docTextEl = document.getElementById('news-doc-text');
                     if (docTextEl) {
-                        docTextEl.innerText = "Klicken Sie hier, um eine Word-Datei (.docx) hochzuladen.";
+                        docTextEl.innerText = "Tippe oder klicke hier, um eine Word-Datei (.docx) hochzuladen.";
                     }
                     window.switchNewsMode('ki');
                 }
@@ -828,15 +828,15 @@ document.addEventListener('DOMContentLoaded', () => {
                                     <span class="badge bg-primary">${escapeHtml(dateStr)}</span>
                                     <small class="text-muted"><i class="fas fa-user me-1"></i>${escapeHtml(rep.author || 'Vorstand')}</small>
                                 </div>
-                                <h6 class="fw-bold mb-1 text-truncate">${escapeHtml(rep.title || 'Ohne Titel')}</h6>
+                                <h6 class="fw-bold mb-1 news-published-title">${escapeHtml(rep.title || 'Ohne Titel')}</h6>
                                 <p class="text-muted small mb-0">${escapeHtml(excerpt)}</p>
                             </div>
-                            <div class="flex-shrink-0 d-flex gap-2 align-self-end align-self-sm-center">
+                            <div class="flex-shrink-0 news-published-actions align-self-stretch align-self-sm-center">
                                 <button type="button" class="btn btn-outline-primary btn-sm" onclick="openEditReportDateModal('${escapeHtml(escapeJs(rep.id))}')" title="Titel oder Berichtsdatum anpassen">
-                                    <i class="fas fa-pen me-1"></i>Bearbeiten
+                                    <i class="fas fa-pen me-1" aria-hidden="true"></i>Bearbeiten
                                 </button>
                                 <button type="button" class="btn btn-outline-danger btn-sm" onclick="openDeleteReportModal('${escapeHtml(escapeJs(rep.id))}')">
-                                    <i class="fas fa-trash-alt me-1"></i>Löschen
+                                    <i class="fas fa-trash-alt me-1" aria-hidden="true"></i>Löschen
                                 </button>
                             </div>
                         </div>
@@ -1399,7 +1399,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (draftEditor && draftEditor.innerHTML.trim() !== "") {
                         docTextEl.innerHTML = `Eingelesen: <strong class="text-success">${escapeHtml(filename)}</strong>. Erneut klicken zum Ändern.`;
                     } else {
-                        docTextEl.innerText = "Klicken Sie hier, um eine Word-Datei (.docx) hochzuladen.";
+                        docTextEl.innerText = "Tippe oder klicke hier, um eine Word-Datei (.docx) hochzuladen.";
                     }
                 }
                 docInput.value = "";
