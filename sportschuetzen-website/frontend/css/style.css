@@ -3472,6 +3472,66 @@ dialog::backdrop {
     white-space: nowrap;
 }
 
+.ssv-rank-chart {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.55rem;
+    padding: 0.45rem 0.55rem 0.25rem;
+}
+
+.ssv-rank-chart-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #475569;
+    margin-bottom: 0.2rem;
+}
+
+.ssv-rank-chart-legend {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: #64748b;
+}
+
+.ssv-legend-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    margin-left: 0.25rem;
+}
+
+.ssv-legend-dot.win { background: #16a34a; }
+.ssv-legend-dot.loss { background: #dc2626; }
+
+.ssv-rank-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    font-variant-numeric: tabular-nums;
+}
+
+.ssv-chart-point {
+    cursor: pointer;
+    outline: none;
+}
+
+.ssv-chart-point:hover circle:nth-of-type(2) {
+    filter: brightness(0.92);
+}
+
+.ssv-chart-point:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+}
+
 
 
 

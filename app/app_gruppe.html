@@ -357,6 +357,31 @@
             border-radius: 6px;
         }
         .ssv-ext-link { font-size: 11.5px; color: var(--primary); font-weight: 600; text-decoration: underline; }
+        .ssv-rank-chart {
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            padding: 6px 8px 4px;
+            margin-bottom: 8px;
+        }
+        .ssv-rank-chart-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            font-size: 10.5px;
+            font-weight: 700;
+            color: #475569;
+            margin-bottom: 2px;
+        }
+        .ssv-rank-svg {
+            width: 100%;
+            height: auto;
+            display: block;
+            font-variant-numeric: tabular-nums;
+        }
+        .ssv-chart-point { cursor: pointer; outline: none; }
+        .ssv-chart-point:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
     </style>
 </head>
 <body>
@@ -674,6 +699,66 @@
         return `<span class="ssv-rank-delta is-same" aria-label="Rang unverändert">=</span>`;
     }
 
+    function buildRankSparklineSvgGG(comp, history, currentRound, teamName) {
+        const valid = (Array.isArray(history) ? history : [])
+            .filter(h => Number.isFinite(Number(h.rang)) && Number(h.rang) >= 1 && Number.isFinite(Number(h.runde)) && Number(h.runde) >= 1)
+            .sort((a, b) => Number(a.runde) - Number(b.runde));
+        if (valid.length < 2) return '';
+
+        const W = 280, H = 104, padL = 32, padR = 14, padT = 22, padB = 20;
+        const plotW = W - padL - padR, plotH = H - padT - padB;
+        const ranks = valid.map(h => Number(h.rang));
+        const rawMin = Math.min(...ranks), rawMax = Math.max(...ranks);
+        const span = Math.max(4, rawMax - rawMin);
+        const pad = Math.ceil(span * 0.15);
+        const minRank = Math.max(1, rawMin - pad);
+        const maxRank = rawMax + pad;
+        const mid = Math.round((minRank + maxRank) / 2);
+        const gridTicks = [...new Set((maxRank - minRank >= 6) ? [minRank, mid, maxRank] : [minRank, maxRank])];
+        const yForRank = r => (maxRank === minRank ? padT + plotH / 2 : padT + ((r - minRank) / (maxRank - minRank)) * plotH);
+        const xForIdx = i => padL + (i / (valid.length - 1)) * plotW;
+
+        const gridHtml = gridTicks.map(t => {
+            const y = yForRank(t).toFixed(1);
+            return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="2 2"/>`
+                + `<text x="${padL - 5}" y="${(Number(y) + 3.2).toFixed(1)}" text-anchor="end" font-size="9.5" fill="#64748b" font-weight="600">${t}.</text>`;
+        }).join('');
+
+        const coords = valid.map((h, i) => ({ h, x: xForIdx(i), y: yForRank(Number(h.rang)) }));
+        const linePts = coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+        const areaPts = `${coords[0].x.toFixed(1)},${(padT + plotH).toFixed(1)} ${linePts} ${coords[coords.length - 1].x.toFixed(1)},${(padT + plotH).toFixed(1)}`;
+
+        const pointsHtml = coords.map(c => {
+            const h = c.h;
+            const rNum = Number(h.runde);
+            const rankNum = Number(h.rang);
+            const isCurrent = rNum === Number(currentRound);
+            const tip = `Runde ${rNum}: ${rankNum}. Rang · ${fmtChInt(h.punkte)} Pkt`;
+            const lblY = c.y < padT + 14 ? c.y + (isCurrent ? 18 : 15) : c.y - (isCurrent ? 12 : 8.5);
+            const xStr = c.x.toFixed(1), yStr = c.y.toFixed(1);
+            return `<g class="ssv-chart-point" role="button" tabindex="0" data-ssv-comp="${escapeAttr(comp)}" data-ssv-round="${escapeAttr(rNum)}" aria-label="${escapeAttr(tip)}"${isCurrent ? ' aria-current="true"' : ''}>
+                <title>${escapeHtml(tip)}</title>
+                <circle cx="${xStr}" cy="${yStr}" r="13" fill="transparent"/>
+                ${isCurrent ? `<circle cx="${xStr}" cy="${yStr}" r="8" fill="none" stroke="#0f3c5c" stroke-width="1.6"/>` : ''}
+                <circle cx="${xStr}" cy="${yStr}" r="${isCurrent ? '5' : '4.2'}" fill="#0f3c5c" stroke="#fff" stroke-width="1.5"/>
+                <text x="${xStr}" y="${lblY.toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="${isCurrent ? '800' : '700'}" fill="${isCurrent ? '#0f3c5c' : '#334155'}">${rankNum}.</text>
+                <text x="${xStr}" y="99" text-anchor="middle" font-size="9.5" font-weight="${isCurrent ? '800' : '600'}" fill="${isCurrent ? '#0f3c5c' : '#64748b'}">R${rNum}</text>
+            </g>`;
+        }).join('');
+
+        const firstR = valid[0].runde, lastR = valid[valid.length - 1].runde;
+        const heading = `Rangverlauf (R${firstR}–R${lastR})`;
+        return `<div class="ssv-rank-chart">
+            <div class="ssv-rank-chart-head"><span>${escapeHtml(heading)}</span></div>
+            <svg class="ssv-rank-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeAttr(`${heading} ${teamName || ''}`)}">
+                ${gridHtml}
+                <polygon points="${areaPts}" fill="rgba(15, 60, 92, 0.06)"/>
+                <polyline points="${linePts}" fill="none" stroke="#0f3c5c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                ${pointsHtml}
+            </svg>
+        </div>`;
+    }
+
     function renderSsvBarGG(comp) {
         const st = ssvStateGG[comp];
         if (!st) return;
@@ -747,15 +832,7 @@
             const pdfUrl = SSV_SHARE_CODE_RE.test(pdfCode) ? `https://rangliste.sportschuetzen-muhen.ch/d/${pdfCode}` : '';
             const extUrl = safeHttps(e.quelle_uebersichts_url);
             const history = getHistoryGG(comp, entryTeamKey(e));
-            const historyHtml = history.length > 1
-                ? `<div class="ssv-history-label">Rundenverlauf</div>
-                   <div class="ssv-history-strip" role="group" aria-label="Rundenverlauf ${escapeAttr(e.mannschaft)}">
-                     ${history.map(h => {
-                         const isCurrent = Number(h.runde) === Number(e.runde);
-                         return `<button type="button" class="ssv-history-chip" data-ssv-comp="${escapeAttr(comp)}" data-ssv-round="${escapeAttr(h.runde)}"${isCurrent ? ' aria-current="true"' : ''}>R${escapeHtml(h.runde)}: ${h.rang ? `${escapeHtml(h.rang)}.` : '–'} (${fmtChInt(h.punkte)})</button>`;
-                     }).join('')}
-                   </div>`
-                : '';
+            const historyHtml = buildRankSparklineSvgGG(comp, history, e.runde, e.mannschaft);
 
             detailHtml = `<div id="${escapeAttr(st.detailId)}" class="ssv-detail-panel">
                 <div class="ssv-detail-title">
@@ -832,6 +909,16 @@
             renderSsvBarGG(comp);
         });
         bar.addEventListener('keydown', (e) => {
+            const pt = e.target.closest('.ssv-chart-point[data-ssv-round]');
+            if (pt && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault();
+                const nextRound = Number(pt.dataset.ssvRound);
+                if (Number.isFinite(nextRound) && nextRound !== st.selectedRound) {
+                    st.selectedRound = nextRound;
+                    renderSsvBarGG(comp);
+                }
+                return;
+            }
             const tab = e.target.closest('.ssv-round-tab[role="tab"]');
             if (!tab) return;
             const tabs = Array.from(bar.querySelectorAll('.ssv-round-tab[role="tab"]'));

@@ -1593,6 +1593,117 @@ function buildInlineOfficialBannerHtml(wettbewerb, team, round) {
     </div>`;
 }
 
+function buildRankSparklineSvg(wettbewerb, history, currentRound, teamName) {
+    const valid = (Array.isArray(history) ? history : [])
+        .filter((h) => Number.isFinite(Number(h.rang)) && Number(h.rang) >= 1 && Number.isFinite(Number(h.runde)) && Number(h.runde) >= 1)
+        .sort((a, b) => Number(a.runde) - Number(b.runde));
+    if (valid.length < 2) return '';
+
+    const isSmm = wettbewerb === 'smm';
+    const W = 280;
+    const H = 104;
+    const padL = isSmm ? 30 : 32;
+    const padR = 14;
+    const padT = 22;
+    const padB = 20;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    const ranks = valid.map((h) => Number(h.rang));
+    let minRank;
+    let maxRank;
+    let gridTicks;
+    if (isSmm) {
+        minRank = 1;
+        maxRank = Math.max(8, ...ranks);
+        gridTicks = [1, 4, maxRank];
+    } else {
+        const rawMin = Math.min(...ranks);
+        const rawMax = Math.max(...ranks);
+        const span = Math.max(4, rawMax - rawMin);
+        const pad = Math.ceil(span * 0.15);
+        minRank = Math.max(1, rawMin - pad);
+        maxRank = rawMax + pad;
+        const mid = Math.round((minRank + maxRank) / 2);
+        gridTicks = (maxRank - minRank >= 6) ? [minRank, mid, maxRank] : [minRank, maxRank];
+    }
+    gridTicks = [...new Set(gridTicks)];
+
+    const yForRank = (r) => {
+        if (maxRank === minRank) return padT + plotH / 2;
+        return padT + ((r - minRank) / (maxRank - minRank)) * plotH;
+    };
+    const xForIdx = (i) => (valid.length === 1 ? padL + plotW / 2 : padL + (i / (valid.length - 1)) * plotW);
+
+    let bandsHtml = '';
+    if (isSmm) {
+        const topEnd = yForRank(2.5);
+        const botStart = yForRank(6.5);
+        const botEnd = yForRank(maxRank) + 3;
+        bandsHtml = `<rect x="${padL}" y="${padT - 3}" width="${plotW}" height="${Math.max(0, topEnd - (padT - 3)).toFixed(1)}" fill="rgba(22, 163, 74, 0.08)" rx="2"/>`
+            + `<rect x="${padL}" y="${botStart.toFixed(1)}" width="${plotW}" height="${Math.max(0, botEnd - botStart).toFixed(1)}" fill="rgba(220, 38, 38, 0.07)" rx="2"/>`;
+    }
+
+    const gridHtml = gridTicks.map((t) => {
+        const y = yForRank(t).toFixed(1);
+        return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="2 2"/>`
+            + `<text x="${padL - 5}" y="${(Number(y) + 3.2).toFixed(1)}" text-anchor="end" font-size="9.5" fill="#64748b" font-weight="600">${t}.</text>`;
+    }).join('');
+
+    const coords = valid.map((h, i) => ({
+        h,
+        x: xForIdx(i),
+        y: yForRank(Number(h.rang))
+    }));
+    const linePts = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+    const areaPts = `${coords[0].x.toFixed(1)},${(padT + plotH).toFixed(1)} ${linePts} ${coords[coords.length - 1].x.toFixed(1)},${(padT + plotH).toFixed(1)}`;
+
+    const pointsHtml = coords.map((c) => {
+        const h = c.h;
+        const rNum = Number(h.runde);
+        const rankNum = Number(h.rang);
+        const isCurrent = rNum === Number(currentRound);
+        const mr = String(h.extra_meta?.match_result || '').toLowerCase();
+        const dotColor = isSmm
+            ? (mr === 'sieg' ? '#16a34a' : (mr === 'niederlage' ? '#dc2626' : '#64748b'))
+            : '#0f3c5c';
+        const mrLbl = mr === 'sieg' ? ' · Sieg' : (mr === 'niederlage' ? ' · Niederlage' : (mr === 'unentschieden' ? ' · Unentschieden' : ''));
+        const tip = isSmm
+            ? `Runde ${rNum}: ${rankNum}. Rang${mrLbl}${h.gegner ? ` vs. ${h.gegner}` : ''}`
+            : `Runde ${rNum}: ${rankNum}. Rang · ${fmtSwissInt(h.punkte)} Pkt`;
+        const lblY = c.y < padT + 14 ? c.y + (isCurrent ? 18 : 15) : c.y - (isCurrent ? 12 : 8.5);
+        const xStr = c.x.toFixed(1);
+        const yStr = c.y.toFixed(1);
+
+        return `<g class="ssv-chart-point" role="button" tabindex="0" data-ssv-switch-comp="${escapeHtml(wettbewerb)}" data-ssv-switch-round="${rNum}" aria-label="${escapeHtml(tip)}"${isCurrent ? ' aria-current="true"' : ''}>
+            <title>${escapeHtml(tip)}</title>
+            <circle cx="${xStr}" cy="${yStr}" r="13" fill="transparent"/>
+            ${isCurrent ? `<circle cx="${xStr}" cy="${yStr}" r="8" fill="none" stroke="#0f3c5c" stroke-width="1.6"/>` : ''}
+            <circle cx="${xStr}" cy="${yStr}" r="${isCurrent ? '5' : '4.2'}" fill="${dotColor}" stroke="#fff" stroke-width="1.5"/>
+            <text x="${xStr}" y="${lblY.toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="${isCurrent ? '800' : '700'}" fill="${isCurrent ? '#0f3c5c' : '#334155'}">${rankNum}.</text>
+            <text x="${xStr}" y="99" text-anchor="middle" font-size="9.5" font-weight="${isCurrent ? '800' : '600'}" fill="${isCurrent ? '#0f3c5c' : '#64748b'}">R${rNum}</text>
+        </g>`;
+    }).join('');
+
+    const firstR = valid[0].runde;
+    const lastR = valid[valid.length - 1].runde;
+    const heading = isSmm ? `Liga-Rangverlauf (R${firstR}–R${lastR})` : `Rangverlauf (R${firstR}–R${lastR})`;
+    const legendHtml = isSmm
+        ? `<span class="ssv-rank-chart-legend"><span class="ssv-legend-dot win"></span>Sieg <span class="ssv-legend-dot loss"></span>Niederl.</span>`
+        : '';
+
+    return `<div class="ssv-rank-chart">
+        <div class="ssv-rank-chart-head"><span>${escapeHtml(heading)}</span>${legendHtml}</div>
+        <svg class="ssv-rank-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(`${heading} ${teamName || ''}`)}">
+            ${bandsHtml}
+            ${gridHtml}
+            <polygon points="${areaPts}" fill="rgba(15, 60, 92, 0.06)"/>
+            <polyline points="${linePts}" fill="none" stroke="#0f3c5c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            ${pointsHtml}
+        </svg>
+    </div>`;
+}
+
 function buildTeamHistoryDisclosureHtml(wettbewerb, history, currentRound) {
     if (!Array.isArray(history) || history.length <= 1) return '';
     const firstR = history[0].runde;
@@ -1696,6 +1807,7 @@ function renderOfficialSmmCards(container, rawRows, year, selectedRound) {
                </details>`
             : '';
 
+        const chartHtml = buildRankSparklineSvg('smm', history, e.runde, e.mannschaft);
         const historyHtml = buildTeamHistoryDisclosureHtml('smm', history, e.runde);
         const pdfUrl = buildSharePdfUrl(e.share_code);
         const footerHtml = pdfUrl
@@ -1718,6 +1830,7 @@ function renderOfficialSmmCards(container, rawRows, year, selectedRound) {
                     <span class="ssv-chip">${fmtSwissInt(e.punkte)} Pkt</span>
                 </div>
                 ${duelHtml}
+                ${chartHtml}
                 ${tableHtml}
                 ${historyHtml}
                 ${footerHtml}
@@ -1773,6 +1886,7 @@ function renderOfficialSgmCards(container, rawRows, year, selectedRound, wettbew
             ? `<div class="ssv-round-pills">${roundKeys.map((k) => `<span class="ssv-round-pill">R${escapeHtml(k)}: <strong>${fmtSwissInt(roundScores[k])}</strong></span>`).join('')}</div>`
             : '';
 
+        const chartHtml = buildRankSparklineSvg(wettbewerb, history, e.runde, e.mannschaft);
         const historyHtml = buildTeamHistoryDisclosureHtml(wettbewerb, history, e.runde);
         const pdfUrl = buildSharePdfUrl(e.share_code);
         const footerHtml = pdfUrl
@@ -1797,6 +1911,7 @@ function renderOfficialSgmCards(container, rawRows, year, selectedRound, wettbew
                     ${awardChip}
                 </div>
                 ${roundsHtml}
+                ${chartHtml}
                 ${historyHtml}
                 ${footerHtml}
             </article>
@@ -1850,6 +1965,16 @@ function bindOfficialSsvInteractions(wettbewerb) {
     });
 
     container.addEventListener('keydown', (e) => {
+        const pt = e.target.closest('.ssv-chart-point[data-ssv-switch-comp][data-ssv-switch-round]');
+        if (pt && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            const nextRound = Number(pt.dataset.ssvSwitchRound);
+            if (pt.dataset.ssvSwitchComp === wettbewerb && Number.isFinite(nextRound) && st.selectedRound !== nextRound) {
+                st.selectedRound = nextRound;
+                renderOfficialSsvSection(wettbewerb);
+            }
+            return;
+        }
         const tab = e.target.closest('.ssv-round-tab[role="tab"]');
         if (!tab) return;
         const tabs = Array.from(container.querySelectorAll('.ssv-round-tab[role="tab"]'));
