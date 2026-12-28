@@ -52,14 +52,15 @@
         if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') return;
         try {
           const isGitHubPages = window.location.pathname.startsWith('/sportschuetzen/');
-          const baseScope = isGitHubPages ? "/sportschuetzen/" : "/";
-          const swPath = isGitHubPages ? "/sportschuetzen/OneSignalSDKWorker.js" : "/OneSignalSDKWorker.js";
-          await OneSignal.init({
+          const initConfig = {
             appId: "fe30b2b7-1dcb-43e9-8e39-b1870d1a6815",
-            serviceWorkerParam: { scope: baseScope },
-            serviceWorkerPath: swPath,
             notifyButton: { enable: false }
-          });
+          };
+          if (isGitHubPages) {
+            initConfig.serviceWorkerParam = { scope: "/sportschuetzen/" };
+            initConfig.serviceWorkerPath = "sportschuetzen/OneSignalSDKWorker.js";
+          }
+          await OneSignal.init(initConfig);
         } catch (err) {
           console.warn("OneSignal Init Hinweis (Domain-Sync aktiv):", err.message || err);
         }

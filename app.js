@@ -2644,6 +2644,27 @@ function updateBadgePermissionUi() {
 window.updateBadgePermissionUi = updateBadgePermissionUi;
 
 async function requestPushNotificationPermission() {
+    const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+        window.navigator.standalone === true;
+
+    if ((isIos && !isStandalone) || !('Notification' in window)) {
+        await showAppDialog({
+            title: 'Zum Home-Bildschirm hinzufügen',
+            message: 'Auf dem iPhone und iPad funktionieren Push-Mitteilungen und App-Badges nur, wenn du die App über Safari (Teilen → «Zum Home-Bildschirm») installierst und direkt über das App-Symbol öffnest.'
+        });
+        return;
+    }
+
+    if (Notification.permission === 'denied') {
+        await showAppDialog({
+            title: 'Mitteilungen blockiert',
+            message: 'Mitteilungen sind für diese App in deinen Geräte- bzw. Browser-Einstellungen aktuell blockiert. Bitte erlaube sie dort unter «Mitteilungen» für die Sportschützen Muhen App.'
+        });
+        return;
+    }
+
     let perm = null;
     try {
         // 1. ZUERST NATIVE BROWSER-API AUFRUFEN (funktioniert sofort & nativ auf iOS / Safari)

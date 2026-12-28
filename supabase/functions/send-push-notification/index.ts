@@ -8,9 +8,10 @@ import { corsHeaders } from "../_shared/cors.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.8";
 
 interface SendPushPayload {
-  title: string;
-  message: string;
-  target_group: "alle" | "aktiv" | "passiv" | "vorstand" | "individual";
+  action?: "send" | "test_connection";
+  title?: string;
+  message?: string;
+  target_group?: "alle" | "aktiv" | "passiv" | "vorstand" | "individual";
   target_person_number?: number;
   target_url?: string;
   sent_by_user?: string;
@@ -147,6 +148,102 @@ Deno.serve(async (req: Request) => {
     }
 
     const body: SendPushPayload = await req.json();
+
+    // 1. OneSignal Konfiguration aus system_app_configs abrufen
+    const { data: configs } = await supa
+      .from("system_app_configs")
+      .select("key, value")
+      .in("key", ["onesignal_app_id", "onesignal_rest_api_key"]);
+
+    let appId = "fe30b2b7-1dcb-43e9-8e39-b1870d1a6815";
+    let restApiKey = Deno.env.get("ONESIGNAL_REST_API_KEY") || "";
+
+    if (configs) {
+      for (const c of configs) {
+        if (c.key === "onesignal_app_id" && c.value) appId = c.value.trim();
+        if (c.key === "onesignal_rest_api_key" && c.value) restApiKey = c.value.trim();
+      }
+    }
+
+    // Read-Only-Verbindungstest (sendet keine Push-Mitteilung)
+    if (body?.action === "test_connection") {
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if (!uuidRegex.test(appId)) {
+        return new Response(
+          JSON.stringify({
+            success: false,
+            connected: false,
+            app_id: appId,
+            error: "Ungültige OneSignal App ID (muss eine UUID sein, z. B. fe30b2b7-1dcb-43e9-8e39-b1870d1a6815 – keine Key ID)."
+          }),
+          { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      if (!restApiKey) {
+        return new Response(
+          JSON.stringify({
+            success: false,
+            connected: false,
+            simulated: true,
+            app_id: appId,
+            error: "Noch kein OneSignal REST API Key hinterlegt (Simulationsmodus aktiv)."
+          }),
+          { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      if (restApiKey.startsWith("-----BEGIN")) {
+        return new Response(
+          JSON.stringify({
+            success: false,
+            connected: false,
+            app_id: appId,
+            error: "Falscher Schlüsseltyp: Es wurde ein Private Key (Identity Verification) hinterlegt. Bitte erstelle in OneSignal unter API Keys → «+ Add key» einen App REST API Key (beginnt mit os_v2_app_...)."
+          }),
+          { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const testRes = await fetch(
+        `https://api.onesignal.com/notifications?app_id=${encodeURIComponent(appId)}&limit=1`,
+        {
+          method: "GET",
+          headers: {
+            "Authorization": `Key ${restApiKey}`,
+            "Accept": "application/json"
+          }
+        }
+      );
+      const testData = await testRes.json().catch(() => ({}));
+
+      if (testRes.ok) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            connected: true,
+            app_id: appId,
+            total_notifications: Number(testData?.total_count) || 0,
+            message: "Verbindung zu OneSignal erfolgreich! App ID und REST API Key sind gültig."
+          }),
+          { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      return new Response(
+        JSON.stringify({
+          success: false,
+          connected: false,
+          app_id: appId,
+          status: testRes.status,
+          error: testData?.errors
+            ? JSON.stringify(testData.errors)
+            : `OneSignal hat die Zugangsdaten abgelehnt (HTTP ${testRes.status}).`
+        }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
     const { title, message, target_group, target_person_number, target_url, sent_by_user, simulate } = body;
 
     if (!title || !message || !target_group) {
@@ -167,22 +264,6 @@ Deno.serve(async (req: Request) => {
     const resolvedSentBy = isServiceRole
       ? (String(sent_by_user || "").trim().slice(0, 120) || "System")
       : (String(callerUser?.email || callerUser?.id || "Vorstand").trim().slice(0, 120));
-
-    // 1. OneSignal Konfiguration aus system_app_configs abrufen
-    const { data: configs } = await supa
-      .from("system_app_configs")
-      .select("key, value")
-      .in("key", ["onesignal_app_id", "onesignal_rest_api_key"]);
-
-    let appId = "fe30b2b7-1dcb-43e9-8e39-b1870d1a6815";
-    let restApiKey = Deno.env.get("ONESIGNAL_REST_API_KEY") || "";
-
-    if (configs) {
-      for (const c of configs) {
-        if (c.key === "onesignal_app_id" && c.value) appId = c.value.trim();
-        if (c.key === "onesignal_rest_api_key" && c.value) restApiKey = c.value.trim();
-      }
-    }
 
     const isSimulated = Boolean(simulate) || !restApiKey;
 

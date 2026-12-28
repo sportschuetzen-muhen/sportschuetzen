@@ -624,6 +624,9 @@ const PushUI = {
   // ---------------------------------------------------------
   renderSettingsTab(target) {
     const canWrite = typeof window.hasWriteAccess === 'function' ? window.hasWriteAccess('push') : true;
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const currentAppId = (this.state.settings.appId || '').trim();
+    const isValidAppId = uuidRegex.test(currentAppId);
 
     target.innerHTML = `
       <div class="row g-4">
@@ -632,25 +635,30 @@ const PushUI = {
             <h5 class="fw-bold mb-3"><i class="fas fa-key text-primary me-2"></i>OneSignal API Zugangsdaten</h5>
             <p class="text-muted small">
               Der OneSignal REST API Key wird für den sicheren serverseitigen Versand aus dem Portal benötigt.
-              Du findest ihn im <a href="https://dashboard.onesignal.com" target="_blank" class="text-decoration-none">OneSignal Dashboard</a> unter <strong>Settings &gt; Keys &amp; IDs</strong>.
+              Du findest ihn im <a href="https://dashboard.onesignal.com" target="_blank" rel="noopener noreferrer" class="text-decoration-none">OneSignal Dashboard</a> unter <strong>Settings &gt; API keys &amp; IDs</strong>.
             </p>
 
             <div class="mb-3">
               <label class="form-label fw-bold text-muted small mb-1">OneSignal App ID</label>
-              <input type="text" id="push-cfg-appid" class="form-control font-monospace form-control-sm" value="${this.state.settings.appId || 'fe30b2b7-1dcb-43e9-8e39-b1870d1a6815'}" ${!canWrite ? 'disabled' : ''}>
+              <input type="text" id="push-cfg-appid" class="form-control font-monospace form-control-sm" value="${escapePushHtml(currentAppId || 'fe30b2b7-1dcb-43e9-8e39-b1870d1a6815')}" ${!canWrite ? 'disabled' : ''}>
+              <div class="small text-muted mt-1">UUID aus <strong>Settings → API keys &amp; IDs</strong> (z. B. <code>fe30b2b7-1dcb-43e9-8e39-b1870d1a6815</code>) – nicht die Key ID.</div>
             </div>
 
             <div class="mb-4">
               <label class="form-label fw-bold text-muted small mb-1">OneSignal REST API Key</label>
-              <input type="password" id="push-cfg-apikey" class="form-control font-monospace form-control-sm" placeholder="os_v2_app_..." value="${this.state.settings.restApiKey || ''}" ${!canWrite ? 'disabled' : ''}>
-              <div class="small text-muted mt-1">Wird sicher verschlüsselt in Supabase <code>system_app_configs</code> hinterlegt.</div>
+              <input type="password" id="push-cfg-apikey" class="form-control font-monospace form-control-sm" placeholder="os_v2_app_..." value="${escapePushHtml(this.state.settings.restApiKey || '')}" ${!canWrite ? 'disabled' : ''}>
+              <div class="small text-muted mt-1">Über <strong>API Keys → «+ Add key»</strong> erstellt (beginnt mit <code>os_v2_app_...</code>); wird in Supabase <code>system_app_configs</code> gespeichert.</div>
             </div>
 
-            <div class="d-flex gap-2">
-              <button class="btn btn-primary btn-sm px-4 fw-bold" onclick="PushUI.saveSettings()" ${!canWrite ? 'disabled' : ''}>
+            <div class="d-flex flex-wrap gap-2">
+              <button id="push-save-settings-btn" class="btn btn-primary btn-sm px-4 fw-bold" onclick="PushUI.saveSettings()" ${!canWrite ? 'disabled' : ''}>
                 <i class="fas fa-save me-1"></i>Einstellungen speichern
               </button>
+              <button id="push-test-conn-btn" class="btn btn-outline-primary btn-sm px-3 fw-semibold" onclick="PushUI.testConnection()" ${!canWrite ? 'disabled' : ''}>
+                <i class="fas fa-plug me-1"></i>Verbindung testen
+              </button>
             </div>
+            <div id="push-conn-test-result" class="mt-3"></div>
           </div>
         </div>
 
@@ -660,13 +668,17 @@ const PushUI = {
             <ul class="list-unstyled mb-0 small">
               <li class="mb-2 d-flex justify-content-between">
                 <span>OneSignal App ID:</span>
-                <span class="badge bg-success-subtle text-success">Verknüpft</span>
+                <span>
+                  ${isValidAppId
+                    ? '<span class="badge bg-success-subtle text-success">Verknüpft</span>'
+                    : '<span class="badge bg-warning-subtle text-warning-emphasis">⚠️ Keine gültige UUID</span>'}
+                </span>
               </li>
               <li class="mb-2 d-flex justify-content-between">
                 <span>REST API Status:</span>
                 <span>
-                  ${this.state.settings.restApiKey 
-                    ? '<span class="badge bg-success-subtle text-success">✅ Konfiguriert</span>' 
+                  ${this.state.settings.restApiKey
+                    ? '<span class="badge bg-success-subtle text-success">✅ Konfiguriert</span>'
                     : '<span class="badge bg-warning-subtle text-warning-emphasis">⚠️ Simulation aktiv</span>'}
                 </span>
               </li>
@@ -686,17 +698,101 @@ const PushUI = {
   },
 
   async saveSettings() {
-    const appId = document.getElementById('push-cfg-appid')?.value.trim();
-    const apiKey = document.getElementById('push-cfg-apikey')?.value.trim();
+    const appId = (document.getElementById('push-cfg-appid')?.value || '').trim();
+    const apiKey = (document.getElementById('push-cfg-apikey')?.value || '').trim();
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-    try {
+    const notify = async (opts) => {
+      if (window.UIConfirmKit && typeof window.UIConfirmKit.alert === 'function') {
+        await window.UIConfirmKit.alert(opts);
+      } else {
+        alert(opts.message);
+      }
+    };
+
+    if (!uuidRegex.test(appId)) {
+      await notify({
+        title: 'Ungültige App ID',
+        message: 'Bitte trage eine gültige OneSignal App ID (UUID, z. B. fe30b2b7-1dcb-43e9-8e39-b1870d1a6815) ein – nicht die Key ID aus der API-Keys-Tabelle.',
+        type: 'warning'
+      });
+      return;
+    }
+
+    if (apiKey.startsWith('-----BEGIN')) {
+      await notify({
+        title: 'Falscher Schlüsseltyp',
+        message: 'Du hast einen Private Key (Identity Verification) eingefügt. Bitte erstelle in OneSignal unter API Keys → «+ Add key» einen App REST API Key (beginnt mit os_v2_app_...).',
+        type: 'warning'
+      });
+      return;
+    }
+
+    const doSave = async () => {
       await PushCore.saveSettings(appId, apiKey);
       this.state.settings.appId = appId;
       this.state.settings.restApiKey = apiKey;
-      alert('✅ Einstellungen erfolgreich gespeichert!');
+      await notify({
+        title: 'Gespeichert',
+        message: 'Einstellungen wurden gespeichert. Klicke jetzt auf «Verbindung testen», um den API-Zugriff zu prüfen.',
+        type: 'info'
+      });
       this.renderActiveTab();
+    };
+
+    try {
+      if (window.UIButtonKit && typeof window.UIButtonKit.withLoading === 'function') {
+        await window.UIButtonKit.withLoading('#push-save-settings-btn', doSave);
+      } else {
+        await doSave();
+      }
     } catch (err) {
-      alert(`Fehler beim Speichern: ${err.message || err}`);
+      await notify({
+        title: 'Fehler beim Speichern',
+        message: `Die Einstellungen konnten nicht gespeichert werden: ${err.message || err}`,
+        type: 'danger'
+      });
+    }
+  },
+
+  async testConnection() {
+    const resultBox = document.getElementById('push-conn-test-result');
+    const inputAppId = (document.getElementById('push-cfg-appid')?.value || '').trim();
+    const inputApiKey = (document.getElementById('push-cfg-apikey')?.value || '').trim();
+    const savedAppId = (this.state.settings.appId || '').trim();
+    const savedApiKey = (this.state.settings.restApiKey || '').trim();
+
+    if (inputAppId !== savedAppId || inputApiKey !== savedApiKey) {
+      if (resultBox) {
+        resultBox.innerHTML = `<div class="alert alert-warning small mb-0 py-2 px-3 rounded-3"><i class="fas fa-triangle-exclamation me-2"></i>Du hast ungespeicherte Änderungen – bitte klicke zuerst auf <strong>«Einstellungen speichern»</strong> und teste danach die Verbindung.</div>`;
+      }
+      return;
+    }
+
+    const doTest = async () => {
+      const res = await PushCore.testConnection();
+      if (!resultBox) return;
+
+      if (res && res.connected === true) {
+        const count = Number(res.total_notifications) || 0;
+        resultBox.innerHTML = `<div class="alert alert-success small mb-0 py-2 px-3 rounded-3"><i class="fas fa-circle-check me-2"></i><strong>Verbindung erfolgreich!</strong> ${escapePushHtml(res.message || 'App ID und REST API Key sind gültig.')}<br><span class="text-muted">App ID: <code>${escapePushHtml(res.app_id || '')}</code> · Bisherige Benachrichtigungen in OneSignal: <strong>${count}</strong></span></div>`;
+      } else if (res && res.simulated) {
+        resultBox.innerHTML = `<div class="alert alert-warning small mb-0 py-2 px-3 rounded-3"><i class="fas fa-circle-info me-2"></i><strong>Simulationsmodus:</strong> ${escapePushHtml(res.error || 'Noch kein REST API Key hinterlegt.')}</div>`;
+      } else {
+        resultBox.innerHTML = `<div class="alert alert-danger small mb-0 py-2 px-3 rounded-3"><i class="fas fa-circle-xmark me-2"></i><strong>Verbindung fehlgeschlagen:</strong> ${escapePushHtml(res?.error || 'Unbekannter Fehler beim OneSignal-API-Test.')}</div>`;
+      }
+    };
+
+    try {
+      if (window.UIButtonKit && typeof window.UIButtonKit.withLoading === 'function') {
+        await window.UIButtonKit.withLoading('#push-test-conn-btn', doTest);
+      } else {
+        await doTest();
+      }
+    } catch (err) {
+      if (resultBox) {
+        resultBox.innerHTML = `<div class="alert alert-danger small mb-0 py-2 px-3 rounded-3"><i class="fas fa-circle-xmark me-2"></i><strong>Verbindungstest nicht möglich:</strong> ${escapePushHtml(err.message || String(err))}</div>`;
+      }
     }
   }
 };

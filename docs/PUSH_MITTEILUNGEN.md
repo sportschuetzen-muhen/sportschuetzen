@@ -23,19 +23,21 @@ Dieses Dokument beschreibt die Architektur, Sollkonfiguration und den Betrieb de
 
 Im OneSignal Dashboard (**App `Sportschuetzen_Muhen` → Settings → Push & in-app setup → Web configuration**):
 
-- **App ID:** `fe30b2b7-1dcb-43e9-8e39-b1870d1a6815`
+- **App ID:** `fe30b2b7-1dcb-43e9-8e39-b1870d1a6815` *(UUID oben auf **Settings → API keys & IDs** – nicht die Key ID aus der Tabelle!)*
 - **Site name:** `Sportschützen Muhen` *(wird als Standard-Titel genutzt)*
 - **Site URL:** `https://app.sportschuetzen-muhen.ch`
 - **Default icon URL:** Vereinslogo (HTTPS, quadratisch)
+- **3. Permission prompt setup:** Den OneSignal **Push slide prompt** löschen (`⋮` → *Delete*), damit er nicht mit dem eigenen Aktivierungs-Banner der App kollidiert oder am iPad einfriert.
 - **6. Advanced push settings:**
   - **Auto resubscribe:** aktiviert ✅
   - **Webhooks:** deaktiviert
   - **Service workers:** **deaktiviert** (OneSignal verwendet dann automatisch `/OneSignalSDKWorker.js` im Root `/`; der frühere GitHub-Pages-Pfad `/sportschuetzen/` darf **nicht** mehr eingetragen sein!)
   - **Notification persistence:** aktiviert ✅ *(Desktop)*
   - **Safari certificate:** deaktiviert *(für moderne Safari/iOS-Versionen nicht mehr nötig)*
-- **API-Authentifizierung:** Der **App API Key (REST API Key)** wird unter **Settings → API keys and IDs** erstellt und **ausschliesslich** im Vorstandsportal (*Push-Mitteilungen → OneSignal API*) in `public.system_app_configs` hinterlegt. Im Header wird **immer** `Authorization: Key <REST_API_KEY>` verwendet (auch für Keys mit Präfix `os_v2_app_`; **nicht** `Bearer`).
+- **API-Authentifizierung:** Der **App API Key (REST API Key)** wird unter **Settings → API keys & IDs → API Keys → «+ Add key»** erstellt (beginnt mit `os_v2_app_...`; **nicht** der *Identity Verification* Private Key!) und **ausschliesslich** im Vorstandsportal (*Push-Mitteilungen → OneSignal API*) in `public.system_app_configs` hinterlegt. Im Header wird **immer** `Authorization: Key <REST_API_KEY>` verwendet (auch für Keys mit Präfix `os_v2_app_`; **nicht** `Bearer`).
+- **CSP-Header (`_headers`):** Für OneSignal v16 müssen `https://cdn.onesignal.com` und `https://onesignal.com` in `script-src`, `style-src`, `img-src` und `frame-src` freigegeben sein.
 
-> **Hinweis zum Service Worker:** Die Root-Datei `OneSignalSDKWorker.js` enthält exakt `importScripts("https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.sw.js");`. In `_headers` ist für `/OneSignalSDKWorker.js` und `/OneSignalSDKUpdaterWorker.js` zwingend `Cache-Control: no-cache` gesetzt.
+> **Hinweis zum Service Worker (v16-Regel):** Die Root-Datei `OneSignalSDKWorker.js` enthält exakt `importScripts("https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.sw.js");`. Auf der Hauptdomain (`https://app.sportschuetzen-muhen.ch`) werden `serviceWorkerPath` und `serviceWorkerParam` in `OneSignal.init()` bewusst **weggelassen** (bei `serviceWorkerPath` in v16 **niemals** ein führender Slash!). In `_headers` ist für `/OneSignalSDKWorker.js` und `/OneSignalSDKUpdaterWorker.js` zwingend `Cache-Control: no-cache` gesetzt.
 
 ---
 
@@ -66,11 +68,13 @@ Alle optionalen Ziel-URLs (`target_url`) werden serverseitig gegen `ALLOWED_PUSH
   - `push.view`: Cockpit öffnen, Abonnenten-Reichweite und Versand-Historie einsehen.
   - `push.manage`: Push-Mitteilungen verfassen/versenden und OneSignal-Einstellungen speichern.
 - **Shared-Device-Logout (`SEC-028`):** Beim Abmelden in `app.js` und `vorstand/js/auth.js` wird `OneSignal.logout()` (mit Offline-Timeout) abgewartet und der lokale Speicher vollständig geleert, damit kein nachfolgender Nutzer auf demselben iPad fremde Push-Mitteilungen erhält.
-- **OneSignal Web SDK v16 & iOS-Badge:** In v16 ist `OneSignal.Notifications.permission` ein **Boolean** (der String-Status liegt unter `OneSignal.Notifications.permissionNative` bzw. `Notification.permission`). Für den roten App-Badge am iOS-Homescreen wird beim Klick zuerst nativ `Notification.requestPermission()` aufgerufen und anschliessend per `OneSignalDeferred` sauber `OneSignal.User.PushSubscription.optIn()` ausgeführt.
+- **OneSignal Web SDK v16 & iOS-/iPadOS-PWA:** In v16 ist `OneSignal.Notifications.permission` ein **Boolean** (der String-Status liegt unter `OneSignal.Notifications.permissionNative` bzw. `Notification.permission`). Auf iPhone und iPad funktionieren Push-Mitteilungen und der rote App-Badge **nur** als installierte Homescreen-PWA (*Safari → Teilen → Zum Home-Bildschirm*); `requestPushNotificationPermission()` weist im normalen Browser-Tab oder bei blockierten Mitteilungen klar darauf hin.
 
 ---
 
-## 5. Domain-Wechsel & Troubleshooting
+## 5. Domain-Wechsel, Verbindungstest & Troubleshooting
+
+- **Verbindung testen im Vorstandsportal:** Unter **Push-Mitteilungen → OneSignal API** prüft der Button **«Verbindung testen»** (`action: "test_connection"` an `send-push-notification`) per Read-Only-Request `GET https://api.onesignal.com/notifications?app_id=...&limit=1`, ob App ID (UUID) und REST API Key (`os_v2_app_...`) gültig sind, ohne eine Push-Mitteilung zu versenden.
 
 - **Einmalige Neuzustimmung nach Domain-Wechsel:** Web-Push-Abos sind browserseitig fest an die Origin gebunden. Nach dem Wechsel von `sps-b55.pages.dev` bzw. GitHub Pages auf `https://app.sportschuetzen-muhen.ch` müssen Mitglieder die App einmalig öffnen und Benachrichtigungen neu erlauben. Danach werden `External ID` und die 6 Tags automatisch auf das neue Abo synchronisiert.
 - **Simulationsmodus:** Solange `onesignal_rest_api_key` in `public.system_app_configs` leer ist, speichert die Edge Function jede Mitteilung automatisch mit Status `simulated` in `public.push_notifications`, ohne etwas an OneSignal zu senden.

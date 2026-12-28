@@ -144,6 +144,30 @@ const PushCore = {
     return true;
   },
 
+  async testConnection() {
+    const session = (typeof window.getAuthSession === 'function') ? window.getAuthSession() : null;
+    const token = session?.access_token || '';
+
+    const headers = {
+      'Content-Type': 'application/json'
+    };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    const res = await fetch(this.EDGE_FUNCTION_URL, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ action: 'test_connection' })
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Fehler beim Verbindungstest (HTTP ${res.status}).`);
+    }
+    return data;
+  },
+
   async sendPushNotification(payload) {
     const session = (typeof window.getAuthSession === 'function') ? window.getAuthSession() : null;
     const token = session?.access_token || '';

@@ -46,14 +46,15 @@ OneSignalDeferred.push(async function (OneSignal) {
 
         try {
             const isGitHubPages = window.location.pathname.startsWith('/sportschuetzen/');
-            const baseScope = isGitHubPages ? "/sportschuetzen/" : "/";
-            const swPath = isGitHubPages ? "/sportschuetzen/OneSignalSDKWorker.js" : "/OneSignalSDKWorker.js";
-            await OneSignal.init({
+            const initConfig = {
                 appId: "fe30b2b7-1dcb-43e9-8e39-b1870d1a6815",
-                serviceWorkerParam: { scope: baseScope },
-                serviceWorkerPath: swPath,
                 notifyButton: { enable: false }
-            });
+            };
+            if (isGitHubPages) {
+                initConfig.serviceWorkerParam = { scope: "/sportschuetzen/" };
+                initConfig.serviceWorkerPath = "sportschuetzen/OneSignalSDKWorker.js";
+            }
+            await OneSignal.init(initConfig);
 
         console.log("OneSignal Init fertig");
 
