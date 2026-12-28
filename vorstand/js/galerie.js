@@ -2014,8 +2014,14 @@ function getPortalPushUserInfo() {
         storedAppUser = JSON.parse(localStorage.getItem('sportschuetzen_user') || 'null');
     } catch (_) {}
 
-    const rawPn = localStorage.getItem('portal_personnumber') || storedAppUser?.lizenz || storedAppUser?.person_number || '';
+    const rawPn = localStorage.getItem('portal_personnumber') || storedAppUser?.person_number || storedAppUser?.personnumber || '';
     const pn = parseInt(rawPn, 10);
+    const rawAddr = String(
+        storedAppUser?.address_number ||
+        storedAppUser?.addressnumber ||
+        localStorage.getItem('portal_address_number') ||
+        ''
+    ).replace(/\s+/g, '').trim();
     const fullName = String(
         localStorage.getItem('portal_user') ||
         window.currentUser ||
@@ -2039,6 +2045,7 @@ function getPortalPushUserInfo() {
 
     return {
         person_number: (!isNaN(pn) && pn > 0) ? pn : null,
+        address_number: rawAddr ? (/^\d+$/.test(rawAddr) ? rawAddr.padStart(6, '0') : rawAddr) : '',
         name: fullName,
         vorname,
         nachname,
@@ -2046,16 +2053,44 @@ function getPortalPushUserInfo() {
     };
 }
 
-function syncPortalOneSignal() {
+async function syncPortalOneSignal() {
     if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') return;
     const info = getPortalPushUserInfo();
-    if (!info.person_number) return;
+    if (!info.person_number && !info.address_number) return;
+
+    // 6-stellige Lizenznummer (address_number) nachladen, falls noch nicht gecacht
+    if (!info.address_number && info.person_number) {
+        try {
+            const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
+            if (supa) {
+                const { data: mem } = await supa
+                    .from('members')
+                    .select('address_number, first_name, last_name, is_passive')
+                    .eq('person_number', info.person_number)
+                    .maybeSingle();
+                if (mem && mem.address_number) {
+                    const cleaned = String(mem.address_number).replace(/\s+/g, '').trim();
+                    info.address_number = /^\d+$/.test(cleaned) ? cleaned.padStart(6, '0') : cleaned;
+                    try { localStorage.setItem('portal_address_number', info.address_number); } catch (_) {}
+                }
+                if (mem) {
+                    if (!info.vorname && mem.first_name) info.vorname = mem.first_name;
+                    if (!info.nachname && mem.last_name) info.nachname = mem.last_name;
+                    if (!info.name && (mem.first_name || mem.last_name)) info.name = `${mem.first_name || ''} ${mem.last_name || ''}`.trim();
+                    if (!info.personenkreis && typeof mem.is_passive === 'boolean') info.personenkreis = mem.is_passive ? 'passiv' : 'aktiv';
+                }
+            }
+        } catch (_) {}
+    }
+
+    // Niemals die 7-stellige person_number an OneSignal senden!
+    if (!info.address_number) return;
+    const pid = info.address_number;
 
     window.OneSignalDeferred = window.OneSignalDeferred || [];
     window.OneSignalDeferred.push(async function(OneSignal) {
         try {
             if (!OneSignal || !OneSignal.User || typeof OneSignal.login !== 'function') return;
-            const pid = String(info.person_number).padStart(6, '0');
             if (OneSignal.User.externalId !== pid) {
                 await OneSignal.login(pid);
                 console.log("Portal OneSignal: Identität synchronisiert.");

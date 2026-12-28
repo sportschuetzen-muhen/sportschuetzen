@@ -12,10 +12,35 @@ interface SendPushPayload {
   title?: string;
   message?: string;
   target_group?: "alle" | "aktiv" | "passiv" | "vorstand" | "individual";
+  target_distance?: "all" | "10m" | "50m";
+  target_category?: "all" | "A" | "B";
   target_person_number?: number;
   target_url?: string;
   sent_by_user?: string;
   simulate?: boolean;
+}
+
+function formatLizenz6(val: unknown): string | null {
+  if (val === null || val === undefined) return null;
+  const cleaned = String(val).replace(/\s+/g, "").trim();
+  if (!cleaned) return null;
+  return /^\d+$/.test(cleaned) ? cleaned.padStart(6, "0") : cleaned;
+}
+
+function licenseMatches(lic: any, dist: string, cat: string): boolean {
+  if (!lic || lic.is_active !== true || Boolean(lic.exit_date)) return false;
+  const mc = String(lic.membership_category || "").toLowerCase();
+  const lt = String(lic.license_type || "").toLowerCase();
+  const lc = String(lic.license_category || "").trim().toUpperCase();
+
+  const is10m = mc.includes("10m") || lt.includes("10m");
+  const is50m = mc.includes("50m") || lt.includes("50m");
+  const isA = lc === "A" || mc.includes("aktiv-a");
+  const isB = lc === "B" || mc.includes("aktiv-b");
+
+  const distOk = dist === "all" || (dist === "10m" && is10m) || (dist === "50m" && is50m);
+  const catOk = cat === "all" || (cat === "A" && isA) || (cat === "B" && isB);
+  return distOk && catOk;
 }
 
 const ALLOWED_PUSH_MAIN_HOSTS = new Set([
@@ -244,13 +269,37 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const { title, message, target_group, target_person_number, target_url, sent_by_user, simulate } = body;
+    const {
+      title,
+      message,
+      target_group,
+      target_distance,
+      target_category,
+      target_person_number,
+      target_url,
+      sent_by_user,
+      simulate
+    } = body;
 
     if (!title || !message || !target_group) {
       return new Response(
         JSON.stringify({ success: false, error: "Titel, Nachricht und Zielgruppe sind Pflichtfelder." }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
+    }
+
+    const targetDist = (target_distance === "10m" || target_distance === "50m") ? target_distance : "all";
+    const targetCat = (target_category === "A" || target_category === "B") ? target_category : "all";
+
+    let storedTargetGroup: string = target_group;
+    if (target_group === "aktiv") {
+      if (targetDist !== "all" && targetCat !== "all") {
+        storedTargetGroup = `aktiv_${targetDist}_${targetCat}`;
+      } else if (targetDist !== "all") {
+        storedTargetGroup = `aktiv_${targetDist}`;
+      } else if (targetCat !== "all") {
+        storedTargetGroup = `aktiv_${targetCat}`;
+      }
     }
 
     const urlValidation = validatePushTargetUrl(target_url);
@@ -274,7 +323,7 @@ Deno.serve(async (req: Request) => {
         .insert({
           title,
           message,
-          target_group,
+          target_group: storedTargetGroup,
           target_person_number: target_person_number || null,
           target_url: safeTargetUrl,
           sent_by_user: resolvedSentBy,
@@ -299,7 +348,7 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // 3. OneSignal REST API Payload aufbauen
+    // 3. OneSignal REST API Payload aufbauen (External ID = 6-stellige address_number)
     const oneSignalPayload: Record<string, any> = {
       app_id: appId,
       headings: { de: title, en: title },
@@ -312,16 +361,161 @@ Deno.serve(async (req: Request) => {
 
     if (target_group === "alle") {
       oneSignalPayload.included_segments = ["Total Subscriptions"];
-    } else if (target_group === "aktiv") {
-      oneSignalPayload.filters = [{ field: "tag", key: "personenkreis", relation: "=", value: "aktiv" }];
-    } else if (target_group === "passiv") {
-      oneSignalPayload.filters = [{ field: "tag", key: "personenkreis", relation: "=", value: "passiv" }];
-    } else if (target_group === "vorstand") {
-      oneSignalPayload.filters = [{ field: "tag", key: "is_board", relation: "=", value: "true" }];
-    } else if (target_group === "individual" && target_person_number) {
-      const paddedPid = String(target_person_number).padStart(6, "0");
+    } else if (target_group === "individual") {
+      const pn = Number(target_person_number);
+      if (!Number.isInteger(pn) || pn <= 0) {
+        return new Response(
+          JSON.stringify({ success: false, error: "Bitte wähle ein gültiges Mitglied für den Einzelversand aus." }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      const { data: member, error: memErr } = await supa
+        .from("members")
+        .select("person_number, address_number")
+        .eq("person_number", pn)
+        .maybeSingle();
+
+      if (memErr) {
+        return new Response(
+          JSON.stringify({ success: false, error: "Konnte Mitglied nicht laden: " + memErr.message }),
+          { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      const lizenz6 = formatLizenz6(member?.address_number);
+      if (!lizenz6) {
+        return new Response(
+          JSON.stringify({ success: false, error: "Mitglied hat keine gültige 6-stellige Lizenznummer (address_number) hinterlegt." }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
       oneSignalPayload.target_channel = "push";
-      oneSignalPayload.include_aliases = { external_id: [paddedPid] };
+      oneSignalPayload.include_aliases = { external_id: [lizenz6] };
+    } else if (target_group === "aktiv") {
+      const { data: activeMembers, error: actErr } = await supa
+        .from("members")
+        .select("person_number, address_number")
+        .eq("is_active", true)
+        .eq("deceased", false)
+        .eq("is_passive", false);
+
+      if (actErr) {
+        return new Response(
+          JSON.stringify({ success: false, error: "Konnte aktive Mitglieder nicht laden: " + actErr.message }),
+          { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      let allowedPns: Set<number> | null = null;
+      if (targetDist !== "all" || targetCat !== "all") {
+        const { data: lics, error: licErr } = await supa
+          .from("member_licenses")
+          .select("person_number, membership_category, license_category, license_type, is_active, exit_date")
+          .eq("is_active", true)
+          .is("exit_date", null);
+
+        if (licErr) {
+          return new Response(
+            JSON.stringify({ success: false, error: "Konnte Mitglieder-Lizenzen nicht laden: " + licErr.message }),
+            { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+
+        allowedPns = new Set<number>();
+        for (const l of lics || []) {
+          if (licenseMatches(l, targetDist, targetCat)) {
+            allowedPns.add(Number(l.person_number));
+          }
+        }
+      }
+
+      const idSet = new Set<string>();
+      for (const m of activeMembers || []) {
+        if (allowedPns !== null && !allowedPns.has(Number(m.person_number))) continue;
+        const lizenz6 = formatLizenz6(m.address_number);
+        if (lizenz6) idSet.add(lizenz6);
+      }
+      const externalIds = Array.from(idSet);
+      if (externalIds.length === 0) {
+        return new Response(
+          JSON.stringify({ success: false, error: "Keine aktiven Mitglieder für die gewählte Zielgruppe gefunden." }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      oneSignalPayload.target_channel = "push";
+      oneSignalPayload.include_aliases = { external_id: externalIds };
+    } else if (target_group === "passiv") {
+      const { data: passiveMembers, error: passErr } = await supa
+        .from("members")
+        .select("address_number")
+        .eq("is_active", true)
+        .eq("deceased", false)
+        .eq("is_passive", true);
+
+      if (passErr) {
+        return new Response(
+          JSON.stringify({ success: false, error: "Konnte Passivmitglieder nicht laden: " + passErr.message }),
+          { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      const idSet = new Set<string>();
+      for (const m of passiveMembers || []) {
+        const lizenz6 = formatLizenz6(m.address_number);
+        if (lizenz6) idSet.add(lizenz6);
+      }
+      const externalIds = Array.from(idSet);
+      if (externalIds.length === 0) {
+        return new Response(
+          JSON.stringify({ success: false, error: "Keine Passivmitglieder mit gültiger Lizenznummer gefunden." }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      oneSignalPayload.target_channel = "push";
+      oneSignalPayload.include_aliases = { external_id: externalIds };
+    } else if (target_group === "vorstand") {
+      const { data: admins, error: admErr } = await supa
+        .from("admin_profiles")
+        .select("person_number")
+        .eq("is_active", true)
+        .not("person_number", "is", null);
+
+      if (admErr) {
+        return new Response(
+          JSON.stringify({ success: false, error: "Konnte Vorstandsprofile nicht laden: " + admErr.message }),
+          { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      const boardPns = Array.from(new Set((admins || []).map((a: any) => Number(a.person_number)).filter((n: number) => Number.isInteger(n) && n > 0)));
+      if (boardPns.length === 0) {
+        return new Response(
+          JSON.stringify({ success: false, error: "Keine aktiven Vorstandsmitglieder gefunden." }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      const { data: boardMembers, error: bmErr } = await supa
+        .from("members")
+        .select("address_number")
+        .in("person_number", boardPns);
+
+      if (bmErr) {
+        return new Response(
+          JSON.stringify({ success: false, error: "Konnte Vorstandsmitglieder nicht laden: " + bmErr.message }),
+          { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      const idSet = new Set<string>();
+      for (const m of boardMembers || []) {
+        const lizenz6 = formatLizenz6(m.address_number);
+        if (lizenz6) idSet.add(lizenz6);
+      }
+      const externalIds = Array.from(idSet);
+      if (externalIds.length === 0) {
+        return new Response(
+          JSON.stringify({ success: false, error: "Keine Vorstandsmitglieder mit gültiger Lizenznummer gefunden." }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      oneSignalPayload.target_channel = "push";
+      oneSignalPayload.include_aliases = { external_id: externalIds };
     } else {
       oneSignalPayload.included_segments = ["Total Subscriptions"];
     }
@@ -351,7 +545,7 @@ Deno.serve(async (req: Request) => {
       .insert({
         title,
         message,
-        target_group,
+        target_group: storedTargetGroup,
         target_person_number: target_person_number || null,
         target_url: safeTargetUrl,
         sent_by_user: resolvedSentBy,

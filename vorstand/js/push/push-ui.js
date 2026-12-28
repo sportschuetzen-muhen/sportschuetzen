@@ -34,7 +34,69 @@ const PushUI = {
     subFilter: '',
     subGroupFilter: 'all', // 'all' | 'aktiv' | 'passiv' | 'vorstand'
     targetGroup: 'alle',
+    targetDistance: 'all', // 'all' | '50m' | '10m'
+    targetCategory: 'all', // 'all' | 'A' | 'B'
     selectedMemberPn: null
+  },
+
+  memberMatchesActiveSubFilters(m, dist = this.state.targetDistance, cat = this.state.targetCategory) {
+    if (m.personenkreis !== 'aktiv') return false;
+    if (dist === 'all' && cat === 'all') return true;
+    const lics = m.active_licenses || [];
+    return lics.some(l => {
+      const distOk = dist === 'all' || (dist === '10m' && l.is10m) || (dist === '50m' && l.is50m);
+      const catOk = cat === 'all' || (cat === 'A' && l.category === 'A') || (cat === 'B' && l.category === 'B');
+      return distOk && catOk;
+    });
+  },
+
+  getActiveFilterLabel() {
+    const dist = this.state.targetDistance;
+    const cat = this.state.targetCategory;
+    if (dist !== 'all' && cat !== 'all') return `${dist} Aktiv-${cat}`;
+    if (dist !== 'all') return `${dist} (Aktiv-A & Aktiv-B)`;
+    if (cat !== 'all') return `Aktiv-${cat} (10m & 50m)`;
+    return 'Alle aktiven Schützen';
+  },
+
+  getMatchingRecipients() {
+    const subs = this.state.subscribers || [];
+    const g = this.state.targetGroup;
+    if (g === 'alle') return subs;
+    if (g === 'aktiv') return subs.filter(m => this.memberMatchesActiveSubFilters(m));
+    if (g === 'passiv') return subs.filter(m => m.personenkreis === 'passiv');
+    if (g === 'vorstand') return subs.filter(m => m.is_board);
+    if (g === 'individual') {
+      const mem = subs.find(m => m.person_number === this.state.selectedMemberPn);
+      return mem ? [mem] : [];
+    }
+    return [];
+  },
+
+  formatTargetGroupLabel(group, personNumber) {
+    const labels = {
+      alle: '👥 Alle',
+      aktiv: '🎯 Aktive (alle)',
+      aktiv_50m: '🎯 50m (A & B)',
+      aktiv_10m: '🎯 10m (A & B)',
+      aktiv_A: '🎯 Aktiv-A (10m & 50m)',
+      aktiv_B: '🎯 Aktiv-B (10m & 50m)',
+      aktiv_50m_A: '🎯 50m Aktiv-A',
+      aktiv_50m_B: '🎯 50m Aktiv-B',
+      aktiv_10m_A: '🎯 10m Aktiv-A',
+      aktiv_10m_B: '🎯 10m Aktiv-B',
+      passiv: '☕ Passive',
+      vorstand: '👑 Vorstand'
+    };
+    if (labels[group]) return labels[group];
+    if (group === 'individual') {
+      const mem = (this.state.subscribers || []).find(s => s.person_number === Number(personNumber));
+      if (mem) {
+        return `👤 ${mem.display_name || mem.name} (${mem.lizenz || mem.person_number})`;
+      }
+      return `👤 Person ${personNumber || '–'}`;
+    }
+    return group || '–';
   },
 
   async init() {
@@ -190,6 +252,38 @@ const PushUI = {
               </div>
             </div>
 
+            <!-- AKTIVE UNTERFILTER: DISTANZ (10m/50m) & KATEGORIE (Aktiv-A/Aktiv-B) -->
+            <div id="push-active-subfilters" class="mb-3 p-3 rounded-3 border bg-light ${this.state.targetGroup === 'aktiv' ? '' : 'd-none'}">
+              <div class="row g-2">
+                <div class="col-sm-6">
+                  <label class="form-label fw-bold text-muted small mb-1">Distanz</label>
+                  <div class="d-flex flex-wrap gap-1">
+                    <input type="radio" class="btn-check" name="push-dist-radio" id="dist-all" value="all" ${this.state.targetDistance === 'all' ? 'checked' : ''} onchange="PushUI.onActiveSubFilterChange('distance', 'all')">
+                    <label class="btn btn-outline-primary btn-sm px-2 py-1" for="dist-all">Alle (10m &amp; 50m)</label>
+
+                    <input type="radio" class="btn-check" name="push-dist-radio" id="dist-50m" value="50m" ${this.state.targetDistance === '50m' ? 'checked' : ''} onchange="PushUI.onActiveSubFilterChange('distance', '50m')">
+                    <label class="btn btn-outline-primary btn-sm px-2 py-1" for="dist-50m">50m</label>
+
+                    <input type="radio" class="btn-check" name="push-dist-radio" id="dist-10m" value="10m" ${this.state.targetDistance === '10m' ? 'checked' : ''} onchange="PushUI.onActiveSubFilterChange('distance', '10m')">
+                    <label class="btn btn-outline-primary btn-sm px-2 py-1" for="dist-10m">10m</label>
+                  </div>
+                </div>
+                <div class="col-sm-6">
+                  <label class="form-label fw-bold text-muted small mb-1">Kategorie</label>
+                  <div class="d-flex flex-wrap gap-1">
+                    <input type="radio" class="btn-check" name="push-cat-radio" id="cat-all" value="all" ${this.state.targetCategory === 'all' ? 'checked' : ''} onchange="PushUI.onActiveSubFilterChange('category', 'all')">
+                    <label class="btn btn-outline-primary btn-sm px-2 py-1" for="cat-all">Alle (A &amp; B)</label>
+
+                    <input type="radio" class="btn-check" name="push-cat-radio" id="cat-A" value="A" ${this.state.targetCategory === 'A' ? 'checked' : ''} onchange="PushUI.onActiveSubFilterChange('category', 'A')">
+                    <label class="btn btn-outline-primary btn-sm px-2 py-1" for="cat-A">Aktiv-A</label>
+
+                    <input type="radio" class="btn-check" name="push-cat-radio" id="cat-B" value="B" ${this.state.targetCategory === 'B' ? 'checked' : ''} onchange="PushUI.onActiveSubFilterChange('category', 'B')">
+                    <label class="btn btn-outline-primary btn-sm px-2 py-1" for="cat-B">Aktiv-B</label>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <!-- EINZELMITGLIED AUSWAHL (wenn gewählt) -->
             <div id="push-individual-select-box" class="mb-3 ${this.state.targetGroup === 'individual' ? '' : 'd-none'}">
               <label class="form-label fw-bold text-muted small mb-1">Empfänger-Mitglied</label>
@@ -197,7 +291,7 @@ const PushUI = {
                 <option value="">-- Mitglied auswählen --</option>
                 ${this.state.subscribers.map(m => `
                   <option value="${m.person_number}" ${this.state.selectedMemberPn === m.person_number ? 'selected' : ''}>
-                    ${m.name} (${m.personenkreis}${m.is_board ? ', Vorstand' : ''}) – Lizenz ${m.person_number}
+                    ${escapePushHtml(m.name)} (${escapePushHtml(m.personenkreis)}${m.is_board ? ', Vorstand' : ''}${m.license_badges?.length ? ', ' + escapePushHtml(m.license_badges.join(' / ')) : ''}) – Lizenz ${escapePushHtml(m.lizenz || '–')}
                   </option>
                 `).join('')}
               </select>
@@ -263,8 +357,12 @@ const PushUI = {
             </div>
 
             <div class="mt-3 p-3 bg-white rounded-3 border small text-muted">
-              <strong>Zielgruppen-Effekt:</strong>
-              <div class="mt-1" id="push-prev-target-desc">Mitteilung wird an <strong>alle Mitglieder</strong> gesendet.</div>
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <strong>Zielgruppen-Empfänger</strong>
+                <span class="badge bg-primary-subtle text-primary rounded-pill" id="push-prev-recipients-count">0 Personen</span>
+              </div>
+              <div class="mb-2" id="push-prev-target-desc">Mitteilung wird an <strong>alle Mitglieder</strong> gesendet.</div>
+              <div id="push-prev-recipients-list" class="border-top pt-2" style="max-height: 240px; overflow-y: auto;"></div>
             </div>
           </div>
         </div>
@@ -280,6 +378,16 @@ const PushUI = {
     if (indivBox) {
       indivBox.classList.toggle('d-none', group !== 'individual');
     }
+    const activeBox = document.getElementById('push-active-subfilters');
+    if (activeBox) {
+      activeBox.classList.toggle('d-none', group !== 'aktiv');
+    }
+    this.updatePreview();
+  },
+
+  onActiveSubFilterChange(type, val) {
+    if (type === 'distance') this.state.targetDistance = val;
+    if (type === 'category') this.state.targetCategory = val;
     this.updatePreview();
   },
 
@@ -326,20 +434,48 @@ const PushUI = {
       }
     }
 
+    const recipients = this.getMatchingRecipients();
+    const countBadge = document.getElementById('push-prev-recipients-count');
+    if (countBadge) {
+      countBadge.innerText = `${recipients.length} ${recipients.length === 1 ? 'Person' : 'Personen'}`;
+    }
+
     if (targetDesc) {
       if (this.state.targetGroup === 'alle') {
         targetDesc.innerHTML = 'Mitteilung erreicht <strong>alle Abonnenten</strong> (Aktive &amp; Passive).';
       } else if (this.state.targetGroup === 'aktiv') {
-        targetDesc.innerHTML = 'Mitteilung erreicht ausschliesslich <strong>aktive Schützen</strong> (Tag: <code>personenkreis = aktiv</code>).';
+        targetDesc.innerHTML = `Zielgruppe: <strong>${escapePushHtml(this.getActiveFilterLabel())}</strong> (6-stellige Lizenz an OneSignal).`;
       } else if (this.state.targetGroup === 'passiv') {
-        targetDesc.innerHTML = 'Mitteilung erreicht ausschliesslich <strong>Passivmitglieder</strong> (Tag: <code>personenkreis = passiv</code>).';
+        targetDesc.innerHTML = 'Mitteilung erreicht ausschliesslich <strong>Passivmitglieder</strong>.';
       } else if (this.state.targetGroup === 'vorstand') {
-        targetDesc.innerHTML = 'Mitteilung erreicht ausschliesslich <strong>Vorstandsmitglieder</strong> (Tag: <code>is_board = true</code>).';
+        targetDesc.innerHTML = 'Mitteilung erreicht ausschliesslich <strong>Vorstandsmitglieder</strong>.';
       } else if (this.state.targetGroup === 'individual') {
         const mem = this.state.subscribers.find(s => s.person_number === this.state.selectedMemberPn);
         targetDesc.innerHTML = mem
-          ? `Mitteilung wird exklusiv an <strong>${mem.name}</strong> (Lizenz ${mem.person_number}) zugestellt.`
+          ? `Mitteilung wird exklusiv an <strong>${escapePushHtml(mem.display_name || mem.name)}</strong> (Lizenz <code>${escapePushHtml(mem.lizenz || '–')}</code>) zugestellt.`
           : 'Bitte wähle oben das gewünschte Mitglied aus.';
+      }
+    }
+
+    const listEl = document.getElementById('push-prev-recipients-list');
+    if (listEl) {
+      if (recipients.length === 0) {
+        listEl.innerHTML = '<div class="text-muted small py-1">Keine passenden Mitglieder in dieser Auswahl.</div>';
+      } else {
+        listEl.innerHTML = recipients.map(m => {
+          const shortBadges = (m.license_badges || []).map(b =>
+            `<span class="badge bg-light text-secondary border ms-1" style="font-size:0.65rem;">${escapePushHtml(b.replace('Aktiv-', ''))}</span>`
+          ).join('');
+          const statusDot = m.has_push
+            ? '<span class="text-success me-1" title="Push im Portal registriert">●</span>'
+            : '<span class="text-secondary opacity-50 me-1" title="Im Portal noch nicht als Push-Abo erfasst">○</span>';
+          return `
+            <div class="d-flex justify-content-between align-items-center py-1 border-bottom border-light-subtle" style="font-size:0.78rem;">
+              <div class="text-dark">${statusDot}${escapePushHtml(m.display_name || m.name)}${shortBadges}</div>
+              <code class="text-muted ms-2">${escapePushHtml(m.lizenz || '–')}</code>
+            </div>
+          `;
+        }).join('');
       }
     }
   },
@@ -351,58 +487,94 @@ const PushUI = {
     const targetGroup = this.state.targetGroup;
     const targetPn = this.state.selectedMemberPn;
 
+    const notify = async (opts) => {
+      if (window.UIConfirmKit && typeof window.UIConfirmKit.alert === 'function') {
+        await window.UIConfirmKit.alert(opts);
+      } else {
+        alert(opts.message);
+      }
+    };
+
     if (!title || !message) {
-      alert('Bitte fülle Titel und Nachrichtentext aus.');
+      await notify({ title: 'Pflichtfelder fehlen', message: 'Bitte fülle Titel und Nachrichtentext aus.', type: 'warning' });
       return;
     }
 
     if (targetGroup === 'individual' && !targetPn) {
-      alert('Bitte wähle ein Mitglied für den Einzelversand aus.');
+      await notify({ title: 'Mitglied wählen', message: 'Bitte wähle ein Mitglied für den Einzelversand aus.', type: 'warning' });
       return;
     }
 
-    const confirmMsg = `Möchtest du die Push-Mitteilung "${title}" jetzt an die Zielgruppe "${targetGroup}" senden?`;
-    if (!confirm(confirmMsg)) return;
-
-    const btn = document.getElementById('push-send-btn');
-    if (btn) {
-      btn.disabled = true;
-      btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Wird gesendet...';
+    const recipients = this.getMatchingRecipients();
+    if (targetGroup !== 'alle' && recipients.length === 0) {
+      await notify({ title: 'Keine Empfänger', message: 'Für die gewählte Zielgruppe gibt es aktuell keine passenden Mitglieder.', type: 'warning' });
+      return;
     }
 
-    try {
-      const user = (typeof window.getCurrentUser === 'function') ? window.getCurrentUser() : null;
-      const sentBy = user?.name || user?.username || 'Vorstand';
+    let groupDesc = targetGroup;
+    if (targetGroup === 'alle') groupDesc = `Alle Abonnenten (${recipients.length} Mitglieder)`;
+    else if (targetGroup === 'aktiv') groupDesc = `${this.getActiveFilterLabel()} (${recipients.length} ${recipients.length === 1 ? 'Mitglied' : 'Mitglieder'})`;
+    else if (targetGroup === 'passiv') groupDesc = `Passivmitglieder (${recipients.length})`;
+    else if (targetGroup === 'vorstand') groupDesc = `Vorstand (${recipients.length})`;
+    else if (targetGroup === 'individual' && recipients[0]) groupDesc = `${recipients[0].display_name || recipients[0].name} (Lizenz ${recipients[0].lizenz || '–'})`;
 
-      const res = await PushCore.sendPushNotification({
+    const confirmMsg = `Möchtest du die Push-Mitteilung «${title}» jetzt an ${groupDesc} senden?`;
+    const confirmed = (window.UIConfirmKit && typeof window.UIConfirmKit.confirm === 'function')
+      ? await window.UIConfirmKit.confirm({
+          title: 'Push-Mitteilung senden',
+          message: confirmMsg,
+          type: 'primary',
+          confirmText: 'Jetzt senden',
+          cancelText: 'Abbrechen'
+        })
+      : confirm(confirmMsg);
+    if (!confirmed) return;
+
+    const doSend = async () => {
+      const sentBy = localStorage.getItem('portal_user') || window.currentUser || 'Vorstand';
+      const payload = {
         title,
         message,
         target_group: targetGroup,
         target_person_number: targetGroup === 'individual' ? targetPn : undefined,
         target_url: url || undefined,
         sent_by_user: sentBy
+      };
+      if (targetGroup === 'aktiv') {
+        payload.target_distance = this.state.targetDistance;
+        payload.target_category = this.state.targetCategory;
+      }
+
+      const res = await PushCore.sendPushNotification(payload);
+
+      await notify({
+        title: res.simulated ? 'Simulation erfasst' : 'Push gesendet',
+        message: res.simulated
+          ? `Mitteilung wurde simuliert: ${res.message}`
+          : `Push-Mitteilung erfolgreich an ${res.recipients} Empfänger gesendet!`,
+        type: 'info'
       });
 
-      alert(res.simulated
-        ? `ℹ️ Mitteilung erfolgreich simuliert!\n${res.message}`
-        : `✅ Push-Mitteilung erfolgreich an ${res.recipients} Empfänger gesendet!`
-      );
-
-      // Formular zurücksetzen & Historie aktualisieren
       if (document.getElementById('push-input-title')) document.getElementById('push-input-title').value = '';
       if (document.getElementById('push-input-msg')) document.getElementById('push-input-msg').value = '';
       if (document.getElementById('push-input-url')) document.getElementById('push-input-url').value = '';
       this.updatePreview();
 
       await this.loadAllData();
+    };
 
-    } catch (err) {
-      alert(`Fehler beim Senden: ${err.message || err}`);
-    } finally {
-      if (btn) {
-        btn.disabled = false;
-        btn.innerHTML = '<i class="fas fa-paper-plane me-2"></i>Push-Mitteilung jetzt senden';
+    try {
+      if (window.UIButtonKit && typeof window.UIButtonKit.withLoading === 'function') {
+        await window.UIButtonKit.withLoading('#push-send-btn', doSend);
+      } else {
+        await doSend();
       }
+    } catch (err) {
+      await notify({
+        title: 'Fehler beim Senden',
+        message: `Die Push-Mitteilung konnte nicht gesendet werden: ${err.message || err}`,
+        type: 'danger'
+      });
     }
   },
 
@@ -429,11 +601,22 @@ const PushUI = {
 
     const filtered = this.state.subscribers.filter(m => {
       if (gFilter === 'aktiv' && m.personenkreis !== 'aktiv') return false;
+      if (gFilter === 'aktiv_50m' && !(m.personenkreis === 'aktiv' && m.has_50m)) return false;
+      if (gFilter === 'aktiv_50m_a' && !(m.personenkreis === 'aktiv' && m.has_50m_a)) return false;
+      if (gFilter === 'aktiv_50m_b' && !(m.personenkreis === 'aktiv' && m.has_50m_b)) return false;
+      if (gFilter === 'aktiv_10m' && !(m.personenkreis === 'aktiv' && m.has_10m)) return false;
+      if (gFilter === 'aktiv_10m_a' && !(m.personenkreis === 'aktiv' && m.has_10m_a)) return false;
+      if (gFilter === 'aktiv_10m_b' && !(m.personenkreis === 'aktiv' && m.has_10m_b)) return false;
       if (gFilter === 'passiv' && m.personenkreis !== 'passiv') return false;
       if (gFilter === 'vorstand' && !m.is_board) return false;
       if (gFilter === 'granted' && !m.has_push) return false;
       if (query) {
-        return m.name.toLowerCase().includes(query) || String(m.person_number).includes(query);
+        return (
+          (m.name || '').toLowerCase().includes(query) ||
+          (m.display_name || '').toLowerCase().includes(query) ||
+          String(m.lizenz || '').toLowerCase().includes(query) ||
+          String(m.person_number || '').includes(query)
+        );
       }
       return true;
     });
@@ -486,9 +669,15 @@ const PushUI = {
         <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
           <div class="d-flex gap-2 align-items-center">
             <input type="text" class="form-control form-control-sm" placeholder="🔍 Mitglied suchen..." value="${this.state.subFilter}" oninput="PushUI.onSubFilter(this.value)" style="width: 220px;">
-            <select class="form-select form-select-sm" style="width: 170px;" onchange="PushUI.onGroupFilter(this.value)">
+            <select class="form-select form-select-sm" style="width: 210px;" onchange="PushUI.onGroupFilter(this.value)">
               <option value="all" ${gFilter === 'all' ? 'selected' : ''}>Alle Gruppen</option>
-              <option value="aktiv" ${gFilter === 'aktiv' ? 'selected' : ''}>Nur Aktive</option>
+              <option value="aktiv" ${gFilter === 'aktiv' ? 'selected' : ''}>Nur Aktive (alle)</option>
+              <option value="aktiv_50m" ${gFilter === 'aktiv_50m' ? 'selected' : ''}>Nur 50m (A &amp; B)</option>
+              <option value="aktiv_50m_a" ${gFilter === 'aktiv_50m_a' ? 'selected' : ''}>Nur 50m Aktiv-A</option>
+              <option value="aktiv_50m_b" ${gFilter === 'aktiv_50m_b' ? 'selected' : ''}>Nur 50m Aktiv-B</option>
+              <option value="aktiv_10m" ${gFilter === 'aktiv_10m' ? 'selected' : ''}>Nur 10m (A &amp; B)</option>
+              <option value="aktiv_10m_a" ${gFilter === 'aktiv_10m_a' ? 'selected' : ''}>Nur 10m Aktiv-A</option>
+              <option value="aktiv_10m_b" ${gFilter === 'aktiv_10m_b' ? 'selected' : ''}>Nur 10m Aktiv-B</option>
               <option value="passiv" ${gFilter === 'passiv' ? 'selected' : ''}>Nur Passive</option>
               <option value="vorstand" ${gFilter === 'vorstand' ? 'selected' : ''}>Nur Vorstand</option>
               <option value="granted" ${gFilter === 'granted' ? 'selected' : ''}>Nur mit aktivem Push</option>
@@ -516,12 +705,13 @@ const PushUI = {
                 <tr><td colspan="8" class="text-center text-muted py-4">Keine Mitglieder für diese Filterkriterien gefunden.</td></tr>
               ` : filtered.map(m => `
                 <tr>
-                  <td class="fw-bold">${m.name}</td>
-                  <td><code>${m.person_number}</code></td>
+                  <td class="fw-bold">${escapePushHtml(m.display_name || m.name)}</td>
+                  <td><code>${escapePushHtml(m.lizenz || '–')}</code></td>
                   <td>
                     <span class="badge ${m.personenkreis === 'aktiv' ? 'bg-primary-subtle text-primary border border-primary-subtle' : 'bg-warning-subtle text-warning-emphasis border border-warning-subtle'}">
                       ${m.personenkreis === 'aktiv' ? '🎯 Aktiv' : '☕ Passiv'}
                     </span>
+                    ${(m.license_badges || []).map(b => `<span class="badge bg-light text-secondary border ms-1" style="font-size:0.7rem;">${escapePushHtml(b.replace('Aktiv-', ''))}</span>`).join('')}
                   </td>
                   <td>
                     ${m.is_board ? '<span class="badge bg-dark-subtle text-dark border">👑 Vorstand</span>' : '<span class="text-muted small">Mitglied</span>'}
@@ -598,7 +788,7 @@ const PushUI = {
                   </td>
                   <td>
                     <span class="badge bg-light text-dark border">
-                      ${item.target_group === 'alle' ? '👥 Alle' : (item.target_group === 'aktiv' ? '🎯 Aktive' : (item.target_group === 'passiv' ? '☕ Passive' : (item.target_group === 'vorstand' ? '👑 Vorstand' : `👤 Lizenz ${escapePushHtml(item.target_person_number)}`)))}
+                      ${escapePushHtml(this.formatTargetGroupLabel(item.target_group, item.target_person_number))}
                     </span>
                   </td>
                   <td class="small text-muted">${escapePushHtml(item.sent_by_user)}</td>

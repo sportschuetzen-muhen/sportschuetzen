@@ -41,22 +41,27 @@ Im OneSignal Dashboard (**App `Sportschuetzen_Muhen` → Settings → Push & in-
 
 ---
 
-## 3. Identität, 6 Free-Plan-Tags & Zielgruppen-Routing
+## 3. Identität, Trennung `address_number` vs. `person_number` & Zielgruppen-Routing
 
-Pro Benutzer erlaubt der OneSignal Free Plan maximal **6 Data Tags**. Deshalb gilt folgende verbindliche Aufteilung:
+**Verbindliche ID-Trennung (Single Source of Truth):**
+- **An OneSignal (`External ID` & Tag `lizenz`):** Immer die **6-stellige `members.address_number`** (z. B. `125638`, gepadded via `padStart(6, '0')`). Niemals die 7-stellige `person_number` an OneSignal übergeben!
+- **In Supabase (`push_subscriptions.person_number`, `push_notifications.target_person_number`):** Immer die **7-stellige `members.person_number`** (z. B. `1073722`, Foreign Key auf `public.members(person_number)`).
 
-- **`External ID` (`OneSignal.login(paddedPid)`):** 6-stellige Lizenznummer (z. B. `125638`, `045779`).
-- **6 Tags:** `vorname`, `nachname`, `name`, `lizenz`, `personenkreis` (`aktiv` | `passiv`), `is_board` (`true` | `false`).
+Pro Benutzer erlaubt der OneSignal Free Plan maximal **6 Data Tags**: `vorname`, `nachname`, `name`, `lizenz` (6-stellig), `personenkreis` (`aktiv` | `passiv`), `is_board` (`true` | `false`).
 
 ### Versand-Logik in `send-push-notification`
 
-| Zielgruppe im Cockpit | OneSignal-Payload |
+Alle gezielten Gruppen werden serverseitig direkt aus Supabase (`public.members`, `public.member_licenses`, `public.admin_profiles`) auf die eindeutigen 6-stelligen `address_number`-Werte aufgelöst und via `include_aliases: { external_id: [...] }` + `target_channel: "push"` zugestellt:
+
+| Zielgruppe im Cockpit | Auflösung / OneSignal-Payload |
 | --- | --- |
 | `alle` | `included_segments: ["Total Subscriptions"]` |
-| `aktiv` | `filters: [{ field: "tag", key: "personenkreis", relation: "=", value: "aktiv" }]` |
-| `passiv` | `filters: [{ field: "tag", key: "personenkreis", relation: "=", value: "passiv" }]` |
-| `vorstand` | `filters: [{ field: "tag", key: "is_board", relation: "=", value: "true" }]` |
-| `individual` (Name im Dropdown) | `target_channel: "push"`, `include_aliases: { external_id: [paddedPid] }` *(darf **nicht** mit `filters` oder `included_segments` kombiniert werden)* |
+| `aktiv` *(optional Filter: Distanz `10m`/`50m` & Kategorie `Aktiv-A`/`Aktiv-B`)* | Aktive, nicht-passive Mitglieder (bei Unterfilter muss eine aktive Lizenz in `member_licenses` mit `is_active = true AND exit_date IS NULL` beide Kriterien gleichzeitig erfüllen) → `include_aliases.external_id` |
+| `passiv` | Aktive Passivmitglieder → `include_aliases.external_id` |
+| `vorstand` | Aktive `admin_profiles` → `members.address_number` → `include_aliases.external_id` |
+| `individual` (Name im Dropdown) | `members.address_number` via `target_person_number` → `include_aliases.external_id` *(darf **nicht** mit `filters` oder `included_segments` kombiniert werden)* |
+
+Im Cockpit (*Mitteilung verfassen*) zeigt die Live-Empfängerliste rechts unter der Vorschau alle zutreffenden Mitglieder mit **Vorname Nachname**, 6-stelliger Lizenznummer und Distanz-/Kategorie-Badges (`50m A`, `10m A`, `50m B`, `10m B`).
 
 Alle optionalen Ziel-URLs (`target_url`) werden serverseitig gegen `ALLOWED_PUSH_MAIN_HOSTS` (`sportschuetzen-muhen.ch`, `www.sportschuetzen-muhen.ch`, `app.sportschuetzen-muhen.ch`, `sps-b55.pages.dev`) sowie freigegebene Pfade validiert; nur HTTPS ohne Zugangsdaten/Port ist erlaubt.
 

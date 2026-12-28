@@ -35,44 +35,105 @@ const PushCore = {
     const supa = this.getClient();
     if (!supa) return [];
 
-    // Alle Mitglieder laden
-    const { data: members, error: mErr } = await supa
-      .from('members')
-      .select('person_number, first_name, last_name, is_active, is_passive')
-      .eq('is_active', true)
-      .eq('deceased', false)
-      .order('last_name', { ascending: true });
+    // Alle Mitglieder, aktive Lizenzen, Vorstandsprofile & Abonnements parallel laden
+    const [
+      { data: members, error: mErr },
+      { data: licenses },
+      { data: admins },
+      { data: subs }
+    ] = await Promise.all([
+      supa
+        .from('members')
+        .select('person_number, address_number, first_name, last_name, is_active, is_passive')
+        .eq('is_active', true)
+        .eq('deceased', false)
+        .order('last_name', { ascending: true }),
+      supa
+        .from('member_licenses')
+        .select('person_number, membership_category, license_category, license_type, is_active, exit_date')
+        .eq('is_active', true)
+        .is('exit_date', null),
+      supa
+        .from('admin_profiles')
+        .select('person_number')
+        .eq('is_active', true),
+      supa
+        .from('push_subscriptions')
+        .select('person_number, device_type, permission_status, last_active_at')
+    ]);
 
     if (mErr || !members) return [];
 
-    // Vorstands-Personennummern laden
-    const { data: admins } = await supa
-      .from('admin_profiles')
-      .select('person_number')
-      .eq('is_active', true);
-
     const boardPns = new Set((admins || []).map(a => a.person_number).filter(Boolean));
 
-    // Abonnements laden
-    const { data: subs } = await supa
-      .from('push_subscriptions')
-      .select('person_number, device_type, permission_status, last_active_at');
+    const licMap = new Map();
+    (licenses || []).forEach(l => {
+      if (l.is_active !== true || l.exit_date) return;
+      const mc = String(l.membership_category || '').toLowerCase();
+      const lt = String(l.license_type || '').toLowerCase();
+      const lc = String(l.license_category || '').trim().toUpperCase();
+      const is10m = mc.includes('10m') || lt.includes('10m');
+      const is50m = mc.includes('50m') || lt.includes('50m');
+      const category = lc === 'A' || mc.includes('aktiv-a') ? 'A' : (lc === 'B' || mc.includes('aktiv-b') ? 'B' : '');
+      const distLabel = is50m ? '50m' : (is10m ? '10m' : '');
+      const label = [distLabel, category ? `Aktiv-${category}` : ''].filter(Boolean).join(' ') || (l.membership_category || 'Lizenz');
+
+      if (!licMap.has(l.person_number)) licMap.set(l.person_number, []);
+      licMap.get(l.person_number).push({ label, is10m, is50m, category });
+    });
 
     const subMap = new Map();
     (subs || []).forEach(s => {
-      subMap.set(s.person_number, s);
+      const existing = subMap.get(s.person_number);
+      if (!existing || (s.permission_status === 'granted' && existing.permission_status !== 'granted')) {
+        subMap.set(s.person_number, s);
+      }
     });
 
     return members.map(m => {
       const sub = subMap.get(m.person_number);
       const isBoard = boardPns.has(m.person_number);
+      const activeLics = licMap.get(m.person_number) || [];
+      const rawAddr = String(m.address_number || '').replace(/\s+/g, '').trim();
+      const lizenz6 = rawAddr ? (/^\d+$/.test(rawAddr) ? rawAddr.padStart(6, '0') : rawAddr) : '';
+
+      const has_10m = activeLics.some(l => l.is10m);
+      const has_10m_a = activeLics.some(l => l.is10m && l.category === 'A');
+      const has_10m_b = activeLics.some(l => l.is10m && l.category === 'B');
+      const has_50m = activeLics.some(l => l.is50m);
+      const has_50m_a = activeLics.some(l => l.is50m && l.category === 'A');
+      const has_50m_b = activeLics.some(l => l.is50m && l.category === 'B');
+      const has_any_a = activeLics.some(l => l.category === 'A');
+      const has_any_b = activeLics.some(l => l.category === 'B');
+
+      const badgeSet = new Set();
+      if (has_50m_a) badgeSet.add('50m Aktiv-A');
+      if (has_50m_b) badgeSet.add('50m Aktiv-B');
+      if (has_50m && !has_50m_a && !has_50m_b) badgeSet.add('50m');
+      if (has_10m_a) badgeSet.add('10m Aktiv-A');
+      if (has_10m_b) badgeSet.add('10m Aktiv-B');
+      if (has_10m && !has_10m_a && !has_10m_b) badgeSet.add('10m');
+
       return {
         person_number: m.person_number,
+        address_number: lizenz6,
+        lizenz: lizenz6,
         name: `${m.last_name || ''} ${m.first_name || ''}`.trim(),
+        display_name: `${m.first_name || ''} ${m.last_name || ''}`.trim(),
         vorname: m.first_name || '',
         nachname: m.last_name || '',
         personenkreis: m.is_passive ? 'passiv' : 'aktiv',
         is_board: isBoard,
+        active_licenses: activeLics,
+        license_badges: Array.from(badgeSet),
+        has_10m,
+        has_10m_a,
+        has_10m_b,
+        has_50m,
+        has_50m_a,
+        has_50m_b,
+        has_any_a,
+        has_any_b,
         has_push: Boolean(sub && sub.permission_status === 'granted'),
         device_type: sub ? sub.device_type : '–',
         last_active: sub ? sub.last_active_at : null

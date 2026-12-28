@@ -2716,8 +2716,10 @@ async function requestPushNotificationPermission() {
 window.requestPushNotificationPermission = requestPushNotificationPermission;
 
 function recordPushSubscription(user) {
-    if (!user || !user.lizenz) return;
-    const pn = parseInt(user.lizenz, 10);
+    if (!user) return;
+    // Supabase FK push_subscriptions.person_number erwartet die 7-stellige person_number
+    const rawPn = user.person_number || user.personnumber || (user.lizenz && String(user.lizenz).trim().length > 6 ? user.lizenz : '');
+    const pn = parseInt(rawPn, 10);
     if (isNaN(pn) || pn <= 0) return;
     const isGranted = ('Notification' in window) && Notification.permission === 'granted';
     const devType = /iPad|iPhone|iPod/.test(navigator.userAgent) ? 'ios' : (/Android/.test(navigator.userAgent) ? 'android' : 'desktop');
@@ -2827,9 +2829,12 @@ function syncOneSignal(user) {
             // Sicherstellen dass OneSignal erfolgreich initialisiert wurde
             if (!OneSignal || !OneSignal.User || typeof OneSignal.login !== 'function') return;
 
-            if (user && user.lizenz) {
-                const pid = String(user.lizenz).padStart(6, '0');
-                
+            // OneSignal External ID & Tag "lizenz" verwenden immer die 6-stellige address_number
+            const rawLic = user ? (user.address_number || user.addressnumber || user.lizenz || '') : '';
+            const cleanLic = String(rawLic).replace(/\s+/g, '').trim();
+            const pid = cleanLic ? (/^\d+$/.test(cleanLic) ? cleanLic.padStart(6, '0') : cleanLic) : '';
+
+            if (user && pid) {
                 // Nur einloggen wenn nicht bereits diese ID gesetzt ist
                 if (OneSignal.User.externalId !== pid) {
                     await OneSignal.login(pid);
