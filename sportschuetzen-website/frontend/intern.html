@@ -1474,7 +1474,12 @@
                 const checkImmichHealth = async () => {
                     if (!window.AuthSession || !(await window.AuthSession.hasValidJwt())) return;
                     try {
-                        const res = await fetch('https://supabase-muhen.danfamily.uk/functions/v1/immich-upload');
+                        const authToken = typeof window.AuthSession.getAccessToken === 'function'
+                            ? await window.AuthSession.getAccessToken()
+                            : null;
+                        const res = await fetch('https://supabase-muhen.danfamily.uk/functions/v1/immich-upload', {
+                            headers: authToken ? { 'Authorization': 'Bearer ' + authToken } : {}
+                        });
                         if (res.ok) {
                             const data = await res.json();
                             if (data && data.status === 'online' && statusPill) {
@@ -1562,9 +1567,10 @@
 
                 function addFilesToQueue(newFiles) {
                     messageBox.style.display = 'none';
+                    const skippedFiles = [];
                     newFiles.forEach(file => {
-                        const isImage = file.type.startsWith('image/') || file.name.match(/\.(heic|heif|jpg|jpeg|png|webp)$/i);
-                        const isVideo = file.type.startsWith('video/') || file.name.match(/\.(mp4|mov|quicktime)$/i);
+                        const isImage = file.type.startsWith('image/') || file.name.match(/\.(heic|heif|jpg|jpeg|png|webp|gif)$/i);
+                        const isVideo = file.type.startsWith('video/') || file.name.match(/\.(mp4|mov|m4v|quicktime)$/i);
                         if (isImage || isVideo) {
                             uploadQueue.push({
                                 file: file,
@@ -1572,8 +1578,18 @@
                                 status: 'ready',
                                 previewUrl: isImage ? URL.createObjectURL(file) : null
                             });
+                        } else {
+                            skippedFiles.push(file.name || 'Unbekannte Datei');
                         }
                     });
+                    if (skippedFiles.length > 0 && messageBox) {
+                        const safeNames = skippedFiles.map(n => escapeHtmlSafe(n)).join(', ');
+                        messageBox.style.display = 'block';
+                        messageBox.style.background = 'rgba(245, 158, 11, 0.12)';
+                        messageBox.style.border = '1px solid #f59e0b';
+                        messageBox.style.color = '#92400e';
+                        messageBox.innerHTML = `<strong>⚠️ Nicht unterstütztes Dateiformat übersprungen:</strong> ${safeNames}<br><span style="font-size: 0.85rem;">Erlaubt sind JPG, PNG, WebP, HEIC, GIF, MP4 und MOV.</span>`;
+                    }
                     renderQueue();
                 }
 
@@ -1647,6 +1663,9 @@
 
                     let successCount = 0;
                     let errorCount = 0;
+                    let duplicateCount = 0;
+                    let restoredCount = 0;
+                    const errorDetails = [];
                     const totalFiles = uploadQueue.length;
 
                     // Verifiziertes Auth-Token ermitteln (kein Anon-Key-Fallback)
@@ -1714,18 +1733,28 @@
                                 if (data && data.success) {
                                     item.status = 'done';
                                     successCount++;
+                                    if (data.duplicate || data.status === 'duplicate') duplicateCount++;
+                                    if (data.restoredFromTrash) restoredCount++;
                                 } else {
                                     item.status = 'error';
                                     errorCount++;
+                                    errorDetails.push(`${fileName}: ${data?.error || 'Unbekannter Fehler'}`);
                                 }
                             } else {
                                 item.status = 'error';
                                 errorCount++;
+                                let errMsg = `HTTP ${uploadRes.status}`;
+                                try {
+                                    const errJson = await uploadRes.json();
+                                    if (errJson && errJson.error) errMsg = errJson.error;
+                                } catch (_) {}
+                                errorDetails.push(`${fileName}: ${errMsg}`);
                             }
                         } catch (err) {
                             console.error('Upload-Fehler bei ' + fileName, err);
                             item.status = 'error';
                             errorCount++;
+                            errorDetails.push(`${fileName}: Netzwerkfehler oder Datei zu gross`);
                         }
 
                         renderQueue();
@@ -1743,10 +1772,19 @@
 
                         messageBox.style.display = 'block';
                         if (errorCount === 0) {
+                            const extraNotes = [];
+                            if (restoredCount > 0) {
+                                extraNotes.push(`${restoredCount} Foto${restoredCount === 1 ? '' : 's'} aus dem Papierkorb wiederhergestellt`);
+                            } else if (duplicateCount > 0) {
+                                extraNotes.push(`${duplicateCount} Foto${duplicateCount === 1 ? '' : 's'} bereits im Archiv vorhanden und ins Sammelalbum verknüpft`);
+                            }
+                            const noteHtml = extraNotes.length > 0
+                                ? `<br><span style="font-size: 0.85rem;">ℹ️ ${escapeHtmlSafe(extraNotes.join(' · '))}.</span>`
+                                : '';
                             messageBox.style.background = 'rgba(16, 185, 129, 0.1)';
                             messageBox.style.border = '1px solid #10b981';
                             messageBox.style.color = '#065f46';
-                            messageBox.innerHTML = `<strong>🎉 ${successCount} Foto${successCount === 1 ? '' : 's'} erfolgreich ins Vereinsarchiv hochgeladen!</strong><br><span style="font-size: 0.85rem;">Vielen Dank für deinen Beitrag. Deine Bilder stehen dem Verein ab sofort zur Verfügung.</span>`;
+                            messageBox.innerHTML = `<strong>🎉 ${successCount} Foto${successCount === 1 ? '' : 's'} erfolgreich ins Vereinsarchiv hochgeladen!</strong><br><span style="font-size: 0.85rem;">Vielen Dank für deinen Beitrag. Deine Bilder stehen dem Verein ab sofort zur Verfügung.</span>${noteHtml}`;
                             // Warteschlange nach Erfolg leeren
                             setTimeout(() => {
                                 uploadQueue = [];
@@ -1754,10 +1792,13 @@
                                 checkImmichHealth();
                             }, 3000);
                         } else {
+                            const detailsHtml = errorDetails.length > 0
+                                ? `<div style="margin-top: 0.5rem; font-size: 0.83rem; text-align: left; display: inline-block;">${errorDetails.map(d => `• ${escapeHtmlSafe(d)}`).join('<br>')}</div>`
+                                : '';
                             messageBox.style.background = 'rgba(239, 68, 68, 0.1)';
                             messageBox.style.border = '1px solid #ef4444';
                             messageBox.style.color = '#991b1b';
-                            messageBox.innerHTML = `<strong>⚠️ ${successCount} von ${totalFiles} Fotos hochgeladen.</strong> Bei ${errorCount} Datei(en) ist ein Fehler aufgetreten.`;
+                            messageBox.innerHTML = `<strong>⚠️ ${successCount} von ${totalFiles} Fotos hochgeladen.</strong> Bei ${errorCount} Datei(en) ist ein Fehler aufgetreten.${detailsHtml}`;
                         }
                     }, 800);
                 });

@@ -223,8 +223,44 @@ Deno.serve(async (req: Request) => {
 
     const uploadData = await uploadRes.json();
     const assetId = uploadData.id;
+    const isDuplicate = uploadData.status === "duplicate" || Boolean(uploadData.duplicate);
+    let restoredFromTrash = false;
 
-    // 2. Zu Ziel-Album hinzufügen
+    // 1b. Bei Duplikaten prüfen, ob das Asset im Immich-Papierkorb liegt -> automatisch wiederherstellen
+    if (assetId && isDuplicate) {
+      const assetRes = await fetch(`${IMMICH_API_URL}/api/assets/${assetId}`, {
+        headers: { "x-api-key": IMMICH_API_KEY }
+      });
+      if (assetRes.ok) {
+        const assetInfo = await assetRes.json();
+        if (assetInfo?.isTrashed === true) {
+          const restoreRes = await fetch(`${IMMICH_API_URL}/api/trash/restore/assets`, {
+            method: "POST",
+            headers: {
+              "x-api-key": IMMICH_API_KEY,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ ids: [assetId] })
+          });
+          if (!restoreRes.ok) {
+            const restoreErrText = await restoreRes.text();
+            console.error(`Konnte Asset ${assetId} nicht aus Papierkorb wiederherstellen:`, restoreErrText);
+            return new Response(JSON.stringify({
+              error: "Foto liegt im Immich-Papierkorb und konnte nicht wiederhergestellt werden.",
+              details: restoreErrText
+            }), {
+              status: 502,
+              headers: { ...corsHeaders, "Content-Type": "application/json" }
+            });
+          }
+          restoredFromTrash = true;
+        }
+      } else {
+        console.warn(`Konnte Asset-Status für Duplikat ${assetId} nicht abrufen:`, await assetRes.text());
+      }
+    }
+
+    // 2. Zu Ziel-Album hinzufügen (Fehler nicht mehr still schlucken)
     if (assetId && targetAlbumId) {
       try {
         const albumRes = await fetch(`${IMMICH_API_URL}/api/albums/${targetAlbumId}/assets`, {
@@ -236,18 +272,52 @@ Deno.serve(async (req: Request) => {
           body: JSON.stringify({ ids: [assetId] })
         });
         if (!albumRes.ok) {
-          console.warn(`Konnte Asset ${assetId} nicht zu Album ${targetAlbumId} hinzufügen:`, await albumRes.text());
+          const errText = await albumRes.text();
+          console.error(`Konnte Asset ${assetId} nicht zu Album ${targetAlbumId} hinzufügen:`, errText);
+          return new Response(JSON.stringify({
+            error: "Foto wurde hochgeladen, konnte aber nicht dem Sammelalbum zugeordnet werden.",
+            details: errText
+          }), {
+            status: 502,
+            headers: { ...corsHeaders, "Content-Type": "application/json" }
+          });
         }
-      } catch (albErr) {
-        console.warn("Fehler beim Hinzufügen zum Album:", albErr);
+        try {
+          const albumResult = await albumRes.json();
+          if (Array.isArray(albumResult)) {
+            const failed = albumResult.find((r: any) => r?.success === false && r?.error !== "duplicate");
+            if (failed) {
+              console.error(`Asset ${assetId} konnte Album ${targetAlbumId} nicht zugeordnet werden:`, failed);
+              return new Response(JSON.stringify({
+                error: "Foto wurde hochgeladen, konnte aber nicht dem Sammelalbum zugeordnet werden.",
+                details: failed.error || "Unbekannter Immich-Fehler"
+              }), {
+                status: 502,
+                headers: { ...corsHeaders, "Content-Type": "application/json" }
+              });
+            }
+          }
+        } catch (_) {
+          // Kein JSON-Body oder unerwartetes Format ignorieren, solange HTTP 2xx
+        }
+      } catch (albErr: any) {
+        console.error("Fehler beim Hinzufügen zum Album:", albErr);
+        return new Response(JSON.stringify({
+          error: "Foto wurde hochgeladen, konnte aber nicht dem Sammelalbum zugeordnet werden.",
+          details: albErr?.message || String(albErr)
+        }), {
+          status: 502,
+          headers: { ...corsHeaders, "Content-Type": "application/json" }
+        });
       }
     }
 
     return new Response(JSON.stringify({
       success: true,
       assetId: assetId,
-      status: uploadData.status || "created",
-      duplicate: uploadData.duplicate || false,
+      status: uploadData.status || (isDuplicate ? "duplicate" : "created"),
+      duplicate: isDuplicate,
+      restoredFromTrash,
       filename: originalName,
       albumId: targetAlbumId,
       uploadedBy: memberName

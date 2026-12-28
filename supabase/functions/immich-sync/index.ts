@@ -215,6 +215,52 @@ async function syncPersonAvatars(supabase: any, filterNames?: Set<string>) {
   return { totalNamed: namedPeople.length, uploadedCount };
 }
 
+// Immich v4 liefert auf GET /api/albums/:id kein assets-Array mehr -> paginierter Fallback via /api/search/metadata
+async function fetchAlbumAssets(albumId: string, fallbackAssets: any[] = []): Promise<any[]> {
+  if (Array.isArray(fallbackAssets) && fallbackAssets.length > 0) {
+    return fallbackAssets;
+  }
+
+  const allAssets: any[] = [];
+  let page = 1;
+  const pageSize = 250;
+
+  while (page <= 40) {
+    const searchRes = await fetch(`${IMMICH_API_URL}/api/search/metadata`, {
+      method: "POST",
+      headers: {
+        "x-api-key": IMMICH_API_KEY,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        albumIds: [albumId],
+        page,
+        size: pageSize
+      })
+    });
+
+    if (!searchRes.ok) {
+      throw new Error(`Immich Asset-Suche Fehler: HTTP ${searchRes.status}`);
+    }
+
+    const searchData = await searchRes.json();
+    const items = searchData?.assets?.items || [];
+    if (!Array.isArray(items) || items.length === 0) {
+      break;
+    }
+
+    allAssets.push(...items);
+
+    const nextPage = searchData?.assets?.nextPage;
+    if (!nextPage) {
+      break;
+    }
+    page = Number(nextPage) || (page + 1);
+  }
+
+  return allAssets;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -312,7 +358,7 @@ Deno.serve(async (req: Request) => {
         });
         if (!inboxRes.ok) throw new Error(`HTTP ${inboxRes.status}`);
         const inboxData = await inboxRes.json();
-        const rawAssets = inboxData.assets || [];
+        const rawAssets = await fetchAlbumAssets(INBOX_ALBUM_ID, inboxData.assets || []);
 
         // Share-Key für Worker-Proxy ermitteln oder erstellen
         const sharesRes = await fetch(`${IMMICH_API_URL}/api/shared-links`, {
@@ -729,7 +775,7 @@ Deno.serve(async (req: Request) => {
         throw new Error(`Konnte Album ${albumId} nicht von Immich laden (HTTP ${albumRes.status})`);
       }
       const albumData = await albumRes.json();
-      const rawAssets = albumData.assets || [];
+      const rawAssets = await fetchAlbumAssets(albumId, albumData.assets || []);
       const effectiveAlbumName = (websiteTitle || albumData.albumName || "Vereinsarchiv").trim();
       const effectiveVisibility = (visibility === 'public') ? 'public' : 'members';
       const effectiveCategory = ['events', 'nachwuchs', 'geschichte'].includes(category) 
