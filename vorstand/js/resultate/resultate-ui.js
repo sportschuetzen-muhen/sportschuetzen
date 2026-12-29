@@ -557,8 +557,6 @@ function ensureResultateShell(forceRebuild = false) {
                     <div class="collapse mt-1" id="ocr-admin-model-collapse">
                       <select id="ocr-model" class="form-select form-select-sm" style="font-size: 0.78rem;">
                         <option value="auto" selected>✨ Auto-Wahl (Empfohlen)</option>
-                        <option value="gemini-flash-latest">Gemini Flash (Aktuell)</option>
-                        <option value="gemini-flash-lite-latest">Gemini Flash Lite (Schnell)</option>
                       </select>
                     </div>
                   </div>

@@ -212,84 +212,110 @@ document.addEventListener('DOMContentLoaded', () => {
     // --- KI-MODELL AUSWAHL & ERKLÄRUNG ---
     const modelSelect = document.getElementById('news-model');
     const modelDesc = document.getElementById('news-model-desc');
+    window._cachedGeminiModelsByKey = window._cachedGeminiModelsByKey || {};
+    window.invalidateAiDynamicModelsCache = function() {
+        window._cachedGeminiModelsByKey = {};
+    };
+
     if (modelSelect && modelDesc) {
         modelSelect.addEventListener('change', () => {
             const selectedOption = modelSelect.options[modelSelect.selectedIndex];
-            const info = selectedOption.getAttribute('data-info') || '';
+            const info = selectedOption ? (selectedOption.getAttribute('data-info') || '') : '';
+            modelDesc.classList.remove('text-danger');
+            modelDesc.classList.add('text-muted');
             modelDesc.textContent = info;
         });
-
-        // Dynamische Modelle von Google abrufen (mit Session-Cache)
-        window.initDynamicModels = async function(selectElement, descElement, defaultModel = 'auto', module = 'news') {
-            try {
-                let models = window._cachedGeminiModels;
-                if (!models) {
-                    const res = await apiFetch(module, 'action=list_models');
-                    if (res && res.ok) {
-                        const data = await res.json();
-                        if (data.success && data.models && data.models.length > 0) {
-                            models = data.models;
-                            window._cachedGeminiModels = models;
-                        }
-                    }
-                }
-
-                if (models && models.length > 0) {
-                    const modelInfos = {
-                        'auto': 'Das System wählt vollautomatisch das aktuell schnellste und stabilste Modell.',
-                        'gemini-flash-latest': 'Gemini Flash (Aktuell): Hohe Stabilität, schnell und exzellente Textgenerierung.',
-                        'gemini-flash-lite-latest': 'Gemini Flash Lite: Sehr hohe Verfügbarkeit und geringe Latenz.'
-                    };
-
-                    const recommendedNames = {
-                        'auto': '✨ Automatische Selbstwahl (Empfohlen)',
-                        'gemini-flash-latest': 'Gemini Flash (Standard)',
-                        'gemini-flash-lite-latest': 'Gemini Flash Lite (Hohe Verfügbarkeit)'
-                    };
-
-                    // Veraltete 1.0/1.5-Modelle sowie reine Sprach/Audio/Robotik/Omni-Modelle ausfiltern
-                    const activeModels = models.filter(m => {
-                        const n = (m.name || '').toLowerCase();
-                        if (n.includes('gemini-1.5') || n.includes('gemini-1.0')) return false;
-                        if (n.includes('-tts') || n.includes('-transcribe') || n.includes('-audio')) return false;
-                        if (n.includes('-robotics') || n.includes('customtools') || n.includes('computer-use') || n.includes('omni')) return false;
-                        return true;
-                    });
-
-                    const sortedModels = activeModels.sort((a, b) => {
-                        const hasA = (recommendedNames[a.name] || a.name.includes('flash') || a.name.includes('pro')) ? 1 : 0;
-                        const hasB = (recommendedNames[b.name] || b.name.includes('flash') || b.name.includes('pro')) ? 1 : 0;
-                        if (hasA !== hasB) return hasB - hasA;
-                        return a.name.localeCompare(b.name);
-                    });
-
-                    const prevValue = selectElement.value || defaultModel;
-                    let optionsHtml = `<option value="auto" data-info="Das System wählt vollautomatisch das aktuell schnellste und stabilste Modell." ${prevValue === 'auto' ? 'selected' : ''}>✨ Automatische Selbstwahl (Empfohlen)</option>`;
-
-                    optionsHtml += sortedModels.map(m => {
-                        let displayName = recommendedNames[m.name] || m.displayName || m.name;
-                        const info = modelInfos[m.name] || m.description || 'Google Gemini KI-Modell.';
-                        const isSelected = m.name === prevValue ? 'selected' : '';
-                        return `<option value="${escapeHtml(m.name)}" data-info="${escapeHtml(info)}" ${isSelected}>${escapeHtml(displayName)}</option>`;
-                    }).join('');
-
-                    selectElement.innerHTML = optionsHtml;
-
-                    if (descElement) {
-                        const selectedOption = selectElement.options[selectElement.selectedIndex];
-                        if (selectedOption) {
-                            descElement.textContent = selectedOption.getAttribute('data-info') || '';
-                        }
-                    }
-                }
-            } catch (err) {
-                console.warn("Konnte Modelle nicht dynamisch von Google laden:", err);
-            }
-        };
-
-
-        // Kein vorzeitiger Abruf bei DOMContentLoaded - lädt erst bei initNewsView (Lazy Loading)
     }
+
+    // Dynamische Modelle ausschliesslich aus Governance-API abrufen (Präzisierung R3)
+    window.initDynamicModels = async function(selectElement, descElement, defaultModel = 'auto', module = 'news', useCase = null) {
+        if (!selectElement) return;
+
+        const effectiveUseCase = useCase || (module === 'resultate' ? 'ocr_vision' : 'structured_json');
+        const cacheKey = `${module}:${effectiveUseCase}`;
+        const autoInfo = 'Das System wählt automatisch das für diesen Einsatzbereich freigegebene Modell.';
+        const autoOptionHtml = `<option value="auto" data-info="${escapeHtml(autoInfo)}" selected>✨ Automatische Selbstwahl (Empfohlen)</option>`;
+
+        // R3: Alte Optionen sofort verwerfen – auto bleibt immer verfügbar
+        selectElement.innerHTML = autoOptionHtml;
+        if (descElement) {
+            descElement.classList.remove('text-danger', 'd-none');
+            descElement.classList.add('text-muted');
+            descElement.textContent = autoInfo;
+        }
+
+        try {
+            let entry = window._cachedGeminiModelsByKey[cacheKey];
+            if (!entry) {
+                const query = module === 'resultate'
+                    ? 'action=list_models'
+                    : `action=list_models&use_case=${encodeURIComponent(effectiveUseCase)}`;
+                const res = await apiFetch(module, query);
+                if (!res || !res.ok) {
+                    const errBody = res ? await res.json().catch(() => null) : null;
+                    const errDetail = errBody?.error || (res ? `HTTP ${res.status}` : 'Keine Antwort');
+                    throw new Error(errDetail);
+                }
+                const data = await res.json().catch(() => null);
+                if (!data || data.success !== true || !Array.isArray(data.models)) {
+                    throw new Error(data?.error || 'Ungültige Modellantwort vom Server.');
+                }
+                entry = {
+                    models: data.models,
+                    effective_mode: data.effective_mode || 'strict',
+                    use_case: data.use_case || effectiveUseCase
+                };
+                window._cachedGeminiModelsByKey[cacheKey] = entry;
+            }
+
+            const models = Array.isArray(entry.models) ? entry.models : [];
+            const prevValue = defaultModel || 'auto';
+            const modeTag = entry.effective_mode === 'transition' ? ' [Übergang]' : '';
+
+            let optionsHtml = `<option value="auto" data-info="${escapeHtml(autoInfo)}" ${prevValue === 'auto' ? 'selected' : ''}>✨ Automatische Selbstwahl (Empfohlen)</option>`;
+            optionsHtml += models.map(m => {
+                const id = String(m?.name || '').trim();
+                if (!id) return '';
+                const tags = [];
+                if (m.usage_role === 'primary') tags.push('Primär');
+                else if (m.usage_role === 'fallback') tags.push('Fallback');
+                if (m.is_alias) tags.push('Alias');
+                if (m.retirement_date) tags.push(`Abkündigung: ${m.retirement_date}`);
+                if (modeTag) tags.push('Übergang');
+                const label = `${m.displayName || id}${tags.length ? ' (' + tags.join(' · ') + ')' : ''}`;
+                const infoParts = [`Einsatzbereich: ${entry.use_case} (${entry.effective_mode})`];
+                if (m.health_status) infoParts.push(`Health: ${m.health_status}`);
+                if (m.recommended_successor) infoParts.push(`Nachfolger: ${m.recommended_successor}`);
+                const info = infoParts.join(' · ');
+                const isSelected = id === prevValue ? 'selected' : '';
+                return `<option value="${escapeHtml(id)}" data-info="${escapeHtml(info)}" ${isSelected}>${escapeHtml(label)}</option>`;
+            }).join('');
+
+            selectElement.innerHTML = optionsHtml;
+
+            if (descElement) {
+                descElement.classList.remove('text-danger', 'd-none');
+                descElement.classList.add('text-muted');
+                const selectedOption = selectElement.options[selectElement.selectedIndex];
+                if (selectedOption) {
+                    descElement.textContent = selectedOption.getAttribute('data-info') || autoInfo;
+                } else {
+                    descElement.textContent = autoInfo;
+                }
+            }
+        } catch (err) {
+            // R3: Fehler niemals cachen, nur auto belassen und sichtbar als Ladefehler kennzeichnen
+            delete window._cachedGeminiModelsByKey[cacheKey];
+            selectElement.innerHTML = autoOptionHtml;
+            selectElement.value = 'auto';
+            if (descElement) {
+                descElement.classList.remove('text-muted', 'd-none');
+                descElement.classList.add('text-danger');
+                descElement.textContent = `Modellliste konnte nicht geladen werden (${err?.message || 'Unbekannter Fehler'}). Die automatische Selbstwahl bleibt aktiv.`;
+            }
+            console.warn("Konnte Governance-Modellliste nicht laden:", err);
+        }
+    };
 
     // --- DRAFT MODE: GENERIEREN ---
     const generateBtn = document.getElementById('news-generate-btn');
@@ -317,114 +343,42 @@ document.addEventListener('DOMContentLoaded', () => {
             draftContainer.style.display = 'none';
             publishBtn.classList.add('d-none');
 
-            // Autonome Modell-Ermittlung & Fallback-Kette
-            let targetChain = [];
-            const manualChoice = modelSelect ? modelSelect.value : 'auto';
-            
-            if (manualChoice && manualChoice !== 'auto') {
-                targetChain.push(manualChoice);
-            }
-            
-            // Standard-Fallback-Kette anfügen
-            if (typeof window.getAiFallbackChain === 'function') {
-                const chain = await window.getAiFallbackChain();
-                (chain || []).forEach(m => {
-                    if (!targetChain.includes(m)) targetChain.push(m);
-                });
-            } else {
-                ['gemini-flash-latest', 'gemini-flash-lite-latest'].forEach(m => {
-                    if (!targetChain.includes(m)) targetChain.push(m);
-                });
-            }
-
+            // Genau ein Request – die Fallback-Kette wird ausschliesslich serverseitig in v21c aufgelöst
+            const manualChoice = (modelSelect && modelSelect.value) ? modelSelect.value.trim() : 'auto';
             const useImageContent = document.getElementById('news-use-image-content') ? document.getElementById('news-use-image-content').checked : true;
-            let successData = null;
-            let lastError = null;
 
             try {
-                for (let i = 0; i < targetChain.length; i++) {
-                    const currentModel = targetChain[i];
-
-                    // Status-Box anzeigen / aktualisieren
-                    if (statusBox) {
-                        statusBox.classList.remove('d-none');
-                        if (i === 0) {
-                            statusBox.innerHTML = `
-                                <div class="alert alert-primary py-2 px-3 small border-0 d-flex align-items-center mb-0 shadow-xs">
-                                    <div class="spinner-border spinner-border-sm text-primary me-2 flex-shrink-0" role="status"></div>
-                                    <div>KI analysiert Stichworte & Bilder und formuliert deinen Entwurf...</div>
-                                </div>
-                            `;
-                        } else {
-                            statusBox.innerHTML = `
-                                <div class="alert alert-warning py-2 px-3 small border-0 d-flex align-items-center mb-0 shadow-xs">
-                                    <i class="fas fa-bolt text-warning me-2 fa-lg flex-shrink-0"></i>
-                                    <div>
-                                        <strong>Hohe Google-Auslastung:</strong> Weiche automatisch auf Ersatzmodell aus (<code>${escapeHtml(currentModel)}</code>)...
-                                    </div>
-                                </div>
-                            `;
-                        }
-                    }
-
-                    try {
-                        const response = await apiFetch('news', 'action=generate', {
-                            method: 'POST',
-                            body: JSON.stringify({
-                                keywords: keywords,
-                                images: base64Images,
-                                useImageContent: useImageContent,
-                                model: currentModel
-                            })
-                        });
-
-                        if (!response.ok) {
-                            const errData = await response.json().catch(() => ({}));
-                            const errMsg = errData.error || `HTTP ${response.status}`;
-                            const isTransient = response.status === 503 || response.status === 429 || response.status === 504 ||
-                                                errMsg.includes('503') || errMsg.includes('429') || errMsg.includes('quota') ||
-                                                errMsg.includes('limit') || errMsg.includes('timeout') || errMsg.includes('RESOURCE_EXHAUSTED') ||
-                                                errMsg.includes('UNAVAILABLE') || errMsg.includes('overload') || errMsg.includes('high demand');
-                            
-                            if (isTransient && i < targetChain.length - 1) {
-                                console.warn(`Modell ${currentModel} ausgelastet/Fehler (${errMsg}), teste nächstes Modell...`);
-                                lastError = new Error(errMsg);
-                                continue;
-                            }
-                            throw new Error(errMsg);
-                        }
-
-                        const data = await response.json();
-                        if (data.error) {
-                            const isTransient = data.error.includes('503') || data.error.includes('429') || data.error.includes('quota') ||
-                                                data.error.includes('limit') || data.error.includes('timeout') || data.error.includes('RESOURCE_EXHAUSTED') ||
-                                                data.error.includes('UNAVAILABLE') || data.error.includes('overload');
-                            if (isTransient && i < targetChain.length - 1) {
-                                console.warn(`Modell ${currentModel} meldete Fehler (${data.error}), teste nächstes Modell...`);
-                                lastError = new Error(data.error);
-                                continue;
-                            }
-                            throw new Error(data.error);
-                        }
-
-                        successData = data;
-                        break; // ERFOLGREICH!
-                    } catch (attemptErr) {
-                        lastError = attemptErr;
-                        const msg = attemptErr.message || '';
-                        const isTransient = msg.includes('503') || msg.includes('429') || msg.includes('quota') ||
-                                            msg.includes('limit') || msg.includes('timeout') || msg.includes('aborted') ||
-                                            msg.includes('RESOURCE_EXHAUSTED') || msg.includes('UNAVAILABLE') || msg.includes('overload');
-                        if (isTransient && i < targetChain.length - 1) {
-                            console.warn(`Ausnahme bei Modell ${currentModel}: ${msg}, versuche nächstes Modell in Kette.`);
-                            continue;
-                        }
-                        throw attemptErr;
-                    }
+                if (statusBox) {
+                    statusBox.classList.remove('d-none');
+                    statusBox.innerHTML = `
+                        <div class="alert alert-primary py-2 px-3 small border-0 d-flex align-items-center mb-0 shadow-xs">
+                            <div class="spinner-border spinner-border-sm text-primary me-2 flex-shrink-0" role="status"></div>
+                            <div>KI analysiert Stichworte &amp; Bilder und formuliert deinen Entwurf...</div>
+                        </div>
+                    `;
                 }
 
-                if (!successData) {
-                    throw lastError || new Error("Generierung konnte mit keinem verfügbaren Modell abgeschlossen werden.");
+                const response = await apiFetch('news', 'action=generate', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        keywords: keywords,
+                        images: base64Images,
+                        useImageContent: useImageContent,
+                        model: manualChoice || 'auto'
+                    })
+                });
+
+                if (!response.ok) {
+                    const errData = await response.json().catch(() => ({}));
+                    const rawErrMsg = errData.error || `HTTP ${response.status}`;
+                    const reqErr = new Error(rawErrMsg);
+                    reqErr.status = response.status;
+                    throw reqErr;
+                }
+
+                const successData = await response.json();
+                if (successData.error) {
+                    throw new Error(successData.error);
                 }
 
                 // Entwurf anzeigen (sanitisiert falls DOMPurify verfügbar)
@@ -467,16 +421,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
             } catch (err) {
                 console.error("Generierungs-Gesamtfehler:", err);
+                let userHint = err.message || 'Unbekannter Fehler';
+                if (err.status === 400) {
+                    userHint = `Das ausgewählte Modell ist für strukturierte JSON-Antworten nicht freigegeben oder ungültig (${userHint}). Bitte wähle «Automatische Selbstwahl».`;
+                } else if (err.status === 503) {
+                    userHint = `Der KI-Dienst bzw. die Governance-Konfiguration ist derzeit nicht verfügbar (Fail-Closed): ${userHint}`;
+                }
                 if (statusBox) {
                     statusBox.classList.remove('d-none');
                     statusBox.innerHTML = `
                         <div class="alert alert-danger py-2 px-3 small border-0 d-flex align-items-center mb-0">
                             <i class="fas fa-exclamation-triangle me-2 text-danger flex-shrink-0"></i>
-                            <div><strong>Fehler bei der KI-Generierung:</strong> ${escapeHtml(err.message || 'Unbekannter Fehler')}</div>
+                            <div><strong>Fehler bei der KI-Generierung:</strong> ${escapeHtml(userHint)}</div>
                         </div>
                     `;
                 }
-                showToast("Fehler beim Generieren: " + err.message, "danger");
+                showToast("Fehler beim Generieren: " + userHint, "danger");
             } finally {
                 generateBtn.disabled = false;
                 btnText.classList.remove('d-none');
@@ -1092,8 +1052,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const modelSelect = document.getElementById('news-model');
         const modelDesc = document.getElementById('news-model-desc');
-        if (modelSelect && modelSelect.options.length <= 3 && typeof window.initDynamicModels === 'function') {
-            window.initDynamicModels(modelSelect, modelDesc, 'auto', 'news');
+        if (modelSelect && typeof window.initDynamicModels === 'function') {
+            window.initDynamicModels(modelSelect, modelDesc, 'auto', 'news', 'structured_json');
         }
     };
 
@@ -1215,10 +1175,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const title = titleInput ? titleInput.value.trim() : '';
-        const manualModel = modelSelect ? modelSelect.value : 'auto';
-        const selectedModel = (manualModel && manualModel !== 'auto') 
-            ? manualModel 
-            : ((typeof window.getAiPrimaryModel === 'function') ? await window.getAiPrimaryModel() : 'gemini-flash-latest');
+        const manualModel = modelSelect ? String(modelSelect.value || '').trim() : 'auto';
+        const selectedModel = (manualModel && manualModel !== 'auto') ? manualModel : 'auto';
 
         if (socialBtn) socialBtn.disabled = true;
         if (btnText) btnText.classList.add('d-none');
@@ -1256,9 +1214,20 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
             }
-            throw new Error("Worker lieferte noch keine Social-Daten.");
+            const errData = await response.json().catch(() => ({}));
+            const reqErr = new Error(errData.error || `HTTP ${response.status}`);
+            reqErr.status = response.status;
+            throw reqErr;
         } catch (err) {
-            console.warn("Backend generate-social nicht erreichbar oder lieferte Fehler, nutze intelligenten Sofort-Konverter:", err);
+            if (err.status === 400) {
+                showToast(`Ausgewähltes Modell nicht zulässig (${err.message}). Bitte wähle «Automatische Selbstwahl».`, 'danger');
+                return;
+            }
+            if (err.status === 503) {
+                showToast(`KI-Dienst derzeit nicht verfügbar (Fail-Closed): ${err.message}`, 'warning');
+                return;
+            }
+            console.warn("Backend generate-social nicht erreichbar oder lieferte Fehler, nutze lokalen Text-Konverter:", err);
             
             // Intelligenter lokaler Konverter als Ausfallsicherung
             const cleanText = (contentHtml ? cleanHtmlContent(contentHtml) : textOnly)
