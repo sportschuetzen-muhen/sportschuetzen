@@ -103,13 +103,14 @@ Für sämtliche bestehende und neu implementierte Module im Vorstands- und Verei
 - **Kein Hardcoding von Cross-Domain- oder Monolith-Pfaden:** Sämtliche Navigations-, Button-, Dropdown-, Modul- und Rückkehr-Links zwischen Website (`sportschuetzen-muhen.ch`), Mitgliederbereich (`/intern.html`), Schützen-App (`app.sportschuetzen-muhen.ch`), Vorstandsportal (`/vorstand/`) und Festkasse (`kasse.sportschuetzen-muhen.ch`) müssen zwingend zentral über `window.AppUrls.getAppUrls()` (`sportschuetzen-website/frontend/js/app-urls.js`) aufgelöst werden.
 - **Keine duplizierten Resolver & restriktive Allowlists:** Es dürfen keine zweiten URL-Resolver oder pauschale Subdomain-Wildcards eingeführt werden. Origin-/Redirect-Prüfungen laufen ausschliesslich über `window.AppUrls.isTrustedRedirectUrl()`, Portal-Hash-Deep-Links ausschliesslich über `ALLOWED_DEEP_LINK_VIEWS` in `vorstand/js/main.js`. (Ausnahme: Ausgehende E-Mails und Push-Mitteilungen verwenden bewusst feste kanonische Produktiv-URLs.)
 
-## 13. Offene Termin-Erinnerung (ab 29.12.2026 – nach Erledigung entfernen)
-- **Ab dem 29.12.2026 (ab 07:26 Uhr):** Den Benutzer beim ersten Arbeitsstart in diesem Projekt proaktiv daran erinnern:
-  1. In der Meta Business Suite (`business.facebook.com/settings` → Konten → Seiten → `+ Hinzufügen`) die Facebook-Seite `https://www.facebook.com/SportSchuetzenMuhen` zum Business-Portfolio hinzufügen (7-Tage-Admin-Sperre endet am 29.12.2026 um 07:26 Uhr).
-  2. Unter Nutzer → Systemnutzer → `portal_token_worker` die neu hinzugefügte Facebook-Seite mit **Vollzugriff** zuweisen (`Autoposter` und `@sportschutzenmuhen` sind bereits zugewiesen).
-  3. Beim `portal_token_worker` unter **Token generieren** → App `Autoposter` → Ablauf **Nie** einen neuen Token mit allen 5 Berechtigungen (`pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `instagram_basic`, `instagram_content_publish`) erstellen.
-  4. Den neuen Token in Cloudflare (`Workers & Pages` → `v1-vorstand` → `Settings` → `Variables and Secrets`) als `META_ACCESS_TOKEN` speichern (`FACEBOOK_PAGE_ID` wurde bereits hinterlegt; optional `INSTAGRAM_BUSINESS_ID` mit `17841452148322090` abgleichen) und im Vorstandsportal unter **KI-News** auf **«Status prüfen»** klicken.
-  5. Sobald der Benutzer die Erledigung bestätigt, diesen Abschnitt 13 aus `AGENTS.md` wieder entfernen (und die zugehörige Antigravity-Automation `Facebook-Verknüpfung KI-News (29.12.2026)` deaktivieren/löschen).
+## 13. Offene Termin-Erinnerung (ab 01.01.2027 – nach Erledigung entfernen)
+- **Ab dem 01.01.2027:** Den Benutzer beim ersten Arbeitsstart in diesem Projekt proaktiv daran erinnern:
+  1. Nach derselben Qualitätsmethodik wie `modern-web-guidance` v2.0.1 die drei geplanten Zusatz-Skills im Workspace (`.agents/skills/`) aufzubauen und unabhängig zu auditieren:
+     - **`security-guidance`** (Supabase, RLS, Auth, JWT, Edge Functions, API-Sicherheit)
+     - **`javascript-guidance`** (Architektur, Modul-Kapselung, Event-Listener-Hygiene, Fehlerbehandlung, Performance)
+     - **`testing-guidance`** (Regressionstests, E2E-/Smoke-Tests, Abnahmeprozesse & Belegpflicht)
+  2. Nach Fertigstellung optional die vier Qualitäts-Skills (`modern-web-guidance`, `security-guidance`, `javascript-guidance`, `testing-guidance`) zentral in `AGENTS.md` zu referenzieren.
+  3. Sobald der Benutzer die Erledigung bestätigt, diesen Abschnitt 13 aus `AGENTS.md` wieder entfernen (und die zugehörige Antigravity-Automation `Zusatz-Skills Qualitätsstandards (01.01.2027)` deaktivieren/löschen).
 
 
 
