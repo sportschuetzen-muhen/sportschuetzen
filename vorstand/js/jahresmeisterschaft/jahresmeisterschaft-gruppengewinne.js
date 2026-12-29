@@ -561,7 +561,7 @@
             <!-- Filter- & Aktionsleiste -->
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 bg-white p-2.5 rounded-3 shadow-xs border">
                 <div class="d-flex flex-wrap align-items-center gap-2">
-                    <label class="small fw-bold text-muted mb-0">Saison:</label>
+                    <label for="jm-gg-year-select" class="small fw-bold text-muted mb-0">Saison:</label>
                     <select id="jm-gg-year-select" class="form-select form-select-sm fw-semibold" style="width: 105px;" onchange="window.jmOnGruppengewinneYearChange(this.value)">
                         ${(() => {
                             const maxYr = Math.max(new Date().getFullYear() + 1, 2027);
@@ -573,16 +573,16 @@
                             return opts.join('');
                         })()}
                     </select>
-                    <div class="input-group input-group-sm" style="width: 220px;">
-                        <span class="input-group-text bg-white text-muted border-end-0"><i class="fas fa-search"></i></span>
-                        <input type="text" id="jm-gg-search" class="form-control form-control-sm border-start-0" placeholder="Anlass, Schütze, Stich..." oninput="window.jmFilterGruppengewinneTable()">
-                        <button type="button" class="btn btn-outline-secondary d-none" id="jm-gg-search-clear" onclick="document.getElementById('jm-gg-search').value=''; window.jmFilterGruppengewinneTable();" title="Suche leeren">
-                            <i class="fas fa-times"></i>
+                    <div class="input-group input-group-sm jm-gg-search-group">
+                        <span class="input-group-text bg-white text-muted border-end-0"><i class="fas fa-search" aria-hidden="true"></i></span>
+                        <input type="text" id="jm-gg-search" class="form-control form-control-sm border-start-0" placeholder="Anlass, Schütze, Stich..." aria-label="Schützengewinne durchsuchen" oninput="window.jmFilterGruppengewinneTable()">
+                        <button type="button" class="btn btn-outline-secondary d-none jm-icon-btn" id="jm-gg-search-clear" aria-label="Suche leeren" onclick="document.getElementById('jm-gg-search').value=''; window.jmFilterGruppengewinneTable();" title="Suche leeren">
+                            <i class="fas fa-times" aria-hidden="true"></i>
                         </button>
                     </div>
 
                     <!-- Filter-Pills: Alle / Gruppe / Einzel / Kombiniert -->
-                    <div class="btn-group btn-group-sm" role="group" id="jm-gg-filter-pills">
+                    <div class="btn-group btn-group-sm jm-gg-filter-pills" role="group" id="jm-gg-filter-pills" aria-label="Typfilter Schützengewinne">
                         <button type="button" class="btn btn-sm btn-primary fw-semibold" data-filter="all" onclick="window.jmSetTypeFilter('all')">Alle</button>
                         <button type="button" class="btn btn-sm btn-outline-secondary" data-filter="open" onclick="window.jmSetTypeFilter('open')" title="Nur offene Schiessen">Offen</button>
                         <button type="button" class="btn btn-sm btn-outline-secondary" data-filter="gruppe" onclick="window.jmSetTypeFilter('gruppe')">👥 Gruppe</button>
@@ -591,8 +591,8 @@
                     </div>
                 </div>
                 <div class="d-flex flex-wrap align-items-center gap-2">
-                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="window.jmReloadGruppengewinneList()" title="Daten &amp; Buchhaltungs-Abgleich neu laden">
-                        <i class="fas fa-sync-alt"></i>
+                    <button type="button" class="btn btn-sm btn-outline-secondary jm-icon-btn" onclick="window.jmReloadGruppengewinneList()" title="Daten &amp; Buchhaltungs-Abgleich neu laden" aria-label="Daten und Buchhaltungs-Abgleich neu laden">
+                        <i class="fas fa-sync-alt" aria-hidden="true"></i>
                     </button>
 
                     <!-- Sammel-Übertrag in Jahresbeitrag -->
@@ -629,8 +629,8 @@
             <!-- Tabelle der Gruppenwettkämpfe inkl. direkter Schützen-Anzeige -->
             <div class="card shadow-sm border-0 rounded-3">
                 <div class="card-body p-0">
-                    <div class="table-responsive">
-                        <table class="table table-hover align-middle mb-0" id="jm-gg-main-table">
+                    <div class="table-responsive" tabindex="0" role="region" aria-label="Schützengewinne Übersicht">
+                        <table class="table table-hover align-middle mb-0 exclude-responsive" id="jm-gg-main-table">
                             <thead class="table-light sticky-top small text-muted border-bottom">
                                 <tr>
                                     <th class="ps-3" style="width: 22%;">Anlass / Schiessen</th>
@@ -705,7 +705,16 @@
             } else {
                 await jmRenderGruppengewinneTabPane(yr);
             }
-            tabBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            if (typeof window.jmScrollTabHorizontally === 'function') {
+                window.jmScrollTabHorizontally(tabBtn);
+            } else {
+                const tablist = tabBtn.closest('#jmTab');
+                if (tablist && tablist.scrollWidth > tablist.clientWidth + 1) {
+                    const lr = tablist.getBoundingClientRect();
+                    const br = tabBtn.getBoundingClientRect();
+                    tablist.scrollTo({ left: Math.max(0, tablist.scrollLeft + (br.left - lr.left) - 16), behavior: 'smooth' });
+                }
+            }
             return;
         }
 
@@ -736,15 +745,16 @@
         div.id = 'jmGruppengewinneModal';
         div.className = 'modal fade';
         div.tabIndex = -1;
+        div.setAttribute('aria-labelledby', 'jmGruppengewinneModalLabel');
         div.setAttribute('aria-hidden', 'true');
         div.innerHTML = `
             <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
                 <div class="modal-content shadow-lg border-0">
                     <div class="modal-header bg-dark text-white py-2.5 px-3">
                         <div class="d-flex align-items-center gap-2">
-                            <span class="badge bg-warning text-dark fs-6"><i class="fas fa-trophy"></i></span>
+                            <span class="badge bg-warning text-dark fs-6"><i class="fas fa-trophy" aria-hidden="true"></i></span>
                             <div>
-                                <h5 class="modal-title fw-bold mb-0">Gruppengewinne Auswärtige Schiessen (Konto 1301)</h5>
+                                <h5 class="modal-title fw-bold mb-0" id="jmGruppengewinneModalLabel">Gruppengewinne Auswärtige Schiessen (Konto 1301)</h5>
                                 <div class="small text-white-50">Erfassung, Schützen-Zuordnung & Auszahlung/Verrechnung von Gewinnen</div>
                             </div>
                         </div>
@@ -753,7 +763,7 @@
                     <div class="modal-body p-3 bg-light">
                         ${buildGruppengewinneWorkspaceHTML()}
                     </div>
-                    <div class="modal-footer py-2 px-3 bg-light d-flex justify-content-end">
+                    <div class="modal-footer py-2 px-3 bg-light d-flex justify-content-end flex-wrap gap-2">
                         <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Schliessen</button>
                     </div>
                 </div>
@@ -989,15 +999,15 @@
                             ` : ''}
                             <div class="btn-group btn-group-sm">
                                 ${!isYearClosed ? `
-                                <button type="button" class="btn btn-outline-primary" onclick="window.jmOpenGroupCompetitionEditor('${comp.id}')" title="Anlass, Schützen &amp; Beträge bearbeiten">
-                                    <i class="fas fa-pen"></i>
+                                <button type="button" class="btn btn-outline-primary jm-icon-btn" onclick="window.jmOpenGroupCompetitionEditor('${comp.id}')" title="Anlass, Schützen &amp; Beträge bearbeiten" aria-label="${escapeHtml(comp.anlass_name)} bearbeiten">
+                                    <i class="fas fa-pen" aria-hidden="true"></i>
                                 </button>` : ''}
-                                <button type="button" class="btn btn-outline-secondary" onclick="window.jmGenerateGruppengewinnPdf('${comp.id}')" title="Abrechnungsbeleg (PDF) drucken">
-                                    <i class="fas fa-file-pdf text-danger"></i>
+                                <button type="button" class="btn btn-outline-secondary jm-icon-btn" onclick="window.jmGenerateGruppengewinnPdf('${comp.id}')" title="Abrechnungsbeleg (PDF) drucken" aria-label="Abrechnungsbeleg PDF für ${escapeHtml(comp.anlass_name)}">
+                                    <i class="fas fa-file-pdf text-danger" aria-hidden="true"></i>
                                 </button>
                                 ${!isYearClosed ? `
-                                <button type="button" class="btn btn-outline-danger" onclick="window.jmDeleteGroupCompetition('${comp.id}')" title="Eintrag löschen">
-                                    <i class="fas fa-trash-alt"></i>
+                                <button type="button" class="btn btn-outline-danger jm-icon-btn" onclick="window.jmDeleteGroupCompetition('${comp.id}')" title="Eintrag löschen" aria-label="${escapeHtml(comp.anlass_name)} löschen">
+                                    <i class="fas fa-trash-alt" aria-hidden="true"></i>
                                 </button>` : ''}
                             </div>
                         </div>
@@ -1363,8 +1373,8 @@
                                     message: `Der Gruppengewinn «${name}» kann nicht gelöscht werden, da für ${vm.schuetze_name} (PN: ${vm.person_number}) die Jahresbeitragsrechnung bereits versendet oder bezahlt wurde. Aus Revisionsgründen (GoBD / OR 957ff) ist eine Löschung gesperrt.`,
                                     type: 'danger'
                                 });
-                            } else {
-                                alert(`Löschen gesperrt: Rechnung für ${vm.schuetze_name} bereits versendet oder bezahlt.`);
+                            } else if (typeof showError === 'function') {
+                                showError(`Löschen gesperrt: Rechnung für ${vm.schuetze_name} bereits versendet oder bezahlt.`);
                             }
                             return;
                         }
@@ -1387,7 +1397,7 @@
                 cancelText: 'Abbrechen'
             });
         } else {
-            confirmed = confirm(`Möchtest du ${name} wirklich löschen?`);
+            confirmed = false;
         }
 
         if (!confirmed) return;
@@ -2500,7 +2510,12 @@
                 -moz-appearance: textfield !important;
             }
 
-            /* Tabelle im Erfassungs-Modal: angenehmes Padding nach Portal-Standard */
+            /* Tabelle im Erfassungs-Modal: angenehmes Padding nach Portal-Standard & Schutz vor Quetschung */
+            #jme-shooters-table {
+                table-layout: fixed;
+                width: 100%;
+                min-width: 980px;
+            }
             #jme-shooters-table td {
                 padding: 0.45rem 0.4rem !important;
                 vertical-align: middle !important;
@@ -2509,6 +2524,16 @@
                 padding: 0.5rem 0.4rem !important;
                 font-weight: 600;
                 vertical-align: middle;
+            }
+            #jmGruppengewinnEditModal .jme-shooter-pts,
+            #jmGruppengewinnEditModal .jme-shooter-stich {
+                font-size: 12px;
+            }
+            #jmGruppengewinnEditModal .jme-shooter-method {
+                font-size: 11.5px;
+            }
+            #jmGruppengewinnEditModal .jme-shooter-iban {
+                font-size: 11px;
             }
         `;
         document.head.appendChild(style);
@@ -2520,6 +2545,7 @@
         div.id = 'jmGruppengewinnEditModal';
         div.className = 'modal fade';
         div.tabIndex = -1;
+        div.setAttribute('aria-labelledby', 'jm-edit-modal-title');
         div.setAttribute('aria-hidden', 'true');
         div.innerHTML = `
             <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable" style="max-width: 1360px; width: 96vw;">
@@ -2561,37 +2587,37 @@
                             <div class="card-body p-3">
                                 <div class="row g-2">
                                     <div class="col-md-5">
-                                        <div class="d-flex justify-content-between align-items-center mb-1">
-                                            <label class="form-label small fw-bold mb-0">Anlass / Schiessen *</label>
+                                        <div class="d-flex justify-content-between align-items-center mb-1 flex-wrap gap-1">
+                                            <label for="jme-anlass-select" class="form-label small fw-bold mb-0">Anlass / Schiessen *</label>
                                             <span class="badge bg-secondary-subtle text-muted border" style="font-size: 10px;">Offene &amp; abgerechnete Schiessen</span>
                                         </div>
                                         <div class="input-group input-group-sm">
                                             <select class="form-select form-select-sm fw-semibold text-primary" id="jme-anlass-select" onchange="window.jmOnAnlassSelectChange(this.value)">
                                                 <option value="">-- Schiessen aus Dropdown wählen --</option>
                                             </select>
-                                            <button type="button" class="btn btn-outline-secondary" onclick="window.jmToggleCustomAnlassInput()" title="Anlassnamen frei bearbeiten / manuell eingeben">
-                                                <i class="fas fa-pen"></i>
+                                            <button type="button" class="btn btn-outline-secondary jm-icon-btn" onclick="window.jmToggleCustomAnlassInput()" title="Anlassnamen frei bearbeiten / manuell eingeben" aria-label="Anlassnamen frei bearbeiten">
+                                                <i class="fas fa-pen" aria-hidden="true"></i>
                                             </button>
                                         </div>
                                         <div class="input-group input-group-sm mt-1 d-none" id="jme-anlass-custom-wrap">
-                                            <input type="text" class="form-control form-control-sm" id="jme-anlass" list="jme-anlass-datalist" placeholder="Eigener Anlassname (z. B. 14. Bärenmoosschiessen 2026)" required oninput="window.jmOnAnlassInputChange(this.value)">
-                                            <button type="button" class="btn btn-outline-secondary" onclick="window.jmClearAnlassInput()" title="Freitext zurücksetzen">
-                                                <i class="fas fa-times"></i>
+                                            <input type="text" class="form-control form-control-sm" id="jme-anlass" list="jme-anlass-datalist" aria-label="Eigener Anlassname" placeholder="Eigener Anlassname (z. B. 14. Bärenmoosschiessen 2026)" required oninput="window.jmOnAnlassInputChange(this.value)">
+                                            <button type="button" class="btn btn-outline-secondary jm-icon-btn" onclick="window.jmClearAnlassInput()" title="Freitext zurücksetzen" aria-label="Freitext zurücksetzen">
+                                                <i class="fas fa-times" aria-hidden="true"></i>
                                             </button>
                                         </div>
                                         <datalist id="jme-anlass-datalist"></datalist>
                                     </div>
                                     <div class="col-md-3" id="jme-gruppe-col">
-                                        <label class="form-label small fw-bold mb-1">Gruppenname <span id="jme-gruppe-required">*</span></label>
+                                        <label for="jme-gruppe" class="form-label small fw-bold mb-1">Gruppenname <span id="jme-gruppe-required">*</span></label>
                                         <input type="text" class="form-control form-control-sm" id="jme-gruppe" placeholder="z. B. Strohaus" required>
                                     </div>
                                     <div class="col-md-2" id="jme-rang-col">
-                                        <label class="form-label small fw-bold mb-1">Rang</label>
-                                        <input type="number" class="form-control form-control-sm text-center" id="jme-rang" placeholder="z. B. 2">
+                                        <label for="jme-rang" class="form-label small fw-bold mb-1">Rang</label>
+                                        <input type="number" inputmode="numeric" class="form-control form-control-sm text-center" id="jme-rang" placeholder="z. B. 2">
                                     </div>
                                     <div class="col-md-2" id="jme-punkte-col">
-                                        <label class="form-label small fw-bold mb-1">Total Punkte</label>
-                                        <input type="number" step="0.1" class="form-control form-control-sm text-center" id="jme-punkte" placeholder="z. B. 487">
+                                        <label for="jme-punkte" class="form-label small fw-bold mb-1">Total Punkte</label>
+                                        <input type="number" step="0.1" inputmode="decimal" class="form-control form-control-sm text-center" id="jme-punkte" placeholder="z. B. 487">
                                     </div>
 
                                     <!-- Finanz-Berechnung (4-Spalten Grid ohne Umbruch-Probleme) -->
@@ -2599,17 +2625,17 @@
                                         <div class="p-2.5 rounded bg-light border">
                                             <div class="row g-2 align-items-center">
                                                 <div class="col-sm-6 col-md-3" id="jme-doppel-col">
-                                                    <label class="small fw-bold text-muted d-block mb-1">Gruppendoppel (Verein)</label>
+                                                    <label for="jme-doppel" class="small fw-bold text-muted d-block mb-1">Gruppendoppel (Verein)</label>
                                                     <div class="input-group input-group-sm">
                                                         <span class="input-group-text">CHF</span>
-                                                        <input type="number" step="0.5" class="form-control fw-bold text-end" id="jme-doppel" value="30.00" oninput="window.jmRecalculateCurrentComp()">
+                                                        <input type="number" step="0.5" inputmode="decimal" class="form-control fw-bold text-end" id="jme-doppel" value="30.00" oninput="window.jmRecalculateCurrentComp()">
                                                     </div>
                                                 </div>
                                                 <div class="col-sm-6 col-md-3" id="jme-gewinn-col">
-                                                    <label class="small fw-bold text-success d-block mb-1" id="jme-gewinn-label">Gruppengewinn (Brutto) *</label>
+                                                    <label for="jme-gewinn" class="small fw-bold text-success d-block mb-1" id="jme-gewinn-label">Gruppengewinn (Brutto) *</label>
                                                     <div class="input-group input-group-sm">
                                                         <span class="input-group-text bg-success text-white fw-bold border-success">CHF</span>
-                                                        <input type="number" step="0.5" class="form-control fw-bold text-end text-success border-success bg-white" id="jme-gewinn" value="0.00" oninput="window.jmRecalculateCurrentComp()">
+                                                        <input type="number" step="0.5" inputmode="decimal" class="form-control fw-bold text-end text-success border-success bg-white" id="jme-gewinn" value="0.00" oninput="window.jmRecalculateCurrentComp()">
                                                     </div>
                                                 </div>
                                                 <div class="col-sm-6 col-md-3 text-sm-center" id="jme-ueberschuss-col">
@@ -2668,8 +2694,8 @@
                                     <option value="Tiefschuss">
                                     <option value="Meisterschaft">
                                 </datalist>
-                                <div class="table-responsive" style="max-height: 420px;">
-                                    <table class="table table-hover align-middle mb-0" id="jme-shooters-table" style="table-layout: fixed; width: 100%;">
+                                <div class="table-responsive" tabindex="0" role="region" aria-label="Beteiligte Schützen und Gewinnaufteilung" style="max-height: 420px;">
+                                    <table class="table table-hover align-middle mb-0 exclude-responsive" id="jme-shooters-table">
                                         <thead class="table-light small text-secondary border-bottom">
                                             <tr id="jme-shooters-thead-tr">
                                                 <th class="ps-3" style="width: 22%;">Schütze (Name / Status)</th>
@@ -2714,7 +2740,7 @@
                             </div>
                         </div>
                     </div>
-                    <div class="modal-footer py-2 px-3 bg-light d-flex justify-content-between">
+                    <div class="modal-footer py-2 px-3 bg-light d-flex justify-content-between flex-wrap gap-2">
                         <div class="d-flex flex-wrap gap-2">
                             <button type="button" class="btn btn-sm btn-outline-secondary" onclick="window.jmGenerateGruppengewinnPdfFromEditor()">
                                 <i class="fas fa-file-pdf me-1 text-danger"></i> Beleg drucken (PDF)
@@ -2941,28 +2967,28 @@
                         </div>
                     </td>
                     <td class="text-center">
-                        <input type="number" step="0.1" class="form-control form-control-sm text-center jme-no-spin jme-shooter-pts" value="${m.punkte || ''}" placeholder="Pkt" style="font-size: 12px;" ${isGroupProtected ? 'disabled' : ''} onchange="window.jmOnShooterPointsChange(${idx}, this.value)">
+                        <input type="number" step="0.1" inputmode="decimal" class="form-control form-control-sm text-center jme-no-spin jme-shooter-pts" value="${m.punkte || ''}" placeholder="Pkt" aria-label="Punkte für ${escapeHtml(m.schuetze_name || 'Schütze')}" ${isGroupProtected ? 'disabled' : ''} onchange="window.jmOnShooterPointsChange(${idx}, this.value)">
                     </td>
                     <td style="${isGruppe ? 'display:none;' : ''}">
-                        <input type="text" class="form-control form-control-sm jme-shooter-stich" list="jme-stiche-datalist" value="${escapeHtml(m.stich_name || '')}" placeholder="z. B. Auszahler" style="font-size: 12px;" ${isEinzelLocked ? 'disabled' : ''} onchange="window.jmOnShooterStichChange(${idx}, this.value)">
+                        <input type="text" class="form-control form-control-sm jme-shooter-stich" list="jme-stiche-datalist" value="${escapeHtml(m.stich_name || '')}" placeholder="z. B. Auszahler" aria-label="Stich oder Gabe für ${escapeHtml(m.schuetze_name || 'Schütze')}" ${isEinzelLocked ? 'disabled' : ''} onchange="window.jmOnShooterStichChange(${idx}, this.value)">
                     </td>
                     <td class="text-end" style="${isEinzel ? 'display:none;' : ''}">
                         <div class="input-group input-group-sm">
                             <span class="input-group-text px-1 text-muted small">CHF</span>
-                            <input type="number" step="0.05" class="form-control form-control-sm text-end jme-no-spin px-1.5 jme-shooter-gruppe" value="${Number(m.anteil_gruppe || 0).toFixed(2)}" ${isGroupProtected || isGruppe ? 'disabled' : ''} onchange="window.jmOnShooterGruppeChange(${idx}, this.value)">
+                            <input type="number" step="0.05" inputmode="decimal" class="form-control form-control-sm text-end jme-no-spin px-1.5 jme-shooter-gruppe" value="${Number(m.anteil_gruppe || 0).toFixed(2)}" aria-label="Gruppenanteil CHF für ${escapeHtml(m.schuetze_name || 'Schütze')}" ${isGroupProtected || isGruppe ? 'disabled' : ''} onchange="window.jmOnShooterGruppeChange(${idx}, this.value)">
                         </div>
                     </td>
                     <td class="text-end" style="${isGruppe ? 'display:none;' : ''}">
                         <div class="input-group input-group-sm">
                             <span class="input-group-text px-1 text-muted small">CHF</span>
-                            <input type="number" step="0.05" class="form-control form-control-sm fw-bold text-end text-success jme-no-spin px-1.5 jme-shooter-einzel" value="${Number(m.anteil_einzel || 0).toFixed(2)}" ${isEinzelLocked ? 'disabled' : ''} oninput="window.jmOnShooterEinzelChange(${idx}, this.value)" onchange="window.jmOnShooterEinzelChange(${idx}, this.value)">
+                            <input type="number" step="0.05" inputmode="decimal" class="form-control form-control-sm fw-bold text-end text-success jme-no-spin px-1.5 jme-shooter-einzel" value="${Number(m.anteil_einzel || 0).toFixed(2)}" aria-label="Einzelanteil CHF für ${escapeHtml(m.schuetze_name || 'Schütze')}" ${isEinzelLocked ? 'disabled' : ''} oninput="window.jmOnShooterEinzelChange(${idx}, this.value)" onchange="window.jmOnShooterEinzelChange(${idx}, this.value)">
                         </div>
                     </td>
                     <td class="text-end fw-bold text-dark">
                         <span class="jme-shooter-total">${fmtCurr(m.betrag || 0)}</span>
                     </td>
                     <td>
-                        <select class="form-select form-select-sm jme-shooter-method" style="font-size: 11.5px;" ${isMethodLocked ? 'disabled' : ''} onchange="window.jmOnShooterMethodChange(${idx}, this.value)">
+                        <select class="form-select form-select-sm jme-shooter-method" aria-label="Auszahlungsweg für ${escapeHtml(m.schuetze_name || 'Schütze')}" ${isMethodLocked ? 'disabled' : ''} onchange="window.jmOnShooterMethodChange(${idx}, this.value)">
                             <option value="jahresbeitrag" ${payoutMethod === 'jahresbeitrag' ? 'selected' : ''}>Verrechnung JB</option>
                             <option value="bank" ${payoutMethod === 'bank' ? 'selected' : ''}>Bank (pain.001)</option>
                             <option value="kasse" ${payoutMethod === 'kasse' ? 'selected' : ''}>Bar (Kasse 1000)</option>
@@ -2971,8 +2997,8 @@
                     </td>
                     <td>
                         <div class="d-flex align-items-center gap-1">
-                            <input type="text" class="form-control form-control-sm font-monospace jme-shooter-iban ${hasIban ? 'border-success' : 'border-warning'}" style="font-size: 11px;" value="${escapeHtml(currentIban)}" placeholder="CH..." ${isMethodLocked ? 'disabled' : ''} onchange="window.jmOnShooterIbanChange(${idx}, this.value)">
-                            ${hasIban ? '<i class="fas fa-check-circle text-success" title="IBAN vorhanden"></i>' : '<i class="fas fa-exclamation-triangle text-warning" title="Keine IBAN im System"></i>'}
+                            <input type="text" class="form-control form-control-sm font-monospace jme-shooter-iban ${hasIban ? 'border-success' : 'border-warning'}" value="${escapeHtml(currentIban)}" placeholder="CH..." aria-label="IBAN für ${escapeHtml(m.schuetze_name || 'Schütze')}" ${isMethodLocked ? 'disabled' : ''} onchange="window.jmOnShooterIbanChange(${idx}, this.value)">
+                            ${hasIban ? '<i class="fas fa-check-circle text-success" title="IBAN vorhanden" aria-hidden="true"></i>' : '<i class="fas fa-exclamation-triangle text-warning" title="Keine IBAN im System" aria-hidden="true"></i>'}
                         </div>
                         ${!memberObj?.iban && hasIban && !isMethodLocked ? `
                             <div class="form-check mt-1" style="font-size: 10px;">
@@ -2982,8 +3008,8 @@
                         ` : ''}
                     </td>
                     <td class="text-center pe-3">
-                        <button type="button" class="btn btn-xs btn-outline-danger" ${isGroupProtected ? 'disabled title="Bereits abgerechneter Schütze kann nicht entfernt werden"' : 'title="Schütze entfernen"'} onclick="window.jmRemoveShooterRow(${idx})">
-                            <i class="fas fa-times"></i>
+                        <button type="button" class="btn btn-xs btn-outline-danger jm-icon-btn" ${isGroupProtected ? 'disabled title="Bereits abgerechneter Schütze kann nicht entfernt werden"' : 'title="Schütze entfernen"'} aria-label="${escapeHtml(m.schuetze_name || 'Schütze')} entfernen" onclick="window.jmRemoveShooterRow(${idx})">
+                            <i class="fas fa-times" aria-hidden="true"></i>
                         </button>
                     </td>
                 </tr>
@@ -3316,8 +3342,8 @@
         if (!anlass || anlass === '__custom__' || (typ !== 'einzel' && !gruppe)) {
             if (window.UIConfirmKit) {
                 await UIConfirmKit.alert({ title: 'Pflichtfelder fehlen', message: 'Bitte wähle einen Anlass aus' + (typ !== 'einzel' ? ' und trage den Gruppennamen ein.' : '.'), type: 'warning' });
-            } else {
-                alert('Bitte Anlass eintragen.');
+            } else if (typeof showError === 'function') {
+                showError('Bitte Anlass eintragen.');
             }
             return false;
         }
@@ -3359,7 +3385,7 @@
                     cancelText: 'Abbrechen'
                 });
             } else {
-                proceed = confirm(`Für «${anlass}» existiert bereits ein Eintrag für «${gruppe}». Trotzdem speichern?`);
+                proceed = false;
             }
             if (!proceed) return false;
         }
@@ -3482,8 +3508,8 @@
                 : rawMsg;
             if (window.UIConfirmKit) {
                 await UIConfirmKit.alert({ title: 'Speicherfehler', message: displayMsg, type: 'danger' });
-            } else {
-                alert('Fehler beim Speichern: ' + displayMsg);
+            } else if (typeof showError === 'function') {
+                showError('Fehler beim Speichern: ' + displayMsg);
             }
             return false;
         }
@@ -3606,7 +3632,7 @@
                     cancelText: 'Abbrechen'
                 });
             } else {
-                confirmed = confirm(`Gutschrift für ${members.length} Schützen in Jahresbeitrag übertragen?`);
+                confirmed = false;
             }
 
             if (!confirmed) return;
@@ -3681,7 +3707,7 @@
                     confirmText: 'Ja, in Jahresbeitrag übertragen',
                     cancelText: 'Abbrechen'
                 })
-                : confirm(`${openMembers.length} Schützen (${fmtCurr(totalSum)}) in Jahresbeitrag ${yr} übertragen?`);
+                : false;
 
             if (!confirmed) return;
 
@@ -3779,7 +3805,7 @@
                     confirmText: `Ja, alle übertragen (${fmtCurr(totalAmount)})`,
                     cancelText: 'Abbrechen'
                 })
-                : confirm(`Alle ${openComps.length} offenen Schiessen (${fmtCurr(totalAmount)}) in den Jahresbeitrag ${yr} übertragen?`);
+                : false;
 
             if (!confirmed) return;
 
@@ -3859,8 +3885,8 @@
                         message: `Folgende Schützen haben keine gültige IBAN hinterlegt: ${names}. Bitte trage die IBAN ein oder stelle auf «Verrechnung Jahresbeitrag» um.`,
                         type: 'warning'
                     });
-                } else {
-                    alert(`IBAN fehlt für: ${names}`);
+                } else if (typeof showError === 'function') {
+                    showError(`IBAN fehlt für: ${names}`);
                 }
                 return;
             }
@@ -3876,7 +3902,7 @@
                     cancelText: 'Abbrechen'
                 });
             } else {
-                confirmed = confirm(`Zahlungsaufträge für ${members.length} Schützen anlegen?`);
+                confirmed = false;
             }
 
             if (!confirmed) return;
@@ -6054,14 +6080,16 @@
         modalEl.id = 'jmShooterGgSupplementModal';
         modalEl.className = 'modal fade';
         modalEl.tabIndex = -1;
+        modalEl.setAttribute('aria-labelledby', 'jmShooterGgSupplementModalLabel');
+        modalEl.setAttribute('aria-hidden', 'true');
         modalEl.innerHTML = `
             <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
                 <div class="modal-content shadow-lg border-0">
                     <div class="modal-header bg-dark text-white py-2.5 px-3">
                         <div class="d-flex align-items-center gap-2">
-                            <span class="badge bg-warning text-dark"><i class="fas fa-trophy"></i></span>
+                            <span class="badge bg-warning text-dark"><i class="fas fa-trophy" aria-hidden="true"></i></span>
                             <div>
-                                <h6 class="modal-title fw-bold mb-0">Einzelberechnung & 180-Tage Ranglisten-Links · ${escapeHtml(supp.shooterName || String(personNumber))}</h6>
+                                <h6 class="modal-title fw-bold mb-0" id="jmShooterGgSupplementModalLabel">Einzelberechnung & 180-Tage Ranglisten-Links · ${escapeHtml(supp.shooterName || String(personNumber))}</h6>
                                 <div class="small text-white-50">Wird beim E-Mail-Versand des Jahresbeitrags ${supp.year} im Mail eingeblendet & als PDF «Zusammensetzung_Gruppengewinne_${supp.year}.pdf» angehängt</div>
                             </div>
                         </div>
@@ -6070,7 +6098,7 @@
                     <div class="modal-body p-3 bg-light">
                         ${supp.htmlBlock}
                     </div>
-                    <div class="modal-footer py-2 px-3 bg-white d-flex justify-content-between">
+                    <div class="modal-footer py-2 px-3 bg-white d-flex justify-content-between flex-wrap gap-2">
                         <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" onclick="window.jmDownloadShooterGruppengewinnePdf('${escapeHtml(String(personNumber))}', ${supp.year})">
                             <i class="fas fa-file-pdf text-danger me-1"></i>Zusammensetzung_Gruppengewinne_${supp.year}.pdf herunterladen
                         </button>

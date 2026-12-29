@@ -41,6 +41,7 @@ function handleCellEdit(r, c, val, inputElem) {
 window.handleCellEdit = handleCellEdit;
 
 function handleCellKeydown(event, r, c, inputElem) {
+    if (event.isComposing) return;
     if (event.key === 'Enter') {
         event.preventDefault();
         // Wert vor Sprung festschreiben, falls change noch nicht gefeuert hat
@@ -301,7 +302,7 @@ function calculatePercentage() {
     }
 
     if (pointsVal > maxVal) {
-        showError(`Eingabe ungültig: Punkte können nicht größer als ${maxVal} sein.`);
+        showError(`Eingabe ungültig: Punkte können nicht grösser als ${maxVal} sein.`);
         document.getElementById('calc-points').value = maxVal;
         percentField.value = '100.00 %';
         return;

@@ -1,13 +1,441 @@
 // === SUB-MODUL: JAHRESMEISTERSCHAFT - UI ===
 
+function ensureJMResponsiveStylesOnce() {
+    if (document.getElementById('jm-responsive-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'jm-responsive-styles';
+    style.textContent = `
+        /* =========================================================
+           JAHRESMEISTERSCHAFT KK – RESPONSIVE, TOUCH & A11Y
+           Strikt gekapselt auf #view-jahresmeisterschaft & JM-Modale.
+           Desktop (>= 1200px) bleibt optisch unverändert.
+           ========================================================= */
+        #view-jahresmeisterschaft #jahresmeisterschaft-container {
+            container: jm-workspace / inline-size;
+        }
+        #view-jahresmeisterschaft .jm-view-header > :not(button, input, select, a, label) {
+            min-width: 0;
+        }
+        #view-jahresmeisterschaft .jm-view-header h2 {
+            text-wrap: balance;
+        }
+
+        /* Einzeilige, wischbare Tab-Leisten (#jmTab & Inbox-Pills) */
+        #view-jahresmeisterschaft #jmTab,
+        #jm-standblatt-inbox-modal #jm-inbox-pills {
+            display: flex;
+            flex-wrap: nowrap;
+            overflow-x: auto;
+            overflow-y: hidden;
+            scroll-snap-type: inline proximity;
+            scrollbar-width: none;
+            gap: 4px;
+            max-width: 100%;
+            scroll-padding-inline: 1rem;
+        }
+        #view-jahresmeisterschaft #jmTab::-webkit-scrollbar,
+        #jm-standblatt-inbox-modal #jm-inbox-pills::-webkit-scrollbar {
+            display: none;
+        }
+        #view-jahresmeisterschaft #jmTab .nav-item,
+        #jm-standblatt-inbox-modal #jm-inbox-pills .nav-item {
+            flex: 0 0 auto;
+        }
+        #view-jahresmeisterschaft #jmTab .nav-link,
+        #jm-standblatt-inbox-modal #jm-inbox-pills .nav-link {
+            white-space: nowrap;
+            scroll-snap-align: start;
+        }
+        /* SC 1.4.1: Aktiven Tab nicht allein über Farbe kennzeichnen */
+        #view-jahresmeisterschaft #jmTab .nav-link {
+            border-bottom: 3px solid transparent !important;
+        }
+        #view-jahresmeisterschaft #jmTab .nav-link.active {
+            border-bottom-color: var(--primary, #0f3a5d) !important;
+            background: #ffffff !important;
+        }
+        @container jm-workspace (inline-size < 780px) {
+            #view-jahresmeisterschaft .jm-tabs-toolbar {
+                flex-direction: column;
+                align-items: stretch !important;
+            }
+            #view-jahresmeisterschaft #jmTab {
+                width: 100%;
+                padding-bottom: 2px;
+            }
+            #view-jahresmeisterschaft .jm-view-mode-bar {
+                flex-wrap: wrap;
+            }
+        }
+
+        /* Sticky-Spalten (Desktop-Breiten 1:1 unverändert) */
+        #view-jahresmeisterschaft .jm-sticky-settings {
+            width: 240px;
+            min-width: 240px;
+            max-width: 240px;
+            position: sticky;
+            left: 0;
+            z-index: 2;
+            background-color: #ffffff;
+            border-right: 2px solid #dee2e6;
+        }
+        #view-jahresmeisterschaft .jm-sticky-settings.jm-has-status {
+            width: 340px;
+            min-width: 340px;
+            max-width: 340px;
+        }
+        #view-jahresmeisterschaft thead .jm-sticky-settings {
+            z-index: 4;
+            background-color: #f8f9fa;
+        }
+        #view-jahresmeisterschaft .jm-sticky-shooter {
+            width: 200px;
+            min-width: 200px;
+            max-width: 200px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            position: sticky;
+            left: 0;
+            z-index: 2;
+            background-color: #ffffff;
+            border-right: 2px solid #dee2e6;
+        }
+        #view-jahresmeisterschaft thead .jm-sticky-shooter {
+            z-index: 4;
+            background-color: #f8f9fa;
+        }
+        #view-jahresmeisterschaft .jm-sticky-jr-rank {
+            width: 60px;
+            min-width: 60px;
+            max-width: 60px;
+            position: sticky;
+            left: 0;
+            z-index: 2;
+            background-color: #ffffff;
+        }
+        #view-jahresmeisterschaft .jm-sticky-jr-name {
+            width: 200px;
+            min-width: 200px;
+            max-width: 200px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            position: sticky;
+            left: 60px;
+            z-index: 2;
+            background-color: #ffffff;
+            border-right: 2px solid #dee2e6;
+        }
+        #view-jahresmeisterschaft thead .jm-sticky-jr-rank,
+        #view-jahresmeisterschaft thead .jm-sticky-jr-name {
+            z-index: 4;
+            background-color: #f8f9fa;
+        }
+        #view-jahresmeisterschaft .jm-sticky-matrix-rank {
+            width: 44px;
+            min-width: 44px;
+            max-width: 44px;
+            position: sticky;
+            left: 0;
+            z-index: 2;
+            background-color: #ffffff;
+        }
+        #view-jahresmeisterschaft .jm-sticky-matrix-name {
+            width: 210px;
+            min-width: 210px;
+            max-width: 210px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            position: sticky;
+            left: 44px;
+            z-index: 2;
+            background-color: #ffffff;
+            border-right: 2px solid #dee2e6;
+        }
+        #view-jahresmeisterschaft thead .jm-sticky-matrix-rank,
+        #view-jahresmeisterschaft thead .jm-sticky-matrix-name {
+            z-index: 4;
+            background-color: #f8f9fa;
+        }
+
+        /* Schriftgrössen über CSS-Klassen statt Inline-Styles (Desktop identisch, Touch >= 16px) */
+        #view-jahresmeisterschaft .jm-matrix-input {
+            font-size: 0.9rem;
+        }
+        #jmGruppengewinnEditModal .jme-shooter-pts,
+        #jmGruppengewinnEditModal .jme-shooter-stich {
+            font-size: 12px;
+        }
+        #jmGruppengewinnEditModal .jme-shooter-method {
+            font-size: 11.5px;
+        }
+        #jmGruppengewinnEditModal .jme-shooter-iban {
+            font-size: 11px;
+        }
+
+        /* Mindestbreiten für Modal- & Gruppengewinne-Tabellen */
+        #view-jahresmeisterschaft #jm-gg-main-table,
+        #jmGruppengewinneModal #jm-gg-main-table {
+            min-width: 920px;
+        }
+        #jmGruppengewinnEditModal #jme-shooters-table {
+            table-layout: fixed;
+            width: 100%;
+            min-width: 980px;
+        }
+        #jm-import-modal .jm-import-preview-table {
+            min-width: 680px;
+        }
+        #jm-standblatt-inbox-modal .jm-inbox-table {
+            min-width: 780px;
+        }
+        #jm-standblatt-inbox-modal .jm-detail-compare-table {
+            min-width: 560px;
+        }
+        #jm-schuetzenfeste-modal #jm-catalog-table {
+            min-width: 780px;
+        }
+        #jm-schuetzenfeste-modal .jm-catalog-search-group {
+            width: 280px;
+            max-width: 100%;
+        }
+        #view-jahresmeisterschaft .jm-gg-search-group,
+        #jmGruppengewinneModal .jm-gg-search-group {
+            width: 220px;
+            max-width: 100%;
+        }
+        #jm-import-modal .jm-quick-max-btn {
+            font-size: 0.72rem;
+            padding: 0.25rem 0.55rem;
+            line-height: 1.2;
+        }
+
+        /* Scroll-Polster & Overscroll-Schutz für JM-Modal-Bodies */
+        #jm-import-modal .modal-body,
+        #jm-standblatt-inbox-modal .modal-body,
+        #jm-schuetzenfeste-modal .modal-body,
+        #jm-schuetzenfest-edit-modal .modal-body,
+        #jmGruppengewinneModal .modal-body,
+        #jmGruppengewinnEditModal .modal-body,
+        #jmShooterGgSupplementModal .modal-body,
+        #modal-delete-auswaertig .modal-body {
+            scroll-padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+            overscroll-behavior-y: contain;
+        }
+
+        /* iPad (<= 1199.98px): kompakte Sticky-Spalten */
+        @media (max-width: 1199.98px) {
+            #view-jahresmeisterschaft .jm-sticky-settings,
+            #view-jahresmeisterschaft .jm-sticky-settings.jm-has-status {
+                width: 175px;
+                min-width: 175px;
+                max-width: 175px;
+            }
+            #view-jahresmeisterschaft .jm-sticky-shooter {
+                width: 165px;
+                min-width: 165px;
+                max-width: 165px;
+            }
+            #view-jahresmeisterschaft .jm-sticky-jr-rank {
+                width: 44px;
+                min-width: 44px;
+                max-width: 44px;
+            }
+            #view-jahresmeisterschaft .jm-sticky-jr-name {
+                left: 44px;
+                width: 155px;
+                min-width: 155px;
+                max-width: 155px;
+            }
+            #view-jahresmeisterschaft .jm-sticky-matrix-rank {
+                width: 38px;
+                min-width: 38px;
+                max-width: 38px;
+            }
+            #view-jahresmeisterschaft .jm-sticky-matrix-name {
+                left: 38px;
+                width: 160px;
+                min-width: 160px;
+                max-width: 160px;
+            }
+        }
+
+        /* iPhone (<= 767.98px): max. ~38% Sticky-Breite & flexible Suchleisten */
+        @media (max-width: 767.98px) {
+            #view-jahresmeisterschaft .jm-header-actions {
+                width: 100%;
+            }
+            #view-jahresmeisterschaft .jm-sticky-settings,
+            #view-jahresmeisterschaft .jm-sticky-settings.jm-has-status {
+                width: 128px;
+                min-width: 128px;
+                max-width: 128px;
+            }
+            #view-jahresmeisterschaft .jm-sticky-shooter {
+                width: 132px;
+                min-width: 132px;
+                max-width: 132px;
+            }
+            #view-jahresmeisterschaft .jm-sticky-jr-rank {
+                width: 36px;
+                min-width: 36px;
+                max-width: 36px;
+            }
+            #view-jahresmeisterschaft .jm-sticky-jr-name {
+                left: 36px;
+                width: 112px;
+                min-width: 112px;
+                max-width: 112px;
+            }
+            #view-jahresmeisterschaft .jm-sticky-matrix-rank {
+                width: 34px;
+                min-width: 34px;
+                max-width: 34px;
+            }
+            #view-jahresmeisterschaft .jm-sticky-matrix-name {
+                left: 34px;
+                width: 114px;
+                min-width: 114px;
+                max-width: 114px;
+            }
+            #jm-schuetzenfeste-modal .jm-catalog-search-group,
+            #view-jahresmeisterschaft .jm-gg-search-group,
+            #jmGruppengewinneModal .jm-gg-search-group {
+                width: 100%;
+                flex: 1 1 100%;
+            }
+            #view-jahresmeisterschaft .jm-gg-filter-pills,
+            #jmGruppengewinneModal .jm-gg-filter-pills,
+            #jmGruppengewinnEditModal #jme-anlass-typ-group {
+                display: flex;
+                flex-wrap: wrap;
+                max-width: 100%;
+            }
+            #jmGruppengewinnEditModal .modal-dialog {
+                width: auto !important;
+                max-width: calc(100vw - 1rem) !important;
+                margin: 0.5rem auto;
+            }
+        }
+
+        /* Projekt-Touch-Standard (44x44 CSS-px) & iOS 16px Auto-Zoom-Schutz */
+        @media (pointer: coarse) {
+            #view-jahresmeisterschaft button:not(.btn-close),
+            #view-jahresmeisterschaft .nav-link,
+            #view-jahresmeisterschaft select,
+            #view-jahresmeisterschaft input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #view-jahresmeisterschaft .form-switch .form-check-label,
+            #jm-import-modal button:not(.btn-close),
+            #jm-import-modal select,
+            #jm-import-modal input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #jm-standblatt-inbox-modal button:not(.btn-close),
+            #jm-standblatt-inbox-modal .nav-link,
+            #jm-standblatt-inbox-modal select,
+            #jm-schuetzenfeste-modal button:not(.btn-close),
+            #jm-schuetzenfeste-modal input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #jm-schuetzenfest-edit-modal button:not(.btn-close),
+            #jm-schuetzenfest-edit-modal input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #jm-schuetzenfest-edit-modal select,
+            #jm-schuetzenfest-edit-modal textarea,
+            #jmGruppengewinneModal button:not(.btn-close),
+            #jmGruppengewinneModal select,
+            #jmGruppengewinneModal input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #jmGruppengewinnEditModal button:not(.btn-close),
+            #jmGruppengewinnEditModal label.btn,
+            #jmGruppengewinnEditModal select,
+            #jmGruppengewinnEditModal input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #jmShooterGgSupplementModal button:not(.btn-close),
+            #modal-delete-auswaertig button:not(.btn-close),
+            #modal-delete-auswaertig select {
+                min-height: 44px;
+            }
+            #view-jahresmeisterschaft .jm-icon-btn,
+            #jm-import-modal .jm-icon-btn,
+            #jm-standblatt-inbox-modal .jm-icon-btn,
+            #jm-schuetzenfeste-modal .jm-icon-btn,
+            #jmGruppengewinneModal .jm-icon-btn,
+            #jmGruppengewinnEditModal .jm-icon-btn {
+                min-width: 44px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+            }
+            #view-jahresmeisterschaft .form-switch .form-check-label {
+                display: inline-flex;
+                align-items: center;
+            }
+            #view-jahresmeisterschaft input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #view-jahresmeisterschaft select,
+            #view-jahresmeisterschaft textarea,
+            #jm-import-modal input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #jm-import-modal select,
+            #jm-import-modal textarea,
+            #jm-standblatt-inbox-modal select,
+            #jm-schuetzenfeste-modal input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #jm-schuetzenfest-edit-modal input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #jm-schuetzenfest-edit-modal select,
+            #jm-schuetzenfest-edit-modal textarea,
+            #jmGruppengewinneModal input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #jmGruppengewinneModal select,
+            #jmGruppengewinnEditModal input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #jmGruppengewinnEditModal select,
+            #modal-delete-auswaertig select {
+                font-size: max(1rem, 1em) !important;
+            }
+            #jmGruppengewinnEditModal #jme-shooters-table {
+                min-width: 1120px;
+            }
+        }
+
+        /* Hover-Effekte sauber auf echte Mauszeiger begrenzen */
+        @media (hover: hover) and (pointer: fine) {
+            #jm-import-modal .hover-lift:hover {
+                transform: translateY(-2px);
+            }
+        }
+
+        /* Reduzierte Bewegung respektieren (WCAG 2.3.3 AAA / Projekt-SHOULD) */
+        @media (prefers-reduced-motion: reduce) {
+            #view-jahresmeisterschaft *,
+            #jm-import-modal *,
+            #jm-standblatt-inbox-modal *,
+            #jm-schuetzenfeste-modal *,
+            #jmGruppengewinnEditModal * {
+                transition: none !important;
+                animation: none !important;
+                scroll-behavior: auto !important;
+            }
+        }
+    `;
+    document.head.appendChild(style);
+}
+window.ensureJMResponsiveStylesOnce = ensureJMResponsiveStylesOnce;
+
 let jmViewMode = 'points'; // 'points' | 'percent' | 'both'
 window.jmViewMode = jmViewMode;
 let jmActiveTab = 'ligen'; // 'ligen' | 'junioren' | 'matrix' | 'gruppengewinne'
 window.jmActiveTab = jmActiveTab;
 
+function jmScrollTabHorizontally(tabBtn) {
+    if (!tabBtn) return;
+    const tablist = tabBtn.closest('#jmTab');
+    if (!tablist || tablist.scrollWidth <= tablist.clientWidth + 1) return;
+    const listRect = tablist.getBoundingClientRect();
+    const btnRect = tabBtn.getBoundingClientRect();
+    if (btnRect.left < listRect.left || btnRect.right > listRect.right) {
+        const targetLeft = tablist.scrollLeft + (btnRect.left - listRect.left) - 16;
+        tablist.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
+    }
+}
+window.jmScrollTabHorizontally = jmScrollTabHorizontally;
+
 function jmSetActiveTab(tab) {
     jmActiveTab = tab;
     window.jmActiveTab = tab;
+    const activeBtn = document.getElementById(`${tab}-tab`);
+    if (activeBtn) jmScrollTabHorizontally(activeBtn);
     if (tab === 'junioren') {
         renderJuniorenTabContent();
     } else if (tab === 'matrix') {
@@ -78,6 +506,7 @@ function updateJMSaveButtonState(isSaving = false) {
 window.updateJMSaveButtonState = updateJMSaveButtonState;
 
 function renderJahresmeisterschaft(grid) {
+    ensureJMResponsiveStylesOnce();
     if (!grid || grid.length < 10) {
         document.getElementById('jahresmeisterschaft-container').innerHTML = '<div class="alert alert-warning">Ungültige Datenstruktur empfangen.</div>';
         return;
@@ -171,33 +600,34 @@ function renderJahresmeisterschaft(grid) {
         <div class="card rounded-4 border-0 shadow-sm mb-4">
             <div class="card-header bg-white py-3 px-4 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
                 <button type="button" class="btn btn-link text-decoration-none p-0 text-start" title="Wettkämpfe, Maximalpunkte und Häkchen ein- bzw. ausblenden"
-                        onclick="window._jmSettingsOpen = !window._jmSettingsOpen; document.getElementById('jm-settings-body').classList.toggle('d-none', !window._jmSettingsOpen); this.querySelector('.jm-settings-chevron').className = 'fas ms-2 jm-settings-chevron ' + (window._jmSettingsOpen ? 'fa-chevron-up' : 'fa-chevron-down');">
-                    <h5 class="mb-0 fw-bold text-primary d-inline"><i class="fas fa-sliders-h text-primary me-2"></i>Wettkämpfe &amp; Maximalpunkte</h5>
+                        aria-expanded="${window._jmSettingsOpen ? 'true' : 'false'}" aria-controls="jm-settings-body"
+                        onclick="window._jmSettingsOpen = !window._jmSettingsOpen; this.setAttribute('aria-expanded', String(window._jmSettingsOpen)); document.getElementById('jm-settings-body').classList.toggle('d-none', !window._jmSettingsOpen); this.querySelector('.jm-settings-chevron').className = 'fas ms-2 jm-settings-chevron ' + (window._jmSettingsOpen ? 'fa-chevron-up' : 'fa-chevron-down');">
+                    <h5 class="mb-0 fw-bold text-primary d-inline"><i class="fas fa-sliders-h text-primary me-2" aria-hidden="true"></i>Wettkämpfe &amp; Maximalpunkte</h5>
                     <span class="badge bg-secondary-subtle text-secondary border ms-2 fw-normal">Für Fortgeschrittene</span>
-                    <i class="fas ms-2 jm-settings-chevron ${window._jmSettingsOpen ? 'fa-chevron-up' : 'fa-chevron-down'} text-primary"></i>
+                    <i class="fas ms-2 jm-settings-chevron ${window._jmSettingsOpen ? 'fa-chevron-up' : 'fa-chevron-down'} text-primary" aria-hidden="true"></i>
                 </button>
                 ${canWrite ? `
                     <div class="d-flex gap-2 flex-wrap">
-                        <button class="btn btn-sm btn-primary rounded-pill fw-semibold shadow-xs" onclick="addNewAuswaertigesSchiessen()" title="Legt eine neue Spalte für ein Auswärtsschiessen an (Name und Maximalpunkte werden abgefragt)"><i class="fas fa-plus me-1"></i>Neues Auswärtiges Schiessen</button>
-                        <button class="btn btn-sm btn-outline-danger rounded-pill fw-semibold shadow-xs" onclick="openDeleteAuswaertigesModal()"><i class="fas fa-trash-alt me-1"></i>Auswärtiges Schiessen löschen</button>
+                        <button class="btn btn-sm btn-primary rounded-pill fw-semibold shadow-xs" onclick="addNewAuswaertigesSchiessen()" title="Legt eine neue Spalte für ein Auswärtsschiessen an (Name und Maximalpunkte werden abgefragt)"><i class="fas fa-plus me-1" aria-hidden="true"></i>Neues Auswärtiges Schiessen</button>
+                        <button class="btn btn-sm btn-outline-danger rounded-pill fw-semibold shadow-xs" onclick="openDeleteAuswaertigesModal()"><i class="fas fa-trash-alt me-1" aria-hidden="true"></i>Auswärtiges Schiessen löschen</button>
                     </div>
                 ` : ''}
                 <div class="dropdown">
-                    <button class="btn btn-sm btn-outline-success rounded-pill fw-semibold shadow-xs dropdown-toggle" type="button" data-bs-toggle="dropdown" title="Liste der Auswärtsschiessen als PDF oder Excel ausgeben"><i class="fas fa-file-export me-1"></i>Auswärtsschiessen exportieren</button>
+                    <button class="btn btn-sm btn-outline-success rounded-pill fw-semibold shadow-xs dropdown-toggle" type="button" data-bs-toggle="dropdown" title="Liste der Auswärtsschiessen als PDF oder Excel ausgeben"><i class="fas fa-file-export me-1" aria-hidden="true"></i>Auswärtsschiessen exportieren</button>
                     <ul class="dropdown-menu dropdown-menu-end">
-                        <li><a class="dropdown-item" href="#" onclick="event.preventDefault(); jmExportAuswaertigPdf()"><i class="fas fa-file-pdf text-danger me-2"></i>Als PDF</a></li>
-                        <li><a class="dropdown-item" href="#" onclick="event.preventDefault(); jmExportAuswaertigExcel()"><i class="fas fa-file-excel text-success me-2"></i>Als Excel (.xlsx)</a></li>
+                        <li><a class="dropdown-item" href="#" onclick="event.preventDefault(); jmExportAuswaertigPdf()"><i class="fas fa-file-pdf text-danger me-2" aria-hidden="true"></i>Als PDF</a></li>
+                        <li><a class="dropdown-item" href="#" onclick="event.preventDefault(); jmExportAuswaertigExcel()"><i class="fas fa-file-excel text-success me-2" aria-hidden="true"></i>Als Excel (.xlsx)</a></li>
                     </ul>
                 </div>
             </div>
-            <div id="jm-settings-body" class="card-body p-0 overflow-auto ${window._jmSettingsOpen ? '' : 'd-none'}">
+            <div id="jm-settings-body" class="card-body p-0 overflow-auto ${window._jmSettingsOpen ? '' : 'd-none'}" tabindex="0" role="region" aria-label="Wettkämpfe und Maximalpunkte">
                 <div class="small text-muted px-4 py-2 border-bottom bg-light">
                     Hier legst du fest, welche Wettkämpfe zählen (Häkchen bei «Aktiv»), wie sie heissen und wie viele Punkte maximal möglich sind. Auswärtsschiessen fügst du oben mit «Neues Auswärtiges Schiessen» hinzu. Die Resultate selbst trägst du in den Ranglisten weiter unten ein.
                 </div>
-                <table class="table table-bordered table-sm align-middle mb-0" style="min-width: 800px; font-size: 0.85rem; table-layout: fixed;">
+                <table class="table table-bordered table-sm align-middle mb-0 exclude-responsive" style="min-width: 800px; font-size: 0.85rem; table-layout: fixed;">
                     <thead class="table-light">
                         <tr>
-                            <th style="width: ${hasStatusCol ? '340px' : '240px'}; min-width: ${hasStatusCol ? '340px' : '240px'}; max-width: ${hasStatusCol ? '340px' : '240px'}; position: sticky; left: 0; z-index: 3; background-color: #f8f9fa; border-right: 2px solid #dee2e6;">Einstellung</th>
+                            <th scope="col" class="jm-sticky-settings ${hasStatusCol ? 'jm-has-status' : ''}">Einstellung</th>
                             ${filteredHeaderCols.map((c, colIndex) => {
                                 const bgStyle = (colIndex % 2 === 1) ? 'background-color: #eef2f6;' : '';
                                 let titleStr = grid[2][c] || ('Spalte '+(c+1));
@@ -210,7 +640,7 @@ function renderJahresmeisterschaft(grid) {
                     <tbody>
                         <!-- Checkboxen (Zeile 1) -->
                         <tr>
-                            <td style="width: ${hasStatusCol ? '340px' : '240px'}; min-width: ${hasStatusCol ? '340px' : '240px'}; max-width: ${hasStatusCol ? '340px' : '240px'}; position: sticky; left: 0; z-index: 2; background-color: #fff; border-right: 2px solid #dee2e6;"><strong>Aktiv (Checkboxen)</strong></td>
+                            <td class="jm-sticky-settings ${hasStatusCol ? 'jm-has-status' : ''}"><strong>Aktiv (Checkboxen)</strong></td>
                             ${filteredHeaderCols.map((c, colIndex) => {
                                 const limit = hasStatusCol ? 18 : 17;
                                 const bgStyle = (colIndex % 2 === 1) ? 'background-color: #f7f9fc;' : '';
@@ -218,14 +648,14 @@ function renderJahresmeisterschaft(grid) {
                                 if (c <= limit) {
                                     const val = grid[0][c] || '';
                                     const isChecked = ['ja','j','x','1','true','yes','✓','✔','☑'].includes(val.toString().trim().toLowerCase());
-                                    return `<td class="text-center" style="width: ${colWidth}; min-width: ${colWidth}; max-width: ${colWidth}; ${bgStyle}"><input type="checkbox" class="form-check-input write-protected" ${canWrite ? '' : 'disabled'} ${isChecked ? 'checked' : ''} onchange="handleCellEdit(0, ${c}, this.checked ? 'TRUE' : 'FALSE')"></td>`;
+                                    return `<td class="text-center" style="width: ${colWidth}; min-width: ${colWidth}; max-width: ${colWidth}; ${bgStyle}"><input type="checkbox" class="form-check-input write-protected" aria-label="${escapeHtml(grid[2][c] || ('Spalte '+(c+1)))} aktiv" ${canWrite ? '' : 'disabled'} ${isChecked ? 'checked' : ''} onchange="handleCellEdit(0, ${c}, this.checked ? 'TRUE' : 'FALSE')"></td>`;
                                 }
                                 return `<td class="bg-light" style="width: ${colWidth}; min-width: ${colWidth}; max-width: ${colWidth}; ${bgStyle}"></td>`;
                             }).join('')}
                         </tr>
                         <!-- Titel (Zeile 3) -->
                         <tr>
-                            <td style="width: ${hasStatusCol ? '340px' : '240px'}; min-width: ${hasStatusCol ? '340px' : '240px'}; max-width: ${hasStatusCol ? '340px' : '240px'}; position: sticky; left: 0; z-index: 2; background-color: #fff; border-right: 2px solid #dee2e6;"><strong>Wettkampf Titel</strong></td>
+                            <td class="jm-sticky-settings ${hasStatusCol ? 'jm-has-status' : ''}"><strong>Wettkampf Titel</strong></td>
                             ${filteredHeaderCols.map((c, colIndex) => {
                                 const val = grid[2][c] || '';
                                 const bgStyle = (colIndex % 2 === 1) ? 'background-color: #f7f9fc;' : '';
@@ -235,24 +665,24 @@ function renderJahresmeisterschaft(grid) {
                                     return `
                                         <td style="width: ${colWidth}; min-width: ${colWidth}; max-width: ${colWidth}; ${bgStyle}" class="p-1">
                                             <div class="input-group input-group-sm">
-                                                <input type="text" class="form-control form-control-sm write-protected text-center px-1" style="${inputStyle}" value="${escapeHtml(val)}" onchange="handleCellEdit(2, ${c}, this.value)">
-                                                <button type="button" class="btn btn-outline-danger btn-sm px-2 write-protected" title="Auswärtiges Schiessen «${escapeHtml(val)}» löschen" onclick="deleteAuswaertigesSchiessen(${c})"><i class="fas fa-trash-alt"></i></button>
+                                                <input type="text" class="form-control form-control-sm write-protected text-center px-1" style="${inputStyle}" aria-label="Titel für Auswärtsschiessen ${escapeHtml(val)}" value="${escapeHtml(val)}" onchange="handleCellEdit(2, ${c}, this.value)">
+                                                <button type="button" class="btn btn-outline-danger btn-sm px-2 write-protected jm-icon-btn" title="Auswärtiges Schiessen «${escapeHtml(val)}» löschen" aria-label="Auswärtiges Schiessen ${escapeHtml(val)} löschen" onclick="deleteAuswaertigesSchiessen(${c})"><i class="fas fa-trash-alt" aria-hidden="true"></i></button>
                                             </div>
                                         </td>
                                     `;
                                 }
-                                return `<td style="width: ${colWidth}; min-width: ${colWidth}; max-width: ${colWidth}; ${bgStyle}"><input type="text" class="form-control form-control-sm write-protected text-center" style="width: 100%; ${inputStyle}" ${canWrite ? '' : 'disabled readonly'} value="${escapeHtml(val)}" onchange="handleCellEdit(2, ${c}, this.value)"></td>`;
+                                return `<td style="width: ${colWidth}; min-width: ${colWidth}; max-width: ${colWidth}; ${bgStyle}"><input type="text" class="form-control form-control-sm write-protected text-center" style="width: 100%; ${inputStyle}" aria-label="Titel Spalte ${c + 1}" ${canWrite ? '' : 'disabled readonly'} value="${escapeHtml(val)}" onchange="handleCellEdit(2, ${c}, this.value)"></td>`;
                             }).join('')}
                         </tr>
                         <!-- Max Werte (Zeile 4) -->
                         <tr>
-                            <td style="width: ${hasStatusCol ? '340px' : '240px'}; min-width: ${hasStatusCol ? '340px' : '240px'}; max-width: ${hasStatusCol ? '340px' : '240px'}; position: sticky; left: 0; z-index: 2; background-color: #fff; border-right: 2px solid #dee2e6;"><strong>Max. Punkte</strong></td>
+                            <td class="jm-sticky-settings ${hasStatusCol ? 'jm-has-status' : ''}"><strong>Max. Punkte</strong></td>
                             ${filteredHeaderCols.map((c, colIndex) => {
                                 const val = grid[3][c] || '';
                                 const bgStyle = (colIndex % 2 === 1) ? 'background-color: #f7f9fc;' : '';
                                 const inputStyle = (colIndex % 2 === 1) ? 'background-color: #f7f9fc;' : '';
                                 const colWidth = (c >= limitIndex) ? '125px' : '90px';
-                                return `<td style="width: ${colWidth}; min-width: ${colWidth}; max-width: ${colWidth}; ${bgStyle}"><input type="text" class="form-control form-control-sm write-protected text-center" style="width: 100%; ${inputStyle}" ${canWrite ? '' : 'disabled readonly'} value="${escapeHtml(val)}" onchange="handleCellEdit(3, ${c}, this.value)"></td>`;
+                                return `<td style="width: ${colWidth}; min-width: ${colWidth}; max-width: ${colWidth}; ${bgStyle}"><input type="text" inputmode="decimal" class="form-control form-control-sm write-protected text-center" style="width: 100%; ${inputStyle}" aria-label="Max. Punkte ${escapeHtml(grid[2][c] || ('Spalte '+(c+1)))}" ${canWrite ? '' : 'disabled readonly'} value="${escapeHtml(val)}" onchange="handleCellEdit(3, ${c}, this.value)"></td>`;
                             }).join('')}
                         </tr>
                     </tbody>
@@ -323,41 +753,41 @@ function renderJahresmeisterschaft(grid) {
     // Bootstrap Tab-Layout mit Ansichts-Umschalter (Punkte / % / Kombi)
     let html = `
         ${jmInfoBanner}
-        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2 jm-tabs-toolbar">
             <ul class="nav nav-tabs border-bottom-0 mb-0" id="jmTab" role="tablist">
                 <li class="nav-item" role="presentation">
                     <button class="nav-link ${isLigenActive ? 'active' : ''} fw-bold text-dark px-4 py-2 border-0" id="ligen-tab" data-bs-toggle="tab" data-bs-target="#ligen-pane" type="button" role="tab" style="border-radius: var(--radius-sm) var(--radius-sm) 0 0; margin-right: 4px; background: rgba(0,0,0,0.03);" title="Rangliste Liga 1 und Liga 2: hier erfasst du die Resultate" onclick="jmSetActiveTab('ligen')">
-                        <i class="fas fa-list-ol me-2"></i>1. & 2. Liga
+                        <i class="fas fa-list-ol me-2" aria-hidden="true"></i>1. & 2. Liga
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">
                     <button class="nav-link ${isJuniorenActive ? 'active' : ''} fw-bold text-dark px-4 py-2 border-0" id="junioren-tab" data-bs-toggle="tab" data-bs-target="#junioren-pane" type="button" role="tab" style="border-radius: var(--radius-sm) var(--radius-sm) 0 0; margin-right: 4px; background: rgba(0,0,0,0.03);" title="Eigene Rangliste für Nachwuchsschützen (U21) mit wählbaren Wettkämpfen" onclick="jmSetActiveTab('junioren')">
-                        <i class="fas fa-user-graduate me-2"></i>Junioren-Wertung (U21)
+                        <i class="fas fa-user-graduate me-2" aria-hidden="true"></i>Junioren-Wertung (U21)
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">
                     <button class="nav-link ${isMatrixActive ? 'active' : ''} fw-bold text-dark px-4 py-2 border-0" id="matrix-tab" data-bs-toggle="tab" data-bs-target="#matrix-pane" type="button" role="tab" style="border-radius: var(--radius-sm) var(--radius-sm) 0 0; margin-right: 4px; background: rgba(0,0,0,0.03);" title="Alle Spalten auf einen Blick (nur Ansicht, mit Excel-Export)" onclick="jmSetActiveTab('matrix')">
-                        <i class="fas fa-table me-2"></i>Gesamt-Matrix (Alle Spalten)
+                        <i class="fas fa-table me-2" aria-hidden="true"></i>Gesamt-Matrix (Alle Spalten)
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">
                     <button class="nav-link ${isGruppengewinneActive ? 'active' : ''} fw-bold text-dark px-4 py-2 border-0 position-relative" id="gruppengewinne-tab" data-bs-toggle="tab" data-bs-target="#gruppengewinne-pane" type="button" role="tab" style="border-radius: var(--radius-sm) var(--radius-sm) 0 0; background: rgba(255,193,7,0.12);" title="Auswärtige Schützengewinne Gruppen &amp; Einzel (Konto 1301), Schützen-Zuweisung, Übertrag in Jahresbeitrag &amp; Jahresbericht-Export" onclick="jmSetActiveTab('gruppengewinne')">
-                        <i class="fas fa-trophy me-2 text-warning"></i>Schützengewinne (1301)
+                        <i class="fas fa-trophy me-2 text-warning" aria-hidden="true"></i>Schützengewinne (1301)
                         <span id="jm-gg-tab-badge" class="badge rounded-pill bg-warning text-dark ms-1 d-none" style="font-size: 0.7rem;"></span>
                     </button>
                 </li>
             </ul>
-            <div class="d-flex align-items-center gap-2">
-                <span class="small text-muted fw-semibold me-1"><i class="fas fa-eye me-1"></i>Wertung:</span>
-                <div class="btn-group btn-group-sm rounded-pill shadow-xs p-1 bg-white border" role="group" aria-label="Ansichtsmodus">
+            <div class="d-flex align-items-center gap-2 jm-view-mode-bar">
+                <span class="small text-muted fw-semibold me-1"><i class="fas fa-eye me-1" aria-hidden="true"></i>Wertung:</span>
+                <div class="btn-group btn-group-sm rounded-pill shadow-xs p-1 bg-white border flex-wrap" role="group" aria-label="Ansichtsmodus">
                     <button type="button" class="btn btn-sm rounded-pill px-3 fw-semibold ${jmViewMode === 'points' ? 'btn-primary' : 'btn-light text-muted'}" onclick="setJMViewMode('points')" title="Punkte anzeigen">
-                        <i class="fas fa-bullseye me-1"></i>Punkte
+                        <i class="fas fa-bullseye me-1" aria-hidden="true"></i>Punkte
                     </button>
                     <button type="button" class="btn btn-sm rounded-pill px-3 fw-semibold ${jmViewMode === 'percent' ? 'btn-primary' : 'btn-light text-muted'}" onclick="setJMViewMode('percent')" title="Berechnete Prozente (%) anzeigen">
-                        <i class="fas fa-percent me-1"></i>Prozent (%)
+                        <i class="fas fa-percent me-1" aria-hidden="true"></i>Prozent (%)
                     </button>
                     <button type="button" class="btn btn-sm rounded-pill px-3 fw-semibold ${jmViewMode === 'both' ? 'btn-primary' : 'btn-light text-muted'}" onclick="setJMViewMode('both')" title="Punkte und Prozente gleichzeitig anzeigen">
-                        <i class="fas fa-columns me-1"></i>Punkte &amp; %
+                        <i class="fas fa-columns me-1" aria-hidden="true"></i>Punkte &amp; %
                     </button>
                 </div>
             </div>
@@ -500,7 +930,7 @@ function buildLigaTable(title, grid, startRow, endRow, canWrite, hasStatusCol, s
         }
 
         tbodyHtml += `<tr data-row="${r}">
-            <td class="fw-bold" style="width: 200px; min-width: 200px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; position: sticky; left: 0; z-index: 2; background-color: #fff; border-right: 2px solid #dee2e6;">${escapeHtml(vorname)} ${escapeHtml(nachname)}</td>
+            <td class="fw-bold jm-sticky-shooter">${escapeHtml(vorname)} ${escapeHtml(nachname)}</td>
             ${statusTd}
             ${visibleShooterCols.map((c, colIndex) => {
                 let val = s.rowData[c] || '';
@@ -532,10 +962,11 @@ function buildLigaTable(title, grid, startRow, endRow, canWrite, hasStatusCol, s
                     const isCountedAusw = countedAuswCols.has(c);
                     const countedStyle = isCountedAusw ? 'background-color: #fff3cd; font-weight: 700; border-color: #ffc107;' : '';
                     return `<td style="width: 90px; min-width: 90px; max-width: 90px; ${bgStyle}">
-                        <input type="text" class="form-control form-control-sm write-protected text-center" 
+                        <input type="text" inputmode="decimal" class="form-control form-control-sm write-protected text-center" 
                                style="width: 100%; ${inputStyle} ${countedStyle}" ${canWrite ? '' : 'disabled readonly'} 
                                value="${escapeHtml(val)}" 
                                data-r="${r}" data-c="${c}" data-cell="input"
+                               aria-label="${escapeHtml(vorname)} ${escapeHtml(nachname)}, ${escapeHtml(grid[2][c] || ('Spalte ' + (c + 1)))}"
                                title="${escapeHtml(grid[2][c] || '')}: ${escapeHtml(val)} Punkte${isCountedAusw ? ' – zählt für die Jahresmeisterschaft (eines der besten Auswärtsresultate)' : ''}" 
                                onchange="handleCellEdit(${r}, ${c}, this.value, this)"
                                onkeydown="handleCellKeydown(event, ${r}, ${c}, this)">
@@ -639,10 +1070,11 @@ function buildLigaTable(title, grid, startRow, endRow, canWrite, hasStatusCol, s
 
                     cellContent = `
                         <div class="d-flex flex-column align-items-center">
-                            <input type="text" class="form-control form-control-sm write-protected text-center ${isStruck ? 'text-decoration-line-through text-muted opacity-75' : (isCountedMannschaft ? 'fw-semibold' : '')}" 
+                            <input type="text" inputmode="decimal" class="form-control form-control-sm write-protected text-center ${isStruck ? 'text-decoration-line-through text-muted opacity-75' : (isCountedMannschaft ? 'fw-semibold' : '')}" 
                                    style="width: 100%; ${inputStyle}" ${canWrite ? '' : 'disabled readonly'} 
                                    value="${escapeHtml(val)}" 
                                    data-r="${r}" data-c="${c}" data-cell="input"
+                                   aria-label="${escapeHtml(vorname)} ${escapeHtml(nachname)}, ${escapeHtml(grid[2][c] || ('Spalte ' + (c + 1)))}"
                                    onchange="handleCellEdit(${r}, ${c}, this.value, this)"
                                    onkeydown="handleCellKeydown(event, ${r}, ${c}, this)">
                             <div class="mt-1" style="min-height: 16px;">
@@ -665,10 +1097,11 @@ function buildLigaTable(title, grid, startRow, endRow, canWrite, hasStatusCol, s
                     else if (isStreich) titleNote = ' | Haupt-Streichresultat';
 
                     cellContent = `
-                        <input type="text" class="form-control form-control-sm write-protected text-center ${isStruck ? 'text-muted text-decoration-line-through opacity-75' : (isCountedMannschaft ? 'fw-bold' : '')}" 
+                        <input type="text" inputmode="decimal" class="form-control form-control-sm write-protected text-center ${isStruck ? 'text-muted text-decoration-line-through opacity-75' : (isCountedMannschaft ? 'fw-bold' : '')}" 
                                style="width: 100%; ${inputStyle}" ${canWrite ? '' : 'disabled readonly'} 
                                value="${escapeHtml(val)}" 
                                data-r="${r}" data-c="${c}" data-cell="input"
+                               aria-label="${escapeHtml(vorname)} ${escapeHtml(nachname)}, ${escapeHtml(grid[2][c] || ('Spalte ' + (c + 1)))}"
                                title="${pctStr ? `Prozent: ${pctStr}` : ''}${titleNote}"
                                onchange="handleCellEdit(${r}, ${c}, this.value, this)"
                                onkeydown="handleCellKeydown(event, ${r}, ${c}, this)">
@@ -688,11 +1121,11 @@ function buildLigaTable(title, grid, startRow, endRow, canWrite, hasStatusCol, s
             <div class="card-header bg-white py-3 px-4 border-bottom d-flex justify-content-between align-items-center">
                 <h5 class="mb-0 fw-bold text-primary"><i class="fas fa-trophy text-warning me-2"></i>${title}</h5>
             </div>
-            <div class="card-body p-0 overflow-auto">
-                <table class="table table-hover table-sm align-middle mb-0" style="min-width: 800px; font-size: 0.9rem; table-layout: fixed;">
+            <div class="card-body p-0 overflow-auto" tabindex="0" role="region" aria-label="Rangliste ${escapeHtml(title)}">
+                <table class="table table-hover table-sm align-middle mb-0 exclude-responsive" style="min-width: 800px; font-size: 0.9rem; table-layout: fixed;">
                     <thead class="table-light">
                         <tr>
-                            <th style="width: 200px; min-width: 200px; max-width: 200px; position: sticky; left: 0; z-index: 3; background-color: #f8f9fa; border-right: 2px solid #dee2e6;">Schütze</th>
+                            <th scope="col" class="jm-sticky-shooter">Schütze</th>
                             ${statusTh}
                             ${visibleShooterCols.map((c, colIndex) => {
                                 const bgStyle = (colIndex % 2 === 1) ? 'background-color: #eef2f6;' : '';
@@ -853,7 +1286,7 @@ function renderJuniorenTabContent() {
                 <h5 class="mb-0"><i class="fas fa-sliders-h me-2"></i>Wettkämpfe für Junioren-Wertung filtern</h5>
             </div>
             <div class="card-body">
-                <p class="small text-muted mb-3">Deaktiviere Schalter, um die entsprechenden Resultate aus dem Total der Junioren auszuschließen.</p>
+                <p class="small text-muted mb-3">Deaktiviere Schalter, um die entsprechenden Resultate aus dem Total der Junioren auszuschliessen.</p>
                 <div class="d-flex flex-wrap gap-4">
     `;
 
@@ -932,12 +1365,12 @@ function renderJuniorenTabContent() {
             <div class="card-header bg-primary text-white">
                 <h5 class="mb-0"><i class="fas fa-user-graduate me-2"></i>Rangliste U21 Junioren</h5>
             </div>
-            <div class="card-body overflow-auto">
-                <table class="table table-hover table-sm align-middle" style="min-width: 800px; font-size: 0.9rem; table-layout: fixed;">
+            <div class="card-body overflow-auto" tabindex="0" role="region" aria-label="Rangliste U21 Junioren">
+                <table class="table table-hover table-sm align-middle exclude-responsive" style="min-width: 800px; font-size: 0.9rem; table-layout: fixed;">
                     <thead class="table-light">
                         <tr>
-                            <th style="width: 60px;">Rang</th>
-                            <th style="width: 200px;">Schütze</th>
+                            <th scope="col" class="jm-sticky-jr-rank">Rang</th>
+                            <th scope="col" class="jm-sticky-jr-name">Schütze</th>
                             <th style="width: 80px;" class="text-center">Jahrgang</th>
                             <th style="width: 130px;" class="text-center">Virtuelles Total<div class="small fw-normal text-muted" style="font-size: 0.75rem;">(max. ${juniorMaxPercent}%)</div></th>
                             ${visibleShooterCols.map((c, colIndex) => {
@@ -956,8 +1389,8 @@ function renderJuniorenTabContent() {
             let jrStreichMarked = false;
             tableHtml += `
                 <tr>
-                    <td class="fw-bold text-center">${idx + 1}</td>
-                    <td class="fw-bold">${escapeHtml(jr.vorname)} ${escapeHtml(jr.nachname)}</td>
+                    <td class="fw-bold text-center jm-sticky-jr-rank">${idx + 1}</td>
+                    <td class="fw-bold jm-sticky-jr-name">${escapeHtml(jr.vorname)} ${escapeHtml(jr.nachname)}</td>
                     <td class="text-center">${jr.jahrgang}</td>
                     <td class="text-center text-primary fw-bold">${jr.virtualTotal.toFixed(2)} %</td>
                     ${visibleShooterCols.map((c, colIndex) => {
@@ -1233,8 +1666,8 @@ function buildMatrixLigaTable(title, grid, startRow, endRow, canWrite, hasStatus
         }
 
         tbodyHtml += `<tr data-row="${r}">
-            <td style="width: 44px; min-width: 44px; position: sticky; left: 0; z-index: 2; background-color: #fff;" class="text-center text-muted fw-bold">${sIdx + 1}</td>
-            <td class="fw-bold" style="width: 210px; min-width: 210px; position: sticky; left: 44px; z-index: 2; background-color: #fff; border-right: 2px solid #dee2e6; white-space: nowrap;">
+            <td class="text-center text-muted fw-bold jm-sticky-matrix-rank">${sIdx + 1}</td>
+            <td class="fw-bold jm-sticky-matrix-name">
                 ${escapeHtml(vorname)} ${escapeHtml(nachname)}
                 ${s.isJunior ? '<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1" style="font-size: 10px;" title="U21 Junior">U21</span>' : ''}
             </td>
@@ -1256,21 +1689,22 @@ function buildMatrixLigaTable(title, grid, startRow, endRow, canWrite, hasStatus
                 if (isTotal) {
                     const totalText = val !== '' ? (escapeHtml(val) + ' %') : '0.00 %';
                     return `<td style="min-width: 96px; padding: 4px 6px; background-color: #212529; color: #fff;">
-                        <input type="text" class="form-control form-control-sm fw-bold text-center text-white bg-dark border-0 px-1 py-1" style="width: 100%; min-width: 68px; font-size: 0.9rem;" readonly value="${totalText}">
+                        <input type="text" class="form-control form-control-sm fw-bold text-center text-white bg-dark border-0 px-1 py-1 jm-matrix-input" style="width: 100%; min-width: 68px;" readonly value="${totalText}">
                     </td>`;
                 }
 
                 if (isStreichCol) {
                     const streichText = val !== '' && parseFloat(val) > 0 ? (escapeHtml(val) + ' %') : '–';
                     return `<td style="min-width: 90px; padding: 4px 6px; background-color: #fff3cd;">
-                        <input type="text" class="form-control form-control-sm fw-bold text-center text-danger border-warning px-1 py-1" style="width: 100%; min-width: 62px; background-color: #fff3cd; font-size: 0.9rem;" readonly value="${streichText}" title="Haupt-Streichresultat der Jahresmeisterschaft">
+                        <input type="text" class="form-control form-control-sm fw-bold text-center text-danger border-warning px-1 py-1 jm-matrix-input" style="width: 100%; min-width: 62px; background-color: #fff3cd;" readonly value="${streichText}" title="Haupt-Streichresultat der Jahresmeisterschaft">
                     </td>`;
                 }
 
                 if (auswCols.includes(c)) {
                     return `<td style="min-width: 82px; padding: 4px 6px; ${bgStyle}">
-                        <input type="text" class="form-control form-control-sm write-protected text-center px-1 py-1 fw-bold" 
-                               style="width: 100%; min-width: 60px; font-size: 0.9rem; ${inputStyle}" ${canWrite ? '' : 'disabled readonly'} 
+                        <input type="text" inputmode="decimal" class="form-control form-control-sm write-protected text-center px-1 py-1 fw-bold jm-matrix-input" 
+                               style="width: 100%; min-width: 60px; ${inputStyle}" ${canWrite ? '' : 'disabled readonly'} 
+                               aria-label="${escapeHtml(vorname)} ${escapeHtml(nachname)}, ${escapeHtml(grid[2][c] || ('Spalte ' + (c + 1)))}"
                                value="${escapeHtml(val)}" 
                                title="${escapeHtml(grid[2][c] || '')}: ${escapeHtml(val)} Punkte" 
                                onchange="handleCellEdit(${r}, ${c}, this.value, this)">
@@ -1317,8 +1751,8 @@ function buildMatrixLigaTable(title, grid, startRow, endRow, canWrite, hasStatus
                 if (jmViewMode === 'percent') {
                     let displayVal = pctStr || (val ? '0%' : '–');
                     cellContent = `
-                        <input type="text" class="form-control form-control-sm text-center px-1 py-1 fw-bold ${isMannschaftStreich || isStreich ? 'text-decoration-line-through text-muted opacity-75' : (isCountedMannschaft ? 'text-success' : '')}" 
-                               style="width: 100%; min-width: 64px; font-size: 0.9rem; ${colCategoryStyle}" readonly value="${displayVal}"
+                        <input type="text" class="form-control form-control-sm text-center px-1 py-1 fw-bold jm-matrix-input ${isMannschaftStreich || isStreich ? 'text-decoration-line-through text-muted opacity-75' : (isCountedMannschaft ? 'text-success' : '')}" 
+                               style="width: 100%; min-width: 64px; ${colCategoryStyle}" readonly value="${displayVal}"
                                title="${escapeHtml(val)} Punkte (Max: ${grid[3][c] || '–'})${isMannschaftStreich ? ' [SMM Streichrunde]' : (isStreich ? ' [Haupt-Streichresultat]' : '')}">
                     `;
                 } else if (jmViewMode === 'both') {
@@ -1335,10 +1769,11 @@ function buildMatrixLigaTable(title, grid, startRow, endRow, canWrite, hasStatus
 
                     cellContent = `
                         <div class="d-flex flex-column align-items-center">
-                            <input type="text" class="form-control form-control-sm write-protected text-center px-1 py-1 fw-bold ${isMannschaftStreich || isStreich ? 'text-decoration-line-through text-muted opacity-75' : ''}" 
-                                   style="width: 100%; min-width: 60px; font-size: 0.9rem; ${colCategoryStyle}" ${canWrite ? '' : 'disabled readonly'} 
+                            <input type="text" inputmode="decimal" class="form-control form-control-sm write-protected text-center px-1 py-1 fw-bold jm-matrix-input ${isMannschaftStreich || isStreich ? 'text-decoration-line-through text-muted opacity-75' : ''}" 
+                                   style="width: 100%; min-width: 60px; ${colCategoryStyle}" ${canWrite ? '' : 'disabled readonly'} 
                                    value="${escapeHtml(val)}" 
                                    data-r="${r}" data-c="${c}" data-cell="input"
+                                   aria-label="${escapeHtml(vorname)} ${escapeHtml(nachname)}, ${escapeHtml(grid[2][c] || ('Spalte ' + (c + 1)))}"
                                    onchange="handleCellEdit(${r}, ${c}, this.value, this)"
                                    onkeydown="handleCellKeydown(event, ${r}, ${c}, this)">
                             <div class="mt-1" style="min-height: 16px;">
@@ -1349,10 +1784,11 @@ function buildMatrixLigaTable(title, grid, startRow, endRow, canWrite, hasStatus
                 } else {
                     // Standard: Punkte
                     cellContent = `
-                        <input type="text" class="form-control form-control-sm write-protected text-center px-1 py-1 fw-bold ${isMannschaftStreich || isStreich ? 'text-muted text-decoration-line-through opacity-75' : ''}" 
-                               style="width: 100%; min-width: 60px; font-size: 0.9rem; ${colCategoryStyle}" ${canWrite ? '' : 'disabled readonly'} 
+                        <input type="text" inputmode="decimal" class="form-control form-control-sm write-protected text-center px-1 py-1 fw-bold jm-matrix-input ${isMannschaftStreich || isStreich ? 'text-muted text-decoration-line-through opacity-75' : ''}" 
+                               style="width: 100%; min-width: 60px; ${colCategoryStyle}" ${canWrite ? '' : 'disabled readonly'} 
                                value="${escapeHtml(val)}" 
                                data-r="${r}" data-c="${c}" data-cell="input"
+                               aria-label="${escapeHtml(vorname)} ${escapeHtml(nachname)}, ${escapeHtml(grid[2][c] || ('Spalte ' + (c + 1)))}"
                                title="${pctStr ? `Prozent: ${pctStr}` : ''}${isMannschaftStreich ? ' [SMM Streichrunde]' : (isCountedMannschaft ? ' [Top 4 SMM]' : '')}"
                                onchange="handleCellEdit(${r}, ${c}, this.value, this)"
                                onkeydown="handleCellKeydown(event, ${r}, ${c}, this)">
@@ -1378,10 +1814,10 @@ function buildMatrixLigaTable(title, grid, startRow, endRow, canWrite, hasStatus
                     <span class="small text-muted d-none d-sm-inline"><i class="fas fa-arrows-alt-h me-1"></i>Horizontal scrollen:</span>
                     <div class="btn-group btn-group-sm shadow-xs" role="group">
                         <button type="button" class="btn btn-outline-secondary py-1 px-2.5" title="Nach links scrollen" onclick="scrollMatrixContainer('${wrapperId}', -350)">
-                            <i class="fas fa-chevron-left me-1"></i>Links
+                            <i class="fas fa-chevron-left me-1" aria-hidden="true"></i>Links
                         </button>
                         <button type="button" class="btn btn-outline-secondary py-1 px-2.5" title="Nach rechts scrollen" onclick="scrollMatrixContainer('${wrapperId}', 350)">
-                            Rechts<i class="fas fa-chevron-right ms-1"></i>
+                            Rechts<i class="fas fa-chevron-right ms-1" aria-hidden="true"></i>
                         </button>
                     </div>
                 </div>
@@ -1390,13 +1826,13 @@ function buildMatrixLigaTable(title, grid, startRow, endRow, canWrite, hasStatus
             <div id="${topScrollId}" class="overflow-x-auto border-bottom bg-light d-none d-md-block" style="height: 14px; overflow-y: hidden;" onscroll="syncMatrixScroll('${topScrollId}', '${wrapperId}')">
                 <div id="${topInnerId}" style="height: 14px; width: 2800px;"></div>
             </div>
-            <div id="${wrapperId}" class="card-body p-0 overflow-auto" onscroll="syncMatrixScroll('${wrapperId}', '${topScrollId}')">
-                <table id="${tableId}" class="table table-hover table-sm align-middle mb-0" style="width: max-content; min-width: 100%; font-size: 0.85rem; border-collapse: separate; border-spacing: 0;">
+            <div id="${wrapperId}" class="card-body p-0 overflow-auto" tabindex="0" role="region" aria-label="${escapeHtml(title)}" onscroll="syncMatrixScroll('${wrapperId}', '${topScrollId}')">
+                <table id="${tableId}" class="table table-hover table-sm align-middle mb-0 exclude-responsive" style="width: max-content; min-width: 100%; font-size: 0.85rem; border-collapse: separate; border-spacing: 0;">
                     <thead class="table-light">
                         <!-- Zeile 1: Gruppen-Header -->
                         <tr>
-                            <th rowspan="2" style="width: 44px; min-width: 44px; position: sticky; left: 0; z-index: 4; background-color: #f8f9fa;" class="align-middle text-center">#</th>
-                            <th rowspan="2" style="width: 210px; min-width: 210px; position: sticky; left: 44px; z-index: 4; background-color: #f8f9fa; border-right: 2px solid #dee2e6;" class="align-middle">Schütze</th>
+                            <th rowspan="2" class="align-middle text-center jm-sticky-matrix-rank">#</th>
+                            <th rowspan="2" class="align-middle jm-sticky-matrix-name">Schütze</th>
                             ${statusThTop}
                             <th colspan="${hauptCols.length}" class="text-center bg-primary text-white py-1 fw-bold" style="font-size: 0.8rem;"><i class="fas fa-trophy me-1"></i>Haupt-Wettkämpfe</th>
                             <th colspan="${top4Cols.length}" class="text-center bg-success text-white py-1 fw-bold" style="font-size: 0.8rem;"><i class="fas fa-check-circle me-1"></i>Top 4 SMM (Gewertet)</th>
@@ -1535,8 +1971,8 @@ function buildMatrixJuniorenTable(title, grid, canWrite, hasStatusCol, statusCol
             const top4MannschaftCols = new Set(mRounds.slice(0, 4).map(item => item.col));
 
             tbodyHtml += `<tr data-row="${r}">
-                <td style="width: 44px; min-width: 44px; position: sticky; left: 0; z-index: 2; background-color: #fff;" class="text-center text-muted fw-bold">${sIdx + 1}</td>
-                <td class="fw-bold" style="width: 210px; min-width: 210px; position: sticky; left: 44px; z-index: 2; background-color: #fff; border-right: 2px solid #dee2e6; white-space: nowrap;">
+                <td class="text-center text-muted fw-bold jm-sticky-matrix-rank">${sIdx + 1}</td>
+                <td class="fw-bold jm-sticky-matrix-name">
                     ${escapeHtml(vorname)} ${escapeHtml(nachname)}
                     <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1" style="font-size: 10px;">${s.jahrgang}</span>
                 </td>
@@ -1560,21 +1996,22 @@ function buildMatrixJuniorenTable(title, grid, canWrite, hasStatusCol, statusCol
                     if (isTotal) {
                         const totalText = `${s.virtualTotal.toFixed(2)} %`;
                         return `<td style="min-width: 96px; padding: 4px 6px; background-color: #198754; color: #fff;">
-                            <input type="text" class="form-control form-control-sm fw-bold text-center text-white bg-success border-0 px-1 py-1" style="width: 100%; min-width: 68px; font-size: 0.9rem;" readonly value="${totalText}" title="Virtuelles Junioren-Total: ${totalText} (Original: ${escapeHtml(val)} %)">
+                            <input type="text" class="form-control form-control-sm fw-bold text-center text-white bg-success border-0 px-1 py-1 jm-matrix-input" style="width: 100%; min-width: 68px;" readonly value="${totalText}" title="Virtuelles Junioren-Total: ${totalText} (Original: ${escapeHtml(val)} %)">
                         </td>`;
                     }
 
                     if (isStreichCol) {
                         const streichText = shooterStreich > 0 ? (shooterStreich.toFixed(2) + ' %') : '–';
                         return `<td style="min-width: 90px; padding: 4px 6px; background-color: #fff3cd;">
-                            <input type="text" class="form-control form-control-sm fw-bold text-center text-danger border-warning px-1 py-1" style="width: 100%; min-width: 62px; background-color: #fff3cd; font-size: 0.9rem;" readonly value="${streichText}" title="Haupt-Streichresultat Junioren">
+                            <input type="text" class="form-control form-control-sm fw-bold text-center text-danger border-warning px-1 py-1 jm-matrix-input" style="width: 100%; min-width: 62px; background-color: #fff3cd;" readonly value="${streichText}" title="Haupt-Streichresultat Junioren">
                         </td>`;
                     }
 
                     if (auswCols.includes(c)) {
                         return `<td style="min-width: 82px; padding: 4px 6px; ${bgStyle}">
-                            <input type="text" class="form-control form-control-sm write-protected text-center px-1 py-1 fw-bold" 
-                                   style="width: 100%; min-width: 60px; font-size: 0.9rem; ${inputStyle}" ${canWrite ? '' : 'disabled readonly'} 
+                            <input type="text" inputmode="decimal" class="form-control form-control-sm write-protected text-center px-1 py-1 fw-bold jm-matrix-input" 
+                                   style="width: 100%; min-width: 60px; ${inputStyle}" ${canWrite ? '' : 'disabled readonly'} 
+                                   aria-label="${escapeHtml(vorname)} ${escapeHtml(nachname)}, ${escapeHtml(grid[2][c] || ('Spalte ' + (c + 1)))}"
                                    value="${escapeHtml(val)}" 
                                    title="${escapeHtml(grid[2][c] || '')}: ${escapeHtml(val)} Punkte" 
                                    onchange="handleCellEdit(${r}, ${c}, this.value, this)">
@@ -1621,8 +2058,8 @@ function buildMatrixJuniorenTable(title, grid, canWrite, hasStatusCol, statusCol
                     if (jmViewMode === 'percent') {
                         let displayVal = pctStr || (val ? '0%' : '–');
                         cellContent = `
-                            <input type="text" class="form-control form-control-sm text-center px-1 py-1 fw-bold ${isMannschaftStreich || isStreich ? 'text-decoration-line-through text-muted opacity-75' : (isCountedMannschaft ? 'text-success' : '')}" 
-                                   style="width: 100%; min-width: 64px; font-size: 0.9rem; ${colCategoryStyle}" readonly value="${displayVal}"
+                            <input type="text" class="form-control form-control-sm text-center px-1 py-1 fw-bold jm-matrix-input ${isMannschaftStreich || isStreich ? 'text-decoration-line-through text-muted opacity-75' : (isCountedMannschaft ? 'text-success' : '')}" 
+                                   style="width: 100%; min-width: 64px; ${colCategoryStyle}" readonly value="${displayVal}"
                                    title="${escapeHtml(val)} Punkte (Max: ${grid[3][c] || '–'})">
                         `;
                     } else if (jmViewMode === 'both') {
@@ -1639,10 +2076,11 @@ function buildMatrixJuniorenTable(title, grid, canWrite, hasStatusCol, statusCol
 
                         cellContent = `
                             <div class="d-flex flex-column align-items-center">
-                                <input type="text" class="form-control form-control-sm write-protected text-center px-1 py-1 fw-bold ${isMannschaftStreich || isStreich ? 'text-decoration-line-through text-muted opacity-75' : ''}" 
-                                       style="width: 100%; min-width: 60px; font-size: 0.9rem; ${colCategoryStyle}" ${canWrite ? '' : 'disabled readonly'} 
+                                <input type="text" inputmode="decimal" class="form-control form-control-sm write-protected text-center px-1 py-1 fw-bold jm-matrix-input ${isMannschaftStreich || isStreich ? 'text-decoration-line-through text-muted opacity-75' : ''}" 
+                                       style="width: 100%; min-width: 60px; ${colCategoryStyle}" ${canWrite ? '' : 'disabled readonly'} 
                                        value="${escapeHtml(val)}" 
                                        data-r="${r}" data-c="${c}" data-cell="input"
+                                       aria-label="${escapeHtml(vorname)} ${escapeHtml(nachname)}, ${escapeHtml(grid[2][c] || ('Spalte ' + (c + 1)))}"
                                        onchange="handleCellEdit(${r}, ${c}, this.value, this)"
                                        onkeydown="handleCellKeydown(event, ${r}, ${c}, this)">
                                 <div class="mt-1" style="min-height: 16px;">
@@ -1652,10 +2090,11 @@ function buildMatrixJuniorenTable(title, grid, canWrite, hasStatusCol, statusCol
                         `;
                     } else {
                         cellContent = `
-                            <input type="text" class="form-control form-control-sm write-protected text-center px-1 py-1 fw-bold ${isMannschaftStreich || isStreich ? 'text-muted text-decoration-line-through opacity-75' : ''}" 
-                                   style="width: 100%; min-width: 60px; font-size: 0.9rem; ${colCategoryStyle}" ${canWrite ? '' : 'disabled readonly'} 
+                            <input type="text" inputmode="decimal" class="form-control form-control-sm write-protected text-center px-1 py-1 fw-bold jm-matrix-input ${isMannschaftStreich || isStreich ? 'text-muted text-decoration-line-through opacity-75' : ''}" 
+                                   style="width: 100%; min-width: 60px; ${colCategoryStyle}" ${canWrite ? '' : 'disabled readonly'} 
                                    value="${escapeHtml(val)}" 
                                    data-r="${r}" data-c="${c}" data-cell="input"
+                                   aria-label="${escapeHtml(vorname)} ${escapeHtml(nachname)}, ${escapeHtml(grid[2][c] || ('Spalte ' + (c + 1)))}"
                                    onchange="handleCellEdit(${r}, ${c}, this.value, this)"
                                    onkeydown="handleCellKeydown(event, ${r}, ${c}, this)">
                         `;
@@ -1680,10 +2119,10 @@ function buildMatrixJuniorenTable(title, grid, canWrite, hasStatusCol, statusCol
                     <span class="small text-muted d-none d-sm-inline"><i class="fas fa-arrows-alt-h me-1"></i>Horizontal scrollen:</span>
                     <div class="btn-group btn-group-sm shadow-xs" role="group">
                         <button type="button" class="btn btn-outline-secondary py-1 px-2.5" title="Nach links scrollen" onclick="scrollMatrixContainer('${wrapperId}', -350)">
-                            <i class="fas fa-chevron-left me-1"></i>Links
+                            <i class="fas fa-chevron-left me-1" aria-hidden="true"></i>Links
                         </button>
                         <button type="button" class="btn btn-outline-secondary py-1 px-2.5" title="Nach rechts scrollen" onclick="scrollMatrixContainer('${wrapperId}', 350)">
-                            Rechts<i class="fas fa-chevron-right ms-1"></i>
+                            Rechts<i class="fas fa-chevron-right ms-1" aria-hidden="true"></i>
                         </button>
                     </div>
                 </div>
@@ -1691,12 +2130,12 @@ function buildMatrixJuniorenTable(title, grid, canWrite, hasStatusCol, statusCol
             <div id="${topScrollId}" class="overflow-x-auto border-bottom bg-light d-none d-md-block" style="height: 14px; overflow-y: hidden;" onscroll="syncMatrixScroll('${topScrollId}', '${wrapperId}')">
                 <div id="${topInnerId}" style="height: 14px; width: 2800px;"></div>
             </div>
-            <div id="${wrapperId}" class="card-body p-0 overflow-auto" onscroll="syncMatrixScroll('${wrapperId}', '${topScrollId}')">
-                <table id="${tableId}" class="table table-hover table-sm align-middle mb-0" style="width: max-content; min-width: 100%; font-size: 0.85rem; border-collapse: separate; border-spacing: 0;">
+            <div id="${wrapperId}" class="card-body p-0 overflow-auto" tabindex="0" role="region" aria-label="${escapeHtml(title)}" onscroll="syncMatrixScroll('${wrapperId}', '${topScrollId}')">
+                <table id="${tableId}" class="table table-hover table-sm align-middle mb-0 exclude-responsive" style="width: max-content; min-width: 100%; font-size: 0.85rem; border-collapse: separate; border-spacing: 0;">
                     <thead class="table-light">
                         <tr>
-                            <th rowspan="2" style="width: 44px; min-width: 44px; position: sticky; left: 0; z-index: 4; background-color: #f8f9fa;" class="align-middle text-center">#</th>
-                            <th rowspan="2" style="width: 210px; min-width: 210px; position: sticky; left: 44px; z-index: 4; background-color: #f8f9fa; border-right: 2px solid #dee2e6;" class="align-middle">Schütze</th>
+                            <th rowspan="2" class="align-middle text-center jm-sticky-matrix-rank">#</th>
+                            <th rowspan="2" class="align-middle jm-sticky-matrix-name">Schütze</th>
                             <th rowspan="2" style="min-width: 90px;" class="align-middle text-center bg-light">Wertung</th>
                             <th colspan="${hauptCols.length}" class="text-center bg-primary text-white py-1 fw-bold" style="font-size: 0.8rem;"><i class="fas fa-trophy me-1"></i>Haupt-Wettkämpfe</th>
                             <th colspan="${top4Cols.length}" class="text-center bg-success text-white py-1 fw-bold" style="font-size: 0.8rem;"><i class="fas fa-check-circle me-1"></i>Top 4 SMM (Gewertet)</th>

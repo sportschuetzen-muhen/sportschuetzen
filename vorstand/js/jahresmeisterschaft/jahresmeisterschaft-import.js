@@ -377,8 +377,8 @@ async function jmPasteFromClipboard() {
                     message: 'In deiner Zwischenablage befindet sich aktuell kein Bild. Drücke z.B. Win+Shift+S, ziehe einen Ausschnitt und drücke dann Strg+V im Portal.',
                     type: 'warning'
                 });
-            } else {
-                alert("In deiner Zwischenablage befindet sich aktuell kein Bild. Bitte mit Win+Shift+S einen Screenshot erstellen.");
+            } else if (typeof showError === 'function') {
+                showError("In deiner Zwischenablage befindet sich aktuell kein Bild. Bitte mit Win+Shift+S einen Screenshot erstellen.");
             }
         } else {
             if (typeof UIConfirmKit !== 'undefined') {
@@ -2426,7 +2426,7 @@ function jmRenderPreviewTableRows() {
 
         let deleteBtn = '';
         if (item.isManual) {
-            deleteBtn = `<button type="button" class="btn btn-sm btn-link text-danger p-0 ms-2" onclick="jmRemoveManualShooterRow(${idx})" title="Diesen manuellen Eintrag entfernen"><i class="fas fa-trash-alt"></i></button>`;
+            deleteBtn = `<button type="button" class="btn btn-sm btn-link text-danger p-0 ms-2" onclick="jmRemoveManualShooterRow(${idx})" title="Diesen manuellen Eintrag entfernen" aria-label="Manuellen Eintrag ${escapeHtml(item.name)} entfernen"><i class="fas fa-trash-alt" aria-hidden="true"></i></button>`;
         }
 
         let diffBadge = `<span class="text-muted">±0</span>`;
@@ -2440,15 +2440,17 @@ function jmRenderPreviewTableRows() {
                 <td class="text-center">
                     <input type="checkbox" class="form-check-input jm-import-row-check" 
                            data-idx="${idx}" ${item.selected ? 'checked' : ''} 
+                           aria-label="${escapeHtml(item.name)} übernehmen"
                            onchange="jmTogglePreviewRow(${idx}, this.checked)">
                 </td>
                 <td><code>${escapeHtml(item.lizenz)}</code></td>
                 <td class="fw-semibold">${escapeHtml(item.name)}</td>
                 <td class="text-center">${item.matched ? item.oldScore : '–'}</td>
                 <td class="text-center" style="width: 100px;">
-                    <input type="number" step="any" 
+                    <input type="number" step="any" inputmode="decimal"
                            class="form-control form-control-sm text-center fw-bold text-primary px-1 jm-score-input" 
                            style="width: 80px; margin: 0 auto;" 
+                           aria-label="Neues Resultat für ${escapeHtml(item.name)}"
                            value="${item.newScore}" 
                            onchange="jmUpdatePreviewScore(${idx}, this.value)"
                            ${item.selected ? '' : 'disabled'}>

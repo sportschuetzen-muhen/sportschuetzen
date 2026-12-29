@@ -127,7 +127,7 @@ window.openJMStandblattInboxModal = openJMStandblattInboxModal;
 function renderJMStandblattInboxLoading() {
     const body = document.getElementById('jm-inbox-table-body');
     if (body) {
-        body.innerHTML = `<tr><td colspan="6" class="text-center py-4 text-muted"><div class="spinner-border spinner-border-sm text-primary me-2"></div>Lade eingereichte Standblätter...</td></tr>`;
+        body.innerHTML = `<tr><td colspan="8" class="text-center py-4 text-muted"><div class="spinner-border spinner-border-sm text-primary me-2" aria-hidden="true"></div>Lade eingereichte Standblätter...</td></tr>`;
     }
 }
 
@@ -180,14 +180,16 @@ function jmTogglePrüfbericht(logId, forceOpen = false) {
         if (btn) {
             btn.classList.add('active', 'btn-primary');
             btn.classList.remove('btn-outline-primary');
-            btn.innerHTML = `<i class="fas fa-chevron-up me-1"></i>Prüfbericht verbergen`;
+            btn.setAttribute('aria-expanded', 'true');
+            btn.innerHTML = `<i class="fas fa-chevron-up me-1" aria-hidden="true"></i>Prüfbericht verbergen`;
         }
     } else {
         detailRow.classList.add('d-none');
         if (btn) {
             btn.classList.remove('active', 'btn-primary');
             btn.classList.add('btn-outline-primary');
-            btn.innerHTML = `<i class="fas fa-table-list me-1"></i>Prüfbericht`;
+            btn.setAttribute('aria-expanded', 'false');
+            btn.innerHTML = `<i class="fas fa-table-list me-1" aria-hidden="true"></i>Prüfbericht`;
         }
     }
 }
@@ -324,7 +326,8 @@ function renderJMStandblattDetailRow(item, canWrite) {
         <div class="p-3 bg-white border border-light-subtle rounded-3 shadow-xs">
             ${bannerHtml}
             <div class="card border border-light-subtle shadow-none rounded-3 overflow-hidden mb-3">
-                <table class="table table-sm table-bordered align-middle mb-0 bg-white">
+                <div class="table-responsive" tabindex="0" role="region" aria-label="Prüfbericht Vergleich">
+                <table class="table table-sm table-bordered align-middle mb-0 bg-white exclude-responsive jm-detail-compare-table">
                     <thead class="table-light small text-uppercase text-muted">
                         <tr>
                             <th style="width: 22%;">Bereich</th>
@@ -358,6 +361,7 @@ function renderJMStandblattDetailRow(item, canWrite) {
                         </tr>
                     </tbody>
                 </table>
+                </div>
             </div>
 
             ${snippet ? `
@@ -622,18 +626,18 @@ function renderJMStandblattInboxTable() {
                     <span class="text-muted small ms-1">/ ${maximal} Pkt (${pct}%)</span>
                 </td>
                 <td class="text-center">
-                    <button type="button" id="btn-toggle-report-${safeId}" class="btn btn-sm btn-outline-primary rounded-pill px-2.5 py-1" data-jm-action="toggle" data-log-id="${safeId}">
-                        <i class="fas fa-table-list me-1"></i>Prüfbericht
+                    <button type="button" id="btn-toggle-report-${safeId}" class="btn btn-sm btn-outline-primary rounded-pill px-2.5 py-1" aria-expanded="false" aria-controls="inbox-detail-${safeId}" data-jm-action="toggle" data-log-id="${safeId}">
+                        <i class="fas fa-table-list me-1" aria-hidden="true"></i>Prüfbericht
                     </button>
                 </td>
                 <td class="text-center">${belegHtml}</td>
                 <td class="text-end text-nowrap">
                     ${canWrite ? `
                         <button type="button" id="btn-import-${safeId}" class="btn btn-sm btn-success rounded-pill px-3 fw-semibold me-1 shadow-xs" data-jm-action="import" data-log-id="${safeId}">
-                            <i class="fas fa-check me-1"></i>Übernehmen
+                            <i class="fas fa-check me-1" aria-hidden="true"></i>Übernehmen
                         </button>
-                        <button type="button" id="btn-reject-${safeId}" class="btn btn-sm btn-outline-danger rounded-pill px-2" title="Ablehnen" data-jm-action="reject" data-log-id="${safeId}">
-                            <i class="fas fa-times"></i>
+                        <button type="button" id="btn-reject-${safeId}" class="btn btn-sm btn-outline-danger rounded-pill px-2" title="Ablehnen" aria-label="Standblatt von ${fullName} ablehnen" data-jm-action="reject" data-log-id="${safeId}">
+                            <i class="fas fa-times" aria-hidden="true"></i>
                         </button>
                     ` : '<span class="badge bg-secondary">Nur Ansicht</span>'}
                 </td>
@@ -738,8 +742,8 @@ function renderJMStandblattArchiveTable() {
                     <span class="text-muted small ms-1">/ ${maximal} Pkt (${pct}%)</span>
                 </td>
                 <td class="text-center">
-                    <button type="button" id="btn-toggle-report-${safeId}" class="btn btn-sm btn-outline-secondary rounded-pill px-2.5 py-1" data-jm-action="toggle" data-log-id="${safeId}">
-                        <i class="fas fa-table-list me-1"></i>Prüfbericht
+                    <button type="button" id="btn-toggle-report-${safeId}" class="btn btn-sm btn-outline-secondary rounded-pill px-2.5 py-1" aria-expanded="false" aria-controls="inbox-detail-${safeId}" data-jm-action="toggle" data-log-id="${safeId}">
+                        <i class="fas fa-table-list me-1" aria-hidden="true"></i>Prüfbericht
                     </button>
                 </td>
                 <td class="text-center">${belegHtml}</td>

@@ -1977,45 +1977,45 @@
 
             <!-- NEU: JAHRESMEISTERSCHAFT KK -->
             <div id="view-jahresmeisterschaft" class="module-view">
-                <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2 jm-view-header">
                     <div class="d-flex align-items-center gap-2">
                         <h2 class="mb-0">🏅 Jahresmeisterschaft KK</h2>
                     </div>
-                    <div class="d-flex gap-2 align-items-center">
-                        <select id="jm-history-select" class="form-select form-select-sm" style="width: auto;" onchange="loadJahresmeisterschaftData()">
+                    <div class="d-flex gap-2 align-items-center flex-wrap jm-header-actions">
+                        <select id="jm-history-select" class="form-select form-select-sm" style="width: auto;" aria-label="Saison auswählen" onchange="loadJahresmeisterschaftData()">
                             <!-- Wird dynamisch gefüllt -->
                             <option value="current">Jahresmeisterschaft (aktuell)</option>
                         </select>
                         <button id="btn-jm-inbox" class="btn btn-sm btn-outline-primary position-relative" type="button" onclick="openJMStandblattInboxModal()" title="Eingereichte Standblätter prüfen">
-                            <i class="fas fa-inbox me-1"></i>Standblätter
+                            <i class="fas fa-inbox me-1" aria-hidden="true"></i>Standblätter
                             <span id="jm-inbox-badge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none">0</span>
                         </button>
                         <button id="btn-jm-mail-inbox" class="btn btn-sm btn-outline-primary position-relative" type="button" onclick="window.ResultMailInbox && window.ResultMailInbox.openModal('jahresmeisterschaft')" title="Automatisch empfangene Resultate-Mails prüfen">
-                            <i class="fas fa-envelope-open-text me-1"></i>Mail-Inbox
+                            <i class="fas fa-envelope-open-text me-1" aria-hidden="true"></i>Mail-Inbox
                             <span id="jm-mail-inbox-badge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none">0</span>
                         </button>
                         <button class="btn btn-sm btn-outline-info" type="button" onclick="openJMSchuetzenfesteModal()" title="Katalog bekannter Schützenfeste und Suchbegriffe bearbeiten">
-                            <i class="fas fa-bullseye me-1"></i>Schützenfeste
+                            <i class="fas fa-bullseye me-1" aria-hidden="true"></i>Schützenfeste
                         </button>
                         <button class="btn btn-sm btn-outline-warning text-dark fw-semibold" type="button" onclick="jmOpenGruppengewinneModal()" title="Gruppengewinne (Konto 1301) verwalten & abrechnen">
-                            <i class="fas fa-trophy me-1 text-warning"></i>Gruppengewinne (1301)
+                            <i class="fas fa-trophy me-1 text-warning" aria-hidden="true"></i>Gruppengewinne (1301)
                         </button>
                         <div class="dropdown">
                             <button class="btn btn-sm btn-outline-secondary dropdown-toggle write-protected" type="button" data-bs-toggle="dropdown">
                                 ⚙️ Aktionen
                             </button>
                             <ul class="dropdown-menu" id="jm-actions-menu">
-                                <li><a class="dropdown-item text-primary fw-semibold" href="#" onclick="openJMStandblattInboxModal()"><i class="fas fa-inbox me-2"></i>Eingereichte Standblätter...</a></li>
-                                <li><a class="dropdown-item text-primary" href="#" onclick="window.ResultMailInbox && window.ResultMailInbox.openModal('jahresmeisterschaft'); return false;"><i class="fas fa-envelope-open-text me-2"></i>Resultate-Mail-Inbox...</a></li>
-                                <li><a class="dropdown-item text-success fw-semibold" href="#" onclick="openJMImportModal()"><i class="fas fa-file-import me-2"></i>Resultate importieren...</a></li>
-                                <li><a class="dropdown-item text-info fw-semibold" href="#" onclick="openJMSchuetzenfesteModal()"><i class="fas fa-bullseye me-2"></i>Schützenfeste Katalog...</a></li>
-                                <li><a class="dropdown-item text-warning fw-semibold" href="#" onclick="jmOpenGruppengewinneModal()"><i class="fas fa-trophy me-2 text-warning"></i>Gruppengewinne (1301)...</a></li>
+                                <li><a class="dropdown-item text-primary fw-semibold" href="#" onclick="openJMStandblattInboxModal()"><i class="fas fa-inbox me-2" aria-hidden="true"></i>Eingereichte Standblätter...</a></li>
+                                <li><a class="dropdown-item text-primary" href="#" onclick="window.ResultMailInbox && window.ResultMailInbox.openModal('jahresmeisterschaft'); return false;"><i class="fas fa-envelope-open-text me-2" aria-hidden="true"></i>Resultate-Mail-Inbox...</a></li>
+                                <li><a class="dropdown-item text-success fw-semibold" href="#" onclick="openJMImportModal()"><i class="fas fa-file-import me-2" aria-hidden="true"></i>Resultate importieren...</a></li>
+                                <li><a class="dropdown-item text-info fw-semibold" href="#" onclick="openJMSchuetzenfesteModal()"><i class="fas fa-bullseye me-2" aria-hidden="true"></i>Schützenfeste Katalog...</a></li>
+                                <li><a class="dropdown-item text-warning fw-semibold" href="#" onclick="jmOpenGruppengewinneModal()"><i class="fas fa-trophy me-2 text-warning" aria-hidden="true"></i>Gruppengewinne (1301)...</a></li>
                                 <li><hr class="dropdown-divider"></li>
                                 <li><a class="dropdown-item text-warning" href="#" onclick="runJMAction('archiviereJahresmeisterschaft', 'Jahr archivieren')">Archivieren (Aktuelles Jahr)</a></li>
                                 <li><a class="dropdown-item text-danger" href="#" onclick="runJMAction('jahresmeisterschaftZuruecksetzen', 'Neues Jahr starten')">Neues Jahr starten (Saisonwechsel &amp; Auf-/Abstieg)</a></li>
                             </ul>
                         </div>
-                        <div class="dropdown"><button id="btn-jm-export-auswaertig" class="btn btn-sm btn-outline-success dropdown-toggle" type="button" data-bs-toggle="dropdown" title="Liste der Auswärtsschiessen als PDF oder Excel ausgeben"><i class="fas fa-file-export me-1"></i>Auswärtsschiessen exportieren</button><ul class="dropdown-menu dropdown-menu-end"><li><a class="dropdown-item" href="#" onclick="event.preventDefault(); jmExportAuswaertigPdf()"><i class="fas fa-file-pdf text-danger me-2"></i>Als PDF</a></li><li><a class="dropdown-item" href="#" onclick="event.preventDefault(); jmExportAuswaertigExcel()"><i class="fas fa-file-excel text-success me-2"></i>Als Excel (.xlsx)</a></li></ul></div>
+                        <div class="dropdown"><button id="btn-jm-export-auswaertig" class="btn btn-sm btn-outline-success dropdown-toggle" type="button" data-bs-toggle="dropdown" title="Liste der Auswärtsschiessen als PDF oder Excel ausgeben"><i class="fas fa-file-export me-1" aria-hidden="true"></i>Auswärtsschiessen exportieren</button><ul class="dropdown-menu dropdown-menu-end"><li><a class="dropdown-item" href="#" onclick="event.preventDefault(); jmExportAuswaertigPdf()"><i class="fas fa-file-pdf text-danger me-2" aria-hidden="true"></i>Als PDF</a></li><li><a class="dropdown-item" href="#" onclick="event.preventDefault(); jmExportAuswaertigExcel()"><i class="fas fa-file-excel text-success me-2" aria-hidden="true"></i>Als Excel (.xlsx)</a></li></ul></div>
                         <button id="btn-save-jm" class="btn btn-sm btn-outline-secondary write-protected" disabled onclick="saveJahresmeisterschaftData()">
                             💾 Gespeichert
                         </button>
@@ -2757,9 +2757,9 @@
                 </div>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
             </div>
-            <div class="modal-body p-4">
+            <div class="modal-body p-3 p-md-4">
                 <div class="alert alert-light border border-info-subtle rounded-3 p-3 mb-4 small shadow-xs">
-                    <i class="fas fa-info-circle text-primary me-2"></i>
+                    <i class="fas fa-info-circle text-primary me-2" aria-hidden="true"></i>
                     Wähle den passenden Wettkampf aus und lade das offizielle Resultatsblatt (Excel <code>.xlsx</code> / <code>.xlsm</code> / <code>.xls</code> oder <code>.csv</code>) hoch. 
                     Das System erkennt die Schützen automatisch via Lizenznummer oder Name, überträgt die Punkte, ermittelt automatisch die besten 4 Mannschaftsrunden sowie die 2 besten Auswärtigen und berechnet die Totals in % neu.
                 </div>
@@ -2773,11 +2773,11 @@
                             <input type="file" id="importFileVerein" class="d-none" accept=".xlsx,.xlsm,.xls,.csv"
                                    onchange="jmHandleFileUpload(this.files[0], 'verein')">
                             <div class="p-2 rounded-circle bg-primary-subtle text-primary d-inline-flex mx-auto mb-2" style="width: 48px; height: 48px; align-items: center; justify-content: center;">
-                                <i class="fas fa-trophy fa-lg"></i>
+                                <i class="fas fa-trophy fa-lg" aria-hidden="true"></i>
                             </div>
                             <h6 class="fw-bold mb-1">Vereinswettschiessen</h6>
                             <span class="text-muted small" style="font-size: 11px;">AGSV-Blatt (.xlsx/.xlsm)<br>Ziel: Spalte 8</span>
-                            <div class="btn btn-sm btn-outline-primary mt-3 w-100 rounded-pill">Datei wählen</div>
+                            <button type="button" class="btn btn-sm btn-outline-primary mt-3 w-100 rounded-pill" onclick="event.stopPropagation(); document.getElementById('importFileVerein').click()">Datei wählen</button>
                         </div>
                     </div>
 
@@ -2788,11 +2788,11 @@
                             <input type="file" id="importFileVerband" class="d-none" accept=".xlsx,.xlsm,.xls,.csv"
                                    onchange="jmHandleFileUpload(this.files[0], 'verband')">
                             <div class="p-2 rounded-circle bg-success-subtle text-success d-inline-flex mx-auto mb-2" style="width: 48px; height: 48px; align-items: center; justify-content: center;">
-                                <i class="fas fa-medal fa-lg"></i>
+                                <i class="fas fa-medal fa-lg" aria-hidden="true"></i>
                             </div>
                             <h6 class="fw-bold mb-1">Verbandsschiessen</h6>
                             <span class="text-muted small" style="font-size: 11px;">AGSV-Blatt (.xlsx/.xlsm)<br>Ziel: Spalte 6</span>
-                            <div class="btn btn-sm btn-outline-success mt-3 w-100 rounded-pill">Datei wählen</div>
+                            <button type="button" class="btn btn-sm btn-outline-success mt-3 w-100 rounded-pill" onclick="event.stopPropagation(); document.getElementById('importFileVerband').click()">Datei wählen</button>
                         </div>
                     </div>
 
@@ -2803,11 +2803,11 @@
                             <input type="file" id="importFileKantonal" class="d-none" accept=".xlsx,.xlsm,.xls,.csv"
                                    onchange="jmHandleFileUpload(this.files[0], 'kantonal')">
                             <div class="p-2 rounded-circle bg-warning-subtle text-warning d-inline-flex mx-auto mb-2" style="width: 48px; height: 48px; align-items: center; justify-content: center;">
-                                <i class="fas fa-bullseye fa-lg"></i>
+                                <i class="fas fa-bullseye fa-lg" aria-hidden="true"></i>
                             </div>
                             <h6 class="fw-bold mb-1">Kantonalstich</h6>
                             <span class="text-muted small" style="font-size: 11px;">Resultatblatt (.xlsx/.csv)<br>Ziel: Spalte 7</span>
-                            <div class="btn btn-sm btn-outline-warning mt-3 w-100 rounded-pill text-dark fw-semibold">Datei wählen</div>
+                            <button type="button" class="btn btn-sm btn-outline-warning mt-3 w-100 rounded-pill text-dark fw-semibold" onclick="event.stopPropagation(); document.getElementById('importFileKantonal').click()">Datei wählen</button>
                         </div>
                     </div>
 
@@ -2818,11 +2818,11 @@
                             <input type="file" id="importFileMannschaft" class="d-none" accept=".xlsx,.xlsm,.xls,.csv,.pdf"
                                    onchange="jmHandleFileUpload(this.files[0], 'mannschaft')">
                             <div class="p-2 rounded-circle d-inline-flex mx-auto mb-2" style="width: 48px; height: 48px; align-items: center; justify-content: center; background-color: #f3e8ff; color: #7e22ce;">
-                                <i class="fas fa-users fa-lg"></i>
+                                <i class="fas fa-users fa-lg" aria-hidden="true"></i>
                             </div>
                             <h6 class="fw-bold mb-1">Mannschaft (SMM)</h6>
                             <span class="text-muted small" style="font-size: 11px;">Excel (.xlsx/.xlsm) oder PDF<br>Ermittelt Runde &amp; Top 4 automatisch!</span>
-                            <div class="btn btn-sm btn-outline-secondary mt-3 w-100 rounded-pill">Standblatt wählen</div>
+                            <button type="button" class="btn btn-sm btn-outline-secondary mt-3 w-100 rounded-pill" onclick="event.stopPropagation(); document.getElementById('importFileMannschaft').click()">Standblatt wählen</button>
                         </div>
                     </div>
 
@@ -2832,16 +2832,16 @@
                             <input type="file" id="importFileAuswaertig" class="d-none" accept=".pdf,.png,.jpg,.jpeg,.webp,.heic,.csv,.xlsx,.xls"
                                    onchange="jmHandleFileUpload(this.files[0], 'auswaertig')">
                             <div class="p-2 rounded-circle bg-danger-subtle text-danger d-inline-flex mx-auto mb-2" style="width: 48px; height: 48px; align-items: center; justify-content: center; cursor: pointer;" onclick="document.getElementById('importFileAuswaertig').click()">
-                                <i class="fas fa-camera-retro fa-lg"></i>
+                                <i class="fas fa-camera-retro fa-lg" aria-hidden="true"></i>
                             </div>
                             <h6 class="fw-bold mb-1" style="cursor: pointer;" onclick="document.getElementById('importFileAuswaertig').click()">Auswärtiges Schiessen</h6>
                             <span class="text-muted small" style="font-size: 11px;">Foto, Standblatt, PDF<br>💡 KI prognostiziert Maximum</span>
                             <div class="d-flex flex-column gap-2 mt-3">
                                 <button type="button" class="btn btn-sm btn-outline-danger w-100 rounded-pill fw-semibold" onclick="document.getElementById('importFileAuswaertig').click()">
-                                    <i class="fas fa-file-upload me-1"></i>Datei wählen
+                                    <i class="fas fa-file-upload me-1" aria-hidden="true"></i>Datei wählen
                                 </button>
                                 <button type="button" class="btn btn-sm btn-danger w-100 rounded-pill fw-semibold" onclick="jmPasteFromClipboard()" title="Screenshot aus Zwischenablage (Strg+V) einfügen">
-                                    <i class="fas fa-paste me-1"></i>Strg+V Einfügen
+                                    <i class="fas fa-paste me-1" aria-hidden="true"></i>Strg+V Einfügen
                                 </button>
                             </div>
                         </div>
@@ -2849,7 +2849,7 @@
                 </div>
 
                 <!-- Lade-Indikator für KI & PDF-Analyse -->
-                <div id="jm-import-loading" class="text-center py-4 d-none">
+                <div id="jm-import-loading" class="text-center py-4 d-none" role="status" aria-live="polite">
                     <div class="spinner-border text-primary mb-3" style="width: 3rem; height: 3rem;" role="status"></div>
                     <h5 class="fw-bold" id="jm-import-loading-title">Analysiere Datei mit KI...</h5>
                     <p class="text-muted small" id="jm-import-loading-desc">Text & Schiessprogramm werden extrahiert. Bitte kurz warten.</p>
@@ -2865,31 +2865,31 @@
                     <div id="jm-import-auswaertig-config" class="card bg-light border-danger border-opacity-25 p-3 mb-3 d-none rounded-3">
                         <div class="row g-2 align-items-center">
                             <div class="col-md-5">
-                                <div class="d-flex justify-content-between align-items-center mb-1">
-                                    <label class="form-label small fw-bold mb-0"><i class="fas fa-bullseye me-1 text-danger"></i>Ziel-Anlass in Jahresmeisterschaft:</label>
+                                <div class="d-flex justify-content-between align-items-center mb-1 flex-wrap gap-1">
+                                    <label for="jm-import-target-competition" class="form-label small fw-bold mb-0"><i class="fas fa-bullseye me-1 text-danger" aria-hidden="true"></i>Ziel-Anlass in Jahresmeisterschaft:</label>
                                     <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold" onclick="openJMSchuetzenfesteModal()" title="Katalog bekannter Schützenfeste verwalten">
-                                        <i class="fas fa-edit me-1"></i>Katalog bearbeiten
+                                        <i class="fas fa-edit me-1" aria-hidden="true"></i>Katalog bearbeiten
                                     </button>
                                 </div>
                                 <select id="jm-import-target-competition" class="form-select form-select-sm" onchange="jmOnTargetCompetitionChange()">
                                     <!-- Dynamisch gefüllt aus Spalten 41+ und Katalog -->
                                 </select>
                                 <div id="jm-import-target-title-wrapper" class="mt-2">
-                                    <label class="form-label small text-muted mb-0"><i class="fas fa-tag me-1"></i>Anlass-Name (editierbar):</label>
+                                    <label for="jm-import-target-title" class="form-label small text-muted mb-0"><i class="fas fa-tag me-1" aria-hidden="true"></i>Anlass-Name (editierbar):</label>
                                     <input type="text" id="jm-import-target-title" class="form-control form-control-sm" placeholder="z. B. 26. Deisigrabenschiessen 2026" oninput="jmOnTargetTitleInput(this.value)">
                                 </div>
                             </div>
                             <div class="col-md-4">
-                                <label class="form-label small fw-bold mb-1"><i class="fas fa-chart-line me-1 text-primary"></i>Maximalpunkte des Anlasses:</label>
+                                <label for="jm-import-max-points" class="form-label small fw-bold mb-1"><i class="fas fa-chart-line me-1 text-primary" aria-hidden="true"></i>Maximalpunkte des Anlasses:</label>
                                 <div class="input-group input-group-sm">
-                                    <input type="number" id="jm-import-max-points" class="form-control" placeholder="z.B. 100" oninput="jmOnMaxPointsChange()">
+                                    <input type="number" inputmode="numeric" id="jm-import-max-points" class="form-control" placeholder="z.B. 100" oninput="jmOnMaxPointsChange()">
                                     <span class="input-group-text bg-white" id="jm-import-max-source-badge" title="Herkunft des Maximalwerts">KI-Prognose</span>
                                 </div>
                                 <div class="d-flex gap-1 mt-1 flex-wrap">
-                                    <span class="badge bg-secondary-subtle text-dark border cursor-pointer" style="cursor: pointer;" onclick="jmQuickSetMaxPoints(100)">100 Pkt</span>
-                                    <span class="badge bg-secondary-subtle text-dark border cursor-pointer" style="cursor: pointer;" onclick="jmQuickSetMaxPoints(150)">150 Pkt</span>
-                                    <span class="badge bg-secondary-subtle text-dark border cursor-pointer" style="cursor: pointer;" onclick="jmQuickSetMaxPoints(200)">200 Pkt</span>
-                                    <span class="badge bg-secondary-subtle text-dark border cursor-pointer" style="cursor: pointer;" onclick="jmQuickSetMaxPoints(600)">600 Pkt (Liegend)</span>
+                                    <button type="button" class="btn btn-sm badge bg-secondary-subtle text-dark border jm-quick-max-btn" onclick="jmQuickSetMaxPoints(100)">100 Pkt</button>
+                                    <button type="button" class="btn btn-sm badge bg-secondary-subtle text-dark border jm-quick-max-btn" onclick="jmQuickSetMaxPoints(150)">150 Pkt</button>
+                                    <button type="button" class="btn btn-sm badge bg-secondary-subtle text-dark border jm-quick-max-btn" onclick="jmQuickSetMaxPoints(200)">200 Pkt</button>
+                                    <button type="button" class="btn btn-sm badge bg-secondary-subtle text-dark border jm-quick-max-btn" onclick="jmQuickSetMaxPoints(600)">600 Pkt (Liegend)</button>
                                 </div>
                             </div>
                             <div class="col-md-3 text-md-end">
@@ -2906,14 +2906,14 @@
                         <div id="jm-import-stich-container" class="mt-3 pt-2 border-top d-none">
                             <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
                                 <div class="d-flex align-items-center gap-2 flex-wrap">
-                                    <span class="small fw-bold text-dark"><i class="fas fa-crosshairs text-danger me-1"></i>Stich im Dokument wählen:</span>
-                                    <div id="jm-import-stich-pills" class="btn-group btn-group-sm" role="group">
+                                    <span class="small fw-bold text-dark"><i class="fas fa-crosshairs text-danger me-1" aria-hidden="true"></i>Stich im Dokument wählen:</span>
+                                    <div id="jm-import-stich-pills" class="btn-group btn-group-sm flex-wrap" role="group">
                                         <!-- Dynamisch generierte Pills -->
                                     </div>
                                 </div>
                                 <div>
                                     <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" onclick="jmReAnalyzeImport()" title="Dokument mit aktuellen Einstellungen erneut einlesen">
-                                        <i class="fas fa-sync-alt me-1"></i>Erneut einlesen
+                                        <i class="fas fa-sync-alt me-1" aria-hidden="true"></i>Erneut einlesen
                                     </button>
                                 </div>
                             </div>
@@ -2921,10 +2921,10 @@
                     </div>
 
                     <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-                        <h6 class="fw-bold mb-0"><i class="fas fa-eye me-2 text-primary"></i>Vorschau & Abgleich mit Jahresmeisterschaft:</h6>
-                        <div class="d-flex align-items-center gap-2">
+                        <h6 class="fw-bold mb-0"><i class="fas fa-eye me-2 text-primary" aria-hidden="true"></i>Vorschau & Abgleich mit Jahresmeisterschaft:</h6>
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
                             <button type="button" class="btn btn-sm btn-outline-primary rounded-pill fw-semibold" id="jm-import-add-shooter-btn" onclick="jmToggleManualShooterCard()">
-                                <i class="fas fa-user-plus me-1"></i>Schütze manuell hinzufügen
+                                <i class="fas fa-user-plus me-1" aria-hidden="true"></i>Schütze manuell hinzufügen
                             </button>
                             <span class="text-muted small">Wähle Schützen ab, falls du einzelne Zeilen nicht übernehmen möchtest.</span>
                         </div>
@@ -2934,18 +2934,18 @@
                     <div id="jm-import-manual-shooter-card" class="card bg-light border-primary border-opacity-25 p-3 mb-3 d-none rounded-3 shadow-xs">
                         <div class="row g-2 align-items-end">
                             <div class="col-md-6">
-                                <label class="form-label small fw-bold mb-1"><i class="fas fa-user me-1 text-primary"></i>Schütze aus Jahresmeisterschaft auswählen:</label>
+                                <label for="jm-import-manual-shooter-select" class="form-label small fw-bold mb-1"><i class="fas fa-user me-1 text-primary" aria-hidden="true"></i>Schütze aus Jahresmeisterschaft auswählen:</label>
                                 <select id="jm-import-manual-shooter-select" class="form-select form-select-sm">
                                     <!-- Dynamisch befüllt mit Schützen der aktuellen JM, die noch nicht in der Vorschau sind -->
                                 </select>
                             </div>
                             <div class="col-md-3">
-                                <label class="form-label small fw-bold mb-1"><i class="fas fa-crosshairs me-1 text-success"></i>Punkte / Resultat:</label>
-                                <input type="number" step="any" id="jm-import-manual-score-input" class="form-control form-control-sm text-center fw-bold" placeholder="z. B. 76">
+                                <label for="jm-import-manual-score-input" class="form-label small fw-bold mb-1"><i class="fas fa-crosshairs me-1 text-success" aria-hidden="true"></i>Punkte / Resultat:</label>
+                                <input type="number" step="any" inputmode="decimal" id="jm-import-manual-score-input" class="form-control form-control-sm text-center fw-bold" placeholder="z. B. 76">
                             </div>
                             <div class="col-md-3 d-flex gap-2">
                                 <button type="button" class="btn btn-sm btn-primary rounded-pill fw-semibold flex-grow-1" onclick="jmAddManualShooterToPreview()">
-                                    <i class="fas fa-plus me-1"></i>Hinzufügen
+                                    <i class="fas fa-plus me-1" aria-hidden="true"></i>Hinzufügen
                                 </button>
                                 <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" onclick="jmToggleManualShooterCard(false)">
                                     Abbrechen
@@ -2953,13 +2953,13 @@
                             </div>
                         </div>
                     </div>
-                    <div id="jm-import-stats" class="mb-3"></div>
-                    <div class="table-responsive border rounded-3 bg-white shadow-xs" style="max-height: 420px; overflow-y: auto;">
-                        <table class="table table-hover table-sm align-middle mb-0" style="font-size: 0.88rem;">
+                    <div id="jm-import-stats" class="mb-3" role="status" aria-live="polite"></div>
+                    <div class="table-responsive border rounded-3 bg-white shadow-xs jm-modal-table-wrap" tabindex="0" role="region" aria-label="Import-Vorschau Jahresmeisterschaft" style="max-height: 420px; overflow-y: auto;">
+                        <table class="table table-hover table-sm align-middle mb-0 exclude-responsive jm-import-preview-table" style="font-size: 0.88rem;">
                             <thead class="table-light sticky-top border-bottom">
                                 <tr>
                                     <th style="width: 44px;" class="text-center">
-                                        <input type="checkbox" id="jm-import-check-all" class="form-check-input" checked onchange="jmToggleAllPreviewRows(this.checked)" title="Alle an- oder abwählen">
+                                        <input type="checkbox" id="jm-import-check-all" class="form-check-input" checked aria-label="Alle Schützen an- oder abwählen" onchange="jmToggleAllPreviewRows(this.checked)" title="Alle an- oder abwählen">
                                     </th>
                                     <th style="width: 100px;">Lizenz</th>
                                     <th>Schütze</th>
@@ -2974,12 +2974,12 @@
                     </div>
                 </div>
             </div>
-            <div class="modal-footer bg-light border-0 py-3 px-4 d-flex justify-content-between">
+            <div class="modal-footer bg-light border-0 py-3 px-3 px-md-4 d-flex justify-content-between flex-wrap gap-2">
                 <button type="button" class="btn btn-outline-secondary btn-sm px-3 rounded-pill" data-bs-dismiss="modal">
-                    <i class="fas fa-times me-1"></i>Schliessen
+                    <i class="fas fa-times me-1" aria-hidden="true"></i>Schliessen
                 </button>
                 <button id="jm-import-commit-btn" class="btn btn-sm btn-success fw-bold px-4 rounded-pill shadow-sm" onclick="jmCommitImport()" disabled>
-                    <i class="fas fa-cloud-upload-alt me-1"></i> Werte in Jahresmeisterschaft übernehmen & speichern
+                    <i class="fas fa-cloud-upload-alt me-1" aria-hidden="true"></i> Werte in Jahresmeisterschaft übernehmen & speichern
                 </button>
             </div>
         </div>
@@ -3329,22 +3329,22 @@
 
 
 <!-- MODAL: STANDBLATT INBOX (Jahresmeisterschaft) -->
-<div class="modal fade" id="jm-standblatt-inbox-modal" tabindex="-1" aria-hidden="true">
+<div class="modal fade" id="jm-standblatt-inbox-modal" tabindex="-1" aria-labelledby="jmStandblattInboxModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content border-0 shadow-lg rounded-4">
-            <div class="modal-header bg-light py-3 px-4 border-bottom">
+            <div class="modal-header bg-light py-3 px-3 px-md-4 border-bottom">
                 <div class="d-flex align-items-center gap-2">
-                    <span class="fs-4">📥</span>
+                    <span class="fs-4" aria-hidden="true">📥</span>
                     <div>
-                        <h5 class="modal-title fw-bold mb-0 text-dark">Eingereichte Standblätter (PWA-Uploads)</h5>
+                        <h5 class="modal-title fw-bold mb-0 text-dark" id="jmStandblattInboxModalLabel">Eingereichte Standblätter (PWA-Uploads)</h5>
                         <div class="text-muted small">Prüfe die von Schützen via Web-App eingereichten Belege und übernimm sie mit einem Klick in die Jahresmeisterschaft.</div>
                     </div>
                 </div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schliessen"></button>
             </div>
-            <div class="modal-body p-4 bg-light bg-opacity-25">
+            <div class="modal-body p-3 p-md-4 bg-light bg-opacity-25">
                 <!-- TABS: AUSSTEHEND VS. ARCHIV -->
-                <ul class="nav nav-pills mb-3 gap-2" id="jm-inbox-pills" role="tablist">
+                <ul class="nav nav-pills mb-3 gap-2 jm-scrollable-pills" id="jm-inbox-pills" role="tablist">
                     <li class="nav-item" role="presentation">
                         <button class="nav-link active rounded-pill px-3 py-1.5 fw-semibold" id="tab-jm-inbox-pending" data-bs-toggle="pill" data-bs-target="#pane-jm-inbox-pending" type="button" role="tab" onclick="switchJMInboxTab('pending')">
                             📥 Ausstehend <span id="jm-tab-badge-pending" class="badge bg-danger rounded-pill ms-1 d-none">0</span>
@@ -3361,13 +3361,13 @@
                     <!-- TAB 1: AUSSTEHEND -->
                     <div class="tab-pane fade show active" id="pane-jm-inbox-pending" role="tabpanel">
                         <div id="jm-inbox-empty-alert" class="alert alert-info d-none text-center py-4 mb-0 rounded-3">
-                            <i class="fas fa-check-circle fa-2x mb-2 text-info d-block"></i>
+                            <i class="fas fa-check-circle fa-2x mb-2 text-info d-block" aria-hidden="true"></i>
                             <strong>Keine ausstehenden Standblätter vorhanden.</strong>
                             <div class="small text-muted mt-1">Alle eingereichten Resultate wurden bereits geprüft oder übernommen.</div>
                         </div>
                         <div id="jm-inbox-table-card" class="card border-0 shadow-xs rounded-3 overflow-hidden">
-                            <div class="table-responsive">
-                                <table class="table table-hover align-middle mb-0">
+                            <div class="table-responsive" tabindex="0" role="region" aria-label="Ausstehende Standblätter">
+                                <table class="table table-hover align-middle mb-0 exclude-responsive jm-inbox-table">
                                     <thead class="table-light small text-uppercase text-muted">
                                         <tr>
                                             <th>Eingereicht</th>
@@ -3399,15 +3399,15 @@
                                     <option value="2025">2025</option>
                                 </select>
                             </div>
-                            <div class="small text-muted" id="jm-archive-count-info">0 archivierte Standblätter</div>
+                            <div class="small text-muted" id="jm-archive-count-info" role="status" aria-live="polite">0 archivierte Standblätter</div>
                         </div>
                         <div id="jm-archive-empty-alert" class="alert alert-light border text-center py-4 mb-0 rounded-3 d-none">
-                            <i class="fas fa-archive fa-2x mb-2 text-muted d-block"></i>
+                            <i class="fas fa-archive fa-2x mb-2 text-muted d-block" aria-hidden="true"></i>
                             <strong>Keine archivierten Standblätter für diesen Zeitraum gefunden.</strong>
                         </div>
                         <div id="jm-archive-table-card" class="card border-0 shadow-xs rounded-3 overflow-hidden">
-                            <div class="table-responsive">
-                                <table class="table table-hover align-middle mb-0">
+                            <div class="table-responsive" tabindex="0" role="region" aria-label="Archivierte Standblätter">
+                                <table class="table table-hover align-middle mb-0 exclude-responsive jm-inbox-table">
                                     <thead class="table-light small text-uppercase text-muted">
                                         <tr>
                                             <th>Datum</th>
@@ -3428,24 +3428,24 @@
                     </div>
                 </div>
             </div>
-            <div class="modal-footer bg-light px-4 py-3 border-top">
+            <div class="modal-footer bg-light px-3 px-md-4 py-3 border-top flex-wrap gap-2">
                 <button type="button" class="btn btn-secondary px-3" data-bs-dismiss="modal">Schliessen</button>
-                <button type="button" class="btn btn-outline-primary px-3" onclick="loadPendingStandblaetter()"><i class="fas fa-sync-alt me-1"></i>Aktualisieren</button>
+                <button type="button" class="btn btn-outline-primary px-3" onclick="loadPendingStandblaetter()"><i class="fas fa-sync-alt me-1" aria-hidden="true"></i>Aktualisieren</button>
             </div>
         </div>
     </div>
 </div>
 
 <!-- MODAL: STANDBLATT PHOTO LIGHTBOX -->
-<div class="modal fade" id="jm-standblatt-photo-modal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-centered">
+<div class="modal fade" id="jm-standblatt-photo-modal" tabindex="-1" aria-labelledby="jm-standblatt-photo-title" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
             <div class="modal-header bg-dark text-white py-2 px-3 border-0">
                 <h6 class="modal-title mb-0" id="jm-standblatt-photo-title">Standblatt Beleg</h6>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
             </div>
             <div class="modal-body p-2 text-center bg-dark">
-                <img id="jm-standblatt-photo-img" src="" alt="Standblatt" class="img-fluid rounded shadow" style="max-height: 80vh; object-fit: contain;">
+                <img id="jm-standblatt-photo-img" src="" alt="Standblatt" class="img-fluid rounded shadow" style="max-height: 80dvh; object-fit: contain;">
             </div>
         </div>
     </div>
@@ -3453,34 +3453,29 @@
 
 <!-- MODAL: SCHÜTZENFESTE-KATALOG VERWALTUNG -->
 <div class="modal fade" id="jm-schuetzenfeste-modal" tabindex="-1" aria-labelledby="jmSchuetzenfesteModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-xl modal-dialog-centered" style="max-width: 95vw;">
-        <div class="modal-content shadow-lg border-0 position-relative" style="height: 86vh; display: flex; flex-direction: column;">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable" style="max-width: 95vw;">
+        <div class="modal-content shadow-lg border-0 position-relative" style="height: 86dvh; display: flex; flex-direction: column;">
             <div class="modal-header bg-dark text-white py-2 px-3 d-flex align-items-center justify-content-between flex-shrink-0" style="user-select: none;">
                 <div class="d-flex align-items-center">
-                    <i class="fas fa-bullseye text-warning me-2"></i>
+                    <i class="fas fa-bullseye text-warning me-2" aria-hidden="true"></i>
                     <h5 class="modal-title fw-bold mb-0" id="jmSchuetzenfesteModalLabel" style="font-size: 1.05rem;">
                         Schützenfeste-Katalog &amp; Suchbegriffe
                     </h5>
                 </div>
-                <div class="d-flex align-items-center gap-1">
-                    <button type="button" class="btn btn-sm btn-link text-white p-0 rn-modal-maximize-btn me-2" title="Maximieren / Wiederherstellen" style="text-decoration: none; font-size: 0.95rem;">
-                        <i class="fas fa-expand"></i>
-                    </button>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
-                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
             </div>
             <div class="modal-body p-3 d-flex flex-column" style="flex: 1 1 auto; overflow: hidden; min-height: 0;">
                 <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2 flex-shrink-0">
                     <div class="d-flex align-items-center gap-2 flex-wrap">
-                        <div class="input-group input-group-sm" style="width: 280px;">
-                            <span class="input-group-text bg-white"><i class="fas fa-search text-muted"></i></span>
-                            <input type="text" id="jm-catalog-search" class="form-control" placeholder="Anlass, Ort oder Suchbegriff..." oninput="jmFilterCatalogTable(this.value)">
-                            <button class="btn btn-outline-secondary" type="button" id="jm-catalog-search-clear" onclick="jmClearCatalogSearch()" title="Suche leeren" style="display: none;">
-                                <i class="fas fa-times"></i>
+                        <div class="input-group input-group-sm jm-catalog-search-group">
+                            <span class="input-group-text bg-white"><i class="fas fa-search text-muted" aria-hidden="true"></i></span>
+                            <input type="text" id="jm-catalog-search" class="form-control" placeholder="Anlass, Ort oder Suchbegriff..." aria-label="Schützenfeste durchsuchen" oninput="jmFilterCatalogTable(this.value)">
+                            <button class="btn btn-outline-secondary" type="button" id="jm-catalog-search-clear" onclick="jmClearCatalogSearch()" title="Suche leeren" aria-label="Suche leeren" style="display: none;">
+                                <i class="fas fa-times" aria-hidden="true"></i>
                             </button>
                         </div>
 
-                        <div class="btn-group btn-group-sm" role="group" id="jm-catalog-status-filter-group" aria-label="Statusfilter">
+                        <div class="btn-group btn-group-sm flex-wrap" role="group" id="jm-catalog-status-filter-group" aria-label="Statusfilter">
                             <button type="button" class="btn btn-outline-secondary active" id="btn-cat-filter-all" onclick="jmSetCatalogStatusFilter('all')">
                                 Alle <span id="jm-cat-count-all" class="badge bg-secondary ms-1">0</span>
                             </button>
@@ -3492,24 +3487,24 @@
                             </button>
                         </div>
 
-                        <span id="jm-catalog-count-badge" class="badge bg-light text-muted border">0 Schützenfeste</span>
+                        <span id="jm-catalog-count-badge" class="badge bg-light text-muted border" role="status" aria-live="polite">0 Schützenfeste</span>
                     </div>
 
-                    <div class="d-flex align-items-center gap-2">
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
                         <button type="button" class="btn btn-sm btn-outline-success fw-semibold" id="btn-export-catalog-excel" onclick="jmExportCatalogToExcel()" title="Katalog als Excel-Datei (.xlsx) exportieren">
-                            <i class="fas fa-file-excel me-1"></i>Excel
+                            <i class="fas fa-file-excel me-1" aria-hidden="true"></i>Excel
                         </button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-reload-catalog" onclick="jmReloadCatalogTable()" title="Katalog neu laden">
-                            <i class="fas fa-sync-alt"></i>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-reload-catalog" onclick="jmReloadCatalogTable()" title="Katalog neu laden" aria-label="Katalog neu laden">
+                            <i class="fas fa-sync-alt" aria-hidden="true"></i>
                         </button>
                         <button type="button" class="btn btn-sm btn-success fw-bold" onclick="openJMSchuetzenfestEditModal()">
-                            <i class="fas fa-plus me-1"></i>Neues Schützenfest
+                            <i class="fas fa-plus me-1" aria-hidden="true"></i>Neues Schützenfest
                         </button>
                     </div>
                 </div>
 
-                <div class="table-responsive border rounded-3 bg-white" style="flex: 1 1 auto; min-height: 0; overflow-y: auto;">
-                    <table class="table table-hover table-sm align-middle mb-0 tk-table-enhanced tk-table-resizable" id="jm-catalog-table" style="font-size: 0.88rem;">
+                <div class="table-responsive border rounded-3 bg-white" tabindex="0" role="region" aria-label="Schützenfeste-Katalog" style="flex: 1 1 auto; min-height: 0; overflow-y: auto;">
+                    <table class="table table-hover table-sm align-middle mb-0 tk-table-enhanced tk-table-resizable exclude-responsive" id="jm-catalog-table" style="font-size: 0.88rem;">
                         <thead class="table-light sticky-top border-bottom">
                             <tr>
                                 <th data-col-id="anlass" data-sort-key="anlass" style="min-width: 180px; width: 220px;">Anlass</th>
@@ -3527,24 +3522,21 @@
                     </table>
                 </div>
             </div>
-            <div class="modal-footer bg-light py-2 px-3 d-flex justify-content-between align-items-center position-relative flex-shrink-0">
-                <span class="text-muted small"><i class="fas fa-info-circle me-1 text-primary"></i>Änderungen im Katalog greifen sofort beim nächsten Upload oder Zwischenablage-Scan.</span>
+            <div class="modal-footer bg-light py-2 px-3 d-flex justify-content-between align-items-center flex-wrap gap-2 flex-shrink-0">
+                <span class="text-muted small"><i class="fas fa-info-circle me-1 text-primary" aria-hidden="true"></i>Änderungen im Katalog greifen sofort beim nächsten Upload oder Zwischenablage-Scan.</span>
                 <button type="button" class="btn btn-secondary btn-sm px-3" data-bs-dismiss="modal">Schliessen</button>
-                <div class="rn-modal-resizer" style="position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px; cursor: nwse-resize; z-index: 1060; display: flex; align-items: flex-end; justify-content: flex-end; padding: 2px; color: #94a3b8; user-select: none;" title="Grösse durch Ziehen verändern">
-                    <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M11 1v10H1V11h10z M11 5v6H5V11h6z M11 9v2H9V11h2z"/></svg>
-                </div>
             </div>
         </div>
     </div>
 </div>
 
 <!-- MODAL: SCHÜTZENFEST ERFASSEN / BEARBEITEN -->
-<div class="modal fade" id="jm-schuetzenfest-edit-modal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-md modal-dialog-centered">
+<div class="modal fade" id="jm-schuetzenfest-edit-modal" tabindex="-1" aria-labelledby="jm-schuetzenfest-edit-title" aria-hidden="true">
+    <div class="modal-dialog modal-md modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content shadow-lg border-0 position-relative">
             <div class="modal-header bg-dark text-white py-2 px-3 d-flex align-items-center justify-content-between" style="user-select: none;">
                 <h6 class="modal-title mb-0 fw-bold" id="jm-schuetzenfest-edit-title">
-                    <i class="fas fa-bullseye text-warning me-2"></i>Schützenfest bearbeiten
+                    <i class="fas fa-bullseye text-warning me-2" aria-hidden="true"></i>Schützenfest bearbeiten
                 </h6>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
             </div>
@@ -3561,7 +3553,7 @@
                     </div>
                     <div class="col-6">
                         <label class="form-label small fw-bold mb-1" for="jm-catalog-edit-max">Maximalpunkte:</label>
-                        <input type="number" id="jm-catalog-edit-max" class="form-control form-control-sm" placeholder="100" value="100">
+                        <input type="number" inputmode="numeric" id="jm-catalog-edit-max" class="form-control form-control-sm" placeholder="100" value="100">
                     </div>
                 </div>
                 <div class="mb-2">
@@ -3584,14 +3576,11 @@
                     <label class="form-check-label small fw-semibold" for="jm-catalog-edit-active">In Jahresmeisterschaft und Auswahllisten aktiv</label>
                 </div>
             </div>
-            <div class="modal-footer bg-light py-2 px-3 d-flex justify-content-between align-items-center">
+            <div class="modal-footer bg-light py-2 px-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
                 <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Abbrechen</button>
                 <button type="button" class="btn btn-primary btn-sm fw-bold" id="btn-save-schuetzenfest" onclick="saveJMSchuetzenfest()">
-                    <i class="fas fa-save me-1"></i>Speichern
+                    <i class="fas fa-save me-1" aria-hidden="true"></i>Speichern
                 </button>
-            </div>
-            <div class="rn-modal-resizer" style="position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px; cursor: nwse-resize; z-index: 1060; display: flex; align-items: flex-end; justify-content: flex-end; padding: 2px; color: #94a3b8; user-select: none;" title="Grösse durch Ziehen verändern">
-                <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M11 1v10H1V11h10z M11 5v6H5V11h6z M11 9v2H9V11h2z"/></svg>
             </div>
         </div>
     </div>
@@ -3734,14 +3723,14 @@
     
 <!-- NEU: Skript für Jahresmeisterschaft (falls benötigt) -->
 <script src="js/jahresmeisterschaft/jahresmeisterschaft-core.js?v=20261226_1"></script>
-<script src="js/jahresmeisterschaft/jahresmeisterschaft-ui.js?v=20261226_1"></script>
-<script src="js/jahresmeisterschaft/jahresmeisterschaft-input.js?v=20261101_2"></script>
-<script src="js/jahresmeisterschaft/jahresmeisterschaft-manager.js?v=20261226_1"></script>
-<script src="js/jahresmeisterschaft/jahresmeisterschaft-catalog.js?v=20261101_1"></script>
-<script src="js/jahresmeisterschaft/jahresmeisterschaft-import.js?v=20261226_1"></script>
-    <script src="js/jahresmeisterschaft/jahresmeisterschaft-export.js?v=20261101_2"></script>
-<script src="js/jahresmeisterschaft/jahresmeisterschaft-inbox.js?v=20261226_1"></script>
-<script src="js/jahresmeisterschaft/jahresmeisterschaft-gruppengewinne.js?v=20261226_1"></script>
+<script src="js/jahresmeisterschaft/jahresmeisterschaft-ui.js?v=20261229_1"></script>
+<script src="js/jahresmeisterschaft/jahresmeisterschaft-input.js?v=20261229_1"></script>
+<script src="js/jahresmeisterschaft/jahresmeisterschaft-manager.js?v=20261229_1"></script>
+<script src="js/jahresmeisterschaft/jahresmeisterschaft-catalog.js?v=20261229_1"></script>
+<script src="js/jahresmeisterschaft/jahresmeisterschaft-import.js?v=20261229_1"></script>
+<script src="js/jahresmeisterschaft/jahresmeisterschaft-export.js?v=20261101_2"></script>
+<script src="js/jahresmeisterschaft/jahresmeisterschaft-inbox.js?v=20261229_1"></script>
+<script src="js/jahresmeisterschaft/jahresmeisterschaft-gruppengewinne.js?v=20261229_1"></script>
 
 <!-- NEU: Skripte für Endschiessen KK 50m -->
 <script src="js/endschiessen/endschiessen-core.js?v=20261226_1"></script>

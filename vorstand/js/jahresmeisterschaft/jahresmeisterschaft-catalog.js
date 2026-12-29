@@ -185,6 +185,7 @@ async function renderJMSchuetzenfesteTable() {
         const activeSwitch = `
             <div class="form-check form-switch d-inline-block">
                 <input class="form-check-input" type="checkbox" ${item.is_active ? 'checked' : ''} 
+                       aria-label="${escapeHtml(item.anlass)} aktivieren oder deaktivieren"
                        onchange="toggleJMSchuetzenfestActive('${escapeHtml(item.id)}', this.checked)">
             </div>
         `;
@@ -199,11 +200,11 @@ async function renderJMSchuetzenfesteTable() {
                 <td class="text-center" data-cell="is_active">${activeSwitch}</td>
                 <td class="text-end" data-cell="aktionen" style="white-space: nowrap;">
                     <div class="d-flex align-items-center justify-content-end gap-1 flex-nowrap">
-                        <button type="button" class="btn btn-sm btn-outline-primary py-1 px-2" onclick="openJMSchuetzenfestEditModal('${escapeHtml(escapeJs(item.id))}')" title="Bearbeiten">
-                            <i class="fas fa-edit"></i>
+                        <button type="button" class="btn btn-sm btn-outline-primary py-1 px-2" onclick="openJMSchuetzenfestEditModal('${escapeHtml(escapeJs(item.id))}')" title="Bearbeiten" aria-label="Schützenfest ${escapeHtml(item.anlass)} bearbeiten">
+                            <i class="fas fa-edit" aria-hidden="true"></i>
                         </button>
-                        <button type="button" class="btn btn-sm btn-outline-danger py-1 px-2" onclick="deleteJMSchuetzenfest('${escapeHtml(escapeJs(item.id))}', '${escapeHtml(escapeJs(item.anlass))}')" title="Löschen">
-                            <i class="fas fa-trash-alt"></i>
+                        <button type="button" class="btn btn-sm btn-outline-danger py-1 px-2" onclick="deleteJMSchuetzenfest('${escapeHtml(escapeJs(item.id))}', '${escapeHtml(escapeJs(item.anlass))}')" title="Löschen" aria-label="Schützenfest ${escapeHtml(item.anlass)} löschen">
+                            <i class="fas fa-trash-alt" aria-hidden="true"></i>
                         </button>
                     </div>
                 </td>

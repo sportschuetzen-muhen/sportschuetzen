@@ -715,7 +715,7 @@ function openDeleteAuswaertigesModal() {
     }
 
     if (available.length === 0) {
-        showInfo("Es sind aktuell keine Auswärtsschießen zum Löschen vorhanden.");
+        showInfo("Es sind aktuell keine Auswärtsschiessen zum Löschen vorhanden.");
         return;
     }
 
@@ -726,38 +726,39 @@ function openDeleteAuswaertigesModal() {
         modalEl.id = 'modal-delete-auswaertig';
         modalEl.className = 'modal fade';
         modalEl.tabIndex = -1;
+        modalEl.setAttribute('aria-labelledby', 'jm-delete-auswaertig-title');
         modalEl.setAttribute('aria-hidden', 'true');
         document.body.appendChild(modalEl);
     }
 
     modalEl.innerHTML = `
-        <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
             <div class="modal-content border-0 shadow-lg rounded-4">
-                <div class="modal-header bg-danger text-white py-3 px-4">
-                    <h5 class="modal-title fw-bold">
-                        <i class="fas fa-trash-alt me-2"></i>Auswärtiges Schießen löschen
+                <div class="modal-header bg-danger text-white py-3 px-3 px-md-4">
+                    <h5 class="modal-title fw-bold" id="jm-delete-auswaertig-title">
+                        <i class="fas fa-trash-alt me-2" aria-hidden="true"></i>Auswärtiges Schiessen löschen
                     </h5>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
                 </div>
-                <div class="modal-body p-4">
+                <div class="modal-body p-3 p-md-4">
                     <p class="text-muted small mb-3">
-                        Wähle das Auswärtsschießen aus, das du inklusive aller Punkte unwiderruflich aus der aktuellen Saison löschen möchtest.
+                        Wähle das Auswärtsschiessen aus, das du inklusive aller Punkte unwiderruflich aus der aktuellen Saison löschen möchtest.
                     </p>
                     <div class="mb-3">
-                        <label class="form-label fw-bold">Auswärtiges Schießen</label>
+                        <label for="select-delete-auswaertig" class="form-label fw-bold">Auswärtiges Schiessen</label>
                         <select id="select-delete-auswaertig" class="form-select">
                             ${available.map(a => `<option value="${a.col}">${escapeHtml(a.title)} (Spalte ${a.col + 1})</option>`).join('')}
                         </select>
                     </div>
                     <div class="alert alert-warning py-2 px-3 small mb-0">
-                        <i class="fas fa-exclamation-triangle me-1"></i>
-                        <strong>Hinweis:</strong> Nach dem Löschen rückt automatisch das nächstbeste Auswärtsschießen für alle Schützen nach.
+                        <i class="fas fa-exclamation-triangle me-1" aria-hidden="true"></i>
+                        <strong>Hinweis:</strong> Nach dem Löschen rückt automatisch das nächstbeste Auswärtsschiessen für alle Schützen nach.
                     </div>
                 </div>
-                <div class="modal-footer bg-light py-2 px-4 border-top">
+                <div class="modal-footer bg-light py-2 px-3 px-md-4 border-top flex-wrap gap-2">
                     <button type="button" class="btn btn-secondary rounded-pill px-3" data-bs-dismiss="modal">Abbrechen</button>
                     <button type="button" class="btn btn-danger rounded-pill px-4 fw-bold" id="btn-confirm-delete-ausw">
-                        <i class="fas fa-trash-alt me-1"></i>Unwiderruflich löschen
+                        <i class="fas fa-trash-alt me-1" aria-hidden="true"></i>Unwiderruflich löschen
                     </button>
                 </div>
             </div>
