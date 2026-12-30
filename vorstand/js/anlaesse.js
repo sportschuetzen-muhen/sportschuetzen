@@ -72,15 +72,133 @@ window.AnlaesseModule = (function () {
             .replace(/'/g, '&#039;');
     }
 
+    function ensureAnlaesseStylesOnce() {
+        if (document.getElementById('anlaesse-responsive-styles')) return;
+        const style = document.createElement('style');
+        style.id = 'anlaesse-responsive-styles';
+        style.textContent = `
+            #view-anlaesse .anlaesse-wrapper {
+                container: anlaesse-workspace / inline-size;
+            }
+            #view-anlaesse .custom-tabs {
+                scroll-snap-type: inline proximity;
+                scrollbar-width: none;
+            }
+            #view-anlaesse .custom-tabs::-webkit-scrollbar {
+                display: none;
+            }
+            #view-anlaesse .custom-tabs .nav-link {
+                scroll-snap-align: start;
+            }
+            #view-anlaesse .anl-icon-circle {
+                flex-shrink: 0;
+            }
+            #view-anlaesse .anl-icon-btn {
+                min-width: 28px;
+                min-height: 28px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+            }
+            #view-anlaesse .anl-compact-btn {
+                min-height: 28px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+            }
+            #view-anlaesse .modal-dialog-scrollable {
+                max-height: calc(100dvh - 1rem);
+            }
+            #view-anlaesse .modal-body {
+                overscroll-behavior-y: contain;
+                scroll-padding-bottom: 4rem;
+            }
+            #view-anlaesse .anl-modal-actions {
+                padding-bottom: max(0.25rem, env(safe-area-inset-bottom, 0px));
+            }
+            @media (max-width: 1199.98px) {
+                #view-anlaesse #anl-table-items { min-width: 980px; }
+                #view-anlaesse #anl-table-orders { min-width: 780px; }
+                #view-anlaesse #anl-table-controlling { min-width: 640px; }
+            }
+            @media (max-width: 767.98px) {
+                #view-anlaesse .anl-filter-pills {
+                    display: flex;
+                    flex-wrap: wrap;
+                    gap: 0.3rem;
+                    border-radius: 1rem !important;
+                }
+                #view-anlaesse .anl-filter-pills > .btn {
+                    border-radius: 999px !important;
+                    margin-left: 0 !important;
+                }
+                #view-anlaesse .anl-search-group {
+                    max-width: 100% !important;
+                    flex: 1 1 100%;
+                }
+                #view-anlaesse .anl-matrix-area-col {
+                    width: 145px !important;
+                    min-width: 135px;
+                    max-width: 150px;
+                    padding: 10px !important;
+                }
+            }
+            @media (pointer: coarse) {
+                #view-anlaesse input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+                #view-anlaesse select,
+                #view-anlaesse textarea {
+                    font-size: max(1rem, 1em) !important;
+                    min-height: 44px;
+                }
+                #view-anlaesse .nav-link,
+                #view-anlaesse .btn {
+                    min-height: 44px;
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                }
+                #view-anlaesse .anl-icon-btn {
+                    min-width: 44px;
+                    min-height: 44px;
+                    justify-content: center;
+                }
+                #view-anlaesse .anl-switch-wrap {
+                    min-height: 44px;
+                    display: inline-flex;
+                    align-items: center;
+                }
+            }
+        `;
+        document.head.appendChild(style);
+    }
+
+    async function anlAlert(title, message, type = 'info') {
+        if (window.UIConfirmKit && typeof window.UIConfirmKit.alert === 'function') {
+            await window.UIConfirmKit.alert({ title, message, type });
+        } else {
+            console.error('[Anlässe]', title ? `${title}: ${message}` : message);
+        }
+    }
+
+    async function anlConfirm(options) {
+        if (window.UIConfirmKit && typeof window.UIConfirmKit.confirm === 'function') {
+            return await window.UIConfirmKit.confirm(options);
+        }
+        console.error('[Anlässe] UIConfirmKit nicht verfügbar – Bestätigung abgebrochen:', options?.title || options?.message);
+        return false;
+    }
+
     function showToast(message, type = 'success') {
         const alertBox = document.createElement('div');
         alertBox.className = `alert alert-${type} alert-dismissible fade show position-fixed shadow-lg`;
-        alertBox.style.cssText = 'top: 20px; right: 20px; z-index: 9999; max-width: 400px; border-radius: 12px;';
+        alertBox.setAttribute('role', 'status');
+        alertBox.setAttribute('aria-live', 'polite');
+        alertBox.style.cssText = 'top: max(16px, env(safe-area-inset-top, 0px)); right: 12px; z-index: 9999; max-width: min(400px, calc(100vw - 24px)); border-radius: 12px;';
         alertBox.innerHTML = `
             <div class="d-flex align-items-center">
-                <i class="fas fa-${type === 'success' ? 'check-circle' : 'exclamation-circle'} me-2 fs-5"></i>
+                <i class="fas fa-${type === 'success' ? 'check-circle' : 'exclamation-circle'} me-2 fs-5" aria-hidden="true"></i>
                 <div class="flex-grow-1">${message}</div>
-                <button type="button" class="btn-close ms-2" data-bs-dismiss="alert"></button>
+                <button type="button" class="btn-close ms-2" data-bs-dismiss="alert" aria-label="Schliessen"></button>
             </div>
         `;
         document.body.appendChild(alertBox);
@@ -190,6 +308,7 @@ window.AnlaesseModule = (function () {
     // RENDERING: HAUPT-LAYOUT (SHELL)
     // ─────────────────────────────────────────────────────────────
     function renderShell() {
+        ensureAnlaesseStylesOnce();
         const container = document.getElementById('view-anlaesse');
         if (!container) return;
 
@@ -200,12 +319,12 @@ window.AnlaesseModule = (function () {
                 <!-- TOP HEADER -->
                 <div class="d-flex justify-content-between align-items-start mb-4 flex-wrap gap-3 pb-3 border-bottom">
                     <div>
-                        <div class="d-flex align-items-center gap-2 mb-1">
+                        <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
                             <h2 class="fw-bold mb-0 text-primary" style="letter-spacing: -0.5px;">
-                                <i class="fas fa-calendar-star me-2 text-primary"></i>Anlässe & Controlling
+                                <i class="fas fa-calendar-star me-2 text-primary" aria-hidden="true"></i>Anlässe & Controlling
                             </h2>
                             <span class="badge rounded-pill bg-success-subtle text-success border border-success-subtle px-2.5 py-1 small fw-semibold">
-                                <i class="fas fa-bolt me-1"></i>Supabase Native
+                                <i class="fas fa-bolt me-1" aria-hidden="true"></i>Supabase Native
                             </span>
                         </div>
                         <p class="text-muted small mb-0">
@@ -215,15 +334,15 @@ window.AnlaesseModule = (function () {
 
                     <!-- ACTION BUTTONS -->
                     <div class="d-flex align-items-center gap-2 flex-wrap">
-                        <button class="btn btn-outline-secondary btn-sm px-3 shadow-sm rounded-pill" onclick="AnlaesseModule.reload()" title="Daten aus Supabase neu laden">
-                            <i class="fas fa-arrows-rotate me-1 ${state.isLoading ? 'fa-spin' : ''}"></i>Aktualisieren
+                        <button type="button" class="btn btn-outline-secondary btn-sm px-3 shadow-sm rounded-pill" onclick="AnlaesseModule.reload()" title="Daten aus Supabase neu laden">
+                            <i class="fas fa-arrows-rotate me-1 ${state.isLoading ? 'fa-spin' : ''}" aria-hidden="true"></i>Aktualisieren
                         </button>
                         ${(typeof hasWriteAccess === 'function' ? hasWriteAccess('anlaesse') : true) ? `
-                        <button class="btn btn-outline-primary btn-sm px-3 shadow-sm rounded-pill" onclick="AnlaesseModule.openDuplicateModal()">
-                            <i class="fas fa-copy me-1"></i>Aus Vorlage erzeugen
+                        <button type="button" class="btn btn-outline-primary btn-sm px-3 shadow-sm rounded-pill" onclick="AnlaesseModule.openDuplicateModal()">
+                            <i class="fas fa-copy me-1" aria-hidden="true"></i>Aus Vorlage erzeugen
                         </button>
-                        <button class="btn btn-primary btn-sm px-3 shadow-sm rounded-pill fw-bold" onclick="AnlaesseModule.openCreateModal()" style="background: linear-gradient(135deg, #0f3a5d, #1e4b7a); border: none;">
-                            <i class="fas fa-plus me-1"></i>Neuer Anlass
+                        <button type="button" class="btn btn-primary btn-sm px-3 shadow-sm rounded-pill fw-bold" onclick="AnlaesseModule.openCreateModal()" style="background: linear-gradient(135deg, #0f3a5d, #1e4b7a); border: none;">
+                            <i class="fas fa-plus me-1" aria-hidden="true"></i>Neuer Anlass
                         </button>
                         ` : ''}
                     </div>
@@ -233,11 +352,11 @@ window.AnlaesseModule = (function () {
                 <div class="card border-0 shadow-sm rounded-4 p-3 mb-4" style="background: linear-gradient(135deg, rgba(255,255,255,0.95), rgba(240,244,248,0.95)); border: 1px solid rgba(15,58,93,0.08);">
                     <div class="row g-3 align-items-center">
                         <div class="col-lg-5 col-md-6">
-                            <label class="form-label small fw-bold text-muted mb-1">
-                                <i class="fas fa-filter me-1 text-primary"></i>Aktiver Anlass / Vorlage:
+                            <label for="anlaesse-event-select" class="form-label small fw-bold text-muted mb-1">
+                                <i class="fas fa-filter me-1 text-primary" aria-hidden="true"></i>Aktiver Anlass / Vorlage:
                             </label>
                             <div class="input-group">
-                                <span class="input-group-text bg-white border-end-0"><i class="fas fa-calendar-day text-primary"></i></span>
+                                <span class="input-group-text bg-white border-end-0"><i class="fas fa-calendar-day text-primary" aria-hidden="true"></i></span>
                                 <select class="form-select border-start-0 fw-semibold" id="anlaesse-event-select" onchange="AnlaesseModule.onSelectEvent(this.value)">
                                     ${state.events.length === 0 ? '<option value="">Keine Anlässe vorhanden</option>' : ''}
                                     <optgroup label="📅 Geplante & Aktive Events">
@@ -264,7 +383,7 @@ window.AnlaesseModule = (function () {
                                     <div class="text-md-end">
                                         <div class="small text-muted">Datum & Ort</div>
                                         <div class="fw-bold text-dark">
-                                            <i class="fas fa-calendar-alt text-muted me-1"></i>${formatDate(activeEvent.event_date)} 
+                                            <i class="fas fa-calendar-alt text-muted me-1" aria-hidden="true"></i>${formatDate(activeEvent.event_date)} 
                                             <span class="text-muted fw-normal ms-1">(${formatTime(activeEvent.start_time)} Uhr)</span>
                                         </div>
                                     </div>
@@ -272,7 +391,7 @@ window.AnlaesseModule = (function () {
                                     <div class="text-md-end">
                                         <div class="small text-muted">Erwartete Besucher</div>
                                         <div class="fw-bold text-primary fs-6">
-                                            <i class="fas fa-users text-primary me-1"></i>${activeEvent.expected_visitors} Pers.
+                                            <i class="fas fa-users text-primary me-1" aria-hidden="true"></i>${activeEvent.expected_visitors} Pers.
                                         </div>
                                     </div>
                                     <div class="vr d-none d-md-block" style="height: 30px;"></div>
@@ -292,46 +411,46 @@ window.AnlaesseModule = (function () {
                 </div>
 
                 <!-- NAVIGATION TABS -->
-                <ul class="nav nav-pills custom-tabs mb-4 p-1.5 rounded-pill bg-white shadow-sm border" style="max-width: 100%; overflow-x: auto; flex-wrap: nowrap;">
-                    <li class="nav-item">
-                        <button class="nav-link text-nowrap fw-bold px-3 py-2 rounded-pill ${state.activeTab === 'events' ? 'active bg-primary text-white' : 'text-secondary'}" onclick="AnlaesseModule.switchTab('events')">
-                            <i class="fas fa-th-list me-1.5"></i>Übersicht & Anlässe
+                <ul class="nav nav-pills custom-tabs mb-4 p-1.5 rounded-pill bg-white shadow-sm border" role="tablist" aria-label="Anlässe-Bereiche" style="max-width: 100%; overflow-x: auto; flex-wrap: nowrap;">
+                    <li class="nav-item" role="presentation">
+                        <button type="button" role="tab" data-tab="events" aria-selected="${state.activeTab === 'events' ? 'true' : 'false'}" class="nav-link text-nowrap fw-bold px-3 py-2 rounded-pill ${state.activeTab === 'events' ? 'active bg-primary text-white' : 'text-secondary'}" onclick="AnlaesseModule.switchTab('events')">
+                            <i class="fas fa-th-list me-1.5" aria-hidden="true"></i>Übersicht & Anlässe
                             <span class="badge rounded-pill ${state.activeTab === 'events' ? 'bg-white text-primary' : 'bg-light text-dark'} ms-1">${state.events.length}</span>
                         </button>
                     </li>
-                    <li class="nav-item">
-                        <button class="nav-link text-nowrap fw-bold px-3 py-2 rounded-pill ${state.activeTab === 'items' ? 'active bg-primary text-white' : 'text-secondary'}" onclick="AnlaesseModule.switchTab('items')" ${!state.activeEventId ? 'disabled' : ''}>
-                            <i class="fas fa-scale-balanced me-1.5"></i>Mengenrechner
+                    <li class="nav-item" role="presentation">
+                        <button type="button" role="tab" data-tab="items" aria-selected="${state.activeTab === 'items' ? 'true' : 'false'}" class="nav-link text-nowrap fw-bold px-3 py-2 rounded-pill ${state.activeTab === 'items' ? 'active bg-primary text-white' : 'text-secondary'}" onclick="AnlaesseModule.switchTab('items')" ${!state.activeEventId ? 'disabled' : ''}>
+                            <i class="fas fa-scale-balanced me-1.5" aria-hidden="true"></i>Mengenrechner
                             <span class="badge rounded-pill ${state.activeTab === 'items' ? 'bg-white text-primary' : 'bg-light text-dark'} ms-1">${state.items.length}</span>
                         </button>
                     </li>
-                    <li class="nav-item">
-                        <button class="nav-link text-nowrap fw-bold px-3 py-2 rounded-pill ${state.activeTab === 'orders' ? 'active bg-primary text-white' : 'text-secondary'}" onclick="AnlaesseModule.switchTab('orders')" ${!state.activeEventId ? 'disabled' : ''}>
-                            <i class="fas fa-truck-ramp-box me-1.5"></i>Bestellwesen
+                    <li class="nav-item" role="presentation">
+                        <button type="button" role="tab" data-tab="orders" aria-selected="${state.activeTab === 'orders' ? 'true' : 'false'}" class="nav-link text-nowrap fw-bold px-3 py-2 rounded-pill ${state.activeTab === 'orders' ? 'active bg-primary text-white' : 'text-secondary'}" onclick="AnlaesseModule.switchTab('orders')" ${!state.activeEventId ? 'disabled' : ''}>
+                            <i class="fas fa-truck-ramp-box me-1.5" aria-hidden="true"></i>Bestellwesen
                             <span class="badge rounded-pill ${state.activeTab === 'orders' ? 'bg-white text-primary' : 'bg-light text-dark'} ms-1">${state.orders.length}</span>
                         </button>
                     </li>
-                    <li class="nav-item">
-                        <button class="nav-link text-nowrap fw-bold px-3 py-2 rounded-pill ${state.activeTab === 'checklists' ? 'active bg-primary text-white' : 'text-secondary'}" onclick="AnlaesseModule.switchTab('checklists')" ${!state.activeEventId ? 'disabled' : ''}>
-                            <i class="fas fa-list-check me-1.5"></i>Checklisten
+                    <li class="nav-item" role="presentation">
+                        <button type="button" role="tab" data-tab="checklists" aria-selected="${state.activeTab === 'checklists' ? 'true' : 'false'}" class="nav-link text-nowrap fw-bold px-3 py-2 rounded-pill ${state.activeTab === 'checklists' ? 'active bg-primary text-white' : 'text-secondary'}" onclick="AnlaesseModule.switchTab('checklists')" ${!state.activeEventId ? 'disabled' : ''}>
+                            <i class="fas fa-list-check me-1.5" aria-hidden="true"></i>Checklisten
                             <span class="badge rounded-pill ${state.activeTab === 'checklists' ? 'bg-white text-primary' : 'bg-light text-dark'} ms-1">${state.checklists.length}</span>
                         </button>
                     </li>
-                    <li class="nav-item">
-                        <button class="nav-link text-nowrap fw-bold px-3 py-2 rounded-pill ${state.activeTab === 'shifts' ? 'active bg-primary text-white' : 'text-secondary'}" onclick="AnlaesseModule.switchTab('shifts')" ${!state.activeEventId ? 'disabled' : ''}>
-                            <i class="fas fa-users-gear me-1.5"></i>Helfer & Stände
+                    <li class="nav-item" role="presentation">
+                        <button type="button" role="tab" data-tab="shifts" aria-selected="${state.activeTab === 'shifts' ? 'true' : 'false'}" class="nav-link text-nowrap fw-bold px-3 py-2 rounded-pill ${state.activeTab === 'shifts' ? 'active bg-primary text-white' : 'text-secondary'}" onclick="AnlaesseModule.switchTab('shifts')" ${!state.activeEventId ? 'disabled' : ''}>
+                            <i class="fas fa-users-gear me-1.5" aria-hidden="true"></i>Helfer & Stände
                             <span class="badge rounded-pill ${state.activeTab === 'shifts' ? 'bg-white text-primary' : 'bg-light text-dark'} ms-1">${state.shifts.length}</span>
                         </button>
                     </li>
-                    <li class="nav-item">
-                        <button class="nav-link text-nowrap fw-bold px-3 py-2 rounded-pill ${state.activeTab === 'controlling' ? 'active bg-primary text-white' : 'text-secondary'}" onclick="AnlaesseModule.switchTab('controlling')" ${!state.activeEventId ? 'disabled' : ''}>
-                            <i class="fas fa-chart-line me-1.5"></i>Controlling & Marge
+                    <li class="nav-item" role="presentation">
+                        <button type="button" role="tab" data-tab="controlling" aria-selected="${state.activeTab === 'controlling' ? 'true' : 'false'}" class="nav-link text-nowrap fw-bold px-3 py-2 rounded-pill ${state.activeTab === 'controlling' ? 'active bg-primary text-white' : 'text-secondary'}" onclick="AnlaesseModule.switchTab('controlling')" ${!state.activeEventId ? 'disabled' : ''}>
+                            <i class="fas fa-chart-line me-1.5" aria-hidden="true"></i>Controlling & Marge
                         </button>
                     </li>
                 </ul>
 
                 <!-- TAB CONTENT -->
-                <div id="anlaesse-tab-content">
+                <div id="anlaesse-tab-content" role="tabpanel">
                     ${renderCurrentTab()}
                 </div>
             </div>
@@ -416,7 +535,7 @@ window.AnlaesseModule = (function () {
     // ─────────────────────────────────────────────────────────────
     // TAB 1: 📅 ÜBERSICHT & ANLÄSSE
     // ─────────────────────────────────────────────────────────────
-    function renderEventsTab() {
+    function getFilteredEvents() {
         let filtered = state.events;
 
         if (state.filterStatus === 'templates') {
@@ -433,13 +552,91 @@ window.AnlaesseModule = (function () {
                 (e.manager_name && e.manager_name.toLowerCase().includes(q))
             );
         }
+        return filtered;
+    }
 
+    function renderEventCardsHtml() {
+        const filtered = getFilteredEvents();
+        if (filtered.length === 0) {
+            return `
+                <div class="col-12 text-center py-5 text-muted">
+                    <i class="fas fa-calendar-xmark fa-3x mb-3 text-secondary opacity-50" aria-hidden="true"></i>
+                    <p class="mb-0">Keine Anlässe für diesen Filter gefunden.</p>
+                </div>`;
+        }
+        return filtered.map(ev => `
+            <div class="col-xl-4 col-md-6">
+                <div class="card h-100 border rounded-4 p-3.5 shadow-sm transition-hover ${ev.id === state.activeEventId ? 'border-primary' : 'border-light'}" style="background: ${ev.id === state.activeEventId ? '#f8fafc' : '#ffffff'}; position: relative;">
+                    ${ev.id === state.activeEventId ? `
+                        <span class="position-absolute top-0 start-50 translate-middle badge rounded-pill bg-primary px-3 py-1 shadow-sm small">
+                            <i class="fas fa-check-circle me-1" aria-hidden="true"></i>Aktiv ausgewählt
+                        </span>
+                    ` : ''}
+
+                    <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                        <h5 class="fw-bold text-dark mb-0 line-clamp-1" title="${escapeHtml(ev.name)}">
+                            ${escapeHtml(ev.name)}
+                        </h5>
+                        <div>${getStatusBadge(ev.status, ev.is_template)}</div>
+                    </div>
+
+                    <p class="text-muted small mb-3 line-clamp-2" style="min-height: 38px;">
+                        ${escapeHtml(ev.description || 'Keine Beschreibung hinterlegt.')}
+                    </p>
+
+                    <div class="bg-light rounded-3 p-2.5 mb-3 small">
+                        <div class="d-flex justify-content-between mb-1">
+                            <span class="text-muted"><i class="fas fa-calendar-day me-1 text-primary" aria-hidden="true"></i>Datum:</span>
+                            <span class="fw-semibold">${formatDate(ev.event_date)} (${formatTime(ev.start_time)} - ${formatTime(ev.end_time)})</span>
+                        </div>
+                        <div class="d-flex justify-content-between mb-1">
+                            <span class="text-muted"><i class="fas fa-location-dot me-1 text-danger" aria-hidden="true"></i>Ort:</span>
+                            <span class="fw-semibold">${escapeHtml(ev.location)}</span>
+                        </div>
+                        <div class="d-flex justify-content-between mb-1">
+                            <span class="text-muted"><i class="fas fa-user-tie me-1 text-secondary" aria-hidden="true"></i>Leitung:</span>
+                            <span class="fw-semibold">${escapeHtml(ev.manager_name || '–')}</span>
+                        </div>
+                        <div class="d-flex justify-content-between">
+                            <span class="text-muted"><i class="fas fa-users me-1 text-info-emphasis" aria-hidden="true"></i>Besucher:</span>
+                            <span class="fw-bold text-primary">${ev.expected_visitors} Pers. (Budget: ${formatCHF(ev.budget)})</span>
+                        </div>
+                    </div>
+
+                    <!-- Card Actions -->
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-auto pt-2 border-top">
+                        <button type="button" class="btn btn-sm ${ev.id === state.activeEventId ? 'btn-primary' : 'btn-outline-primary'} rounded-pill px-3 fw-semibold" onclick="AnlaesseModule.setActiveEvent('${ev.id}', 'items')">
+                            <i class="fas fa-arrow-right me-1" aria-hidden="true"></i>Öffnen
+                        </button>
+                        ${(typeof hasWriteAccess === 'function' ? hasWriteAccess('anlaesse') : true) ? `
+                        <div class="d-flex gap-1">
+                            ${ev.is_template ? `
+                                <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-2.5" onclick="AnlaesseModule.openDuplicateModal('${ev.id}')" title="Aus dieser Vorlage einen Anlass erstellen">
+                                    <i class="fas fa-plus me-1" aria-hidden="true"></i>Verwenden
+                                </button>
+                            ` : `
+                                <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-2 anl-icon-btn" onclick="AnlaesseModule.openEditModal('${ev.id}')" title="Bearbeiten" aria-label="Anlass ${escapeHtml(ev.name)} bearbeiten">
+                                    <i class="fas fa-pencil" aria-hidden="true"></i>
+                                </button>
+                            `}
+                            <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-2 anl-icon-btn" onclick="AnlaesseModule.deleteEvent('${ev.id}')" title="Löschen" aria-label="Anlass ${escapeHtml(ev.name)} löschen">
+                                <i class="fas fa-trash" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                        ` : ''}
+                    </div>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    function renderEventsTab() {
         return `
-            <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
+            <div class="card border-0 shadow-sm rounded-4 p-3 p-md-4 bg-white">
                 <!-- Filter & Search Toolbar -->
                 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
                     <!-- Filter Pills -->
-                    <div class="btn-group btn-group-sm rounded-pill p-1 bg-light border" role="group">
+                    <div class="btn-group btn-group-sm rounded-pill p-1 bg-light border anl-filter-pills" role="group" aria-label="Anlass-Status Filter">
                         <button type="button" class="btn rounded-pill fw-semibold ${state.filterStatus === 'all' ? 'btn-primary text-white shadow-sm' : 'btn-light text-muted'}" onclick="AnlaesseModule.setEventFilter('all')">
                             Alle Anlässe
                         </button>
@@ -453,88 +650,20 @@ window.AnlaesseModule = (function () {
                             Abgeschlossen
                         </button>
                         <button type="button" class="btn rounded-pill fw-semibold ${state.filterStatus === 'templates' ? 'btn-primary text-white shadow-sm' : 'btn-light text-muted'}" onclick="AnlaesseModule.setEventFilter('templates')">
-                            <i class="fas fa-bookmark me-1 text-warning"></i>Vorlagen
+                            <i class="fas fa-bookmark me-1 text-warning-emphasis" aria-hidden="true"></i>Vorlagen
                         </button>
                     </div>
 
                     <!-- Search Input -->
-                    <div class="input-group input-group-sm" style="max-width: 280px;">
-                        <span class="input-group-text bg-light border-end-0"><i class="fas fa-search text-muted"></i></span>
-                        <input type="text" class="form-control bg-light border-start-0" placeholder="Anlass suchen..." value="${escapeHtml(state.searchQuery)}" oninput="AnlaesseModule.onSearch(this.value)">
+                    <div class="input-group input-group-sm anl-search-group" style="max-width: 280px;">
+                        <span class="input-group-text bg-light border-end-0"><i class="fas fa-search text-muted" aria-hidden="true"></i></span>
+                        <input type="search" class="form-control bg-light border-start-0" placeholder="Anlass suchen..." aria-label="Anlass suchen" enterkeyhint="search" value="${escapeHtml(state.searchQuery)}" oninput="AnlaesseModule.onSearch(this.value)">
                     </div>
                 </div>
 
                 <!-- Event Grid -->
-                <div class="row g-3">
-                    ${filtered.length === 0 ? `
-                        <div class="col-12 text-center py-5 text-muted">
-                            <i class="fas fa-calendar-xmark fa-3x mb-3 text-secondary opacity-50"></i>
-                            <p class="mb-0">Keine Anlässe für diesen Filter gefunden.</p>
-                        </div>
-                    ` : filtered.map(ev => `
-                        <div class="col-xl-4 col-md-6">
-                            <div class="card h-100 border rounded-4 p-3.5 shadow-sm transition-hover ${ev.id === state.activeEventId ? 'border-primary' : 'border-light'}" style="background: ${ev.id === state.activeEventId ? '#f8fafc' : '#ffffff'}; position: relative;">
-                                ${ev.id === state.activeEventId ? `
-                                    <span class="position-absolute top-0 start-50 translate-middle badge rounded-pill bg-primary px-3 py-1 shadow-sm small">
-                                        <i class="fas fa-check-circle me-1"></i>Aktiv ausgewählt
-                                    </span>
-                                ` : ''}
-
-                                <div class="d-flex justify-content-between align-items-start mb-2">
-                                    <h5 class="fw-bold text-dark mb-0 line-clamp-1" title="${escapeHtml(ev.name)}">
-                                        ${escapeHtml(ev.name)}
-                                    </h5>
-                                    <div>${getStatusBadge(ev.status, ev.is_template)}</div>
-                                </div>
-
-                                <p class="text-muted small mb-3 line-clamp-2" style="min-height: 38px;">
-                                    ${escapeHtml(ev.description || 'Keine Beschreibung hinterlegt.')}
-                                </p>
-
-                                <div class="bg-light rounded-3 p-2.5 mb-3 small">
-                                    <div class="d-flex justify-content-between mb-1">
-                                        <span class="text-muted"><i class="fas fa-calendar-day me-1 text-primary"></i>Datum:</span>
-                                        <span class="fw-semibold">${formatDate(ev.event_date)} (${formatTime(ev.start_time)} - ${formatTime(ev.end_time)})</span>
-                                    </div>
-                                    <div class="d-flex justify-content-between mb-1">
-                                        <span class="text-muted"><i class="fas fa-location-dot me-1 text-danger"></i>Ort:</span>
-                                        <span class="fw-semibold">${escapeHtml(ev.location)}</span>
-                                    </div>
-                                    <div class="d-flex justify-content-between mb-1">
-                                        <span class="text-muted"><i class="fas fa-user-tie me-1 text-secondary"></i>Leitung:</span>
-                                        <span class="fw-semibold">${escapeHtml(ev.manager_name || '–')}</span>
-                                    </div>
-                                    <div class="d-flex justify-content-between">
-                                        <span class="text-muted"><i class="fas fa-users me-1 text-info"></i>Besucher:</span>
-                                        <span class="fw-bold text-primary">${ev.expected_visitors} Pers. (Budget: ${formatCHF(ev.budget)})</span>
-                                    </div>
-                                </div>
-
-                                <!-- Card Actions -->
-                                <div class="d-flex justify-content-between align-items-center mt-auto pt-2 border-top">
-                                    <button class="btn btn-sm ${ev.id === state.activeEventId ? 'btn-primary' : 'btn-outline-primary'} rounded-pill px-3 fw-semibold" onclick="AnlaesseModule.setActiveEvent('${ev.id}', 'items')">
-                                        <i class="fas fa-arrow-right me-1"></i>Öffnen
-                                    </button>
-                                    ${(typeof hasWriteAccess === 'function' ? hasWriteAccess('anlaesse') : true) ? `
-                                    <div class="d-flex gap-1">
-                                        ${ev.is_template ? `
-                                            <button class="btn btn-sm btn-outline-success rounded-pill px-2.5" onclick="AnlaesseModule.openDuplicateModal('${ev.id}')" title="Aus dieser Vorlage einen Anlass erstellen">
-                                                <i class="fas fa-plus me-1"></i>Verwenden
-                                            </button>
-                                        ` : `
-                                            <button class="btn btn-sm btn-outline-secondary rounded-pill px-2" onclick="AnlaesseModule.openEditModal('${ev.id}')" title="Bearbeiten">
-                                                <i class="fas fa-pencil"></i>
-                                            </button>
-                                        `}
-                                        <button class="btn btn-sm btn-outline-danger rounded-pill px-2" onclick="AnlaesseModule.deleteEvent('${ev.id}')" title="Löschen">
-                                            <i class="fas fa-trash"></i>
-                                        </button>
-                                    </div>
-                                    ` : ''}
-                                </div>
-                            </div>
-                        </div>
-                    `).join('')}
+                <div class="row g-3" id="anlaesse-events-grid">
+                    ${renderEventCardsHtml()}
                 </div>
             </div>
         `;
@@ -563,14 +692,14 @@ window.AnlaesseModule = (function () {
         const totalActualRevenue = filteredItems.reduce((acc, i) => acc + ((parseFloat(i.sold_qty) || 0) * (parseFloat(i.sales_price) || 0)), 0);
 
         return `
-            <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
+            <div class="card border-0 shadow-sm rounded-4 p-3 p-md-4 bg-white">
                 <!-- FORMEL-BANNER & MENGENRECHNER HEADER -->
                 <div class="p-3.5 rounded-4 mb-4" style="background: linear-gradient(135deg, rgba(15,58,93,0.04), rgba(30,75,122,0.08)); border: 1px solid rgba(15,58,93,0.12);">
                     <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
                         <div>
-                            <div class="d-flex align-items-center gap-2 mb-1">
+                            <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
                                 <h5 class="fw-bold mb-0 text-primary">
-                                    <i class="fas fa-calculator me-2"></i>Interaktiver Mengenrechner
+                                    <i class="fas fa-calculator me-2" aria-hidden="true"></i>Interaktiver Mengenrechner
                                 </h5>
                                 <span class="badge bg-primary rounded-pill px-2.5 py-1">
                                     Formel: Besucher × Faktor × Sicherheit
@@ -583,17 +712,17 @@ window.AnlaesseModule = (function () {
                         </div>
 
                         <!-- QUICK VISITOR RESCALING -->
-                        <div class="d-flex align-items-center gap-2">
+                        <div class="d-flex align-items-center flex-wrap gap-2">
                             <div class="input-group input-group-sm" style="max-width: 220px;">
                                 <span class="input-group-text bg-white fw-semibold">Besucher:</span>
-                                <input type="number" class="form-control text-center fw-bold" id="quick-visitors-input" value="${activeEvent.expected_visitors}" min="1" max="10000">
-                                <button class="btn btn-outline-primary fw-semibold" type="button" onclick="AnlaesseModule.recalcWithVisitors()" title="Empfohlene Mengen für neue Besucherzahl berechnen">
-                                    <i class="fas fa-sync-alt ${state.isRecalculating ? 'fa-spin' : ''}"></i>
+                                <input type="number" inputmode="numeric" class="form-control text-center fw-bold" id="quick-visitors-input" aria-label="Erwartete Besucher" value="${activeEvent.expected_visitors}" min="1" max="10000">
+                                <button class="btn btn-outline-primary fw-semibold" type="button" onclick="AnlaesseModule.recalcWithVisitors()" title="Empfohlene Mengen für neue Besucherzahl berechnen" aria-label="Mengen für neue Besucherzahl neu berechnen">
+                                    <i class="fas fa-sync-alt ${state.isRecalculating ? 'fa-spin' : ''}" aria-hidden="true"></i>
                                 </button>
                             </div>
                             ${(typeof hasWriteAccess === 'function' ? hasWriteAccess('anlaesse') : true) ? `
-                            <button class="btn btn-success btn-sm rounded-pill px-3 fw-bold shadow-sm" onclick="AnlaesseModule.openAddItemModal()">
-                                <i class="fas fa-plus me-1"></i>Artikel hinzufügen
+                            <button type="button" class="btn btn-success btn-sm rounded-pill px-3 fw-bold shadow-sm" onclick="AnlaesseModule.openAddItemModal()">
+                                <i class="fas fa-plus me-1" aria-hidden="true"></i>Artikel hinzufügen
                             </button>
                             ` : ''}
                         </div>
@@ -615,7 +744,7 @@ window.AnlaesseModule = (function () {
                         </div>
                         <div class="col-sm-3 col-6">
                             <div class="small text-muted">Effektiver Erlös (Ist):</div>
-                            <div class="fw-bold text-info fs-6">${formatCHF(totalActualRevenue)}</div>
+                            <div class="fw-bold text-info-emphasis fs-6">${formatCHF(totalActualRevenue)}</div>
                         </div>
                     </div>
                 </div>
@@ -635,8 +764,8 @@ window.AnlaesseModule = (function () {
                 </div>
 
                 <!-- ARTIKEL TABELLE -->
-                <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0">
+                <div class="table-responsive" tabindex="0" role="region" aria-label="Mengenrechner Artikelplanung">
+                    <table class="table table-hover align-middle mb-0 exclude-responsive" id="anl-table-items">
                         <thead class="table-light text-muted small text-uppercase">
                             <tr>
                                 <th>Artikel / Kategorie</th>
@@ -669,7 +798,7 @@ window.AnlaesseModule = (function () {
                                         <td>
                                             <div class="fw-bold text-dark">${escapeHtml(item.item_name)}</div>
                                             <span class="badge ${item.category === 'Depot' ? 'bg-warning-subtle text-dark border-warning-subtle' : 'bg-light text-secondary'} border small">${escapeHtml(item.category)}</span>
-                                            ${parseFloat(item.depot_amount) > 0 ? `<span class="badge bg-success-subtle text-success border border-success-subtle small ms-1" title="Automatisches Becherpfand beim Kassieren"><i class="fas fa-recycle me-1"></i>+${parseFloat(item.depot_amount).toFixed(2)} Depot</span>` : ''}
+                                            ${parseFloat(item.depot_amount) > 0 ? `<span class="badge bg-success-subtle text-success border border-success-subtle small ms-1" title="Automatisches Becherpfand beim Kassieren"><i class="fas fa-recycle me-1" aria-hidden="true"></i>+${parseFloat(item.depot_amount).toFixed(2)} Depot</span>` : ''}
                                         </td>
                                         <td class="text-center">
                                             <span class="badge bg-light text-dark font-monospace">${escapeHtml(item.unit)}</span>
@@ -685,25 +814,25 @@ window.AnlaesseModule = (function () {
                                             ${parseFloat(item.recommended_qty).toFixed(1)}
                                         </td>
                                         <td class="text-end font-monospace fw-bold">
-                                            <input type="number" class="form-control form-control-sm text-end d-inline-block font-monospace fw-bold" style="width: 85px;" value="${item.order_qty}" ${(typeof hasWriteAccess === 'function' ? hasWriteAccess('anlaesse') : true) ? '' : 'disabled readonly'} onchange="AnlaesseModule.updateItemQuantity('${item.id}', 'order_qty', this.value)">
+                                            <input type="number" inputmode="decimal" class="form-control form-control-sm text-end d-inline-block font-monospace fw-bold" style="width: 85px;" aria-label="Bestellte Menge ${escapeHtml(item.item_name)}" value="${item.order_qty}" ${(typeof hasWriteAccess === 'function' ? hasWriteAccess('anlaesse') : true) ? '' : 'disabled readonly'} onchange="AnlaesseModule.updateItemQuantity('${item.id}', 'order_qty', this.value)">
                                         </td>
                                         <td class="text-end font-monospace">
-                                            <input type="number" class="form-control form-control-sm text-end d-inline-block font-monospace" style="width: 80px;" value="${item.actual_qty}" ${(typeof hasWriteAccess === 'function' ? hasWriteAccess('anlaesse') : true) ? '' : 'disabled readonly'} onchange="AnlaesseModule.updateItemQuantity('${item.id}', 'actual_qty', this.value)">
+                                            <input type="number" inputmode="decimal" class="form-control form-control-sm text-end d-inline-block font-monospace" style="width: 80px;" aria-label="Gelieferte Menge ${escapeHtml(item.item_name)}" value="${item.actual_qty}" ${(typeof hasWriteAccess === 'function' ? hasWriteAccess('anlaesse') : true) ? '' : 'disabled readonly'} onchange="AnlaesseModule.updateItemQuantity('${item.id}', 'actual_qty', this.value)">
                                         </td>
                                         <td class="text-end font-monospace">
-                                            <input type="number" class="form-control form-control-sm text-end d-inline-block font-monospace" style="width: 80px;" value="${item.sold_qty}" ${(typeof hasWriteAccess === 'function' ? hasWriteAccess('anlaesse') : true) ? '' : 'disabled readonly'} onchange="AnlaesseModule.updateItemQuantity('${item.id}', 'sold_qty', this.value)">
+                                            <input type="number" inputmode="decimal" class="form-control form-control-sm text-end d-inline-block font-monospace" style="width: 80px;" aria-label="Verkaufte Menge ${escapeHtml(item.item_name)}" value="${item.sold_qty}" ${(typeof hasWriteAccess === 'function' ? hasWriteAccess('anlaesse') : true) ? '' : 'disabled readonly'} onchange="AnlaesseModule.updateItemQuantity('${item.id}', 'sold_qty', this.value)">
                                         </td>
-                                        <td class="text-end font-monospace fw-semibold ${parseFloat(item.remaining_qty) > 0 ? 'text-warning' : 'text-muted'}">
+                                        <td class="text-end font-monospace fw-semibold ${parseFloat(item.remaining_qty) > 0 ? 'text-warning-emphasis' : 'text-muted'}">
                                             ${(parseFloat(item.actual_qty || item.order_qty) - parseFloat(item.sold_qty)).toFixed(1)}
                                         </td>
                                         <td class="text-center">
                                             ${(typeof hasWriteAccess === 'function' ? hasWriteAccess('anlaesse') : true) ? `
                                             <div class="btn-group btn-group-sm">
-                                                <button class="btn btn-outline-secondary btn-sm" onclick="AnlaesseModule.openEditItemModal('${item.id}')" title="Artikel bearbeiten">
-                                                    <i class="fas fa-pencil"></i>
+                                                <button type="button" class="btn btn-outline-secondary btn-sm anl-icon-btn" onclick="AnlaesseModule.openEditItemModal('${item.id}')" title="Artikel bearbeiten" aria-label="Artikel ${escapeHtml(item.item_name)} bearbeiten">
+                                                    <i class="fas fa-pencil" aria-hidden="true"></i>
                                                 </button>
-                                                <button class="btn btn-outline-danger btn-sm" onclick="AnlaesseModule.deleteItem('${item.id}')" title="Löschen">
-                                                    <i class="fas fa-trash"></i>
+                                                <button type="button" class="btn btn-outline-danger btn-sm anl-icon-btn" onclick="AnlaesseModule.deleteItem('${item.id}')" title="Löschen" aria-label="Artikel ${escapeHtml(item.item_name)} löschen">
+                                                    <i class="fas fa-trash" aria-hidden="true"></i>
                                                 </button>
                                             </div>
                                             ` : '<span class="text-muted">–</span>'}
@@ -725,29 +854,29 @@ window.AnlaesseModule = (function () {
         const totalOrderSum = state.orders.reduce((acc, o) => acc + (parseFloat(o.total_price) || 0), 0);
 
         return `
-            <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
+            <div class="card border-0 shadow-sm rounded-4 p-3 p-md-4 bg-white">
                 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
                     <div>
                         <h5 class="fw-bold mb-1 text-primary">
-                            <i class="fas fa-truck-ramp-box me-2"></i>Lieferanten-Bestellungen
+                            <i class="fas fa-truck-ramp-box me-2" aria-hidden="true"></i>Lieferanten-Bestellungen
                         </h5>
                         <p class="text-muted small mb-0">Bestellübersicht, Liefertermine und Status für den Anlass</p>
                     </div>
-                    <div class="d-flex align-items-center gap-3">
+                    <div class="d-flex align-items-center flex-wrap gap-2 gap-sm-3">
                         <div class="text-end">
                             <div class="small text-muted">Bestellvolumen gesamt:</div>
                             <div class="fw-bold text-success fs-5">${formatCHF(totalOrderSum)}</div>
                         </div>
                         ${(typeof hasWriteAccess === 'function' ? hasWriteAccess('anlaesse') : true) ? `
-                        <button class="btn btn-primary btn-sm rounded-pill px-3 fw-bold shadow-sm" onclick="AnlaesseModule.openAddOrderModal()">
-                            <i class="fas fa-plus me-1"></i>Bestellung erfassen
+                        <button type="button" class="btn btn-primary btn-sm rounded-pill px-3 fw-bold shadow-sm" onclick="AnlaesseModule.openAddOrderModal()">
+                            <i class="fas fa-plus me-1" aria-hidden="true"></i>Bestellung erfassen
                         </button>
                         ` : ''}
                     </div>
                 </div>
 
-                <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0">
+                <div class="table-responsive" tabindex="0" role="region" aria-label="Lieferanten-Bestellungen">
+                    <table class="table table-hover align-middle mb-0 exclude-responsive" id="anl-table-orders">
                         <thead class="table-light text-muted small text-uppercase">
                             <tr>
                                 <th>Lieferant & Kontakt</th>
@@ -783,11 +912,11 @@ window.AnlaesseModule = (function () {
                                         ${formatCHF(o.total_price)}
                                     </td>
                                     <td class="text-center small">
-                                        <div><i class="fas fa-calendar-day me-1 text-primary"></i>${formatDate(o.delivery_date)}</div>
+                                        <div><i class="fas fa-calendar-day me-1 text-primary" aria-hidden="true"></i>${formatDate(o.delivery_date)}</div>
                                         ${o.delivery_time ? `<div class="text-muted">${formatTime(o.delivery_time)} Uhr</div>` : ''}
                                     </td>
                                     <td class="text-center">
-                                        <select class="form-select form-select-sm fw-semibold" style="width: auto; margin: 0 auto;" ${(typeof hasWriteAccess === 'function' ? hasWriteAccess('anlaesse') : true) ? '' : 'disabled'} onchange="AnlaesseModule.updateOrderStatus('${o.id}', this.value)">
+                                        <select class="form-select form-select-sm fw-semibold" aria-label="Bestellstatus ${escapeHtml(o.item_description)}" style="width: auto; margin: 0 auto;" ${(typeof hasWriteAccess === 'function' ? hasWriteAccess('anlaesse') : true) ? '' : 'disabled'} onchange="AnlaesseModule.updateOrderStatus('${o.id}', this.value)">
                                             <option value="draft" ${o.status === 'draft' ? 'selected' : ''}>📝 Entwurf</option>
                                             <option value="ordered" ${o.status === 'ordered' ? 'selected' : ''}>📤 Bestellt</option>
                                             <option value="confirmed" ${o.status === 'confirmed' ? 'selected' : ''}>✅ Bestätigt</option>
@@ -797,8 +926,8 @@ window.AnlaesseModule = (function () {
                                     </td>
                                     <td class="text-center">
                                         ${(typeof hasWriteAccess === 'function' ? hasWriteAccess('anlaesse') : true) ? `
-                                        <button class="btn btn-outline-danger btn-sm rounded-pill px-2.5" onclick="AnlaesseModule.deleteOrder('${o.id}')" title="Löschen">
-                                            <i class="fas fa-trash"></i>
+                                        <button type="button" class="btn btn-outline-danger btn-sm rounded-pill px-2.5 anl-icon-btn" onclick="AnlaesseModule.deleteOrder('${o.id}')" title="Löschen" aria-label="Bestellung ${escapeHtml(o.item_description)} löschen">
+                                            <i class="fas fa-trash" aria-hidden="true"></i>
                                         </button>
                                         ` : '<span class="text-muted">–</span>'}
                                     </td>
@@ -823,23 +952,23 @@ window.AnlaesseModule = (function () {
         const pct = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
 
         return `
-            <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
+            <div class="card border-0 shadow-sm rounded-4 p-3 p-md-4 bg-white">
                 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
                     <div>
                         <h5 class="fw-bold mb-1 text-primary">
-                            <i class="fas fa-list-check me-2"></i>Checklisten & Phasen-Aufgaben
+                            <i class="fas fa-list-check me-2" aria-hidden="true"></i>Checklisten & Phasen-Aufgaben
                         </h5>
                         <p class="text-muted small mb-0">Systematische Vorbereitung in 6 Phasen von der Planung bis zur Nachbereitung</p>
                     </div>
-                    <div class="d-flex align-items-center gap-3">
+                    <div class="d-flex align-items-center flex-wrap gap-2 gap-sm-3">
                         <div class="text-end">
                             <div class="small text-muted">Fortschritt: ${doneTasks} von ${totalTasks} Aufgaben</div>
                             <div class="progress" style="width: 140px; height: 8px;">
-                                <div class="progress-bar bg-success" role="progressbar" style="width: ${pct}%;"></div>
+                                <div class="progress-bar bg-success" role="progressbar" style="width: ${pct}%;" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Checklisten-Fortschritt"></div>
                             </div>
                         </div>
-                        <button class="btn btn-primary btn-sm rounded-pill px-3 fw-bold shadow-sm" onclick="AnlaesseModule.openAddChecklistModal()">
-                            <i class="fas fa-plus me-1"></i>Aufgabe anlegen
+                        <button type="button" class="btn btn-primary btn-sm rounded-pill px-3 fw-bold shadow-sm" onclick="AnlaesseModule.openAddChecklistModal()">
+                            <i class="fas fa-plus me-1" aria-hidden="true"></i>Aufgabe anlegen
                         </button>
                     </div>
                 </div>
@@ -852,15 +981,15 @@ window.AnlaesseModule = (function () {
                         return `
                             <div class="col-lg-6">
                                 <div class="card h-100 border rounded-4 p-3.5 shadow-sm" style="background: #ffffff;">
-                                    <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 pb-2 border-bottom">
                                         <div class="d-flex align-items-center gap-2">
                                             <span class="badge rounded-pill bg-primary px-2.5 py-1">
                                                 ${getPhaseIcon(phase)} ${phase}
                                             </span>
                                             <span class="small text-muted fw-semibold">(${phaseDone}/${phaseTasks.length} erledigt)</span>
                                         </div>
-                                        <button class="btn btn-sm btn-outline-primary rounded-pill py-0 px-2" style="font-size: 0.75rem;" onclick="AnlaesseModule.openAddChecklistModal('${phase}')">
-                                            <i class="fas fa-plus me-1"></i>Task
+                                        <button type="button" class="btn btn-sm btn-outline-primary rounded-pill py-0 px-2 anl-compact-btn" style="font-size: 0.75rem;" onclick="AnlaesseModule.openAddChecklistModal('${phase}')">
+                                            <i class="fas fa-plus me-1" aria-hidden="true"></i>Task
                                         </button>
                                     </div>
 
@@ -869,22 +998,22 @@ window.AnlaesseModule = (function () {
                                             <div class="text-muted small text-center py-3">Keine Aufgaben in dieser Phase.</div>
                                         ` : phaseTasks.map(t => `
                                             <div class="d-flex align-items-center justify-content-between p-2 rounded-3 border ${t.status === 'completed' ? 'bg-light opacity-75' : 'bg-white'}" style="transition: all 0.2s;">
-                                                <div class="d-flex align-items-center gap-2.5 flex-grow-1">
-                                                    <input class="form-check-input mt-0 fs-5" type="checkbox" ${t.status === 'completed' ? 'checked' : ''} onchange="AnlaesseModule.toggleChecklist('${t.id}', this.checked)" style="cursor: pointer;">
-                                                    <div>
+                                                <div class="d-flex align-items-center gap-2.5 flex-grow-1" style="min-width: 0;">
+                                                    <input class="form-check-input mt-0 fs-5 flex-shrink-0" type="checkbox" aria-label="Aufgabe ${escapeHtml(t.task)} erledigt" ${t.status === 'completed' ? 'checked' : ''} onchange="AnlaesseModule.toggleChecklist('${t.id}', this.checked)" style="cursor: pointer;">
+                                                    <div style="min-width: 0;">
                                                         <div class="fw-semibold text-dark ${t.status === 'completed' ? 'text-decoration-line-through text-muted' : ''}">
                                                             ${escapeHtml(t.task)}
                                                         </div>
-                                                        <div class="d-flex align-items-center gap-2 small text-muted">
-                                                            ${t.assigned_to ? `<span><i class="fas fa-user text-secondary me-1"></i>${escapeHtml(t.assigned_to)}</span>` : ''}
-                                                            ${t.due_date ? `<span><i class="fas fa-clock text-primary me-1"></i>${formatDate(t.due_date)}</span>` : ''}
+                                                        <div class="d-flex align-items-center flex-wrap gap-2 small text-muted">
+                                                            ${t.assigned_to ? `<span><i class="fas fa-user text-secondary me-1" aria-hidden="true"></i>${escapeHtml(t.assigned_to)}</span>` : ''}
+                                                            ${t.due_date ? `<span><i class="fas fa-clock text-primary me-1" aria-hidden="true"></i>${formatDate(t.due_date)}</span>` : ''}
                                                         </div>
                                                     </div>
                                                 </div>
-                                                <div class="d-flex align-items-center gap-1.5 ms-2">
+                                                <div class="d-flex align-items-center gap-1.5 ms-2 flex-shrink-0">
                                                     ${getPriorityBadge(t.priority)}
-                                                    <button class="btn btn-sm btn-link text-danger p-0 ms-1" onclick="AnlaesseModule.deleteChecklist('${t.id}')" title="Löschen">
-                                                        <i class="fas fa-times"></i>
+                                                    <button type="button" class="btn btn-sm btn-link text-danger p-0 ms-1 anl-icon-btn" onclick="AnlaesseModule.deleteChecklist('${t.id}')" title="Löschen" aria-label="Aufgabe ${escapeHtml(t.task)} löschen">
+                                                        <i class="fas fa-times" aria-hidden="true"></i>
                                                     </button>
                                                 </div>
                                             </div>
@@ -958,13 +1087,13 @@ window.AnlaesseModule = (function () {
         const isManager = (typeof hasWriteAccess === 'function' ? hasWriteAccess('anlaesse') : true);
 
         return `
-            <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
+            <div class="card border-0 shadow-sm rounded-4 p-3 p-md-4 bg-white">
                 <!-- KOPFZEILE MIT STATS & AKTIONEN -->
                 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-3 pb-3 border-bottom">
                     <div>
-                        <div class="d-flex align-items-center gap-2 mb-1">
+                        <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
                             <span class="badge bg-primary text-white px-2.5 py-1 rounded-pill fw-bold" style="font-size: 0.75rem;">
-                                <i class="fas fa-calendar-check me-1"></i>Aplano Schichtplaner
+                                <i class="fas fa-calendar-check me-1" aria-hidden="true"></i>Aplano Schichtplaner
                             </span>
                             <h5 class="fw-bold mb-0 text-dark">Helfer, Stände & Einsatzplanung</h5>
                         </div>
@@ -976,7 +1105,7 @@ window.AnlaesseModule = (function () {
                         <!-- BESETZUNGS-FORTSCHRITT -->
                         <div class="bg-light px-3 py-1.5 rounded-pill border d-flex align-items-center gap-2">
                             <span class="small text-muted fw-semibold">Besetzung:</span>
-                            <span class="fw-bold ${totalHelpersAssigned >= totalHelpersNeeded ? 'text-success' : 'text-warning'}">
+                            <span class="fw-bold ${totalHelpersAssigned >= totalHelpersNeeded ? 'text-success' : 'text-warning-emphasis'}">
                                 ${totalHelpersAssigned}/${totalHelpersNeeded} (${fillPercentage}%)
                             </span>
                             <div class="progress" style="width: 60px; height: 6px;">
@@ -985,23 +1114,23 @@ window.AnlaesseModule = (function () {
                         </div>
 
                         <!-- ANSICHT-UMSCHALTER (APLANO MATRIX VS. KARTEN) -->
-                        <div class="btn-group btn-group-sm rounded-pill shadow-sm" role="group">
+                        <div class="btn-group btn-group-sm rounded-pill shadow-sm" role="group" aria-label="Schichtplan-Ansicht">
                             <button type="button" class="btn ${state.shiftViewMode === 'aplano' ? 'btn-primary fw-bold' : 'btn-outline-secondary'}" onclick="AnlaesseModule.setShiftViewMode('aplano')" title="Aplano Timeline Matrix">
-                                <i class="fas fa-table-cells me-1"></i>Aplano Matrix
+                                <i class="fas fa-table-cells me-1" aria-hidden="true"></i>Aplano Matrix
                             </button>
                             <button type="button" class="btn ${state.shiftViewMode === 'cards' ? 'btn-primary fw-bold' : 'btn-outline-secondary'}" onclick="AnlaesseModule.setShiftViewMode('cards')" title="Karten-Liste">
-                                <i class="fas fa-id-card me-1"></i>Karten
+                                <i class="fas fa-id-card me-1" aria-hidden="true"></i>Karten
                             </button>
                         </div>
 
                         <!-- DRUCK-BUTTON -->
-                        <button class="btn btn-outline-secondary btn-sm rounded-pill px-3 fw-semibold shadow-sm" onclick="AnlaesseModule.printShiftSchedule()" title="Schichtplan für Aushang im Festzelt drucken">
-                            <i class="fas fa-print me-1"></i>Drucken (A4)
+                        <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3 fw-semibold shadow-sm" onclick="AnlaesseModule.printShiftSchedule()" title="Schichtplan für Aushang im Festzelt drucken">
+                            <i class="fas fa-print me-1" aria-hidden="true"></i>Drucken (A4)
                         </button>
 
                         ${isManager ? `
-                        <button class="btn btn-primary btn-sm rounded-pill px-3 fw-bold shadow-sm" onclick="AnlaesseModule.openAddShiftModal()">
-                            <i class="fas fa-plus me-1"></i>Schicht hinzufügen
+                        <button type="button" class="btn btn-primary btn-sm rounded-pill px-3 fw-bold shadow-sm" onclick="AnlaesseModule.openAddShiftModal()">
+                            <i class="fas fa-plus me-1" aria-hidden="true"></i>Schicht hinzufügen
                         </button>
                         ` : ''}
                     </div>
@@ -1011,7 +1140,7 @@ window.AnlaesseModule = (function () {
                 <div class="card p-3 shadow-sm border-0 rounded-4 mb-4" style="background: rgba(14, 165, 233, 0.05); border: 1px solid rgba(14, 165, 233, 0.2) !important;">
                     <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
                         <div class="d-flex align-items-center gap-3">
-                            <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 40px; height: 40px; font-size: 1.2rem; background: rgba(14, 165, 233, 0.15); color: #0ea5e9;">
+                            <div class="rounded-circle d-flex align-items-center justify-content-center anl-icon-circle" aria-hidden="true" style="width: 40px; height: 40px; font-size: 1.2rem; background: rgba(14, 165, 233, 0.15); color: #0ea5e9;">
                                 👥
                             </div>
                             <div>
@@ -1021,11 +1150,12 @@ window.AnlaesseModule = (function () {
                                 </div>
                             </div>
                         </div>
-                        <div class="d-flex align-items-center gap-2">
-                            <div class="form-check form-switch fs-5 mb-0">
-                                <input class="form-check-input" type="checkbox" role="switch" id="toggle-schichtplan-visibility" onchange="AnlaesseModule.toggleSchichtplanVisibility(this.checked)">
+                        <div class="d-flex align-items-center flex-wrap gap-2">
+                            <div class="form-check form-switch fs-5 mb-0 anl-switch-wrap">
+                                <input class="form-check-input" type="checkbox" role="switch" id="toggle-schichtplan-visibility" aria-describedby="schichtplan-visibility-desc" onchange="AnlaesseModule.toggleSchichtplanVisibility(this.checked)">
+                                <label class="form-check-label visually-hidden" for="toggle-schichtplan-visibility">Helfer- und Schichtplan im Mitgliederbereich freigeben</label>
                             </div>
-                            <span class="badge rounded-pill px-3 py-2 fw-bold bg-light text-secondary border" id="badge-schichtplan-visibility" style="font-size: 0.85rem;">
+                            <span class="badge rounded-pill px-3 py-2 fw-bold bg-light text-secondary border" id="badge-schichtplan-visibility" role="status" aria-live="polite" style="font-size: 0.85rem;">
                                 Wird geladen...
                             </span>
                         </div>
@@ -1034,12 +1164,12 @@ window.AnlaesseModule = (function () {
 
                 ${state.shifts.length === 0 ? `
                     <div class="text-center py-5 text-muted">
-                        <i class="fas fa-person-circle-question fa-3x mb-3 text-secondary opacity-50"></i>
+                        <i class="fas fa-person-circle-question fa-3x mb-3 text-secondary opacity-50" aria-hidden="true"></i>
                         <h6 class="fw-bold text-dark">Noch keine Schichten oder Stände definiert</h6>
                         <p class="small text-muted mb-3">Erstelle jetzt die Schichten für Grill, Kasse, Ausschank und Service.</p>
                         ${isManager ? `
-                        <button class="btn btn-primary btn-sm rounded-pill px-4 fw-bold shadow-sm" onclick="AnlaesseModule.openAddShiftModal()">
-                            <i class="fas fa-plus me-1"></i>Erste Schicht anlegen
+                        <button type="button" class="btn btn-primary btn-sm rounded-pill px-4 fw-bold shadow-sm" onclick="AnlaesseModule.openAddShiftModal()">
+                            <i class="fas fa-plus me-1" aria-hidden="true"></i>Erste Schicht anlegen
                         </button>
                         ` : ''}
                     </div>
@@ -1068,16 +1198,16 @@ window.AnlaesseModule = (function () {
         const sortedSlots = Array.from(slotsMap.values()).sort((a, b) => a.startClean.localeCompare(b.startClean));
 
         return `
-            <div class="aplano-matrix-container table-responsive rounded-4 border shadow-sm" style="overflow-x: auto; background: #ffffff;">
-                <table class="table table-bordered mb-0 align-middle" style="min-width: 800px; border-collapse: separate; border-spacing: 0;">
+            <div class="aplano-matrix-container table-responsive rounded-4 border shadow-sm" tabindex="0" role="region" aria-label="Aplano Schicht-Matrix" style="overflow-x: auto; background: #ffffff;">
+                <table class="table table-bordered mb-0 align-middle exclude-responsive" id="anl-table-matrix" style="min-width: 800px; border-collapse: separate; border-spacing: 0;">
                     <thead style="background: #f8fafc;">
                         <tr>
-                            <th style="width: 240px; padding: 14px 18px; border-bottom: 2px solid #e2e8f0; font-size: 0.85rem; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: 0.5px;">
+                            <th class="anl-matrix-area-col" style="width: 240px; padding: 14px 18px; border-bottom: 2px solid #e2e8f0; font-size: 0.85rem; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: 0.5px;">
                                 Bereich / Stand
                             </th>
                             ${sortedSlots.map(slot => `
                                 <th style="padding: 14px 18px; border-bottom: 2px solid #e2e8f0; min-width: 220px; font-size: 0.9rem; font-weight: 800; color: #1e293b;">
-                                    <div><i class="fas fa-clock text-primary me-1.5 opacity-75"></i>${slot.startClean} – ${slot.endClean} Uhr</div>
+                                    <div><i class="fas fa-clock text-primary me-1.5 opacity-75" aria-hidden="true"></i>${slot.startClean} – ${slot.endClean} Uhr</div>
                                 </th>
                             `).join('')}
                         </tr>
@@ -1088,9 +1218,9 @@ window.AnlaesseModule = (function () {
                             return `
                                 <tr>
                                     <!-- STAND-HEADER SPALTE -->
-                                    <td style="background: #fafafa; border-right: 2px solid #e2e8f0; border-left: 5px solid ${meta.color}; padding: 16px;">
+                                    <td class="anl-matrix-area-col" style="background: #fafafa; border-right: 2px solid #e2e8f0; border-left: 5px solid ${meta.color}; padding: 16px;">
                                         <div class="d-flex align-items-center gap-2.5">
-                                            <span style="font-size: 1.5rem; line-height: 1;">${meta.icon}</span>
+                                            <span aria-hidden="true" style="font-size: 1.5rem; line-height: 1;">${meta.icon}</span>
                                             <div>
                                                 <div class="fw-bold text-dark" style="font-size: 0.98rem;">${escapeHtml(area)}</div>
                                                 <span class="small text-muted" style="font-size: 0.75rem;">Standort & Station</span>
@@ -1110,8 +1240,8 @@ window.AnlaesseModule = (function () {
                                             return `
                                                 <td style="background: #ffffff; padding: 12px; vertical-align: top; text-align: center;">
                                                     ${isManager ? `
-                                                    <button class="btn btn-sm btn-outline-dashed text-muted w-100 py-3 rounded-3" style="border: 1px dashed #cbd5e1; font-size: 0.8rem;" onclick="AnlaesseModule.openAddShiftModal('${escapeHtml(escapeJs(area))}', '${escapeHtml(escapeJs(slot.startClean))}', '${escapeHtml(escapeJs(slot.endClean))}')">
-                                                        <i class="fas fa-plus me-1 text-primary"></i>Schicht anlegen
+                                                    <button type="button" class="btn btn-sm btn-outline-dashed text-muted w-100 py-3 rounded-3" style="border: 1px dashed #cbd5e1; font-size: 0.8rem;" onclick="AnlaesseModule.openAddShiftModal('${escapeHtml(escapeJs(area))}', '${escapeHtml(escapeJs(slot.startClean))}', '${escapeHtml(escapeJs(slot.endClean))}')">
+                                                        <i class="fas fa-plus me-1 text-primary" aria-hidden="true"></i>Schicht anlegen
                                                     </button>
                                                     ` : '<span class="text-muted small opacity-50">–</span>'}
                                                 </td>
@@ -1147,7 +1277,7 @@ window.AnlaesseModule = (function () {
             statusClass = 'bg-danger-subtle text-danger border-danger-subtle';
             statusText = `● 0/${req} Offen`;
         } else if (count < req) {
-            statusClass = 'bg-warning-subtle text-warning border-warning-subtle';
+            statusClass = 'bg-warning-subtle text-warning-emphasis border-warning-subtle';
             statusText = `● ${count}/${req} Teilweise`;
         }
 
@@ -1182,8 +1312,8 @@ window.AnlaesseModule = (function () {
                             </div>
                             <div class="d-flex align-items-center gap-1">
                                 ${isManager ? `
-                                <button class="btn btn-sm text-danger p-0 border-0 bg-transparent" onclick="AnlaesseModule.removeHelperAssignment('${a.id}')" title="Zuteilung aufheben">
-                                    <i class="fas fa-times" style="font-size: 0.75rem;"></i>
+                                <button type="button" class="btn btn-sm text-danger p-0 border-0 bg-transparent anl-icon-btn" onclick="AnlaesseModule.removeHelperAssignment('${a.id}')" title="Zuteilung aufheben" aria-label="Zuteilung für ${escapeHtml(a.helper_name)} aufheben">
+                                    <i class="fas fa-times" aria-hidden="true" style="font-size: 0.75rem;"></i>
                                 </button>
                                 ` : ''}
                             </div>
@@ -1194,14 +1324,14 @@ window.AnlaesseModule = (function () {
                 <!-- AKTIONEN -->
                 <div class="d-flex justify-content-between align-items-center mt-auto pt-1.5 border-top">
                     ${(isManager && count < req) ? `
-                    <button class="btn btn-sm btn-outline-primary rounded-pill py-0.5 px-2" style="font-size: 0.72rem; font-weight: 600;" onclick="AnlaesseModule.openAssignHelperModal('${shift.id}')">
-                        <i class="fas fa-user-plus me-1"></i>Helfer zuweisen
+                    <button type="button" class="btn btn-sm btn-outline-primary rounded-pill py-0.5 px-2 anl-compact-btn" style="font-size: 0.72rem; font-weight: 600;" onclick="AnlaesseModule.openAssignHelperModal('${shift.id}')">
+                        <i class="fas fa-user-plus me-1" aria-hidden="true"></i>Helfer zuweisen
                     </button>
                     ` : '<div></div>'}
 
                     ${isManager ? `
-                    <button class="btn btn-sm text-muted p-0 border-0 bg-transparent ms-auto" onclick="AnlaesseModule.deleteShift('${shift.id}')" title="Schicht löschen">
-                        <i class="fas fa-trash-can" style="font-size: 0.75rem;"></i>
+                    <button type="button" class="btn btn-sm text-muted p-0 border-0 bg-transparent ms-auto anl-icon-btn" onclick="AnlaesseModule.deleteShift('${shift.id}')" title="Schicht löschen" aria-label="Schicht ${escapeHtml(shift.role_name)} löschen">
+                        <i class="fas fa-trash-can" aria-hidden="true" style="font-size: 0.75rem;"></i>
                     </button>
                     ` : ''}
                 </div>
@@ -1229,24 +1359,24 @@ window.AnlaesseModule = (function () {
                                         <h5 class="fw-bold text-dark mb-0">${escapeHtml(shift.role_name)}</h5>
                                     </div>
                                     <div>
-                                        <span class="badge ${isFilled ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-warning-subtle text-warning border border-warning-subtle'} rounded-pill px-2.5 py-1">
+                                        <span class="badge ${isFilled ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-warning-subtle text-warning-emphasis border border-warning-subtle'} rounded-pill px-2.5 py-1">
                                             ${assignments.length} / ${shift.required_helpers} Helfer
                                         </span>
                                     </div>
                                 </div>
 
                                 <div class="small text-muted mb-3">
-                                    <i class="fas fa-clock text-primary me-1"></i>${formatTime(shift.start_time)} – ${formatTime(shift.end_time)} Uhr
+                                    <i class="fas fa-clock text-primary me-1" aria-hidden="true"></i>${formatTime(shift.start_time)} – ${formatTime(shift.end_time)} Uhr
                                     ${shift.description ? `<div class="mt-1 text-secondary">${escapeHtml(shift.description)}</div>` : ''}
                                 </div>
 
                                 <!-- EINGETEILTE HELFER -->
                                 <div class="border-top pt-2.5 mb-3">
-                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                                         <span class="small fw-bold text-muted text-uppercase">Eingeteilte Helfer:</span>
                                         ${isManager ? `
-                                        <button class="btn btn-sm btn-outline-primary rounded-pill py-0 px-2" style="font-size: 0.75rem;" onclick="AnlaesseModule.openAssignHelperModal('${shift.id}')">
-                                            <i class="fas fa-user-plus me-1"></i>Helfer zuweisen
+                                        <button type="button" class="btn btn-sm btn-outline-primary rounded-pill py-0 px-2 anl-compact-btn" style="font-size: 0.75rem;" onclick="AnlaesseModule.openAssignHelperModal('${shift.id}')">
+                                            <i class="fas fa-user-plus me-1" aria-hidden="true"></i>Helfer zuweisen
                                         </button>
                                         ` : ''}
                                     </div>
@@ -1257,7 +1387,7 @@ window.AnlaesseModule = (function () {
                                         ` : assignments.map(a => `
                                             <div class="d-flex justify-content-between align-items-center p-2 rounded-3 bg-light border">
                                                 <div class="d-flex align-items-center gap-2">
-                                                    <div class="rounded-circle bg-primary text-white d-flex align-items-center justify-content-center fw-bold" style="width: 24px; height: 24px; font-size: 0.7rem;">
+                                                    <div class="rounded-circle bg-primary text-white d-flex align-items-center justify-content-center fw-bold anl-icon-circle" style="width: 24px; height: 24px; font-size: 0.7rem;">
                                                         ${getInitials(a.helper_name)}
                                                     </div>
                                                     <div>
@@ -1267,11 +1397,11 @@ window.AnlaesseModule = (function () {
                                                 </div>
                                                 <div class="d-flex align-items-center gap-1">
                                                     ${isManager ? `
-                                                    <button class="btn btn-sm ${a.confirmed_by_helper ? 'btn-success' : 'btn-outline-secondary'} py-0 px-2 rounded-pill" style="font-size: 0.72rem;" onclick="AnlaesseModule.toggleHelperConfirmation('${a.id}', ${!a.confirmed_by_helper})" title="Bestätigungsstatus umschalten">
-                                                        <i class="fas ${a.confirmed_by_helper ? 'fa-check-circle' : 'fa-clock'} me-1"></i>${a.confirmed_by_helper ? 'Bestätigt' : 'Offen'}
+                                                    <button type="button" class="btn btn-sm ${a.confirmed_by_helper ? 'btn-success' : 'btn-outline-secondary'} py-0 px-2 rounded-pill anl-compact-btn" style="font-size: 0.72rem;" onclick="AnlaesseModule.toggleHelperConfirmation('${a.id}', ${!a.confirmed_by_helper})" title="Bestätigungsstatus umschalten">
+                                                        <i class="fas ${a.confirmed_by_helper ? 'fa-check-circle' : 'fa-clock'} me-1" aria-hidden="true"></i>${a.confirmed_by_helper ? 'Bestätigt' : 'Offen'}
                                                     </button>
-                                                    <button class="btn btn-sm btn-link text-danger p-0 ms-1" onclick="AnlaesseModule.removeHelperAssignment('${a.id}')" title="Helfer entfernen">
-                                                        <i class="fas fa-trash"></i>
+                                                    <button type="button" class="btn btn-sm btn-link text-danger p-0 ms-1 anl-icon-btn" onclick="AnlaesseModule.removeHelperAssignment('${a.id}')" title="Helfer entfernen" aria-label="Helfer ${escapeHtml(a.helper_name)} entfernen">
+                                                        <i class="fas fa-trash" aria-hidden="true"></i>
                                                     </button>
                                                     ` : `
                                                     <span class="badge ${a.confirmed_by_helper ? 'bg-success' : 'bg-secondary'} small">
@@ -1286,8 +1416,8 @@ window.AnlaesseModule = (function () {
 
                                 ${isManager ? `
                                 <div class="d-flex justify-content-end mt-auto pt-2 border-top">
-                                    <button class="btn btn-sm btn-outline-danger rounded-pill px-2.5 py-0.5" style="font-size: 0.75rem;" onclick="AnlaesseModule.deleteShift('${shift.id}')">
-                                        <i class="fas fa-trash me-1"></i>Schicht löschen
+                                    <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-2.5 py-0.5 anl-compact-btn" style="font-size: 0.75rem;" onclick="AnlaesseModule.deleteShift('${shift.id}')">
+                                        <i class="fas fa-trash me-1" aria-hidden="true"></i>Schicht löschen
                                     </button>
                                 </div>
                                 ` : ''}
@@ -1311,7 +1441,7 @@ window.AnlaesseModule = (function () {
 
         const printWin = window.open('', '_blank');
         if (!printWin) {
-            alert('Popup-Blocker verhindert das Druckfenster. Bitte Popups erlauben.');
+            anlAlert('Popup blockiert', 'Der Popup-Blocker verhindert das Druckfenster. Bitte erlaube Popups für diese Seite.', 'warning');
             return;
         }
         printWin.opener = null;
@@ -1402,16 +1532,16 @@ window.AnlaesseModule = (function () {
         const marginPerHour = totalHelperHours > 0 ? (grossMargin / totalHelperHours) : 0;
 
         return `
-            <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
+            <div class="card border-0 shadow-sm rounded-4 p-3 p-md-4 bg-white">
                 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
                     <div>
                         <h5 class="fw-bold mb-1 text-primary">
-                            <i class="fas fa-chart-pie me-2"></i>Event-Controlling & Marge
+                            <i class="fas fa-chart-pie me-2" aria-hidden="true"></i>Event-Controlling & Marge
                         </h5>
                         <p class="text-muted small mb-0">Echtzeit-Auswertung über PostgreSQL View <code>v_event_controlling</code> (Punkt 16)</p>
                     </div>
                     <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-3 py-1.5 fw-semibold">
-                        <i class="fas fa-calendar-check me-1"></i>${escapeHtml(activeEvent.name)}
+                        <i class="fas fa-calendar-check me-1" aria-hidden="true"></i>${escapeHtml(activeEvent.name)}
                     </span>
                 </div>
 
@@ -1422,7 +1552,7 @@ window.AnlaesseModule = (function () {
                         <div class="card p-3.5 border-0 rounded-4 shadow-sm h-100" style="background: linear-gradient(135deg, #fef2f2, #fee2e2);">
                             <div class="d-flex justify-content-between align-items-start mb-2">
                                 <span class="small fw-bold text-danger text-uppercase">Gesamtkosten</span>
-                                <i class="fas fa-receipt text-danger fs-5 opacity-75"></i>
+                                <i class="fas fa-receipt text-danger fs-5 opacity-75" aria-hidden="true"></i>
                             </div>
                             <h3 class="fw-bold text-dark mb-1">${formatCHF(actualCost > 0 ? actualCost : plannedCost)}</h3>
                             <div class="small text-muted">
@@ -1436,7 +1566,7 @@ window.AnlaesseModule = (function () {
                         <div class="card p-3.5 border-0 rounded-4 shadow-sm h-100" style="background: linear-gradient(135deg, #eff6ff, #dbeafe);">
                             <div class="d-flex justify-content-between align-items-start mb-2">
                                 <span class="small fw-bold text-primary text-uppercase">Einnahmen (Erlös)</span>
-                                <i class="fas fa-cash-register text-primary fs-5 opacity-75"></i>
+                                <i class="fas fa-cash-register text-primary fs-5 opacity-75" aria-hidden="true"></i>
                             </div>
                             <h3 class="fw-bold text-dark mb-1">${formatCHF(actualRevenue > 0 ? actualRevenue : plannedRevenue)}</h3>
                             <div class="small text-muted">
@@ -1450,7 +1580,7 @@ window.AnlaesseModule = (function () {
                         <div class="card p-3.5 border-0 rounded-4 shadow-sm h-100" style="background: linear-gradient(135deg, #ecfdf5, #d1fae5);">
                             <div class="d-flex justify-content-between align-items-start mb-2">
                                 <span class="small fw-bold text-success text-uppercase">Bruttomarge (Gewinn)</span>
-                                <i class="fas fa-sack-dollar text-success fs-5 opacity-75"></i>
+                                <i class="fas fa-sack-dollar text-success fs-5 opacity-75" aria-hidden="true"></i>
                             </div>
                             <h3 class="fw-bold text-success mb-1">${formatCHF(grossMargin)}</h3>
                             <div class="small text-muted">
@@ -1464,7 +1594,7 @@ window.AnlaesseModule = (function () {
                         <div class="card p-3.5 border-0 rounded-4 shadow-sm h-100" style="background: linear-gradient(135deg, #faf5ff, #f3e8ff);">
                             <div class="d-flex justify-content-between align-items-start mb-2">
                                 <span class="small fw-bold text-purple text-uppercase" style="color: #7e22ce;">Helfer-Effizienz</span>
-                                <i class="fas fa-stopwatch text-purple fs-5 opacity-75" style="color: #7e22ce;"></i>
+                                <i class="fas fa-stopwatch text-purple fs-5 opacity-75" aria-hidden="true" style="color: #7e22ce;"></i>
                             </div>
                             <h3 class="fw-bold text-dark mb-1">${marginPerHour.toFixed(2)} <span class="fs-6 fw-normal">CHF/Std.</span></h3>
                             <div class="small text-muted">
@@ -1476,10 +1606,10 @@ window.AnlaesseModule = (function () {
 
                 <!-- KATEGORIE-FINANZÜBERSICHT -->
                 <h6 class="fw-bold text-dark mb-3">
-                    <i class="fas fa-table-list me-1 text-primary"></i>Finanzübersicht nach Sparten / Warengruppen
+                    <i class="fas fa-table-list me-1 text-primary" aria-hidden="true"></i>Finanzübersicht nach Sparten / Warengruppen
                 </h6>
-                <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0">
+                <div class="table-responsive" tabindex="0" role="region" aria-label="Finanzübersicht nach Sparten">
+                    <table class="table table-hover align-middle mb-0 exclude-responsive" id="anl-table-controlling">
                         <thead class="table-light text-muted small text-uppercase">
                             <tr>
                                 <th>Kategorie / Sparte</th>
@@ -1527,15 +1657,26 @@ window.AnlaesseModule = (function () {
         if (content) {
             content.innerHTML = renderCurrentTab();
         }
-        // Button styles aktualisieren
-        document.querySelectorAll('.custom-tabs .nav-link').forEach(btn => {
+        // Button styles & aria-selected aktualisieren
+        const tablist = document.querySelector('#view-anlaesse .custom-tabs');
+        document.querySelectorAll('#view-anlaesse .custom-tabs .nav-link').forEach(btn => {
             btn.classList.remove('active', 'bg-primary', 'text-white');
             btn.classList.add('text-secondary');
+            btn.setAttribute('aria-selected', 'false');
         });
-        const activeBtn = document.querySelector(`.custom-tabs button[onclick*="'${tabKey}'"]`);
+        const activeBtn = document.querySelector(`#view-anlaesse .custom-tabs button[data-tab="${tabKey}"]`)
+            || document.querySelector(`#view-anlaesse .custom-tabs button[onclick*="'${tabKey}'"]`);
         if (activeBtn) {
             activeBtn.classList.add('active', 'bg-primary', 'text-white');
             activeBtn.classList.remove('text-secondary');
+            activeBtn.setAttribute('aria-selected', 'true');
+            if (tablist && tablist.scrollWidth > tablist.clientWidth) {
+                const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                tablist.scrollTo({
+                    left: Math.max(0, activeBtn.offsetLeft - 12),
+                    behavior: prefersReduced ? 'auto' : 'smooth'
+                });
+            }
         }
         if (tabKey === 'shifts') {
             setTimeout(loadSchichtplanVisibility, 50);
@@ -1554,6 +1695,11 @@ window.AnlaesseModule = (function () {
 
     function onSearch(query) {
         state.searchQuery = query;
+        const grid = document.getElementById('anlaesse-events-grid');
+        if (grid && state.activeTab === 'events') {
+            grid.innerHTML = renderEventCardsHtml();
+            return;
+        }
         const content = document.getElementById('anlaesse-tab-content');
         if (content && state.activeTab === 'events') {
             content.innerHTML = renderEventsTab();
@@ -1685,65 +1831,65 @@ window.AnlaesseModule = (function () {
     // ─────────────────────────────────────────────────────────────
     function openCreateModal() {
         if (typeof hasWriteAccess === 'function' && !hasWriteAccess('anlaesse')) {
-            alert("Keine Berechtigung zum Erfassen von Anlässen.");
+            anlAlert('Keine Berechtigung', 'Du hast keine Berechtigung zum Erfassen von Anlässen.', 'danger');
             return;
         }
         const modalContainer = document.getElementById('anlaesse-modal-container');
         if (!modalContainer) return;
 
         modalContainer.innerHTML = `
-            <div class="modal fade" id="modal-create-event" tabindex="-1" aria-hidden="true">
-                <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal fade" id="modal-create-event" tabindex="-1" aria-labelledby="modal-create-event-title" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
                     <div class="modal-content border-0 shadow-lg rounded-4">
                         <div class="modal-header bg-primary text-white border-0 py-3">
-                            <h5 class="modal-title fw-bold"><i class="fas fa-calendar-plus me-2"></i>Neuen Anlass erfassen</h5>
-                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                            <h5 class="modal-title fw-bold" id="modal-create-event-title"><i class="fas fa-calendar-plus me-2" aria-hidden="true"></i>Neuen Anlass erfassen</h5>
+                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
                         </div>
-                        <div class="modal-body p-4">
+                        <div class="modal-body p-3 p-md-4">
                             <form id="form-create-event" onsubmit="AnlaesseModule.submitCreateEvent(event)">
                                 <div class="row g-3">
                                     <div class="col-md-8">
-                                        <label class="form-label small fw-bold">Name des Anlasses *</label>
+                                        <label for="ev-name" class="form-label small fw-bold">Name des Anlasses *</label>
                                         <input type="text" class="form-control" id="ev-name" required placeholder="z.B. Cupschiessen 2026">
                                     </div>
                                     <div class="col-md-4">
-                                        <label class="form-label small fw-bold">Status</label>
+                                        <label for="ev-status" class="form-label small fw-bold">Status</label>
                                         <select class="form-select" id="ev-status">
                                             <option value="planned" selected>Geplant</option>
                                             <option value="active">Aktiv</option>
                                             <option value="draft">Entwurf</option>
                                         </select>
                                     </div>
-                                    <div class="col-md-4">
-                                        <label class="form-label small fw-bold">Datum *</label>
+                                    <div class="col-12 col-sm-4">
+                                        <label for="ev-date" class="form-label small fw-bold">Datum *</label>
                                         <input type="date" class="form-control" id="ev-date" required value="${new Date().toISOString().split('T')[0]}">
                                     </div>
-                                    <div class="col-md-4">
-                                        <label class="form-label small fw-bold">Startzeit *</label>
+                                    <div class="col-6 col-sm-4">
+                                        <label for="ev-start" class="form-label small fw-bold">Startzeit *</label>
                                         <input type="time" class="form-control" id="ev-start" required value="09:00">
                                     </div>
-                                    <div class="col-md-4">
-                                        <label class="form-label small fw-bold">Endzeit</label>
+                                    <div class="col-6 col-sm-4">
+                                        <label for="ev-end" class="form-label small fw-bold">Endzeit</label>
                                         <input type="time" class="form-control" id="ev-end" value="17:00">
                                     </div>
                                     <div class="col-md-6">
-                                        <label class="form-label small fw-bold">Ort</label>
+                                        <label for="ev-location" class="form-label small fw-bold">Ort</label>
                                         <input type="text" class="form-control" id="ev-location" value="Schiessanlage Muhen">
                                     </div>
                                     <div class="col-md-6">
-                                        <label class="form-label small fw-bold">Verantwortlicher / Leitung</label>
+                                        <label for="ev-manager" class="form-label small fw-bold">Verantwortlicher / Leitung</label>
                                         <input type="text" class="form-control" id="ev-manager" placeholder="z.B. Wirtschaftschef">
                                     </div>
-                                    <div class="col-md-6">
-                                        <label class="form-label small fw-bold">Erwartete Besucher (für Mengenrechner)</label>
-                                        <input type="number" class="form-control" id="ev-visitors" value="100" min="0">
+                                    <div class="col-12 col-sm-6">
+                                        <label for="ev-visitors" class="form-label small fw-bold">Erwartete Besucher (für Mengenrechner)</label>
+                                        <input type="number" inputmode="numeric" class="form-control" id="ev-visitors" value="100" min="0">
                                     </div>
-                                    <div class="col-md-6">
-                                        <label class="form-label small fw-bold">Budget (CHF)</label>
-                                        <input type="number" step="0.01" class="form-control" id="ev-budget" value="1500.00">
+                                    <div class="col-12 col-sm-6">
+                                        <label for="ev-budget" class="form-label small fw-bold">Budget (CHF)</label>
+                                        <input type="number" inputmode="decimal" step="0.01" class="form-control" id="ev-budget" value="1500.00">
                                     </div>
                                     <div class="col-12">
-                                        <label class="form-label small fw-bold">Beschreibung / Notizen</label>
+                                        <label for="ev-desc" class="form-label small fw-bold">Beschreibung / Notizen</label>
                                         <textarea class="form-control" id="ev-desc" rows="2" placeholder="Zusätzliche Infos zum Festbetrieb..."></textarea>
                                     </div>
                                     <div class="col-12">
@@ -1755,7 +1901,7 @@ window.AnlaesseModule = (function () {
                                         </div>
                                     </div>
                                 </div>
-                                <div class="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+                                <div class="d-flex justify-content-end flex-wrap gap-2 mt-4 pt-3 border-top anl-modal-actions">
                                     <button type="button" class="btn btn-light rounded-pill px-4" data-bs-dismiss="modal">Abbrechen</button>
                                     <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">Anlass speichern</button>
                                 </div>
@@ -1766,7 +1912,7 @@ window.AnlaesseModule = (function () {
             </div>
         `;
 
-        const modal = new bootstrap.Modal(document.getElementById('modal-create-event'));
+        const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('modal-create-event'));
         modal.show();
     }
 
@@ -1807,7 +1953,7 @@ window.AnlaesseModule = (function () {
     // Duplizieren aus Vorlage (RPC)
     function openDuplicateModal(preselectTemplateId = null) {
         if (typeof hasWriteAccess === 'function' && !hasWriteAccess('anlaesse')) {
-            alert("Keine Berechtigung zum Erfassen von Anlässen.");
+            anlAlert('Keine Berechtigung', 'Du hast keine Berechtigung zum Erfassen von Anlässen.', 'danger');
             return;
         }
         const templates = state.events.filter(e => e.is_template);
@@ -1823,17 +1969,17 @@ window.AnlaesseModule = (function () {
         const currentTpl = templates.find(t => t.id === selTpl) || templates[0];
 
         modalContainer.innerHTML = `
-            <div class="modal fade" id="modal-duplicate-event" tabindex="-1" aria-hidden="true">
-                <div class="modal-dialog modal-dialog-centered">
+            <div class="modal fade" id="modal-duplicate-event" tabindex="-1" aria-labelledby="modal-duplicate-event-title" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
                     <div class="modal-content border-0 shadow-lg rounded-4">
                         <div class="modal-header bg-primary text-white border-0 py-3">
-                            <h5 class="modal-title fw-bold"><i class="fas fa-copy me-2"></i>Anlass aus Vorlage erstellen</h5>
-                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                            <h5 class="modal-title fw-bold" id="modal-duplicate-event-title"><i class="fas fa-copy me-2" aria-hidden="true"></i>Anlass aus Vorlage erstellen</h5>
+                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
                         </div>
-                        <div class="modal-body p-4">
+                        <div class="modal-body p-3 p-md-4">
                             <form id="form-duplicate-event" onsubmit="AnlaesseModule.submitDuplicateTemplate(event)">
                                 <div class="mb-3">
-                                    <label class="form-label small fw-bold">Vorlage auswählen *</label>
+                                    <label for="dup-template-id" class="form-label small fw-bold">Vorlage auswählen *</label>
                                     <select class="form-select fw-semibold" id="dup-template-id" onchange="AnlaesseModule.onTemplateChange(this.value)">
                                         ${templates.map(t => `
                                             <option value="${t.id}" ${t.id === selTpl ? 'selected' : ''}>
@@ -1843,24 +1989,24 @@ window.AnlaesseModule = (function () {
                                     </select>
                                 </div>
                                 <div class="mb-3">
-                                    <label class="form-label small fw-bold">Name des neuen Anlasses *</label>
+                                    <label for="dup-name" class="form-label small fw-bold">Name des neuen Anlasses *</label>
                                     <input type="text" class="form-control fw-bold" id="dup-name" required value="${escapeHtml(currentTpl.name.replace('Vorlage: ', ''))} 2026">
                                 </div>
                                 <div class="mb-3">
-                                    <label class="form-label small fw-bold">Datum des neuen Anlasses *</label>
+                                    <label for="dup-date" class="form-label small fw-bold">Datum des neuen Anlasses *</label>
                                     <input type="date" class="form-control" id="dup-date" required value="${new Date().toISOString().split('T')[0]}">
                                 </div>
                                 <div class="mb-3">
-                                    <label class="form-label small fw-bold">Erwartete Besucher (skaliert alle Mengen automatisch)</label>
-                                    <input type="number" class="form-control" id="dup-visitors" value="${currentTpl.expected_visitors}" min="1">
+                                    <label for="dup-visitors" class="form-label small fw-bold">Erwartete Besucher (skaliert alle Mengen automatisch)</label>
+                                    <input type="number" inputmode="numeric" class="form-control" id="dup-visitors" value="${currentTpl.expected_visitors}" min="1">
                                     <div class="form-text small text-muted">
                                         Die gespeicherten Faktoren pro Besucher werden automatisch mit dieser Besucherzahl multipliziert.
                                     </div>
                                 </div>
-                                <div class="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+                                <div class="d-flex justify-content-end flex-wrap gap-2 mt-4 pt-3 border-top anl-modal-actions">
                                     <button type="button" class="btn btn-light rounded-pill px-4" data-bs-dismiss="modal">Abbrechen</button>
                                     <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">
-                                        <i class="fas fa-magic me-1"></i>Jetzt duplizieren
+                                        <i class="fas fa-magic me-1" aria-hidden="true"></i>Jetzt duplizieren
                                     </button>
                                 </div>
                             </form>
@@ -1870,7 +2016,7 @@ window.AnlaesseModule = (function () {
             </div>
         `;
 
-        const modal = new bootstrap.Modal(document.getElementById('modal-duplicate-event'));
+        const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('modal-duplicate-event'));
         modal.show();
     }
 
@@ -1918,14 +2064,19 @@ window.AnlaesseModule = (function () {
     // Event löschen
     async function deleteEvent(eventId) {
         if (typeof hasWriteAccess === 'function' && !hasWriteAccess('anlaesse')) {
-            alert("Keine Berechtigung zum Löschen von Anlässen.");
+            await anlAlert('Keine Berechtigung', 'Du hast keine Berechtigung zum Löschen von Anlässen.', 'danger');
             return;
         }
         const ev = state.events.find(e => e.id === eventId);
         if (!ev) return;
-        if (!confirm(`Möchtest du den Anlass „${ev.name}“ wirklich unwiderruflich löschen? Alle zugehörigen Artikel, Checklisten und Schichten werden gelöscht.`)) {
-            return;
-        }
+        const ok = await anlConfirm({
+            title: 'Anlass löschen?',
+            message: `Möchtest du den Anlass <strong>«${escapeHtml(ev.name)}»</strong> wirklich unwiderruflich löschen? Alle zugehörigen Artikel, Checklisten und Schichten werden entfernt.`,
+            type: 'danger',
+            confirmText: 'Unwiderruflich löschen',
+            cancelText: 'Abbrechen'
+        });
+        if (!ok) return;
 
         const supa = getClient();
         if (!supa) return;
@@ -1949,7 +2100,7 @@ window.AnlaesseModule = (function () {
     // ─────────────────────────────────────────────────────────────
     function openAddItemModal(editItemId = null) {
         if (typeof hasWriteAccess === 'function' && !hasWriteAccess('anlaesse')) {
-            alert("Keine Berechtigung zum Bearbeiten von Artikeln.");
+            anlAlert('Keine Berechtigung', 'Du hast keine Berechtigung zum Bearbeiten von Artikeln.', 'danger');
             return;
         }
         if (!state.activeEventId) {
@@ -1962,25 +2113,25 @@ window.AnlaesseModule = (function () {
         if (!modalContainer) return;
 
         modalContainer.innerHTML = `
-            <div class="modal fade" id="modal-item" tabindex="-1" aria-hidden="true">
-                <div class="modal-dialog modal-dialog-centered">
+            <div class="modal fade" id="modal-item" tabindex="-1" aria-labelledby="modal-item-title" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
                     <div class="modal-content border-0 shadow-lg rounded-4">
                         <div class="modal-header bg-primary text-white border-0 py-3">
-                            <h5 class="modal-title fw-bold">
-                                <i class="fas ${editItem ? 'fa-pencil' : 'fa-plus'} me-2"></i>
+                            <h5 class="modal-title fw-bold" id="modal-item-title">
+                                <i class="fas ${editItem ? 'fa-pencil' : 'fa-plus'} me-2" aria-hidden="true"></i>
                                 ${editItem ? 'Artikel bearbeiten' : 'Artikel zur Mengenplanung hinzufügen'}
                             </h5>
-                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
                         </div>
-                        <div class="modal-body p-4">
+                        <div class="modal-body p-3 p-md-4">
                             <form id="form-item" onsubmit="AnlaesseModule.submitItem(event, '${editItemId || ''}')">
                                 <div class="row g-3">
                                     <div class="col-md-8">
-                                        <label class="form-label small fw-bold">Artikelname *</label>
+                                        <label for="itm-name" class="form-label small fw-bold">Artikelname *</label>
                                         <input type="text" class="form-control" id="itm-name" required value="${editItem ? escapeHtml(editItem.item_name) : ''}" placeholder="z.B. Bratwurst mit Bürli">
                                     </div>
                                     <div class="col-md-4">
-                                        <label class="form-label small fw-bold">Kategorie</label>
+                                        <label for="itm-category" class="form-label small fw-bold">Kategorie</label>
                                         <select class="form-select" id="itm-category">
                                             <option value="Festwirtschaft" ${editItem && editItem.category === 'Festwirtschaft' ? 'selected' : ''}>Festwirtschaft</option>
                                             <option value="Grill" ${editItem && editItem.category === 'Grill' ? 'selected' : (!editItem ? 'selected' : '')}>Grill</option>
@@ -1991,8 +2142,8 @@ window.AnlaesseModule = (function () {
                                             <option value="Infrastruktur" ${editItem && editItem.category === 'Infrastruktur' ? 'selected' : ''}>Infrastruktur</option>
                                         </select>
                                     </div>
-                                    <div class="col-md-4">
-                                        <label class="form-label small fw-bold">Einheit</label>
+                                    <div class="col-12 col-sm-4">
+                                        <label for="itm-unit" class="form-label small fw-bold">Einheit</label>
                                         <select class="form-select" id="itm-unit">
                                             <option value="Stk" ${editItem && editItem.unit === 'Stk' ? 'selected' : ''}>Stk</option>
                                             <option value="Flasche" ${editItem && editItem.unit === 'Flasche' ? 'selected' : ''}>Flasche</option>
@@ -2001,31 +2152,31 @@ window.AnlaesseModule = (function () {
                                             <option value="kg" ${editItem && editItem.unit === 'kg' ? 'selected' : ''}>kg</option>
                                         </select>
                                     </div>
-                                    <div class="col-md-4">
-                                        <label class="form-label small fw-bold">Einkaufspreis (CHF)</label>
-                                        <input type="number" step="0.05" class="form-control text-end" id="itm-cost" value="${editItem ? editItem.cost_price : '2.50'}">
+                                    <div class="col-6 col-sm-4">
+                                        <label for="itm-cost" class="form-label small fw-bold">Einkaufspreis (CHF)</label>
+                                        <input type="number" inputmode="decimal" step="0.05" class="form-control text-end" id="itm-cost" value="${editItem ? editItem.cost_price : '2.50'}">
                                     </div>
-                                    <div class="col-md-4">
-                                        <label class="form-label small fw-bold">Verkaufspreis (CHF)</label>
-                                        <input type="number" step="0.05" class="form-control text-end" id="itm-sales" value="${editItem ? editItem.sales_price : '6.00'}">
+                                    <div class="col-6 col-sm-4">
+                                        <label for="itm-sales" class="form-label small fw-bold">Verkaufspreis (CHF)</label>
+                                        <input type="number" inputmode="decimal" step="0.05" class="form-control text-end" id="itm-sales" value="${editItem ? editItem.sales_price : '6.00'}">
                                     </div>
-                                    <div class="col-md-4">
-                                        <label class="form-label small fw-bold">Depot / Kaution (CHF)</label>
-                                        <input type="number" step="0.05" class="form-control text-end" id="itm-depot" value="${editItem ? (editItem.depot_amount || '0.00') : '0.00'}" placeholder="0.00">
+                                    <div class="col-12 col-sm-4">
+                                        <label for="itm-depot" class="form-label small fw-bold">Depot / Kaution (CHF)</label>
+                                        <input type="number" inputmode="decimal" step="0.05" class="form-control text-end" id="itm-depot" value="${editItem ? (editItem.depot_amount || '0.00') : '0.00'}" placeholder="0.00">
                                         <div class="form-text small" style="font-size: 0.72rem;">Autom. Becherpfand an Kasse</div>
                                     </div>
-                                    <div class="col-md-6">
-                                        <label class="form-label small fw-bold">Menge pro Besucher (Faktor)</label>
-                                        <input type="number" step="0.05" class="form-control text-center" id="itm-qty-vis" value="${editItem ? editItem.qty_per_visitor : '0.80'}">
+                                    <div class="col-12 col-sm-6">
+                                        <label for="itm-qty-vis" class="form-label small fw-bold">Menge pro Besucher (Faktor)</label>
+                                        <input type="number" inputmode="decimal" step="0.05" class="form-control text-center" id="itm-qty-vis" value="${editItem ? editItem.qty_per_visitor : '0.80'}">
                                         <div class="form-text small">z.B. 0.8 = 80 Würste auf 100 Gäste</div>
                                     </div>
-                                    <div class="col-md-6">
-                                        <label class="form-label small fw-bold">Sicherheitsfaktor</label>
-                                        <input type="number" step="0.05" class="form-control text-center" id="itm-safety" value="${editItem ? editItem.safety_factor : '1.10'}">
+                                    <div class="col-12 col-sm-6">
+                                        <label for="itm-safety" class="form-label small fw-bold">Sicherheitsfaktor</label>
+                                        <input type="number" inputmode="decimal" step="0.05" class="form-control text-center" id="itm-safety" value="${editItem ? editItem.safety_factor : '1.10'}">
                                         <div class="form-text small">1.10 = +10% Sicherheitsreserve</div>
                                     </div>
                                 </div>
-                                <div class="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+                                <div class="d-flex justify-content-end flex-wrap gap-2 mt-4 pt-3 border-top anl-modal-actions">
                                     <button type="button" class="btn btn-light rounded-pill px-4" data-bs-dismiss="modal">Abbrechen</button>
                                     <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">Speichern</button>
                                 </div>
@@ -2036,7 +2187,7 @@ window.AnlaesseModule = (function () {
             </div>
         `;
 
-        const modal = new bootstrap.Modal(document.getElementById('modal-item'));
+        const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('modal-item'));
         modal.show();
     }
 
@@ -2095,10 +2246,17 @@ window.AnlaesseModule = (function () {
 
     async function deleteItem(itemId) {
         if (typeof hasWriteAccess === 'function' && !hasWriteAccess('anlaesse')) {
-            alert("Keine Berechtigung zum Löschen von Artikeln.");
+            await anlAlert('Keine Berechtigung', 'Du hast keine Berechtigung zum Löschen von Artikeln.', 'danger');
             return;
         }
-        if (!confirm('Artikel wirklich aus der Mengenplanung entfernen?')) return;
+        const ok = await anlConfirm({
+            title: 'Artikel entfernen?',
+            message: 'Möchtest du diesen Artikel wirklich aus der Mengenplanung entfernen?',
+            type: 'danger',
+            confirmText: 'Entfernen',
+            cancelText: 'Abbrechen'
+        });
+        if (!ok) return;
         const supa = getClient();
         if (!supa) return;
         try {
@@ -2118,7 +2276,7 @@ window.AnlaesseModule = (function () {
     // ─────────────────────────────────────────────────────────────
     function openAddOrderModal() {
         if (typeof hasWriteAccess === 'function' && !hasWriteAccess('anlaesse')) {
-            alert("Keine Berechtigung zum Erfassen von Bestellungen.");
+            anlAlert('Keine Berechtigung', 'Du hast keine Berechtigung zum Erfassen von Bestellungen.', 'danger');
             return;
         }
         if (!state.activeEventId) return;
@@ -2126,51 +2284,51 @@ window.AnlaesseModule = (function () {
         if (!modalContainer) return;
 
         modalContainer.innerHTML = `
-            <div class="modal fade" id="modal-order" tabindex="-1" aria-hidden="true">
-                <div class="modal-dialog modal-dialog-centered">
+            <div class="modal fade" id="modal-order" tabindex="-1" aria-labelledby="modal-order-title" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
                     <div class="modal-content border-0 shadow-lg rounded-4">
                         <div class="modal-header bg-primary text-white border-0 py-3">
-                            <h5 class="modal-title fw-bold"><i class="fas fa-truck me-2"></i>Bestellung erfassen</h5>
-                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                            <h5 class="modal-title fw-bold" id="modal-order-title"><i class="fas fa-truck me-2" aria-hidden="true"></i>Bestellung erfassen</h5>
+                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
                         </div>
-                        <div class="modal-body p-4">
+                        <div class="modal-body p-3 p-md-4">
                             <form id="form-order" onsubmit="AnlaesseModule.submitOrder(event)">
                                 <div class="mb-3">
-                                    <label class="form-label small fw-bold">Lieferant *</label>
+                                    <label for="ord-supplier" class="form-label small fw-bold">Lieferant *</label>
                                     <input type="text" class="form-control" id="ord-supplier" required placeholder="z.B. Metzgerei Müller / Getränke AG">
                                 </div>
                                 <div class="mb-3">
-                                    <label class="form-label small fw-bold">Kontakt / Telefon / Mail</label>
+                                    <label for="ord-contact" class="form-label small fw-bold">Kontakt / Telefon / Mail</label>
                                     <input type="text" class="form-control" id="ord-contact" placeholder="062 123 45 67">
                                 </div>
                                 <div class="mb-3">
-                                    <label class="form-label small fw-bold">Artikel / Beschreibung *</label>
+                                    <label for="ord-desc" class="form-label small fw-bold">Artikel / Beschreibung *</label>
                                     <input type="text" class="form-control" id="ord-desc" required placeholder="120x Bratwürste, 60x Cervelats">
                                 </div>
                                 <div class="row g-2 mb-3">
-                                    <div class="col-6">
-                                        <label class="form-label small fw-bold">Menge & Einheit</label>
+                                    <div class="col-12 col-sm-6">
+                                        <label for="ord-qty" class="form-label small fw-bold">Menge & Einheit</label>
                                         <div class="input-group">
-                                            <input type="number" step="0.5" class="form-control" id="ord-qty" value="1">
-                                            <input type="text" class="form-control" id="ord-unit" value="Stk" style="max-width: 70px;">
+                                            <input type="number" inputmode="decimal" step="0.5" class="form-control" id="ord-qty" value="1">
+                                            <input type="text" class="form-control" id="ord-unit" aria-label="Einheit" value="Stk" style="max-width: 75px;">
                                         </div>
                                     </div>
-                                    <div class="col-6">
-                                        <label class="form-label small fw-bold">Gesamtbetrag (CHF)</label>
-                                        <input type="number" step="0.05" class="form-control text-end" id="ord-price" value="0.00">
+                                    <div class="col-12 col-sm-6">
+                                        <label for="ord-price" class="form-label small fw-bold">Gesamtbetrag (CHF)</label>
+                                        <input type="number" inputmode="decimal" step="0.05" class="form-control text-end" id="ord-price" value="0.00">
                                     </div>
                                 </div>
                                 <div class="row g-2 mb-3">
-                                    <div class="col-6">
-                                        <label class="form-label small fw-bold">Lieferdatum</label>
+                                    <div class="col-12 col-sm-6">
+                                        <label for="ord-date" class="form-label small fw-bold">Lieferdatum</label>
                                         <input type="date" class="form-control" id="ord-date" value="${new Date().toISOString().split('T')[0]}">
                                     </div>
-                                    <div class="col-6">
-                                        <label class="form-label small fw-bold">Lieferzeit</label>
+                                    <div class="col-12 col-sm-6">
+                                        <label for="ord-time" class="form-label small fw-bold">Lieferzeit</label>
                                         <input type="time" class="form-control" id="ord-time" value="10:00">
                                     </div>
                                 </div>
-                                <div class="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+                                <div class="d-flex justify-content-end flex-wrap gap-2 mt-4 pt-3 border-top anl-modal-actions">
                                     <button type="button" class="btn btn-light rounded-pill px-4" data-bs-dismiss="modal">Abbrechen</button>
                                     <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">Bestellung anlegen</button>
                                 </div>
@@ -2181,7 +2339,7 @@ window.AnlaesseModule = (function () {
             </div>
         `;
 
-        const modal = new bootstrap.Modal(document.getElementById('modal-order'));
+        const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('modal-order'));
         modal.show();
     }
 
@@ -2218,10 +2376,17 @@ window.AnlaesseModule = (function () {
 
     async function deleteOrder(orderId) {
         if (typeof hasWriteAccess === 'function' && !hasWriteAccess('anlaesse')) {
-            alert("Keine Berechtigung zum Löschen von Bestellungen.");
+            await anlAlert('Keine Berechtigung', 'Du hast keine Berechtigung zum Löschen von Bestellungen.', 'danger');
             return;
         }
-        if (!confirm('Bestellung wirklich löschen?')) return;
+        const ok = await anlConfirm({
+            title: 'Bestellung löschen?',
+            message: 'Möchtest du diese Bestellung wirklich löschen?',
+            type: 'danger',
+            confirmText: 'Löschen',
+            cancelText: 'Abbrechen'
+        });
+        if (!ok) return;
         const supa = getClient();
         if (!supa) return;
         try {
@@ -2242,17 +2407,17 @@ window.AnlaesseModule = (function () {
         if (!modalContainer) return;
 
         modalContainer.innerHTML = `
-            <div class="modal fade" id="modal-checklist" tabindex="-1" aria-hidden="true">
-                <div class="modal-dialog modal-dialog-centered">
+            <div class="modal fade" id="modal-checklist" tabindex="-1" aria-labelledby="modal-checklist-title" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
                     <div class="modal-content border-0 shadow-lg rounded-4">
                         <div class="modal-header bg-primary text-white border-0 py-3">
-                            <h5 class="modal-title fw-bold"><i class="fas fa-list-check me-2"></i>Aufgabe hinzufügen</h5>
-                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                            <h5 class="modal-title fw-bold" id="modal-checklist-title"><i class="fas fa-list-check me-2" aria-hidden="true"></i>Aufgabe hinzufügen</h5>
+                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
                         </div>
-                        <div class="modal-body p-4">
+                        <div class="modal-body p-3 p-md-4">
                             <form id="form-checklist" onsubmit="AnlaesseModule.submitChecklist(event)">
                                 <div class="mb-3">
-                                    <label class="form-label small fw-bold">Phase *</label>
+                                    <label for="chk-phase" class="form-label small fw-bold">Phase *</label>
                                     <select class="form-select" id="chk-phase">
                                         <option value="Vorbereitung" ${preselectedPhase === 'Vorbereitung' ? 'selected' : ''}>Vorbereitung</option>
                                         <option value="Einkauf" ${preselectedPhase === 'Einkauf' ? 'selected' : ''}>Einkauf</option>
@@ -2263,16 +2428,16 @@ window.AnlaesseModule = (function () {
                                     </select>
                                 </div>
                                 <div class="mb-3">
-                                    <label class="form-label small fw-bold">Aufgabe / Task *</label>
+                                    <label for="chk-task" class="form-label small fw-bold">Aufgabe / Task *</label>
                                     <input type="text" class="form-control" id="chk-task" required placeholder="z.B. Festbänke aus Zivilschutzanlage holen">
                                 </div>
                                 <div class="row g-2 mb-3">
-                                    <div class="col-6">
-                                        <label class="form-label small fw-bold">Verantwortlich</label>
+                                    <div class="col-12 col-sm-6">
+                                        <label for="chk-assigned" class="form-label small fw-bold">Verantwortlich</label>
                                         <input type="text" class="form-control" id="chk-assigned" placeholder="z.B. Bauchef">
                                     </div>
-                                    <div class="col-6">
-                                        <label class="form-label small fw-bold">Priorität</label>
+                                    <div class="col-12 col-sm-6">
+                                        <label for="chk-priority" class="form-label small fw-bold">Priorität</label>
                                         <select class="form-select" id="chk-priority">
                                             <option value="medium" selected>Mittel</option>
                                             <option value="high">Hoch</option>
@@ -2282,10 +2447,10 @@ window.AnlaesseModule = (function () {
                                     </div>
                                 </div>
                                 <div class="mb-3">
-                                    <label class="form-label small fw-bold">Fälligkeit (Due Date)</label>
+                                    <label for="chk-due" class="form-label small fw-bold">Fälligkeit (Due Date)</label>
                                     <input type="date" class="form-control" id="chk-due">
                                 </div>
-                                <div class="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+                                <div class="d-flex justify-content-end flex-wrap gap-2 mt-4 pt-3 border-top anl-modal-actions">
                                     <button type="button" class="btn btn-light rounded-pill px-4" data-bs-dismiss="modal">Abbrechen</button>
                                     <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">Aufgabe speichern</button>
                                 </div>
@@ -2296,7 +2461,7 @@ window.AnlaesseModule = (function () {
             </div>
         `;
 
-        const modal = new bootstrap.Modal(document.getElementById('modal-checklist'));
+        const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('modal-checklist'));
         modal.show();
     }
 
@@ -2345,7 +2510,7 @@ window.AnlaesseModule = (function () {
 
     function openAddShiftModal(prefilledArea = '', prefilledStart = '', prefilledEnd = '') {
         if (typeof hasWriteAccess === 'function' && !hasWriteAccess('anlaesse')) {
-            alert("Keine Berechtigung zum Erfassen von Schichten.");
+            anlAlert('Keine Berechtigung', 'Du hast keine Berechtigung zum Erfassen von Schichten.', 'danger');
             return;
         }
         if (!state.activeEventId) return;
@@ -2356,48 +2521,48 @@ window.AnlaesseModule = (function () {
         const evDate = activeEvent ? activeEvent.event_date : new Date().toISOString().split('T')[0];
 
         modalContainer.innerHTML = `
-            <div class="modal fade" id="modal-shift" tabindex="-1" aria-hidden="true">
-                <div class="modal-dialog modal-dialog-centered">
+            <div class="modal fade" id="modal-shift" tabindex="-1" aria-labelledby="modal-shift-title" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
                     <div class="modal-content border-0 shadow-lg rounded-4">
                         <div class="modal-header bg-primary text-white border-0 py-3">
-                            <h5 class="modal-title fw-bold"><i class="fas fa-users-gear me-2"></i>Neue Schicht erfassen</h5>
-                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                            <h5 class="modal-title fw-bold" id="modal-shift-title"><i class="fas fa-users-gear me-2" aria-hidden="true"></i>Neue Schicht erfassen</h5>
+                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
                         </div>
-                        <div class="modal-body p-4">
+                        <div class="modal-body p-3 p-md-4">
                             <form id="form-shift" onsubmit="AnlaesseModule.submitShift(event)">
                                 <div class="row g-2 mb-3">
-                                    <div class="col-6">
-                                        <label class="form-label small fw-bold">Bereich / Stand *</label>
+                                    <div class="col-12 col-sm-6">
+                                        <label for="sh-area" class="form-label small fw-bold">Bereich / Stand *</label>
                                         <input type="text" class="form-control" id="sh-area" required placeholder="z.B. Grill / Kasse" value="${escapeHtml(prefilledArea)}">
                                     </div>
-                                    <div class="col-6">
-                                        <label class="form-label small fw-bold">Funktion / Rolle *</label>
+                                    <div class="col-12 col-sm-6">
+                                        <label for="sh-role" class="form-label small fw-bold">Funktion / Rolle *</label>
                                         <input type="text" class="form-control" id="sh-role" required placeholder="z.B. Grillmeister / Kassier">
                                     </div>
                                 </div>
                                 <div class="row g-2 mb-3">
-                                    <div class="col-4">
-                                        <label class="form-label small fw-bold">Datum *</label>
+                                    <div class="col-12 col-sm-4">
+                                        <label for="sh-date" class="form-label small fw-bold">Datum *</label>
                                         <input type="date" class="form-control" id="sh-date" required value="${evDate}">
                                     </div>
-                                    <div class="col-4">
-                                        <label class="form-label small fw-bold">Startzeit *</label>
+                                    <div class="col-6 col-sm-4">
+                                        <label for="sh-start" class="form-label small fw-bold">Startzeit *</label>
                                         <input type="time" class="form-control" id="sh-start" required value="${prefilledStart || '17:00'}">
                                     </div>
-                                    <div class="col-4">
-                                        <label class="form-label small fw-bold">Endzeit *</label>
+                                    <div class="col-6 col-sm-4">
+                                        <label for="sh-end" class="form-label small fw-bold">Endzeit *</label>
                                         <input type="time" class="form-control" id="sh-end" required value="${prefilledEnd || '21:00'}">
                                     </div>
                                 </div>
                                 <div class="mb-3">
-                                    <label class="form-label small fw-bold">Benötigte Helfer (Anzahl Personen) *</label>
-                                    <input type="number" class="form-control" id="sh-required" value="2" min="1">
+                                    <label for="sh-required" class="form-label small fw-bold">Benötigte Helfer (Anzahl Personen) *</label>
+                                    <input type="number" inputmode="numeric" class="form-control" id="sh-required" value="2" min="1">
                                 </div>
                                 <div class="mb-3">
-                                    <label class="form-label small fw-bold">Aufgaben-Kurzbeschreibung</label>
+                                    <label for="sh-desc" class="form-label small fw-bold">Aufgaben-Kurzbeschreibung</label>
                                     <textarea class="form-control" id="sh-desc" rows="2" placeholder="Was beinhaltet diese Schicht?"></textarea>
                                 </div>
-                                <div class="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+                                <div class="d-flex justify-content-end flex-wrap gap-2 mt-4 pt-3 border-top anl-modal-actions">
                                     <button type="button" class="btn btn-light rounded-pill px-4" data-bs-dismiss="modal">Abbrechen</button>
                                     <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">Schicht anlegen</button>
                                 </div>
@@ -2408,7 +2573,7 @@ window.AnlaesseModule = (function () {
             </div>
         `;
 
-        const modal = new bootstrap.Modal(document.getElementById('modal-shift'));
+        const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('modal-shift'));
         modal.show();
     }
 
@@ -2443,10 +2608,17 @@ window.AnlaesseModule = (function () {
 
     async function deleteShift(shiftId) {
         if (typeof hasWriteAccess === 'function' && !hasWriteAccess('anlaesse')) {
-            alert("Keine Berechtigung zum Löschen von Schichten.");
+            await anlAlert('Keine Berechtigung', 'Du hast keine Berechtigung zum Löschen von Schichten.', 'danger');
             return;
         }
-        if (!confirm('Schicht und alle zugeordneten Helfer wirklich entfernen?')) return;
+        const ok = await anlConfirm({
+            title: 'Schicht entfernen?',
+            message: 'Möchtest du diese Schicht und alle zugeordneten Helfer wirklich entfernen?',
+            type: 'danger',
+            confirmText: 'Entfernen',
+            cancelText: 'Abbrechen'
+        });
+        if (!ok) return;
         const supa = getClient();
         if (!supa) return;
         try {
@@ -2463,7 +2635,7 @@ window.AnlaesseModule = (function () {
 
     function openAssignHelperModal(shiftId) {
         if (typeof hasWriteAccess === 'function' && !hasWriteAccess('anlaesse')) {
-            alert("Keine Berechtigung zum Zuweisen von Helfern.");
+            anlAlert('Keine Berechtigung', 'Du hast keine Berechtigung zum Zuweisen von Helfern.', 'danger');
             return;
         }
         const shift = state.shifts.find(s => s.id === shiftId);
@@ -2473,30 +2645,30 @@ window.AnlaesseModule = (function () {
         if (!modalContainer) return;
 
         modalContainer.innerHTML = `
-            <div class="modal fade" id="modal-assign-helper" tabindex="-1" aria-hidden="true">
-                <div class="modal-dialog modal-dialog-centered">
+            <div class="modal fade" id="modal-assign-helper" tabindex="-1" aria-labelledby="modal-assign-helper-title" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
                     <div class="modal-content border-0 shadow-lg rounded-4">
                         <div class="modal-header bg-primary text-white border-0 py-3">
-                            <h5 class="modal-title fw-bold"><i class="fas fa-user-plus me-2"></i>Helfer einteilen</h5>
-                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                            <h5 class="modal-title fw-bold" id="modal-assign-helper-title"><i class="fas fa-user-plus me-2" aria-hidden="true"></i>Helfer einteilen</h5>
+                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
                         </div>
-                        <div class="modal-body p-4">
+                        <div class="modal-body p-3 p-md-4">
                             <form id="form-assign-helper" onsubmit="AnlaesseModule.submitAssignHelper(event, '${shiftId}')">
                                 <div class="bg-light rounded-3 p-2.5 mb-3 small">
                                     <div class="fw-bold text-dark">${escapeHtml(shift.area)}: ${escapeHtml(shift.role_name)}</div>
                                     <div class="text-muted">${formatTime(shift.start_time)} – ${formatTime(shift.end_time)} Uhr</div>
                                 </div>
                                 <div class="mb-3">
-                                    <label class="form-label small fw-bold">Name des Helfers (Mitglied / Gast) *</label>
+                                    <label for="hlp-name" class="form-label small fw-bold">Name des Helfers (Mitglied / Gast) *</label>
                                     <input type="text" class="form-control" id="hlp-name" required placeholder="Vorname Nachname">
                                 </div>
                                 <div class="row g-2 mb-3">
-                                    <div class="col-6">
-                                        <label class="form-label small fw-bold">Mobiltelefon</label>
+                                    <div class="col-12 col-sm-6">
+                                        <label for="hlp-phone" class="form-label small fw-bold">Mobiltelefon</label>
                                         <input type="tel" class="form-control" id="hlp-phone" placeholder="079 123 45 67">
                                     </div>
-                                    <div class="col-6">
-                                        <label class="form-label small fw-bold">E-Mail</label>
+                                    <div class="col-12 col-sm-6">
+                                        <label for="hlp-email" class="form-label small fw-bold">E-Mail</label>
                                         <input type="email" class="form-control" id="hlp-email" placeholder="name@beispiel.ch">
                                     </div>
                                 </div>
@@ -2508,7 +2680,7 @@ window.AnlaesseModule = (function () {
                                         </label>
                                     </div>
                                 </div>
-                                <div class="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+                                <div class="d-flex justify-content-end flex-wrap gap-2 mt-4 pt-3 border-top anl-modal-actions">
                                     <button type="button" class="btn btn-light rounded-pill px-4" data-bs-dismiss="modal">Abbrechen</button>
                                     <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">Helfer zuweisen</button>
                                 </div>
@@ -2519,7 +2691,7 @@ window.AnlaesseModule = (function () {
             </div>
         `;
 
-        const modal = new bootstrap.Modal(document.getElementById('modal-assign-helper'));
+        const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('modal-assign-helper'));
         modal.show();
     }
 
@@ -2552,7 +2724,14 @@ window.AnlaesseModule = (function () {
     }
 
     async function removeHelperAssignment(assignmentId) {
-        if (!confirm('Helfer aus dieser Schicht austragen?')) return;
+        const ok = await anlConfirm({
+            title: 'Helfer austragen?',
+            message: 'Möchtest du diesen Helfer wirklich aus dieser Schicht austragen?',
+            type: 'danger',
+            confirmText: 'Austragen',
+            cancelText: 'Abbrechen'
+        });
+        if (!ok) return;
         const supa = getClient();
         if (!supa) return;
         try {
@@ -2605,15 +2784,7 @@ window.AnlaesseModule = (function () {
     async function toggleSchichtplanVisibility(enabled) {
         const supa = getClient();
         if (!supa) {
-            if (window.UIConfirmKit && typeof window.UIConfirmKit.alert === 'function') {
-                await UIConfirmKit.alert({
-                    title: 'Verbindungsfehler',
-                    message: 'Keine Verbindung zu Supabase verfügbar. Bitte lade die Seite neu.',
-                    type: 'danger'
-                });
-            } else {
-                alert('Keine Verbindung zu Supabase verfügbar. Bitte lade die Seite neu.');
-            }
+            await anlAlert('Verbindungsfehler', 'Keine Verbindung zu Supabase verfügbar. Bitte lade die Seite neu.', 'danger');
             updateSchichtplanToggleUI(!enabled);
             return;
         }
