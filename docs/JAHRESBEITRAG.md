@@ -410,6 +410,11 @@ Wird eine Jahresbeitrags-Rechnung (`JB-26-XXXX`) im Rechnungsmodul gelöscht –
 * **Vollständiger Rechnungs-Sync bei Jahrwechsel:** `jbChangeYear()` validiert das gewählte Jahr und führt `jbMergeInvoicesIntoData(window._jbAllInvoices || window._invoices || [])` aus, damit `mail_status`, `pdf_url`, offene Beträge und Zahlungsstatus beim Wechsel zwischen Jahren ohne Neuladen konsistent bleiben.
 * **Folgejahr-Vorschau & Toggletip:** Die Jahresauswahl in Beitrags-Übersicht und Beitragsmatrix (`jbBuildYearSelectorHtml`) zeigt das kommende Kalenderjahr als deaktivierte Info-Option (`YYYY (ab 01.01.YYYY)`) und bietet daneben einen nativen `popover="hint"`-Toggletip (`interestfor` + `popovertargetaction="show"` mit progressiven Browser-Fallbacks), der den automatischen Wechsel ab dem 01.01. erläutert.
 
+### 8.18 Mobile-/iPad-Optimierung, UIModalKit-Bereinigung & Accessibility (Dezember 2026)
+* Das Modul `#view-jahresbeitrag` injiziert sein responsives Stylesheet (inkl. benanntem Container `@container jb-workspace`, ausgelagertem Matrix-/Druck-CSS, `100dvh`-Höhen, Safe-Area-Footer-Padding und `@media (pointer: coarse)`-Touch-Standard `44×44 px` / `16 px`-Inputs) einmalig über `ensureJahresbeitragStylesOnce()`, ohne das Desktop-Layout (`>= 1200 px`) optisch zu verändern.
+* Alle 5 Tabellen tragen `.exclude-responsive` samt tastaturbedienbaren Scroll-Regionen (`tabindex="0"`, `role="region"`, `aria-label`) und Sortiersteuerungen (`aria-sort`); Tab-Leiste (`#jb-tabs`), Excel-Upload-Karten und Schnellerfassung (gestapeltes Layout unter `< 1200 px` / `< 840 px`) sind vollständig tastatur- und touchtauglich (`tablist.scrollTo()` statt `scrollIntoView()`).
+* Die 3 Dialoge (`#jbModalZahlung`, `#jbModalPositionen`, `#jbModalGebuehrEdit`) nutzen ausschliesslich das zentrale `UIModalKit` ohne Legacy-`.rn-modal-maximize-btn`/`.rn-modal-resizer`/Fallback-Aufrufe sowie verknüpfte Labels, `aria-labelledby`, `aria-invalid` und `role="alert"` bzw. `role="status"`-Meldungen.
+
 
 
 

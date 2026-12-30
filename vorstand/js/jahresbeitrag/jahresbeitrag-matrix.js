@@ -154,13 +154,13 @@ function renderMatrixTab(canEdit, years) {
        </div>`;
 
   return `
-    <div class="card border-0 shadow-sm p-4 bg-white rounded-3 mb-4 jb-matrix-root">
+    <div class="card border-0 shadow-sm p-3 p-md-4 bg-white rounded-3 mb-4 jb-matrix-root">
       
       <!-- Kopfbereich & Toolbar -->
       <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 pb-3 mb-3 border-bottom d-print-none">
         <div>
           <h4 class="mb-1 text-primary fw-bold">
-            <i class="fas fa-table-cells me-2"></i>Beitragsmatrix & Gebühren-Übersicht
+            <i class="fas fa-table-cells me-2" aria-hidden="true"></i>Beitragsmatrix & Gebühren-Übersicht
           </h4>
           <p class="text-muted small mb-0">
             Detaillierte Matrix aller Schützen und Gebühren mit interaktiver Pickliste, Live-Summen, Excel-Export und Druckansicht.
@@ -172,13 +172,13 @@ function renderMatrixTab(canEdit, years) {
           ${yearSelectorHtml}
 
           <!-- Drucken Button -->
-          <button class="btn btn-sm btn-outline-secondary shadow-sm fw-semibold" onclick="jbPrintMatrix()" title="Matrix im Querformat drucken / als PDF speichern">
-            <i class="fas fa-print me-1"></i> Drucken / PDF
+          <button type="button" class="btn btn-sm btn-outline-secondary shadow-sm fw-semibold" onclick="jbPrintMatrix()" title="Matrix im Querformat drucken / als PDF speichern">
+            <i class="fas fa-print me-1" aria-hidden="true"></i> Drucken / PDF
           </button>
 
           <!-- Excel Export Button -->
-          <button class="btn btn-sm btn-success fw-bold shadow-sm" onclick="jbExportMatrixExcel()" title="Tabelle nach Excel (.xlsx) exportieren">
-            <i class="fas fa-file-excel me-1"></i> Excel (.xlsx)
+          <button type="button" class="btn btn-sm btn-success fw-bold shadow-sm" onclick="jbExportMatrixExcel()" title="Tabelle nach Excel (.xlsx) exportieren">
+            <i class="fas fa-file-excel me-1" aria-hidden="true"></i> Excel (.xlsx)
           </button>
         </div>
       </div>
@@ -233,9 +233,10 @@ function renderMatrixTab(canEdit, years) {
       <div class="row g-2 mb-3 align-items-center d-print-none">
         <div class="col-md-3">
           <div class="input-group input-group-sm">
-            <span class="input-group-text bg-light"><i class="fas fa-search"></i></span>
+            <span class="input-group-text bg-light"><i class="fas fa-search" aria-hidden="true"></i></span>
             <input type="text" class="form-control" id="jbMatrixSearchInput" 
                    placeholder="Schütze suchen (Name oder Nr.)..." 
+                   aria-label="Schütze in der Beitragsmatrix suchen"
                    value="${_jbMatrixSearch}" oninput="jbFilterMatrixTable()">
           </div>
         </div>
@@ -358,8 +359,8 @@ function renderMatrixTab(canEdit, years) {
       </div>
 
       <!-- Matrix Tabelle -->
-      <div class="table-responsive border rounded-bottom-3 shadow-sm jb-matrix-container" id="jbMatrixContainer" style="max-height: calc(100vh - 410px); min-height: 380px; overflow: auto;">
-        <table class="table table-hover table-sm align-middle mb-0 jb-matrix-table" id="jbMatrixTable">
+      <div class="table-responsive border rounded-bottom-3 shadow-sm jb-matrix-container" id="jbMatrixContainer" tabindex="0" role="region" aria-label="Beitragsmatrix und Gebühren-Übersicht">
+        <table class="table table-hover table-sm align-middle mb-0 exclude-responsive jb-matrix-table" id="jbMatrixTable">
           <thead class="table-light sticky-top small text-muted text-uppercase" style="font-size: 11px; z-index: 10;">
             <tr id="jbMatrixHeaderRow">
               <!-- Dynamisch gerendert -->
@@ -377,111 +378,6 @@ function renderMatrixTab(canEdit, years) {
       </div>
 
     </div>
-
-    <!-- Druck- & Matrix-Optimiertes Stylesheet -->
-    <style>
-      .jb-matrix-table td {
-        padding: 3px 4px !important;
-        font-size: 11px !important;
-      }
-      .jb-matrix-table thead th {
-        vertical-align: top !important;
-        padding-top: 5px !important;
-        padding-bottom: 5px !important;
-      }
-      .jb-matrix-table th.tk-col-sticky-left,
-      .jb-matrix-table td.tk-col-sticky-left {
-        position: sticky;
-        left: 0;
-        z-index: 6;
-        width: 28px !important;
-        min-width: 28px !important;
-        max-width: 28px !important;
-        padding: 2px !important;
-        background-color: #ffffff;
-      }
-      .jb-matrix-table tr:hover td.tk-col-sticky-left {
-        background-color: #f8fafc;
-      }
-      .jb-matrix-table th.tk-col-sticky-name,
-      .jb-matrix-table td.tk-col-sticky-name {
-        position: sticky;
-        left: 28px;
-        z-index: 6;
-        width: 130px;
-        min-width: 95px;
-        background-color: #ffffff;
-        box-shadow: 2px 0 4px rgba(0,0,0,0.04);
-      }
-      .jb-matrix-table tr:hover td.tk-col-sticky-name {
-        background-color: #f8fafc;
-      }
-      .jb-matrix-table thead th.tk-col-sticky-left,
-      .jb-matrix-table thead th.tk-col-sticky-name {
-        background-color: #f8fafc !important;
-        z-index: 15 !important;
-      }
-      .jb-matrix-table tfoot td.tk-col-sticky-left,
-      .jb-matrix-table tfoot td.tk-col-sticky-name {
-        background-color: #f1f5f9 !important;
-        z-index: 15 !important;
-      }
-      .jb-matrix-row-deselected {
-        opacity: 0.45 !important;
-        background-color: #f8fafc !important;
-      }
-      .jb-matrix-row-deselected td {
-        color: #94a3b8 !important;
-      }
-
-      @media print {
-        @page {
-          size: landscape;
-          margin: 8mm;
-        }
-        body {
-          background: white !important;
-          color: black !important;
-          font-size: 9pt !important;
-        }
-        #jahresbeitrag-container > div:first-child,
-        .d-print-none,
-        .navbar,
-        header,
-        footer {
-          display: none !important;
-        }
-        .jb-matrix-root {
-          padding: 0 !important;
-          box-shadow: none !important;
-          border: 0 !important;
-        }
-        .jb-matrix-container {
-          max-height: none !important;
-          overflow: visible !important;
-          border: 0 !important;
-          box-shadow: none !important;
-        }
-        .jb-matrix-table {
-          width: 100% !important;
-          font-size: 8.5pt !important;
-        }
-        .jb-matrix-table th, .jb-matrix-table td {
-          padding: 2px 4px !important;
-          border-color: #cbd5e1 !important;
-        }
-        .jb-matrix-table th.tk-col-sticky-left,
-        .jb-matrix-table td.tk-col-sticky-left,
-        .jb-matrix-table th.tk-col-sticky-name,
-        .jb-matrix-table td.tk-col-sticky-name {
-          position: static !important;
-          box-shadow: none !important;
-        }
-        .jb-matrix-row-deselected {
-          display: none !important; /* Abgewählte Schützen im Ausdruck standardmäßig ausblenden */
-        }
-      }
-    </style>
   `;
 }
 
@@ -696,26 +592,27 @@ function jbRenderMatrixTable() {
                  ${allSelected ? 'checked' : ''} 
                  onclick="jbMatrixMasterCheckToggle(this.checked)" 
                  title="Alle Schützen auswählen / abwählen"
+                 aria-label="Alle Schützen auswählen oder abwählen"
                  style="width: 12px; height: 12px; margin: 0; cursor: pointer;">
         </div>
         <div class="mt-auto" style="height: 12px;"></div>
       </div>
     </th>
-    <th class="tk-col-sticky-name" data-col-id="name" style="width: 130px; min-width: 95px; cursor: pointer; user-select: none;" onclick="jbMatrixSort('name')">
+    <th class="tk-col-sticky-name jb-matrix-sort-head" data-col-id="name" tabindex="0" aria-sort="${_jbMatrixSortCol === 'name' ? (_jbMatrixSortAsc ? 'ascending' : 'descending') : 'none'}" style="width: 130px; min-width: 95px; cursor: pointer; user-select: none;" onclick="jbMatrixSort('name')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();jbMatrixSort('name');}">
       <div class="d-flex flex-column justify-content-between h-100" style="min-height: 70px;">
         <div class="d-flex justify-content-between align-items-center mb-1">
           <span class="badge px-1 py-0 text-muted bg-white border" style="font-size: 8px; font-weight: 700;">NAME</span>
-          <span class="tk-sort-ind text-muted" style="font-size: 9px;">${_jbMatrixSortCol === 'name' ? (_jbMatrixSortAsc ? '▲' : '▼') : '↕'}</span>
+          <span class="tk-sort-ind text-muted" style="font-size: 9px;" aria-hidden="true">${_jbMatrixSortCol === 'name' ? (_jbMatrixSortAsc ? '▲' : '▼') : '↕'}</span>
         </div>
         <div class="my-auto py-1 fw-bold text-dark" style="font-size: 11px;">Schütze</div>
         <div class="mt-auto text-muted" style="font-size: 8px; font-family: monospace;">Mitglied</div>
       </div>
     </th>
-    <th class="text-center tk-col-status" data-col-id="status" data-col-name="Status" style="width: 65px; min-width: 55px; max-width: 70px; cursor: pointer; user-select: none;" onclick="jbMatrixSort('status')">
+    <th class="text-center tk-col-status jb-matrix-sort-head" data-col-id="status" data-col-name="Status" tabindex="0" aria-sort="${_jbMatrixSortCol === 'status' ? (_jbMatrixSortAsc ? 'ascending' : 'descending') : 'none'}" style="width: 65px; min-width: 55px; max-width: 70px; cursor: pointer; user-select: none;" onclick="jbMatrixSort('status')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();jbMatrixSort('status');}">
       <div class="d-flex flex-column justify-content-between h-100" style="min-height: 70px;">
         <div class="d-flex justify-content-between align-items-center mb-1">
           <span class="badge px-1 py-0 text-muted bg-white border" style="font-size: 8px; font-weight: 700;">INFO</span>
-          <span class="tk-sort-ind text-muted" style="font-size: 9px;">${_jbMatrixSortCol === 'status' ? (_jbMatrixSortAsc ? '▲' : '▼') : '↕'}</span>
+          <span class="tk-sort-ind text-muted" style="font-size: 9px;" aria-hidden="true">${_jbMatrixSortCol === 'status' ? (_jbMatrixSortAsc ? '▲' : '▼') : '↕'}</span>
         </div>
         <div class="my-auto py-1 fw-bold text-dark" style="font-size: 10px;">Status</div>
         <div class="mt-auto text-muted" style="font-size: 8px; font-family: monospace;">Beleg</div>
@@ -726,19 +623,22 @@ function jbRenderMatrixTable() {
   columns.forEach(col => {
     const cat = col.categoryInfo || jbGetMatrixCategory(col.key);
     thHtml += `
-      <th class="text-end tk-col-${col.key}" 
+      <th class="text-end tk-col-${col.key} jb-matrix-sort-head" 
           data-col-id="${col.key}" 
           data-col-name="[${cat.badge}] ${jbEscHtml(col.label)} (${col.key})"
           data-col-cat="${cat.id}"
           data-col-cat-name="${cat.label}"
           data-col-cat-color="${cat.color}"
+          tabindex="0"
+          aria-sort="${_jbMatrixSortCol === col.key ? (_jbMatrixSortAsc ? 'ascending' : 'descending') : 'none'}"
           style="min-width: 58px; cursor: pointer; user-select: none; border-top: 4px solid ${cat.border} !important; background-color: ${cat.bg} !important; transition: background-color 0.15s ease;" 
           onclick="jbMatrixSort('${col.key}')" 
+          onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();jbMatrixSort('${col.key}');}"
           title="${jbEscHtml(cat.label)}: ${jbEscHtml(col.bezeichnung)} (${col.key})">
         <div class="d-flex flex-column justify-content-between h-100" style="min-height: 70px;">
           <div class="d-flex justify-content-between align-items-center mb-1">
             <span class="badge px-1 py-0 shadow-xs" style="font-size: 8px; font-weight: 700; background-color: ${cat.color}; color: #ffffff; letter-spacing: 0.3px;">${cat.badge}</span>
-            <span class="tk-sort-ind text-muted" style="font-size: 9px;">${_jbMatrixSortCol === col.key ? (_jbMatrixSortAsc ? '▲' : '▼') : '↕'}</span>
+            <span class="tk-sort-ind text-muted" style="font-size: 9px;" aria-hidden="true">${_jbMatrixSortCol === col.key ? (_jbMatrixSortAsc ? '▲' : '▼') : '↕'}</span>
           </div>
           <div class="my-auto py-1" style="font-size: 10px; font-weight: 700; color: #1e293b; white-space: normal; word-break: break-word; overflow-wrap: break-word; hyphens: auto; -webkit-hyphens: auto; line-height: 1.15;" lang="de">${jbEscHtml(col.label)}</div>
           <div class="mt-auto" style="font-size: 8.5px; font-weight: 600; font-family: monospace; color: ${cat.color};">${col.key}</div>
@@ -748,13 +648,16 @@ function jbRenderMatrixTable() {
   });
 
   thHtml += `
-    <th class="text-end pe-3 tk-col-gesamt" data-col-id="gesamt" data-col-name="Total CHF" 
+    <th class="text-end pe-3 tk-col-gesamt jb-matrix-sort-head" data-col-id="gesamt" data-col-name="Total CHF" 
+        tabindex="0"
+        aria-sort="${_jbMatrixSortCol === 'gesamt' ? (_jbMatrixSortAsc ? 'ascending' : 'descending') : 'none'}"
         style="min-width: 95px; cursor: pointer; user-select: none; border-top: 4px solid #0f3a5d !important; background-color: #f1f5f9 !important;" 
-        onclick="jbMatrixSort('gesamt')">
+        onclick="jbMatrixSort('gesamt')"
+        onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();jbMatrixSort('gesamt');}">
       <div class="d-flex flex-column justify-content-between h-100" style="min-height: 70px;">
         <div class="d-flex justify-content-between align-items-center mb-1">
           <span class="badge px-1 py-0" style="font-size: 8px; font-weight: 700; background-color: #0f3a5d; color: #ffffff;">TOTAL</span>
-          <span class="tk-sort-ind text-muted" style="font-size: 9px;">${_jbMatrixSortCol === 'gesamt' ? (_jbMatrixSortAsc ? '▲' : '▼') : '↕'}</span>
+          <span class="tk-sort-ind text-muted" style="font-size: 9px;" aria-hidden="true">${_jbMatrixSortCol === 'gesamt' ? (_jbMatrixSortAsc ? '▲' : '▼') : '↕'}</span>
         </div>
         <div class="my-auto py-1 fw-bold text-dark" style="font-size: 11px;">Total CHF</div>
         <div class="mt-auto text-muted" style="font-size: 8px; font-family: monospace;">Saldo</div>
@@ -835,6 +738,7 @@ function jbRenderMatrixTable() {
           <td class="text-center tk-col-sticky-left" data-col-id="check" style="width: 28px; padding: 2px;">
             <input type="checkbox" class="form-check-input jb-matrix-row-check" 
                    value="${pn}" ${isSelected ? 'checked' : ''} 
+                   aria-label="${jbEscHtml(name)} für Summen auswählen"
                    onchange="jbMatrixToggleMember('${pn}', this.checked)"
                    style="width: 12px; height: 12px; margin: 0; cursor: pointer;">
           </td>

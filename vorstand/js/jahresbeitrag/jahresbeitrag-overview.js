@@ -206,10 +206,10 @@ function renderOverviewTab(canEdit, years) {
 
   return `
     <!-- Toolbar -->
-    <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-3 jb-overview-toolbar">
       ${yearSelectorHtml}
-      <input type="text" class="form-control form-control-sm" style="width:220px"
-             id="jbSearch" placeholder="🔍 Name / PersonenNummer…" oninput="jbFilter()">
+      <input type="text" class="form-control form-control-sm"
+             id="jbSearch" placeholder="🔍 Name / PersonenNummer…" aria-label="Beiträge nach Name oder Personennummer durchsuchen" oninput="jbFilter()">
       <!-- Kategorie Multi-Select Filter -->
       <div class="dropdown d-inline-block" id="jbOverviewCategoryDropdownContainer">
         <button class="btn btn-sm btn-outline-secondary dropdown-toggle d-flex align-items-center justify-content-between text-truncate shadow-xs"
@@ -286,23 +286,23 @@ function renderOverviewTab(canEdit, years) {
       <div id="jbTableColToggleContainer" class="d-inline-block"></div>
 
       ${canEdit ? `
-      <div class="ms-auto d-inline-flex gap-2 align-items-center flex-wrap">
-        <button class="btn btn-sm btn-outline-warning" id="btnJbBerechnen" onclick="jbBerechnen()" title="Beiträge für alle aktiven Mitglieder nach Gebührenordnung und Lizenzen berechnen">
-          <i class="fas fa-calculator me-1"></i> Alle Beiträge berechnen
+      <div class="ms-auto d-inline-flex gap-2 align-items-center flex-wrap jb-overview-actions">
+        <button type="button" class="btn btn-sm btn-outline-warning" id="btnJbBerechnen" onclick="jbBerechnen()" title="Beiträge für alle aktiven Mitglieder nach Gebührenordnung und Lizenzen berechnen">
+          <i class="fas fa-calculator me-1" aria-hidden="true"></i> Alle Beiträge berechnen
         </button>
-        <button class="btn btn-sm btn-outline-primary" id="btnJbRechnungenBereitstellen" onclick="jbRechnungenBereitstellenBatch()" title="Erzeugt für alle berechneten Beiträge offizielle Rechnungsentwürfe im RechnungsCore">
-          <i class="fas fa-file-invoice me-1"></i> Rechnungen bereitstellen ${uncreatedCount > 0 ? `<span class="badge bg-primary ms-1">${uncreatedCount}</span>` : ''}
+        <button type="button" class="btn btn-sm btn-outline-primary" id="btnJbRechnungenBereitstellen" onclick="jbRechnungenBereitstellenBatch()" title="Erzeugt für alle berechneten Beiträge offizielle Rechnungsentwürfe im RechnungsCore">
+          <i class="fas fa-file-invoice me-1" aria-hidden="true"></i> Rechnungen bereitstellen ${uncreatedCount > 0 ? `<span class="badge bg-primary ms-1">${uncreatedCount}</span>` : ''}
         </button>
-        <button class="btn btn-sm btn-outline-success" id="btnJbSammelversand" onclick="jbOpenSammelversandModal()" title="Alle Rechnungen für das aktive Jahr gesammelt per E-Mail versenden">
-          <i class="fas fa-paper-plane me-1"></i> Sammelversand E-Mail
+        <button type="button" class="btn btn-sm btn-outline-success" id="btnJbSammelversand" onclick="jbOpenSammelversandModal()" title="Alle Rechnungen für das aktive Jahr gesammelt per E-Mail versenden">
+          <i class="fas fa-paper-plane me-1" aria-hidden="true"></i> Sammelversand E-Mail
         </button>
-        <button class="btn btn-sm btn-outline-secondary d-flex align-items-center" id="btnJbResetCalculations" onclick="jbResetYear('calculations')" title="Löscht alle Rechnungs- und Posteneinträge des aktiven Jahres und berechnet sie basierend auf den Turnierteilnahmen neu. Erfasste Teilnahmen und manuelle Gebühren-Überschreibungen (z.B. Schützenhaus) bleiben erhalten.">
-          <i class="fas fa-history me-1"></i> Rechnungen zurücksetzen
-          <i class="fas fa-info-circle text-muted ms-1.5" style="font-size:11px;"></i>
+        <button type="button" class="btn btn-sm btn-outline-secondary d-flex align-items-center" id="btnJbResetCalculations" onclick="jbResetYear('calculations')" title="Löscht alle Rechnungs- und Posteneinträge des aktiven Jahres und berechnet sie basierend auf den Turnierteilnahmen neu. Erfasste Teilnahmen und manuelle Gebühren-Überschreibungen (z.B. Schützenhaus) bleiben erhalten.">
+          <i class="fas fa-history me-1" aria-hidden="true"></i> Rechnungen zurücksetzen
+          <i class="fas fa-info-circle text-muted ms-1.5" style="font-size:11px;" aria-hidden="true"></i>
         </button>
-        <button class="btn btn-sm btn-outline-danger d-flex align-items-center" id="btnJbResetAll" onclick="jbResetYear('all')" title="Löscht sowohl die Rechnungen als auch ALLE Turnierteilnahmen und manuellen Gebührenüberschreibungen für das aktive Jahr komplett. Setzt das Jahr auf den Ausgangszustand zurück.">
-          <i class="fas fa-trash-alt me-1"></i> Alles zurücksetzen
-          <i class="fas fa-info-circle text-muted ms-1.5" style="font-size:11px;"></i>
+        <button type="button" class="btn btn-sm btn-outline-danger d-flex align-items-center" id="btnJbResetAll" onclick="jbResetYear('all')" title="Löscht sowohl die Rechnungen als auch ALLE Turnierteilnahmen und manuellen Gebührenüberschreibungen für das aktive Jahr komplett. Setzt das Jahr auf den Ausgangszustand zurück.">
+          <i class="fas fa-trash-alt me-1" aria-hidden="true"></i> Alles zurücksetzen
+          <i class="fas fa-info-circle text-muted ms-1.5" style="font-size:11px;" aria-hidden="true"></i>
         </button>
       </div>` : ''}
     </div>
@@ -335,17 +335,17 @@ function renderOverviewTab(canEdit, years) {
     <!-- Tabelle -->
     <div class="card border-0 shadow-sm">
       <div class="card-body p-0">
-        <div class="table-responsive">
-          <table class="table table-hover table-sm mb-0" id="jbTable">
+        <div class="table-responsive" tabindex="0" role="region" aria-label="Beitrags-Übersicht">
+          <table class="table table-hover table-sm mb-0 exclude-responsive" id="jbTable">
             <thead class="table-light sticky-top small text-muted text-uppercase" style="font-size: 11px;">
               <tr>
-                <th data-col-id="name" data-col-name="Name" data-sort-key="name" onclick="jbSortTable('name')" style="cursor: pointer; user-select: none;">Name${_jbSortCol === 'name' ? (_jbSortAsc ? ' ▲' : ' ▼') : ''}</th>
-                <th data-col-id="kat" data-col-name="Kategorie" data-sort-key="kat" onclick="jbSortTable('kat')" style="cursor: pointer; user-select: none;">Kategorie${_jbSortCol === 'kat' ? (_jbSortAsc ? ' ▲' : ' ▼') : ''}</th>
-                <th data-col-id="gesamt" data-col-name="Gesamt" data-sort-key="gesamt" onclick="jbSortTable('gesamt')" class="text-end pe-4" style="cursor: pointer; user-select: none;">Gesamt${_jbSortCol === 'gesamt' ? (_jbSortAsc ? ' ▲' : ' ▼') : ''}</th>
-                <th data-col-id="status" data-col-name="Status" data-sort-key="status" onclick="jbSortTable('status')" style="cursor: pointer; user-select: none;">Status${_jbSortCol === 'status' ? (_jbSortAsc ? ' ▲' : ' ▼') : ''}</th>
-                <th data-col-id="date" data-col-name="Bezahlt am" data-sort-key="date" onclick="jbSortTable('date')" style="cursor: pointer; user-select: none;">Bezahlt am${_jbSortCol === 'date' ? (_jbSortAsc ? ' ▲' : ' ▼') : ''}</th>
-                <th data-col-id="method" data-col-name="Methode" data-sort-key="method" onclick="jbSortTable('method')" style="cursor: pointer; user-select: none;">Methode${_jbSortCol === 'method' ? (_jbSortAsc ? ' ▲' : ' ▼') : ''}</th>
-                <th data-col-id="beleg" data-col-name="Beleg / Ref" data-sort-key="beleg" onclick="jbSortTable('beleg')" style="cursor: pointer; user-select: none;">Beleg${_jbSortCol === 'beleg' ? (_jbSortAsc ? ' ▲' : ' ▼') : ''}</th>
+                <th data-col-id="name" data-col-name="Name" data-sort-key="name" aria-sort="${_jbSortCol === 'name' ? (_jbSortAsc ? 'ascending' : 'descending') : 'none'}"><button type="button" class="jb-sort-btn" onclick="jbSortTable('name')">Name${_jbSortCol === 'name' ? (_jbSortAsc ? ' ▲' : ' ▼') : ''}</button></th>
+                <th data-col-id="kat" data-col-name="Kategorie" data-sort-key="kat" aria-sort="${_jbSortCol === 'kat' ? (_jbSortAsc ? 'ascending' : 'descending') : 'none'}"><button type="button" class="jb-sort-btn" onclick="jbSortTable('kat')">Kategorie${_jbSortCol === 'kat' ? (_jbSortAsc ? ' ▲' : ' ▼') : ''}</button></th>
+                <th data-col-id="gesamt" data-col-name="Gesamt" data-sort-key="gesamt" class="text-end pe-4" aria-sort="${_jbSortCol === 'gesamt' ? (_jbSortAsc ? 'ascending' : 'descending') : 'none'}"><button type="button" class="jb-sort-btn" onclick="jbSortTable('gesamt')">Gesamt${_jbSortCol === 'gesamt' ? (_jbSortAsc ? ' ▲' : ' ▼') : ''}</button></th>
+                <th data-col-id="status" data-col-name="Status" data-sort-key="status" aria-sort="${_jbSortCol === 'status' ? (_jbSortAsc ? 'ascending' : 'descending') : 'none'}"><button type="button" class="jb-sort-btn" onclick="jbSortTable('status')">Status${_jbSortCol === 'status' ? (_jbSortAsc ? ' ▲' : ' ▼') : ''}</button></th>
+                <th data-col-id="date" data-col-name="Bezahlt am" data-sort-key="date" aria-sort="${_jbSortCol === 'date' ? (_jbSortAsc ? 'ascending' : 'descending') : 'none'}"><button type="button" class="jb-sort-btn" onclick="jbSortTable('date')">Bezahlt am${_jbSortCol === 'date' ? (_jbSortAsc ? ' ▲' : ' ▼') : ''}</button></th>
+                <th data-col-id="method" data-col-name="Methode" data-sort-key="method" aria-sort="${_jbSortCol === 'method' ? (_jbSortAsc ? 'ascending' : 'descending') : 'none'}"><button type="button" class="jb-sort-btn" onclick="jbSortTable('method')">Methode${_jbSortCol === 'method' ? (_jbSortAsc ? ' ▲' : ' ▼') : ''}</button></th>
+                <th data-col-id="beleg" data-col-name="Beleg / Ref" data-sort-key="beleg" aria-sort="${_jbSortCol === 'beleg' ? (_jbSortAsc ? 'ascending' : 'descending') : 'none'}"><button type="button" class="jb-sort-btn" onclick="jbSortTable('beleg')">Beleg${_jbSortCol === 'beleg' ? (_jbSortAsc ? ' ▲' : ' ▼') : ''}</button></th>
                 ${canEdit ? '<th data-col-id="actions" data-col-name="Aktionen" class="text-end" style="width: 140px;">Aktionen</th>' : ''}
               </tr>
             </thead>
@@ -353,7 +353,7 @@ function renderOverviewTab(canEdit, years) {
           </table>
         </div>
       </div>
-      <div class="card-footer text-muted small" id="jbCount"></div>
+      <div class="card-footer text-muted small" id="jbCount" role="status" aria-live="polite"></div>
     </div>
 
     <!-- Modals für Zahlung und Positionen -->
@@ -404,27 +404,22 @@ function jbEnsureOverviewModals() {
       document.body.appendChild(container);
     }
     container.innerHTML = `
-    <!-- Modal: Zahlung (Globaler Modal-Standard) -->
-    <div class="modal fade" id="jbModalZahlung" tabindex="-1" aria-hidden="true">
-      <div class="modal-dialog modal-dialog-centered">
+    <!-- Modal: Zahlung (UIModalKit) -->
+    <div class="modal fade" id="jbModalZahlung" tabindex="-1" aria-labelledby="jbZahlungModalTitle" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content border-0 rounded-4 shadow-lg overflow-hidden position-relative">
-          <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4" style="cursor: grab; user-select: none;">
+          <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4">
             <h5 class="modal-title fw-bold mb-0" id="jbZahlungModalTitle">
-              <i class="fas fa-credit-card me-2"></i>Zahlung erfassen
+              <i class="fas fa-credit-card me-2" aria-hidden="true"></i>Zahlung erfassen
             </h5>
-            <div class="d-flex align-items-center gap-2">
-              <button type="button" class="btn btn-sm text-white p-1 border-0 shadow-none rn-modal-maximize-btn" title="Maximieren / Wiederherstellen" style="opacity: 0.85; line-height: 1;">
-                <i class="fas fa-expand"></i>
-              </button>
-              <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
-            </div>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
           </div>
-          <div class="modal-body p-4">
+          <div class="modal-body p-3 p-md-4">
             <input type="hidden" id="jbZahlungId">
             <input type="hidden" id="jbZahlungAmountRaw" value="0">
             <input type="hidden" id="jbZahlungIsCredit" value="0">
             <div class="card border-0 bg-light p-3 rounded-3 mb-3">
-              <div class="d-flex justify-content-between align-items-center">
+              <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
                 <div>
                   <span class="text-muted small d-block">Mitglied</span>
                   <div class="fw-bold fs-6 text-dark" id="jbZahlungName"></div>
@@ -436,11 +431,11 @@ function jbEnsureOverviewModals() {
               </div>
             </div>
             <div class="mb-3">
-              <label class="form-label fw-semibold small text-secondary" id="jbZahlungDatumLabel">Bezahlt am *</label>
+              <label class="form-label fw-semibold small text-secondary" id="jbZahlungDatumLabel" for="jbZahlungDatum">Bezahlt am *</label>
               <input type="date" class="form-control" id="jbZahlungDatum" required>
             </div>
             <div class="mb-3">
-              <label class="form-label fw-semibold small text-secondary" id="jbZahlungMethodeLabel">Zahlungsmethode</label>
+              <label class="form-label fw-semibold small text-secondary" id="jbZahlungMethodeLabel" for="jbZahlungMethode">Zahlungsmethode</label>
               <select class="form-select" id="jbZahlungMethode" onchange="jbOnZahlungMethodeChange()">
                 <option value="Überweisung">Überweisung (Bank)</option>
                 <option value="Bar">Barzahlung</option>
@@ -458,8 +453,8 @@ function jbEnsureOverviewModals() {
                   <option value="1022">1022 Sparkonto (CH81 …)</option>
                 </select>
               </div>
-              <label class="form-label fw-semibold small text-secondary">Empfänger-IBAN für Zahlungsauftrag (pain.001) *</label>
-              <input type="text" class="form-control font-monospace" id="jbZahlungIban" placeholder="CH00 0000 0000 0000 0000 0">
+              <label class="form-label fw-semibold small text-secondary" for="jbZahlungIban">Empfänger-IBAN für Zahlungsauftrag (pain.001) *</label>
+              <input type="text" class="form-control font-monospace" id="jbZahlungIban" placeholder="CH00 0000 0000 0000 0000 0" autocomplete="off" spellcheck="false">
               <div class="form-check mt-2">
                 <input class="form-check-input" type="checkbox" id="jbZahlungSaveIban" checked>
                 <label class="form-check-label small text-muted" for="jbZahlungSaveIban">IBAN auch im Mitgliederstamm speichern</label>
@@ -469,45 +464,34 @@ function jbEnsureOverviewModals() {
               </div>
             </div>
             <div id="jbZahlungCarryoverHint" class="alert alert-info py-2 px-3 small d-none mb-3">
-              <i class="fas fa-info-circle me-1"></i>Alle Beitragspositionen werden im aktuellen Jahr gegen Passivkonto <code>2040</code> (Guthaben Mitglieder / Überzahlungen) verbucht. Der Saldo bleibt als Verbindlichkeit fürs Folgejahr stehen.
+              <i class="fas fa-info-circle me-1" aria-hidden="true"></i>Alle Beitragspositionen werden im aktuellen Jahr gegen Passivkonto <code>2040</code> (Guthaben Mitglieder / Überzahlungen) verbucht. Der Saldo bleibt als Verbindlichkeit fürs Folgejahr stehen.
             </div>
             <div class="mb-2">
-              <label class="form-label fw-semibold small text-secondary">Belegnummer / Referenz</label>
+              <label class="form-label fw-semibold small text-secondary" for="jbZahlungBeleg">Belegnummer / Referenz</label>
               <input type="text" class="form-control" id="jbZahlungBeleg" placeholder="z. B. REF-2026-001 oder Bankbeleg">
             </div>
           </div>
-          <div class="modal-footer bg-light border-top px-4 py-3 rounded-bottom-4 d-flex justify-content-between">
+          <div class="modal-footer bg-light border-top px-3 px-md-4 py-3 rounded-bottom-4 d-flex flex-wrap gap-2 justify-content-between">
             <button type="button" class="btn btn-secondary px-3" data-bs-dismiss="modal">Abbrechen</button>
             <button type="button" id="jbZahlungSaveBtn" class="btn btn-success fw-bold px-4 shadow-sm" onclick="jbSaveZahlung()">
-              <i class="fas fa-check me-1"></i> Zahlung speichern
+              <i class="fas fa-check me-1" aria-hidden="true"></i> Zahlung speichern
             </button>
-          </div>
-          <div class="rn-modal-resizer" title="Grösse durch Ziehen verändern" style="position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px; cursor: nwse-resize; z-index: 1060; display: flex; align-items: flex-end; justify-content: flex-end; padding: 2px; color: #94a3b8; user-select: none;">
-            <i class="fas fa-arrows-alt-diagonal" style="font-size: 10px; opacity: 0.5;"></i>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- Modal: Positionen / Rechnungs-Inspektor (Globaler Modal-Standard) -->
-    <div class="modal fade" id="jbModalPositionen" tabindex="-1" aria-hidden="true">
+    <!-- Modal: Positionen / Rechnungs-Inspektor (UIModalKit) -->
+    <div class="modal fade" id="jbModalPositionen" tabindex="-1" aria-labelledby="jbModalPositionenTitle" aria-hidden="true">
       <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
         <div class="modal-content border-0 rounded-4 shadow-lg overflow-hidden position-relative">
-          <div class="modal-header bg-dark text-white border-0 py-3 rounded-top-4" style="cursor: grab; user-select: none;">
-            <h5 class="modal-title fw-bold mb-0">
-              <i class="fas fa-file-invoice-dollar me-2 text-warning"></i>Rechnungsdetails &amp; Positionen
+          <div class="modal-header bg-dark text-white border-0 py-3 rounded-top-4">
+            <h5 class="modal-title fw-bold mb-0" id="jbModalPositionenTitle">
+              <i class="fas fa-file-invoice-dollar me-2 text-warning" aria-hidden="true"></i>Rechnungsdetails &amp; Positionen
             </h5>
-            <div class="d-flex align-items-center gap-2">
-              <button type="button" class="btn btn-sm text-white p-1 border-0 shadow-none rn-modal-maximize-btn" title="Maximieren / Wiederherstellen" style="opacity: 0.85; line-height: 1;">
-                <i class="fas fa-expand"></i>
-              </button>
-              <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
-            </div>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
           </div>
-          <div class="modal-body p-4" id="jbModalBody"></div>
-          <div class="rn-modal-resizer" title="Grösse durch Ziehen verändern" style="position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px; cursor: nwse-resize; z-index: 1060; display: flex; align-items: flex-end; justify-content: flex-end; padding: 2px; color: #94a3b8; user-select: none;">
-            <i class="fas fa-arrows-alt-diagonal" style="font-size: 10px; opacity: 0.5;"></i>
-          </div>
+          <div class="modal-body p-3 p-md-4" id="jbModalBody"></div>
         </div>
       </div>
     </div>
@@ -628,40 +612,45 @@ function jbRenderRows(data) {
       <td class="align-middle text-end tk-col-actions" data-col-id="actions">
         <div class="d-inline-flex gap-1">
           <!-- 0. IN SCHNELLERFASSUNG BEARBEITEN -->
-          <button class="btn btn-xs btn-outline-primary btn-sm py-1 px-2.5 rounded-2 d-flex align-items-center justify-content-center"
+          <button type="button" class="btn btn-xs btn-outline-primary btn-sm py-1 px-2.5 rounded-2 d-flex align-items-center justify-content-center"
                   onclick="jbSwitchToSchnellerfassung('${r.PersonNumber}')"
-                  title="In Schnellerfassung bearbeiten" style="min-width: 32px;">
-            <i class="fas fa-edit"></i>
+                  title="In Schnellerfassung bearbeiten"
+                  aria-label="Beitrag von ${escName} in Schnellerfassung bearbeiten" style="min-width: 32px;">
+            <i class="fas fa-edit" aria-hidden="true"></i>
           </button>
 
           <!-- 1. IN RECHNUNGSMODUL ÜBERTRAGEN (NUR WENN NOCH NICHT ÜBERTRAGEN & BETRAG != 0) -->
           ${(!r.invoiceId && Math.abs(Number(r.Gesamt || 0)) >= 0.01) ? `
-          <button class="btn btn-xs btn-outline-primary btn-sm py-1 px-2.5 rounded-2 d-flex align-items-center justify-content-center"
+          <button type="button" class="btn btn-xs btn-outline-primary btn-sm py-1 px-2.5 rounded-2 d-flex align-items-center justify-content-center"
                   onclick="jbTransferSingleInvoice('${r.id}', '${r.PersonNumber}')"
                   id="btn-transfer-${r.id}"
-                  title="${Number(r.Gesamt || 0) < 0 ? 'Gutschrift in Rechnungsmodul übertragen (Entwurf erstellen)' : 'In Rechnungsmodul übertragen (Rechnungsentwurf erstellen)'}" style="min-width: 32px;">
-            <i class="fas fa-file-export"></i>
+                  title="${Number(r.Gesamt || 0) < 0 ? 'Gutschrift in Rechnungsmodul übertragen (Entwurf erstellen)' : 'In Rechnungsmodul übertragen (Rechnungsentwurf erstellen)'}"
+                  aria-label="${Number(r.Gesamt || 0) < 0 ? `Gutschrift-Entwurf für ${escName} erstellen` : `Rechnungsentwurf für ${escName} erstellen`}" style="min-width: 32px;">
+            <i class="fas fa-file-export" aria-hidden="true"></i>
           </button>` : ''}
 
           <!-- 2. PDF RECHNUNG / GUTSCHRIFT -->
           ${r.pdf_url ? `
             <a href="#" onclick="jbOpenInvoicePdfSafe('${escapeJs(r.pdf_url)}', event)" class="btn btn-xs btn-outline-danger btn-sm py-1 px-2.5 rounded-2 d-flex align-items-center justify-content-center"
-               title="${Number(r.Gesamt || 0) < 0 ? 'Gutschrifts-PDF öffnen' : 'PDF-Rechnung öffnen'}" style="min-width: 32px;">
-              <i class="fas fa-file-pdf"></i>
+               title="${Number(r.Gesamt || 0) < 0 ? 'Gutschrifts-PDF öffnen' : 'PDF-Rechnung öffnen'}"
+               aria-label="${Number(r.Gesamt || 0) < 0 ? `Gutschrifts-PDF für ${escName} öffnen` : `PDF-Rechnung für ${escName} öffnen`}" style="min-width: 32px;">
+              <i class="fas fa-file-pdf" aria-hidden="true"></i>
             </a>` : (Math.abs(Number(r.Gesamt || 0)) >= 0.01 ? `
-            <button class="btn btn-xs btn-outline-secondary btn-sm py-1 px-2.5 rounded-2 d-flex align-items-center justify-content-center"
+            <button type="button" class="btn btn-xs btn-outline-secondary btn-sm py-1 px-2.5 rounded-2 d-flex align-items-center justify-content-center"
                     onclick="jbGenerateInvoicePdfRemote('${r.id}', '${r.PersonNumber}')"
                     id="btn-pdf-${r.id}"
-                    title="${Number(r.Gesamt || 0) < 0 ? 'Gutschrifts-PDF generieren' : 'PDF-Rechnung generieren'}" style="min-width: 32px;">
-              <i class="fas fa-file-invoice"></i>
+                    title="${Number(r.Gesamt || 0) < 0 ? 'Gutschrifts-PDF generieren' : 'PDF-Rechnung generieren'}"
+                    aria-label="${Number(r.Gesamt || 0) < 0 ? `Gutschrifts-PDF für ${escName} generieren` : `PDF-Rechnung für ${escName} generieren`}" style="min-width: 32px;">
+              <i class="fas fa-file-invoice" aria-hidden="true"></i>
             </button>` : '')}
 
           <!-- 3. ZAHLUNG ERFASSEN / GUTSCHRIFT AUSGLEICHEN -->
           ${isOffen ? `
-            <button class="btn btn-xs btn-success btn-sm py-1 px-2.5 rounded-2 d-flex align-items-center justify-content-center"
+            <button type="button" class="btn btn-xs btn-success btn-sm py-1 px-2.5 rounded-2 d-flex align-items-center justify-content-center"
                     onclick="jbOpenZahlung('${r.id}', '${safeName}', ${r.Gesamt})"
-                    title="${Number(r.Gesamt || 0) < 0 ? 'Gutschrift ausgleichen' : 'Zahlung erfassen'}" style="min-width: 32px;">
-              <i class="fas fa-check"></i>
+                    title="${Number(r.Gesamt || 0) < 0 ? 'Gutschrift ausgleichen' : 'Zahlung erfassen'}"
+                    aria-label="${Number(r.Gesamt || 0) < 0 ? `Gutschrift für ${escName} ausgleichen` : `Zahlung für ${escName} erfassen`}" style="min-width: 32px;">
+              <i class="fas fa-check" aria-hidden="true"></i>
             </button>` : ''}
         </div>
       </td>` : ''}
@@ -745,8 +734,6 @@ async function jbShowPositionen(headerId) {
 
   if (window.UIModalKit && typeof window.UIModalKit.makeMovableAndResizable === 'function') {
     window.UIModalKit.makeMovableAndResizable(modalEl);
-  } else if (window.TableKit && typeof window.TableKit.setupDraggableModal === 'function') {
-    window.TableKit.setupDraggableModal(modalEl);
   }
 
   try {
@@ -876,16 +863,16 @@ function jbRenderModalContent(header, pos, m, name) {
 
     <!-- 2. Rechnungs-Positionen -->
     <div class="card border shadow-sm mb-3 rounded-3 overflow-hidden">
-      <div class="card-header bg-white py-2 px-3 d-flex justify-content-between align-items-center border-bottom">
+      <div class="card-header bg-white py-2 px-3 d-flex justify-content-between align-items-center flex-wrap gap-2 border-bottom">
         <span class="fw-bold small text-secondary text-uppercase" style="font-size: 11px; letter-spacing: 0.5px;">
-          <i class="fas fa-list-ol me-1 text-primary"></i> Aufstellung der Rechnungsposten
+          <i class="fas fa-list-ol me-1 text-primary" aria-hidden="true"></i> Aufstellung der Rechnungsposten
         </span>
-        <button class="btn btn-xs btn-outline-primary fw-bold shadow-sm" onclick="jbSwitchToSchnellerfassung('${header.PersonNumber}')" title="Teilnahmen & Posten in Schnellerfassung anpassen">
-          <i class="fas fa-edit me-1"></i> In Schnellerfassung bearbeiten
+        <button type="button" class="btn btn-xs btn-outline-primary fw-bold shadow-sm" onclick="jbSwitchToSchnellerfassung('${header.PersonNumber}')" title="Teilnahmen & Posten in Schnellerfassung anpassen">
+          <i class="fas fa-edit me-1" aria-hidden="true"></i> In Schnellerfassung bearbeiten
         </button>
       </div>
-      <div class="table-responsive mb-0">
-        <table class="table table-hover table-sm align-middle mb-0" id="jbModalPositionsTable">
+      <div class="table-responsive mb-0" tabindex="0" role="region" aria-label="Aufstellung der Rechnungsposten">
+        <table class="table table-hover table-sm align-middle mb-0 exclude-responsive" id="jbModalPositionsTable">
           <thead class="table-light small text-muted text-uppercase" style="font-size: 11px;">
             <tr>
               <th data-col-id="nr" data-col-name="#" style="width: 45px;">#</th>
@@ -910,9 +897,9 @@ function jbRenderModalContent(header, pos, m, name) {
 
     <!-- 3. Status-, Beleg- und Zahlungs-Information -->
     ${isPaid ? `
-      <div class="alert alert-success d-flex align-items-center justify-content-between p-3 rounded-3 mb-3 shadow-sm border-success-subtle">
+      <div class="alert alert-success d-flex align-items-center justify-content-between flex-wrap gap-2 p-3 rounded-3 mb-3 shadow-sm border-success-subtle">
         <div class="d-flex align-items-center">
-          <i class="fas fa-check-circle text-success fs-3 me-3"></i>
+          <i class="fas fa-check-circle text-success fs-3 me-3" aria-hidden="true"></i>
           <div>
             <div class="fw-bold text-success">Rechnung vollständig bezahlt</div>
             <div class="small text-muted">
@@ -924,17 +911,17 @@ function jbRenderModalContent(header, pos, m, name) {
         </div>
       </div>
     ` : `
-      <div class="alert ${Number(header.Gesamt || 0) < 0 ? 'alert-info border-info-subtle' : 'alert-warning border-warning-subtle'} d-flex align-items-center justify-content-between p-3 rounded-3 mb-3 shadow-sm">
+      <div class="alert ${Number(header.Gesamt || 0) < 0 ? 'alert-info border-info-subtle' : 'alert-warning border-warning-subtle'} d-flex align-items-center justify-content-between flex-wrap gap-2 p-3 rounded-3 mb-3 shadow-sm">
         <div class="d-flex align-items-center">
-          <i class="fas ${Number(header.Gesamt || 0) < 0 ? 'fa-hand-holding-usd text-info' : 'fa-exclamation-circle text-warning'} fs-3 me-3"></i>
+          <i class="fas ${Number(header.Gesamt || 0) < 0 ? 'fa-hand-holding-usd text-info' : 'fa-exclamation-circle text-warning'} fs-3 me-3" aria-hidden="true"></i>
           <div>
             <div class="fw-bold text-dark">${Number(header.Gesamt || 0) < 0 ? 'Gutschrift noch nicht ausgeglichen' : 'Zahlung noch ausstehend'}</div>
             <div class="small text-muted">${Number(header.Gesamt || 0) < 0 ? `Offenes Guthaben: ${fmtChf(Math.abs(header.Gesamt))}` : `Offener Betrag: ${fmtChf(header.Gesamt)}`}</div>
           </div>
         </div>
         ${(canEdit && Math.abs(Number(header.Gesamt || 0)) >= 0.01) ? `
-          <button id="jbModalPayBtn" class="btn btn-sm ${Number(header.Gesamt || 0) < 0 ? 'btn-primary' : 'btn-success'} fw-bold px-3 shadow-sm" onclick="jbOpenZahlungFromModal('${header.id}', '${safeJsName}', ${header.Gesamt})">
-            <i class="fas fa-check me-1"></i> ${Number(header.Gesamt || 0) < 0 ? 'Gutschrift jetzt ausgleichen' : 'Zahlung jetzt verbuchen'}
+          <button type="button" id="jbModalPayBtn" class="btn btn-sm ${Number(header.Gesamt || 0) < 0 ? 'btn-primary' : 'btn-success'} fw-bold px-3 shadow-sm" onclick="jbOpenZahlungFromModal('${header.id}', '${safeJsName}', ${header.Gesamt})">
+            <i class="fas fa-check me-1" aria-hidden="true"></i> ${Number(header.Gesamt || 0) < 0 ? 'Gutschrift jetzt ausgleichen' : 'Zahlung jetzt verbuchen'}
           </button>
         ` : ''}
       </div>
@@ -944,22 +931,22 @@ function jbRenderModalContent(header, pos, m, name) {
     <div class="card p-2.5 bg-light border rounded-3 mb-3 shadow-sm">
       <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
         <div class="small fw-bold text-secondary">
-          <i class="fas fa-file-invoice me-1 text-primary"></i> Rechnungsdokumente & Versand
+          <i class="fas fa-file-invoice me-1 text-primary" aria-hidden="true"></i> Rechnungsdokumente & Versand
         </div>
-        <div class="d-flex gap-2">
+        <div class="d-flex flex-wrap gap-2">
           ${header.pdf_url ? `
             <a href="#" onclick="jbOpenInvoicePdfSafe('${escapeJs(header.pdf_url)}', event)" class="btn btn-sm btn-outline-danger shadow-sm fw-semibold">
-              <i class="fas fa-file-pdf me-1"></i> ${Number(header.Gesamt || 0) < 0 ? 'Gutschrifts-PDF öffnen' : 'PDF-Rechnung öffnen'}
+              <i class="fas fa-file-pdf me-1" aria-hidden="true"></i> ${Number(header.Gesamt || 0) < 0 ? 'Gutschrifts-PDF öffnen' : 'PDF-Rechnung öffnen'}
             </a>
           ` : ((canEdit && Math.abs(Number(header.Gesamt || 0)) >= 0.01) ? `
-            <button id="jbModalPdfBtn" class="btn btn-sm btn-outline-secondary shadow-sm fw-semibold" onclick="jbGenerateInvoicePdfRemote('${header.id}', '${header.PersonNumber}')">
-              <i class="fas fa-file-invoice me-1"></i> ${Number(header.Gesamt || 0) < 0 ? 'Gutschrifts-PDF generieren' : 'PDF generieren'}
+            <button type="button" id="jbModalPdfBtn" class="btn btn-sm btn-outline-secondary shadow-sm fw-semibold" onclick="jbGenerateInvoicePdfRemote('${header.id}', '${header.PersonNumber}')">
+              <i class="fas fa-file-invoice me-1" aria-hidden="true"></i> ${Number(header.Gesamt || 0) < 0 ? 'Gutschrifts-PDF generieren' : 'PDF generieren'}
             </button>
           ` : '')}
           ${(canEdit && m.PrimaryEmail && Math.abs(Number(header.Gesamt || 0)) >= 0.01 && !isPaid) ? `
-            <button id="jbModalMailBtn" class="btn btn-sm ${(header.mail_status === 'versendet' || header.mail_status === 'gesendet') ? 'btn-success text-white' : 'btn-outline-primary'} shadow-sm fw-semibold"
+            <button type="button" id="jbModalMailBtn" class="btn btn-sm ${(header.mail_status === 'versendet' || header.mail_status === 'gesendet') ? 'btn-success text-white' : 'btn-outline-primary'} shadow-sm fw-semibold"
                     onclick="jbSendInvoiceEmailRemote('${header.id}', '${header.PersonNumber}', '${typeof escapeJs === 'function' ? escapeJs(m.PrimaryEmail) : m.PrimaryEmail}')">
-              <i class="fas ${(header.mail_status === 'versendet' || header.mail_status === 'gesendet') ? 'fa-envelope-open-text' : 'fa-paper-plane'} me-1"></i>
+              <i class="fas ${(header.mail_status === 'versendet' || header.mail_status === 'gesendet') ? 'fa-envelope-open-text' : 'fa-paper-plane'} me-1" aria-hidden="true"></i>
               ${(header.mail_status === 'versendet' || header.mail_status === 'gesendet') ? 'Erneut senden' : 'Per E-Mail senden'}
             </button>
           ` : ''}
@@ -968,11 +955,11 @@ function jbRenderModalContent(header, pos, m, name) {
     </div>
 
     <!-- 5. Modal Footer / Schnellwechsel -->
-    <div class="d-flex justify-content-between align-items-center pt-2 border-top">
-      <button class="btn btn-secondary" data-bs-dismiss="modal">Schliessen</button>
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 pt-2 border-top">
+      <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Schliessen</button>
       ${canEdit ? `
-        <button class="btn ${lockState.isLocked ? 'btn-outline-secondary' : 'btn-primary'} fw-bold px-3 shadow-sm" onclick="jbSwitchToSchnellerfassung('${header.PersonNumber}')">
-          <i class="fas ${lockState.isLocked ? 'fa-eye' : 'fa-edit'} me-1"></i> ${lockState.isLocked ? 'In Schnellerfassung ansehen' : 'In Schnellerfassung bearbeiten'}
+        <button type="button" class="btn ${lockState.isLocked ? 'btn-outline-secondary' : 'btn-primary'} fw-bold px-3 shadow-sm" onclick="jbSwitchToSchnellerfassung('${header.PersonNumber}')">
+          <i class="fas ${lockState.isLocked ? 'fa-eye' : 'fa-edit'} me-1" aria-hidden="true"></i> ${lockState.isLocked ? 'In Schnellerfassung ansehen' : 'In Schnellerfassung bearbeiten'}
         </button>
       ` : ''}
     </div>
@@ -1222,8 +1209,6 @@ function jbOpenZahlung(id, name, betrag) {
 
   if (window.UIModalKit && typeof window.UIModalKit.makeMovableAndResizable === 'function') {
     window.UIModalKit.makeMovableAndResizable(modalEl);
-  } else if (window.TableKit && typeof window.TableKit.setupDraggableModal === 'function') {
-    window.TableKit.setupDraggableModal(modalEl);
   }
 }
 

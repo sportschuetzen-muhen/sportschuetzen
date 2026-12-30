@@ -1045,9 +1045,527 @@ window.jbEnsureYearToggletipSupport = jbEnsureYearToggletipSupport;
 window.jbBuildYearSelectorHtml = jbBuildYearSelectorHtml;
 
 // ============================================================
+// SCOPED RESPONSIVE & A11Y STYLES (EINMALIG INJIZIERT)
+// ============================================================
+function ensureJahresbeitragStylesOnce() {
+  if (document.getElementById('jahresbeitrag-responsive-styles')) return;
+  const style = document.createElement('style');
+  style.id = 'jahresbeitrag-responsive-styles';
+  style.textContent = `
+    /* Container-Kontext für das Modul Jahresbeitrag */
+    #view-jahresbeitrag #jahresbeitrag-container {
+      container: jb-workspace / inline-size;
+    }
+
+    /* Tab-Leiste (Desktop unverändert max-width: 860px) */
+    #view-jahresbeitrag #jb-tabs {
+      max-width: 860px;
+    }
+
+    /* Tastaturbedienbare Sortier-Buttons in Tabellenköpfen */
+    #view-jahresbeitrag .jb-sort-btn {
+      appearance: none;
+      background: transparent;
+      border: 0;
+      color: inherit;
+      font: inherit;
+      font-weight: inherit;
+      text-transform: inherit;
+      letter-spacing: inherit;
+      padding: 0;
+      margin: 0;
+      width: 100%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 4px;
+      cursor: pointer;
+      text-align: left;
+    }
+    #view-jahresbeitrag th.text-end .jb-sort-btn {
+      justify-content: flex-end;
+      text-align: right;
+    }
+    #view-jahresbeitrag th.text-center .jb-sort-btn {
+      justify-content: center;
+      text-align: center;
+    }
+    #view-jahresbeitrag .jb-sort-btn:focus-visible,
+    #view-jahresbeitrag .jb-tab-btn:focus-visible,
+    #view-jahresbeitrag .jb-matrix-sort-head:focus-visible,
+    #view-jahresbeitrag .jb-upload-card:focus-visible,
+    #view-jahresbeitrag [role="region"][tabindex="0"]:focus-visible,
+    #jbModalPositionen [role="region"][tabindex="0"]:focus-visible {
+      outline: 2px solid #0d6efd;
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+
+    /* Saubere Ziffernausrichtung für Beträge (Desktop & Mobil) */
+    #view-jahresbeitrag :is(#jbTable .tk-col-gesamt, #jbMatrixTable .font-monospace, #jbGebuehrenTable .tk-col-betrag, #jbLiveTotal),
+    #jbModalPositionen #jbModalPositionsTable .tk-col-amount {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Overview-Toolbar (Desktop-Standard #jbSearch 220px) */
+    #view-jahresbeitrag .jb-overview-toolbar > :not(button, input, select, a, label) {
+      min-width: 0;
+    }
+    #view-jahresbeitrag #jbSearch {
+      width: 220px;
+    }
+
+    /* Matrix-Styles (einmalig ausgelagert, Desktop-Optik 1:1 erhalten) */
+    #view-jahresbeitrag .jb-matrix-container {
+      max-height: calc(100dvh - 410px);
+      min-height: 380px;
+      overflow: auto;
+    }
+    #view-jahresbeitrag .jb-matrix-table td {
+      padding: 3px 4px !important;
+      font-size: 11px !important;
+    }
+    #view-jahresbeitrag .jb-matrix-table thead th {
+      vertical-align: top !important;
+      padding-top: 5px !important;
+      padding-bottom: 5px !important;
+    }
+    #view-jahresbeitrag .jb-matrix-table th.tk-col-sticky-left,
+    #view-jahresbeitrag .jb-matrix-table td.tk-col-sticky-left {
+      position: sticky;
+      left: 0;
+      z-index: 6;
+      width: 28px !important;
+      min-width: 28px !important;
+      max-width: 28px !important;
+      padding: 2px !important;
+      background-color: #ffffff;
+    }
+    #view-jahresbeitrag .jb-matrix-table tr:hover td.tk-col-sticky-left {
+      background-color: #f8fafc;
+    }
+    #view-jahresbeitrag .jb-matrix-table th.tk-col-sticky-name,
+    #view-jahresbeitrag .jb-matrix-table td.tk-col-sticky-name {
+      position: sticky;
+      left: 28px;
+      z-index: 6;
+      width: 130px;
+      min-width: 95px;
+      background-color: #ffffff;
+      box-shadow: 2px 0 4px rgba(0,0,0,0.04);
+    }
+    #view-jahresbeitrag .jb-matrix-table tr:hover td.tk-col-sticky-name {
+      background-color: #f8fafc;
+    }
+    #view-jahresbeitrag .jb-matrix-table thead th.tk-col-sticky-left,
+    #view-jahresbeitrag .jb-matrix-table thead th.tk-col-sticky-name {
+      background-color: #f8fafc !important;
+      z-index: 15 !important;
+    }
+    #view-jahresbeitrag .jb-matrix-table tfoot td.tk-col-sticky-left,
+    #view-jahresbeitrag .jb-matrix-table tfoot td.tk-col-sticky-name {
+      background-color: #f1f5f9 !important;
+      z-index: 15 !important;
+    }
+    #view-jahresbeitrag .jb-matrix-row-deselected {
+      opacity: 0.45 !important;
+      background-color: #f8fafc !important;
+    }
+    #view-jahresbeitrag .jb-matrix-row-deselected td {
+      color: #94a3b8 !important;
+    }
+
+    /* Schnellerfassung-Layout (Desktop >= 1200px mit 100dvh) */
+    #view-jahresbeitrag .jb-entry-shell {
+      min-height: calc(100dvh - 215px);
+    }
+    #view-jahresbeitrag .jb-entry-sidebar {
+      height: calc(100dvh - 225px);
+      min-height: 520px;
+      position: sticky;
+      top: 10px;
+    }
+    #view-jahresbeitrag .jb-entry-workspace {
+      min-height: calc(100dvh - 225px);
+    }
+    #view-jahresbeitrag .jb-entry-summary-col {
+      position: sticky;
+      top: 10px;
+      height: calc(100dvh - 235px);
+      min-height: 480px;
+    }
+    #view-jahresbeitrag .jb-entry-positions-list {
+      max-height: calc(100dvh - 430px);
+    }
+    #view-jahresbeitrag .jb-entry-form-col {
+      max-height: calc(100dvh - 235px);
+      min-height: 480px;
+    }
+    #view-jahresbeitrag .jb-extra-konto-group {
+      width: 155px;
+    }
+
+    /* Excel-Import Karten & Vorschau */
+    #view-jahresbeitrag .jb-upload-card {
+      border: 2px dashed #ccc;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    #view-jahresbeitrag .jb-import-preview-wrap {
+      max-height: min(400px, 50dvh);
+      overflow: auto;
+    }
+
+    /* Gebühren-Modal Live-Vorschau & Drag-Handle */
+    #jbModalGebuehrEdit .jb-geb-preview-input {
+      font-size: 11px;
+    }
+    #jbModalGebuehrEdit .jb-geb-preview-konto {
+      background-color: #e9ecef;
+      font-size: 10px;
+    }
+    #jbModalGebuehrEdit .tk-drag-handle {
+      touch-action: none;
+      cursor: grab;
+    }
+
+    /* Modale: dynamische Höhe, Tastatur-Scroll-Padding & Safe Area */
+    #jbModalZahlung .modal-dialog,
+    #jbModalZahlung .modal-content,
+    #jbModalPositionen .modal-dialog,
+    #jbModalPositionen .modal-content,
+    #jbModalGebuehrEdit .modal-dialog,
+    #jbModalGebuehrEdit .modal-content {
+      max-height: calc(100dvh - 1rem);
+    }
+    #jbModalZahlung .modal-body,
+    #jbModalPositionen .modal-body,
+    #jbModalGebuehrEdit .modal-body {
+      scroll-padding-bottom: 5rem;
+      overscroll-behavior-y: contain;
+    }
+    #jbModalZahlung .modal-footer,
+    #jbModalPositionen .modal-footer,
+    #jbModalGebuehrEdit .modal-footer {
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px)) !important;
+    }
+
+    /* WCAG 2.2 AA (SC 2.5.8): Mindestzielgrösse >= 24px (28px) */
+    #view-jahresbeitrag .btn-xs,
+    #jbModalPositionen .btn-xs,
+    #jbModalGebuehrEdit .btn-xs {
+      min-height: 28px;
+      min-width: 28px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Hover ausschliesslich für Geräte mit echtem Hover */
+    @media (hover: hover) and (pointer: fine) {
+      #view-jahresbeitrag .jb-sort-btn:hover,
+      #view-jahresbeitrag .jb-matrix-sort-head:hover {
+        color: #0d6efd;
+      }
+      #view-jahresbeitrag .jb-upload-card:hover {
+        border-color: #0d6efd;
+        background-color: #f8fafc;
+      }
+    }
+
+    /* Tablet / iPad & schmale Viewports (< 1200px) */
+    @media (max-width: 1199.98px) {
+      #view-jahresbeitrag #jb-tabs {
+        max-width: 100%;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scroll-snap-type: inline proximity;
+        scrollbar-width: none;
+        gap: 4px;
+      }
+      #view-jahresbeitrag #jb-tabs::-webkit-scrollbar {
+        display: none;
+      }
+      #view-jahresbeitrag #jb-tabs .jb-tab-btn {
+        flex: 0 0 auto;
+        white-space: nowrap;
+        scroll-snap-align: start;
+      }
+      #view-jahresbeitrag .jb-overview-actions {
+        margin-left: 0 !important;
+        width: 100%;
+      }
+      #view-jahresbeitrag #jbSearch {
+        flex: 1 1 200px;
+        width: 100%;
+        max-width: 100%;
+      }
+      #view-jahresbeitrag #jbOverviewCategoryDropdownContainer,
+      #view-jahresbeitrag #jbOverviewStatusDropdownContainer {
+        flex: 1 1 170px;
+      }
+      #view-jahresbeitrag #jbOverviewCategoryDropdownBtn,
+      #view-jahresbeitrag #jbOverviewStatusDropdownBtn {
+        width: 100%;
+        max-width: 100% !important;
+      }
+      #view-jahresbeitrag #jbTable {
+        min-width: 820px;
+      }
+      #jbModalPositionen #jbModalPositionsTable {
+        min-width: 560px;
+      }
+      #view-jahresbeitrag #jbGebuehrenTable {
+        min-width: 980px;
+      }
+      #view-jahresbeitrag #jbImportPreviewTable {
+        min-width: 540px;
+      }
+      #view-jahresbeitrag .jb-matrix-container {
+        max-height: min(65dvh, 620px);
+        min-height: 300px;
+      }
+      #view-jahresbeitrag .jb-entry-shell {
+        min-height: auto;
+      }
+      #view-jahresbeitrag .jb-entry-sidebar {
+        position: static;
+        height: auto;
+        min-height: 0;
+        flex: 0 0 100%;
+        max-width: 100%;
+        border-right: 0 !important;
+        border-bottom: 1px solid #dee2e6;
+        border-radius: 0.375rem 0.375rem 0 0 !important;
+      }
+      #view-jahresbeitrag #jbEntryMemberList {
+        max-height: min(300px, 38dvh);
+      }
+      #view-jahresbeitrag .jb-entry-workspace,
+      #view-jahresbeitrag .jb-entry-summary-col,
+      #view-jahresbeitrag .jb-entry-form-col {
+        position: static;
+        height: auto;
+        max-height: none;
+        min-height: 0;
+        flex: 0 0 100%;
+        max-width: 100%;
+        overflow: visible !important;
+      }
+      #view-jahresbeitrag .jb-entry-positions-list {
+        max-height: min(260px, 34dvh);
+      }
+    }
+
+    /* Container-Query für effektive Inhaltsbreite < 840px */
+    @container jb-workspace (inline-size < 840px) {
+      #view-jahresbeitrag #jb-tabs {
+        max-width: 100%;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scroll-snap-type: inline proximity;
+        scrollbar-width: none;
+        gap: 4px;
+      }
+      #view-jahresbeitrag #jb-tabs::-webkit-scrollbar {
+        display: none;
+      }
+      #view-jahresbeitrag #jb-tabs .jb-tab-btn {
+        flex: 0 0 auto;
+        white-space: nowrap;
+        scroll-snap-align: start;
+      }
+      #view-jahresbeitrag .jb-overview-actions {
+        margin-left: 0 !important;
+        width: 100%;
+      }
+      #view-jahresbeitrag #jbSearch {
+        flex: 1 1 200px;
+        width: 100%;
+        max-width: 100%;
+      }
+      #view-jahresbeitrag #jbOverviewCategoryDropdownContainer,
+      #view-jahresbeitrag #jbOverviewStatusDropdownContainer {
+        flex: 1 1 170px;
+      }
+      #view-jahresbeitrag #jbOverviewCategoryDropdownBtn,
+      #view-jahresbeitrag #jbOverviewStatusDropdownBtn {
+        width: 100%;
+        max-width: 100% !important;
+      }
+      #view-jahresbeitrag .jb-matrix-container {
+        max-height: min(65dvh, 620px);
+        min-height: 300px;
+      }
+      #view-jahresbeitrag .jb-entry-shell {
+        min-height: auto;
+      }
+      #view-jahresbeitrag .jb-entry-sidebar {
+        position: static;
+        height: auto;
+        min-height: 0;
+        flex: 0 0 100%;
+        max-width: 100%;
+        border-right: 0 !important;
+        border-bottom: 1px solid #dee2e6;
+        border-radius: 0.375rem 0.375rem 0 0 !important;
+      }
+      #view-jahresbeitrag #jbEntryMemberList {
+        max-height: min(300px, 38dvh);
+      }
+      #view-jahresbeitrag .jb-entry-workspace,
+      #view-jahresbeitrag .jb-entry-summary-col,
+      #view-jahresbeitrag .jb-entry-form-col {
+        position: static;
+        height: auto;
+        max-height: none;
+        min-height: 0;
+        flex: 0 0 100%;
+        max-width: 100%;
+        overflow: visible !important;
+      }
+      #view-jahresbeitrag .jb-entry-positions-list {
+        max-height: min(260px, 34dvh);
+      }
+    }
+
+    /* Variable Zusatzpositionen auf schmalen Bildschirmen/Containern */
+    @media (max-width: 767.98px) {
+      #view-jahresbeitrag .jb-extra-row .row {
+        flex-wrap: wrap;
+      }
+      #view-jahresbeitrag .jb-extra-amount-col {
+        flex: 1 1 130px;
+        width: auto;
+      }
+      #view-jahresbeitrag .jb-extra-konto-col {
+        flex: 1 1 160px;
+        width: auto;
+      }
+      #view-jahresbeitrag .jb-extra-konto-group {
+        width: 100%;
+      }
+    }
+    @container jb-workspace (inline-size < 640px) {
+      #view-jahresbeitrag .jb-extra-row .row {
+        flex-wrap: wrap;
+      }
+      #view-jahresbeitrag .jb-extra-amount-col {
+        flex: 1 1 130px;
+        width: auto;
+      }
+      #view-jahresbeitrag .jb-extra-konto-col {
+        flex: 1 1 160px;
+        width: auto;
+      }
+      #view-jahresbeitrag .jb-extra-konto-group {
+        width: 100%;
+      }
+    }
+
+    /* iPhone Sticky-Spalten-Budget (<= 140px gesamt, >= 220px Scrollfläche rechts) */
+    @media (max-width: 575.98px) {
+      #view-jahresbeitrag .jb-matrix-table th.tk-col-sticky-name,
+      #view-jahresbeitrag .jb-matrix-table td.tk-col-sticky-name {
+        width: 112px;
+        min-width: 100px;
+        max-width: 112px;
+      }
+    }
+
+    /* Projekt-Touch-Standard (44×44 px & 16 px Auto-Zoom-Schutz unter pointer: coarse) */
+    @media (pointer: coarse) {
+      #view-jahresbeitrag :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea),
+      #jbModalZahlung :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea),
+      #jbModalPositionen :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea),
+      #jbModalGebuehrEdit :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+        font-size: max(16px, 1rem) !important;
+        min-height: 44px;
+      }
+      #view-jahresbeitrag :is(.jb-tab-btn, button, .btn, a.btn, .jb-sort-btn, .btn-close),
+      #jbModalZahlung :is(button, .btn, a.btn, .btn-close),
+      #jbModalPositionen :is(button, .btn, a.btn, .btn-close),
+      #jbModalGebuehrEdit :is(button, .btn, a.btn, .btn-close) {
+        min-height: 44px;
+        min-width: 44px;
+      }
+      #view-jahresbeitrag :is(.dropdown-menu .form-check-label, .form-check-label.jb-touch-label),
+      #jbModalZahlung .form-check-label,
+      #jbModalGebuehrEdit .form-check-label {
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+      }
+      #view-jahresbeitrag #jbMatrixTable .tk-col-sticky-name a {
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+      }
+    }
+
+    /* Druckansicht Beitragsmatrix (A4 Querformat) */
+    @media print {
+      @page {
+        size: landscape;
+        margin: 8mm;
+      }
+      body {
+        background: white !important;
+        color: black !important;
+        font-size: 9pt !important;
+      }
+      #view-jahresbeitrag #jb-tabs,
+      #jahresbeitrag-container > div:first-child,
+      #view-jahresbeitrag .d-print-none,
+      .navbar,
+      header,
+      footer {
+        display: none !important;
+      }
+      #view-jahresbeitrag .jb-matrix-root {
+        padding: 0 !important;
+        box-shadow: none !important;
+        border: 0 !important;
+      }
+      #view-jahresbeitrag .jb-matrix-container {
+        max-height: none !important;
+        overflow: visible !important;
+        border: 0 !important;
+        box-shadow: none !important;
+      }
+      #view-jahresbeitrag .jb-matrix-table {
+        width: 100% !important;
+        font-size: 8.5pt !important;
+      }
+      #view-jahresbeitrag .jb-matrix-table th,
+      #view-jahresbeitrag .jb-matrix-table td {
+        padding: 2px 4px !important;
+        border-color: #cbd5e1 !important;
+      }
+      #view-jahresbeitrag .jb-matrix-table th.tk-col-sticky-left,
+      #view-jahresbeitrag .jb-matrix-table td.tk-col-sticky-left,
+      #view-jahresbeitrag .jb-matrix-table th.tk-col-sticky-name,
+      #view-jahresbeitrag .jb-matrix-table td.tk-col-sticky-name {
+        position: static !important;
+        box-shadow: none !important;
+      }
+      #view-jahresbeitrag .jb-matrix-row-deselected {
+        display: none !important; /* Abgewählte Schützen im Ausdruck standardmässig ausblenden */
+      }
+    }
+  `;
+  document.head.appendChild(style);
+}
+window.ensureJahresbeitragStylesOnce = ensureJahresbeitragStylesOnce;
+
+// ============================================================
 // RENDER GENERAL VIEW
 // ============================================================
 function renderJahresbeitragView() {
+  ensureJahresbeitragStylesOnce();
   const years = [];
   const currentYear = new Date().getFullYear();
   for (let y = currentYear; y >= currentYear - 4; y--) years.push(y);
@@ -1056,22 +1574,22 @@ function renderJahresbeitragView() {
 
   // Tab Navigation Controls
   const tabControlHTML = `
-    <div class="d-flex bg-white p-1 rounded shadow-sm mb-4 border" style="max-width: 860px;">
-      <button class="btn flex-fill py-2 text-center rounded border-0 transition fw-semibold ${_jbActiveTab === 'overview' ? 'btn-primary text-white' : 'text-muted bg-transparent'}" onclick="jbSwitchTab('overview')">
-        <i class="fas fa-list-ul me-2"></i> Beitrags-Übersicht
+    <div id="jb-tabs" class="jb-tab-bar d-flex bg-white p-1 rounded shadow-sm mb-4 border" role="tablist" aria-label="Jahresbeitrag-Ansichten">
+      <button type="button" role="tab" aria-selected="${_jbActiveTab === 'overview' ? 'true' : 'false'}" class="btn jb-tab-btn flex-fill py-2 text-center rounded border-0 transition fw-semibold ${_jbActiveTab === 'overview' ? 'btn-primary text-white' : 'text-muted bg-transparent'}" onclick="jbSwitchTab('overview')">
+        <i class="fas fa-list-ul me-2" aria-hidden="true"></i> Beitrags-Übersicht
       </button>
-      <button class="btn flex-fill py-2 text-center rounded border-0 transition fw-semibold ${_jbActiveTab === 'matrix' ? 'btn-primary text-white' : 'text-muted bg-transparent'}" onclick="jbSwitchTab('matrix')">
-        <i class="fas fa-table-cells me-2"></i> Beitragsmatrix
+      <button type="button" role="tab" aria-selected="${_jbActiveTab === 'matrix' ? 'true' : 'false'}" class="btn jb-tab-btn flex-fill py-2 text-center rounded border-0 transition fw-semibold ${_jbActiveTab === 'matrix' ? 'btn-primary text-white' : 'text-muted bg-transparent'}" onclick="jbSwitchTab('matrix')">
+        <i class="fas fa-table-cells me-2" aria-hidden="true"></i> Beitragsmatrix
       </button>
-      <button class="btn flex-fill py-2 text-center rounded border-0 transition fw-semibold ${_jbActiveTab === 'entry' ? 'btn-primary text-white' : 'text-muted bg-transparent'}" onclick="jbSwitchTab('entry')">
-        <i class="fas fa-bolt me-2"></i> Schnellerfassung
+      <button type="button" role="tab" aria-selected="${_jbActiveTab === 'entry' ? 'true' : 'false'}" class="btn jb-tab-btn flex-fill py-2 text-center rounded border-0 transition fw-semibold ${_jbActiveTab === 'entry' ? 'btn-primary text-white' : 'text-muted bg-transparent'}" onclick="jbSwitchTab('entry')">
+        <i class="fas fa-bolt me-2" aria-hidden="true"></i> Schnellerfassung
       </button>
-      <button class="btn flex-fill py-2 text-center rounded border-0 transition fw-semibold ${_jbActiveTab === 'import' ? 'btn-primary text-white' : 'text-muted bg-transparent'}" onclick="jbSwitchTab('import')">
-        <i class="fas fa-file-excel me-2"></i> Excel-Import
+      <button type="button" role="tab" aria-selected="${_jbActiveTab === 'import' ? 'true' : 'false'}" class="btn jb-tab-btn flex-fill py-2 text-center rounded border-0 transition fw-semibold ${_jbActiveTab === 'import' ? 'btn-primary text-white' : 'text-muted bg-transparent'}" onclick="jbSwitchTab('import')">
+        <i class="fas fa-file-excel me-2" aria-hidden="true"></i> Excel-Import
       </button>
       ${canEdit ? `
-      <button class="btn flex-fill py-2 text-center rounded border-0 transition fw-semibold ${_jbActiveTab === 'config' ? 'btn-primary text-white' : 'text-muted bg-transparent'}" onclick="jbSwitchTab('config')">
-        <i class="fas fa-cog me-2"></i> Gebühren
+      <button type="button" role="tab" aria-selected="${_jbActiveTab === 'config' ? 'true' : 'false'}" class="btn jb-tab-btn flex-fill py-2 text-center rounded border-0 transition fw-semibold ${_jbActiveTab === 'config' ? 'btn-primary text-white' : 'text-muted bg-transparent'}" onclick="jbSwitchTab('config')">
+        <i class="fas fa-cog me-2" aria-hidden="true"></i> Gebühren
       </button>` : ''}
     </div>
   `;
@@ -1092,6 +1610,13 @@ function renderJahresbeitragView() {
 
   const jbContainer = document.getElementById('jahresbeitrag-container');
   jbContainer.innerHTML = tabControlHTML + contentHTML;
+  const tablistEl = document.getElementById('jb-tabs');
+  if (tablistEl && tablistEl.scrollWidth > tablistEl.clientWidth) {
+    const activeTabBtn = tablistEl.querySelector('[role="tab"][aria-selected="true"]');
+    if (activeTabBtn) {
+      tablistEl.scrollTo({ left: Math.max(0, activeTabBtn.offsetLeft - 12), behavior: 'auto' });
+    }
+  }
   jbWireToggletipAria(jbContainer);
   jbEnsureYearToggletipSupport();
 

@@ -4,8 +4,8 @@
 // ============================================================
 function renderExcelImportTab() {
   return `
-    <div class="card border-0 shadow-sm p-4 bg-white">
-      <h4 class="mb-3 text-primary"><i class="fas fa-file-excel me-2"></i>Excel Turnier-Import</h4>
+    <div class="card border-0 shadow-sm p-3 p-md-4 bg-white">
+      <h4 class="mb-3 text-primary"><i class="fas fa-file-excel me-2" aria-hidden="true"></i>Excel Turnier-Import</h4>
       <p class="text-muted small">
         Hier kannst du die rohen Resultatsblätter aus dem <strong>Vereinswettschiessen</strong>, 
         <strong>Verbandsschiessen</strong> oder <strong>Dez-Import</strong> direkt hochladen. 
@@ -14,61 +14,61 @@ function renderExcelImportTab() {
 
       <div class="row g-4 mt-2">
         <div class="col-md-4">
-          <div class="card p-3 border-dashed text-center h-100 bg-light" style="border: 2px dashed #ccc; cursor: pointer;" 
-               onclick="document.getElementById('importFileVerein').click()">
-            <input type="file" id="importFileVerein" class="d-none" accept=".xlsx,.xlsm,.xls,.csv" 
-                   onchange="jbHandleExcelUpload(this.files[0], 'verein'); this.value='';">
-            <i class="fas fa-trophy fa-2x mb-2 text-success"></i>
-            <h6>1. Vereinswettschiessen</h6>
+          <input type="file" id="importFileVerein" class="d-none" accept=".xlsx,.xlsm,.xls,.csv" 
+                 onchange="jbHandleExcelUpload(this.files[0], 'verein'); this.value='';">
+          <button type="button" class="card p-3 jb-upload-card text-center h-100 bg-light w-100"
+                  onclick="document.getElementById('importFileVerein').click()">
+            <i class="fas fa-trophy fa-2x mb-2 text-success mx-auto" aria-hidden="true"></i>
+            <span class="h6 d-block mb-1">1. Vereinswettschiessen</span>
             <span class="text-muted small" style="font-size: 11px;">(Vereinswettschiessen.xlsx / .csv)</span>
-            <div class="btn btn-sm btn-outline-success mt-3">Datei wählen</div>
-          </div>
+            <span class="btn btn-sm btn-outline-success mt-3 mx-auto">Datei wählen</span>
+          </button>
         </div>
 
         <div class="col-md-4">
-          <div class="card p-3 border-dashed text-center h-100 bg-light" style="border: 2px dashed #ccc; cursor: pointer;" 
-               onclick="document.getElementById('importFileVerband').click()">
-            <input type="file" id="importFileVerband" class="d-none" accept=".xlsx,.xlsm,.xls,.csv" 
-                   onchange="jbHandleExcelUpload(this.files[0], 'verband'); this.value='';">
-            <i class="fas fa-medal fa-2x mb-2 text-primary"></i>
-            <h6>2. Verbandsschiessen</h6>
+          <input type="file" id="importFileVerband" class="d-none" accept=".xlsx,.xlsm,.xls,.csv" 
+                 onchange="jbHandleExcelUpload(this.files[0], 'verband'); this.value='';">
+          <button type="button" class="card p-3 jb-upload-card text-center h-100 bg-light w-100"
+                  onclick="document.getElementById('importFileVerband').click()">
+            <i class="fas fa-medal fa-2x mb-2 text-primary mx-auto" aria-hidden="true"></i>
+            <span class="h6 d-block mb-1">2. Verbandsschiessen</span>
             <span class="text-muted small" style="font-size: 11px;">(Verband.xlsx / .csv)</span>
-            <div class="btn btn-sm btn-outline-primary mt-3">Datei wählen</div>
-          </div>
+            <span class="btn btn-sm btn-outline-primary mt-3 mx-auto">Datei wählen</span>
+          </button>
         </div>
 
         <div class="col-md-4">
-          <div class="card p-3 border-dashed text-center h-100 bg-light" style="border: 2px dashed #ccc;" 
-               onclick="document.getElementById('importFileDez').click()" id="jbDezCard">
-            <input type="file" id="importFileDez" class="d-none" accept=".xlsx,.xlsm,.xls,.csv"
-                   multiple
-                   onchange="jbHandleExcelUploadMulti(this.files, 'dez'); this.value='';">
-            <i class="fas fa-chart-line fa-2x mb-2 text-warning"></i>
-            <h6>3. Dez-Import (Dezember)</h6>
+          <input type="file" id="importFileDez" class="d-none" accept=".xlsx,.xlsm,.xls,.csv"
+                 multiple
+                 onchange="jbHandleExcelUploadMulti(this.files, 'dez'); this.value='';">
+          <button type="button" class="card p-3 jb-upload-card text-center h-100 bg-light w-100"
+                  onclick="document.getElementById('importFileDez').click()" id="jbDezCard">
+            <i class="fas fa-chart-line fa-2x mb-2 text-warning mx-auto" aria-hidden="true"></i>
+            <span class="h6 d-block mb-1">3. Dez-Import (Dezember)</span>
             <span class="text-muted small" style="font-size: 11px;">
               Mehrere Dateien möglich (Ctrl+Klick)<br>
               (Resultatblatt_1.xlsx, _2.xlsx / .csv)
             </span>
-            <div id="jbDezFileCount" class="mt-2 d-none">
+            <span id="jbDezFileCount" class="mt-2 d-none">
               <span class="badge bg-warning text-dark" id="jbDezFileBadge"></span>
-            </div>
-            <div class="btn btn-sm btn-outline-warning mt-2" style="cursor:pointer;">Datei(en) wählen</div>
-          </div>
+            </span>
+            <span class="btn btn-sm btn-outline-warning mt-2 mx-auto">Datei(en) wählen</span>
+          </button>
         </div>
       </div>
 
       <!-- Preview-Bereich für gelesene Excel-Daten -->
       <div id="jbImportPreviewContainer" class="mt-4 d-none">
         <hr>
-        <h5 class="mb-3 d-flex justify-content-between align-items-center">
+        <h5 class="mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
           <span>👀 Vorschau für importierte Daten:</span>
-          <button class="btn btn-sm btn-success" onclick="jbSubmitExcelImport()">
-            <i class="fas fa-cloud-upload-alt me-1"></i> Import nach Supabase starten
+          <button type="button" class="btn btn-sm btn-success" onclick="jbSubmitExcelImport()">
+            <i class="fas fa-cloud-upload-alt me-1" aria-hidden="true"></i> Import nach Supabase starten
           </button>
         </h5>
         <div id="jbImportDetectedInfo" class="alert alert-light border small py-2 px-3 mb-2 d-none"></div>
-        <div class="table-responsive border rounded bg-light" style="max-height: 400px; overflow-y: auto;">
-          <table class="table table-hover table-sm mb-0">
+        <div class="table-responsive border rounded bg-light jb-import-preview-wrap" tabindex="0" role="region" aria-label="Vorschau importierter Turnierteilnahmen">
+          <table class="table table-hover table-sm mb-0 exclude-responsive" id="jbImportPreviewTable">
             <thead class="table-dark sticky-top">
               <tr>
                 <th>Lizenznummer</th>

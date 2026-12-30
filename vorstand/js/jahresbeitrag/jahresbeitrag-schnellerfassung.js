@@ -91,31 +91,31 @@ async function jbAppendPreserved1301Credits(supa, pn, year, calc) {
 
 function renderSchnellerfassungTab() {
   return `
-    <div class="row g-3 border rounded bg-white p-2" style="min-height: calc(100vh - 215px);">
+    <div class="row g-3 border rounded bg-white p-2 jb-entry-shell">
       
       <!-- Linke Seitenleiste: Mitgliederliste -->
-      <div class="col-md-3 border-end d-flex flex-column p-2 bg-light rounded-start" style="height: calc(100vh - 225px); min-height: 520px; position: sticky; top: 10px;">
+      <div class="col-md-3 border-end d-flex flex-column p-2 bg-light rounded-start jb-entry-sidebar">
         <div class="mb-2">
           <input type="text" class="form-control form-control-sm" id="jbEntrySearch" 
-                 placeholder="🔍 Suchen (Name / ID)…" oninput="jbEntrySearchFilter(this.value)" onkeydown="jbHandleSidebarKeyDown(event)">
+                 placeholder="🔍 Suchen (Name / ID)…" aria-label="Mitglied in Schnellerfassung suchen" oninput="jbEntrySearchFilter(this.value)" onkeydown="jbHandleSidebarKeyDown(event)">
           <div class="text-muted small mt-1 px-1" style="font-size: 11px;">
-            <i class="fas fa-keyboard me-1"></i> Tipp: Pfeiltasten (▲/▼) wechseln Schütze
+            <i class="fas fa-keyboard me-1" aria-hidden="true"></i> Tipp: Pfeiltasten (▲/▼) wechseln Schütze
           </div>
         </div>
 
         <!-- Sortierung für Sidebar -->
         <div class="d-flex mb-2 bg-white p-0.5 rounded border" style="gap: 2px;">
-          <button class="btn btn-xs flex-fill py-1 rounded transition border-0 fs-7 ${_jbSidebarSort === 'name' ? 'btn-primary text-white' : 'bg-transparent text-muted'}" 
+          <button type="button" class="btn btn-xs flex-fill py-1 rounded transition border-0 fs-7 ${_jbSidebarSort === 'name' ? 'btn-primary text-white' : 'bg-transparent text-muted'}" 
                   onclick="jbSortSidebar('name')" style="font-size: 10px; padding: 2px;">ABC</button>
-          <button class="btn btn-xs flex-fill py-1 rounded transition border-0 fs-7 ${_jbSidebarSort === 'status' ? 'btn-primary text-white' : 'bg-transparent text-muted'}" 
+          <button type="button" class="btn btn-xs flex-fill py-1 rounded transition border-0 fs-7 ${_jbSidebarSort === 'status' ? 'btn-primary text-white' : 'bg-transparent text-muted'}" 
                   onclick="jbSortSidebar('status')" style="font-size: 10px; padding: 2px;">Status</button>
-          <button class="btn btn-xs flex-fill py-1 rounded transition border-0 fs-7 ${_jbSidebarSort === 'modified' ? 'btn-primary text-white' : 'bg-transparent text-muted'}" 
+          <button type="button" class="btn btn-xs flex-fill py-1 rounded transition border-0 fs-7 ${_jbSidebarSort === 'modified' ? 'btn-primary text-white' : 'bg-transparent text-muted'}" 
                   onclick="jbSortSidebar('modified')" style="font-size: 10px; padding: 2px;">Geändert</button>
         </div>
         
         <!-- Auto-Save Status Container -->
-        <div id="jbAutoSaveStatus" class="mb-2 text-center py-1.5 px-2 bg-light border rounded text-muted small" style="font-size: 11px;">
-          <i class="fas fa-shield-alt text-success me-1"></i>Auto-Save aktiv
+        <div id="jbAutoSaveStatus" role="status" aria-live="polite" class="mb-2 text-center py-1.5 px-2 bg-light border rounded text-muted small" style="font-size: 11px;">
+          <i class="fas fa-shield-alt text-success me-1" aria-hidden="true"></i>Auto-Save aktiv
         </div>
 
         <div class="list-group flex-fill overflow-y-auto border rounded bg-white" id="jbEntryMemberList">
@@ -124,9 +124,9 @@ function renderSchnellerfassungTab() {
       </div>
 
       <!-- Rechte Arbeitsfläche: Details & Erfassung -->
-      <div class="col-md-9 p-3 d-flex flex-column" id="jbEntryWorkspace" style="min-height: calc(100vh - 225px);">
+      <div class="col-md-9 p-3 d-flex flex-column jb-entry-workspace" id="jbEntryWorkspace">
         <div class="text-center my-auto text-muted py-5">
-          <i class="fas fa-users fa-3x mb-3 text-primary" style="opacity: 0.3;"></i>
+          <i class="fas fa-users fa-3x mb-3 text-primary" style="opacity: 0.3;" aria-hidden="true"></i>
           <h5>Wähle ein Mitglied aus der linken Liste aus</h5>
           <p class="small">Nutze die Liste oder die Pfeiltasten (▲/▼) zur schnellen Navigation.</p>
         </div>
@@ -184,7 +184,7 @@ function jbRenderEntryList() {
     const pnAttr = String(m.PersonNumber || '').replace(/[^a-zA-Z0-9_-]/g, '');
 
     return `
-      <button class="${itemClass}" style="${itemStyle}" 
+      <button type="button" class="${itemClass}" style="${itemStyle}" 
               onclick="jbEntrySelectMember('${pnAttr}')">
         <div>
           <div class="fw-semibold" style="font-size: 13px;">${esc(m.FirstName || '')} ${esc(m.LastName || '')} ${modifiedBadge}</div>
@@ -706,8 +706,8 @@ function jbRenderDynamicFeeGroupsHTML(m, state) {
         renderedKeys.add(it.key);
         const isChecked = Number(events[it.key] || 0) > 0;
         bodyHtml += `
-          <div class="col-6">
-            <label class="w-100 p-2 border rounded-2 d-flex align-items-center justify-content-between bg-light" style="cursor: pointer;">
+          <div class="col-12 col-sm-6">
+            <label class="w-100 p-2 border rounded-2 d-flex align-items-center justify-content-between bg-light jb-touch-label" style="cursor: pointer;">
               <div>
                 <span class="small fw-semibold text-muted">${escGrp(it.ui_feld || it.bezeichnungfrontend || it.bezeichnung || it.key)}</span>
                 <span class="badge bg-secondary ms-1" style="font-size: 9px;">CHF ${it.betrag.toFixed(2)}</span>
@@ -968,7 +968,7 @@ function jbRenderEntryForm(m) {
     <div class="row g-4 h-100 flex-fill">
       
       <!-- LINKE SPALTE: Live-Kostenübersicht (Sticky) -->
-      <div class="col-md-5 d-flex flex-column" style="position: sticky; top: 10px; height: calc(100vh - 235px); min-height: 480px;">
+      <div class="col-md-5 d-flex flex-column jb-entry-summary-col">
         <div class="card p-3 shadow-sm border-0 bg-light flex-fill d-flex flex-column rounded-3" style="background: rgba(243, 244, 246, 0.7); backdrop-filter: blur(10px);">
           <div class="mb-3 border-bottom pb-2">
             <h5 class="mb-0 text-primary fw-bold">${esc(m.FirstName || '')} ${esc(m.LastName || '')}</h5>
@@ -977,7 +977,7 @@ function jbRenderEntryForm(m) {
 
           ${errorsHTML}
 
-          <div class="flex-fill overflow-y-auto mb-3 pe-1" id="jbLivePositionsList" style="max-height: calc(100vh - 430px);">
+          <div class="flex-fill overflow-y-auto mb-3 pe-1 jb-entry-positions-list" id="jbLivePositionsList">
             <div class="fw-bold text-muted small mb-2 text-uppercase" style="font-size: 10px; letter-spacing: 1px;">Postenübersicht</div>
             ${positionsHTML}
           </div>
@@ -991,7 +991,7 @@ function jbRenderEntryForm(m) {
       </div>
 
       <!-- RECHTE SPALTE: Auswahlelemente (Scrollbar mit ausreichend Puffer unten) -->
-      <div class="col-md-7 d-flex flex-column overflow-y-auto pr-2 pb-5 mb-4" id="jbEntryRightCol" style="max-height: calc(100vh - 235px); min-height: 480px;">
+      <div class="col-md-7 d-flex flex-column overflow-y-auto pr-2 pb-5 mb-4 jb-entry-form-col" id="jbEntryRightCol">
         ${readOnlyBanner}
         
         <!-- 0. Schnell-Presets (Vorlagen) -->
@@ -1029,9 +1029,9 @@ function jbRenderEntryForm(m) {
 
         <!-- Schützenhaus Infrastrukturbeitrag -->
         <div class="card p-3 border-0 shadow-sm mb-3 rounded-3">
-          <h6 class="text-secondary fw-bold mb-2" style="font-size: 12px; text-transform: uppercase;"><i class="fas fa-home me-2 text-success"></i>Infrastrukturbeitrag Schützenhaus</h6>
-          <div class="d-flex align-items-center justify-content-between bg-light p-2 rounded-2 border">
-            <span class="small fw-semibold text-muted">${geLabel}</span>
+          <h6 class="text-secondary fw-bold mb-2" style="font-size: 12px; text-transform: uppercase;"><i class="fas fa-home me-2 text-success" aria-hidden="true"></i>Infrastrukturbeitrag Schützenhaus</h6>
+          <div class="d-flex align-items-center justify-content-between gap-2 bg-light p-2 rounded-2 border">
+            <label class="small fw-semibold text-muted mb-0 jb-touch-label" for="entry_schuetzenhaus">${geLabel}</label>
             <div class="form-check form-switch mb-0">
               <input class="form-check-input" type="checkbox" id="entry_schuetzenhaus" ${
                 _jbParticipationsState.schuetzenhaus ? 'checked' : ''
@@ -1042,12 +1042,12 @@ function jbRenderEntryForm(m) {
 
         <!-- Hausmeister / Unterhalt Anlage Gutschrift (Option B) -->
         <div class="card p-3 border-0 shadow-sm mb-3 rounded-3 bg-white border-start border-4 border-success">
-          <div class="d-flex align-items-center justify-content-between">
+          <div class="d-flex align-items-center justify-content-between gap-2">
             <div>
               <h6 class="text-secondary fw-bold mb-1" style="font-size: 12px; text-transform: uppercase;">
-                <i class="fas fa-tools me-2 text-success"></i>${esc(hmTitle)}
+                <i class="fas fa-tools me-2 text-success" aria-hidden="true"></i>${esc(hmTitle)}
               </h6>
-              <span class="small fw-semibold text-muted">${hmSubTitle}</span>
+              <label class="small fw-semibold text-muted mb-0 jb-touch-label" for="entry_hausmeister">${hmSubTitle}</label>
             </div>
             <div class="form-check form-switch mb-0">
               <input class="form-check-input" type="checkbox" id="entry_hausmeister" ${
@@ -1063,13 +1063,13 @@ function jbRenderEntryForm(m) {
         <!-- 3. Variable Zusatzpositionen (Freie Beträge) - zu 100% dynamisch aus gebuehren_config -->
         ${jbRenderVariableZusatzHTML(m, _jbParticipationsState)}
 
-        <!-- 5. Speichern & Aktionen (mit großzügigem Abstand nach unten) -->
-        <div class="d-flex gap-2 mt-4 pt-2 pb-5">
+        <!-- 5. Speichern & Aktionen (mit grosszügigem Abstand nach unten) -->
+        <div class="d-flex flex-wrap gap-2 mt-4 pt-2 pb-5">
           <button type="button" class="btn btn-outline-danger px-3" onclick="jbEntryResetForm('${pnAttr}')" ${isReadOnly ? 'disabled' : ''}>
-            <i class="fas fa-trash-alt me-1"></i> Zurücksetzen
+            <i class="fas fa-trash-alt me-1" aria-hidden="true"></i> Zurücksetzen
           </button>
           <button type="button" id="jbEntrySaveNextBtn" class="btn btn-success flex-fill py-2.5 fw-bold shadow-sm" onclick="jbEntrySaveAndNext('${pnAttr}')" ${isReadOnly ? 'disabled' : ''}>
-            <i class="fas fa-save me-1"></i> Speichern &amp; Weiter (Nächster Schütze)
+            <i class="fas fa-save me-1" aria-hidden="true"></i> Speichern &amp; Weiter (Nächster Schütze)
           </button>
         </div>
 
@@ -1986,13 +1986,13 @@ function jbRenderVariableZusatzHTML(m, state) {
 
   return `
     <div class="card p-3 border-0 shadow-sm mb-3 rounded-3 bg-white border-start border-4 border-info">
-      <div class="d-flex justify-content-between align-items-center mb-2">
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
         <h6 class="text-secondary fw-bold mb-0" style="font-size: 12px; text-transform: uppercase;">
-          <i class="fas fa-plus-circle me-2 text-info"></i>Variable Zusatzpositionen (Freie Beträge)
+          <i class="fas fa-plus-circle me-2 text-info" aria-hidden="true"></i>Variable Zusatzpositionen (Freie Beträge)
         </h6>
-        <div>
-          <button type="button" id="btnJbToggleAllZusatzOn" class="btn btn-xs btn-outline-primary fw-bold me-1" onclick="jbToggleAllAktiveZusatz(true, '${m.PersonNumber}')" style="font-size: 10px;">
-            <i class="fas fa-bolt me-1"></i>⚡ Für Aktive (AN)
+        <div class="d-flex flex-wrap gap-1">
+          <button type="button" id="btnJbToggleAllZusatzOn" class="btn btn-xs btn-outline-primary fw-bold" onclick="jbToggleAllAktiveZusatz(true, '${m.PersonNumber}')" style="font-size: 10px;">
+            <i class="fas fa-bolt me-1" aria-hidden="true"></i>⚡ Für Aktive (AN)
           </button>
           <button type="button" id="btnJbToggleAllZusatzOff" class="btn btn-xs btn-outline-secondary fw-bold" onclick="jbToggleAllAktiveZusatz(false, '${m.PersonNumber}')" style="font-size: 10px;">
             Alle abwählen
@@ -2030,32 +2030,36 @@ function jbRenderVariableZusatzHTML(m, state) {
         kontoVal = jbNormalizeKontoCode(kontoVal);
 
         return `
-          <div class="p-2 bg-light rounded-2 border mb-2" id="extra_row_${key}_${m.PersonNumber}">
+          <div class="p-2 bg-light rounded-2 border mb-2 jb-extra-row" id="extra_row_${key}_${m.PersonNumber}">
             <div class="row g-2 align-items-center">
               <div class="col-auto">
                 <input class="form-check-input" type="checkbox" id="extra_active_${key}_${m.PersonNumber}" 
+                       aria-label="Zusatzposition ${(window.jbEscHtml || (s => String(s ?? '')))(f.bezeichnungfrontend || f.bezeichnung || key)} aktivieren"
                        ${isActive ? 'checked' : ''} 
                        onchange="jbUpdateExtraState('${key}', 'active', this.checked, '${m.PersonNumber}')">
               </div>
               <div class="col">
                 <input type="text" class="form-control form-control-sm" id="extra_text_${key}_${m.PersonNumber}"
+                       aria-label="Bezeichnung für Zusatzposition ${key}"
                        placeholder="Bezeichnung (z. B. ${(window.jbEscHtml || (s => String(s ?? '')))(f.bezeichnungfrontend || f.bezeichnung)})" 
                        value="${(window.jbEscHtml || (s => String(s ?? '')))(textVal)}" 
                        oninput="jbUpdateExtraState('${key}', 'text', this.value, '${m.PersonNumber}')">
               </div>
-              <div class="col-3">
+              <div class="col-3 jb-extra-amount-col">
                 <div class="input-group input-group-sm">
                   <span class="input-group-text px-1">CHF</span>
-                  <input type="number" step="0.05" class="form-control form-control-sm text-end" id="extra_betrag_${key}_${m.PersonNumber}"
+                  <input type="number" step="0.05" inputmode="decimal" class="form-control form-control-sm text-end" id="extra_betrag_${key}_${m.PersonNumber}"
+                         aria-label="Betrag in CHF für Zusatzposition ${key}"
                          placeholder="${betragVal.toFixed(2)}" 
                          value="${(!isActive && betragVal === 0) ? '' : betragVal}" 
                          oninput="jbUpdateExtraState('${key}', 'betrag', parseFloat(this.value)||0, '${m.PersonNumber}')">
                 </div>
               </div>
-              <div class="col-auto">
-                <div class="input-group input-group-sm" style="width: 155px;">
+              <div class="col-auto jb-extra-konto-col">
+                <div class="input-group input-group-sm jb-extra-konto-group">
                   <input type="text" id="extra_konto_${key}_${m.PersonNumber}" class="form-control form-control-sm font-monospace" 
                          list="jb-konten-datalist"
+                         aria-label="Buchungskonto für Zusatzposition ${key}"
                          placeholder="Konto..."
                          value="${(window.jbEscHtml || (s => String(s ?? '')))(kontoVal)}" 
                          ${isUnlocked ? '' : 'readonly style="background-color: #e9ecef;"'}
@@ -2064,8 +2068,9 @@ function jbRenderVariableZusatzHTML(m, state) {
                          title="${jbGetAccountTitle(kontoVal)}">
                   <button class="btn btn-outline-secondary" type="button" 
                           onclick="jbToggleExtraKontoLock('${key}', '${m.PersonNumber}')" 
+                          aria-label="${isUnlocked ? `Konto für ${key} sperren` : `Konto für ${key} aus Kontenrahmen wählen`}"
                           title="${isUnlocked ? 'Konto sperren' : 'Konto aus Kontenrahmen wählen'}">
-                    <i class="fas ${isUnlocked ? 'fa-lock-open text-warning' : 'fa-lock'}"></i>
+                    <i class="fas ${isUnlocked ? 'fa-lock-open text-warning' : 'fa-lock'}" aria-hidden="true"></i>
                   </button>
                 </div>
               </div>

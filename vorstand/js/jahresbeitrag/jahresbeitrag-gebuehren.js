@@ -11,24 +11,24 @@ let _jbGebSortAsc = true;
 
 function renderGebuehrenConfigTab() {
   return `
-    <div class="card border-0 shadow-sm p-4 bg-white rounded-3">
+    <div class="card border-0 shadow-sm p-3 p-md-4 bg-white rounded-3">
       
       <!-- Kopfbereich -->
       <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 pb-3 mb-3 border-bottom">
         <div>
           <h4 class="mb-1 text-primary fw-bold">
-            <i class="fas fa-sliders-h me-2"></i>Gebühren-Konfiguration
+            <i class="fas fa-sliders-h me-2" aria-hidden="true"></i>Gebühren-Konfiguration
           </h4>
           <p class="text-muted small mb-0">
             Verwalte hier alle Tarife, Wettkampfgebühren und UI-Darstellungstypen (<code>gebuehren_config</code>).
           </p>
         </div>
-        <div class="d-flex gap-2">
-          <button id="btnJbReloadGebuehren" class="btn btn-sm btn-outline-secondary" onclick="jbReloadGebuehrenData()">
-            <i class="fas fa-sync-alt me-1"></i> Neu laden
+        <div class="d-flex flex-wrap gap-2">
+          <button type="button" id="btnJbReloadGebuehren" class="btn btn-sm btn-outline-secondary" onclick="jbReloadGebuehrenData()">
+            <i class="fas fa-sync-alt me-1" aria-hidden="true"></i> Neu laden
           </button>
-          <button class="btn btn-sm btn-success fw-bold shadow-sm" onclick="jbOpenEditGebuehrModal('')">
-            <i class="fas fa-plus me-1"></i> Neue Gebühr anlegen
+          <button type="button" class="btn btn-sm btn-success fw-bold shadow-sm" onclick="jbOpenEditGebuehrModal('')">
+            <i class="fas fa-plus me-1" aria-hidden="true"></i> Neue Gebühr anlegen
           </button>
         </div>
       </div>
@@ -37,44 +37,44 @@ function renderGebuehrenConfigTab() {
       <div class="row g-2 mb-3 align-items-center">
         <div class="col-md-4">
           <div class="input-group input-group-sm">
-            <span class="input-group-text bg-light"><i class="fas fa-search"></i></span>
-            <input type="text" class="form-control" id="jbGebuehrSearch" placeholder="Suche nach Key, Bezeichnung, Konto..." oninput="jbFilterGebuehrenTable()">
+            <span class="input-group-text bg-light"><i class="fas fa-search" aria-hidden="true"></i></span>
+            <input type="text" class="form-control" id="jbGebuehrSearch" placeholder="Suche nach Key, Bezeichnung, Konto..." aria-label="Gebühren nach Key, Bezeichnung oder Konto durchsuchen" oninput="jbFilterGebuehrenTable()">
           </div>
         </div>
         <div class="col-md-3">
-          <select class="form-select form-select-sm" id="jbGebuehrKatFilter" onchange="jbFilterGebuehrenTable()">
+          <select class="form-select form-select-sm" id="jbGebuehrKatFilter" aria-label="Gebühren nach Kategorie filtern" onchange="jbFilterGebuehrenTable()">
             <option value="">Alle Kategorien (Kategorie)</option>
           </select>
         </div>
         <div class="col-md-3">
-          <select class="form-select form-select-sm" id="jbGebuehrGruppeFilter" onchange="jbFilterGebuehrenTable()">
+          <select class="form-select form-select-sm" id="jbGebuehrGruppeFilter" aria-label="Gebühren nach UI-Gruppe filtern" onchange="jbFilterGebuehrenTable()">
             <option value="">Alle UI-Gruppen (ui_gruppe)</option>
           </select>
         </div>
         <div class="col-md-2" id="jbGebuehrenColToggleContainer">
           <!-- TableKit Spaltenauswahl Dropdown -->
         </div>
-        <div class="col-md-2 text-end text-muted small ms-auto" id="jbGebuehrenCount">
+        <div class="col-md-2 text-end text-muted small ms-auto" id="jbGebuehrenCount" role="status" aria-live="polite">
           <!-- Anzahl -->
         </div>
       </div>
 
       <!-- Tabelle (Globales TableKit Modell mit Spaltensortierung) -->
-      <div class="table-responsive border rounded-3 overflow-hidden shadow-sm">
-        <table class="table table-hover table-sm align-middle mb-0" id="jbGebuehrenTable">
+      <div class="table-responsive border rounded-3 shadow-sm" tabindex="0" role="region" aria-label="Gebühren-Konfiguration">
+        <table class="table table-hover table-sm align-middle mb-0 exclude-responsive" id="jbGebuehrenTable">
           <thead class="table-light small text-muted text-uppercase" style="font-size: 11px;">
             <tr>
-              <th data-col-id="key" data-col-name="Key" data-sort-key="key" onclick="jbSortGebuehren('key')" class="tk-sortable" style="cursor: pointer; user-select: none; width: 85px;">Key <span class="tk-sort-ind">${_jbGebSortCol === 'key' ? (_jbGebSortAsc ? '▲' : '▼') : '↕'}</span></th>
-              <th data-col-id="kategorie" data-col-name="Kategorie" data-sort-key="kategorie" onclick="jbSortGebuehren('kategorie')" class="tk-sortable" style="cursor: pointer; user-select: none; width: 110px;">Kategorie <span class="tk-sort-ind">${_jbGebSortCol === 'kategorie' ? (_jbGebSortAsc ? '▲' : '▼') : '↕'}</span></th>
-              <th data-col-id="zielgruppe" data-col-name="Zielgruppe" data-sort-key="zielgruppe" onclick="jbSortGebuehren('zielgruppe')" class="tk-sortable" style="cursor: pointer; user-select: none; width: 100px;">Zielgruppe <span class="tk-sort-ind">${_jbGebSortCol === 'zielgruppe' ? (_jbGebSortAsc ? '▲' : '▼') : '↕'}</span></th>
-              <th data-col-id="bezeichnung" data-col-name="Bezeichnung Frontend" data-sort-key="bezeichnung" onclick="jbSortGebuehren('bezeichnung')" class="tk-sortable" style="cursor: pointer; user-select: none;">Bezeichnung Frontend <span class="tk-sort-ind">${_jbGebSortCol === 'bezeichnung' ? (_jbGebSortAsc ? '▲' : '▼') : '↕'}</span></th>
-              <th data-col-id="betrag" data-col-name="Betrag" data-sort-key="betrag" onclick="jbSortGebuehren('betrag')" class="tk-sortable text-end" style="cursor: pointer; user-select: none; width: 95px;">Betrag <span class="tk-sort-ind">${_jbGebSortCol === 'betrag' ? (_jbGebSortAsc ? '▲' : '▼') : '↕'}</span></th>
-              <th data-col-id="konto" data-col-name="Haben-Konto" data-sort-key="konto" onclick="jbSortGebuehren('konto')" class="tk-sortable" style="cursor: pointer; user-select: none; width: 110px;">Haben-Konto <span class="tk-sort-ind">${_jbGebSortCol === 'konto' ? (_jbGebSortAsc ? '▲' : '▼') : '↕'}</span></th>
-              <th data-col-id="ui_gruppe" data-col-name="UI-Gruppe" data-sort-key="ui_gruppe" onclick="jbSortGebuehren('ui_gruppe')" class="tk-sortable" style="cursor: pointer; user-select: none;">UI-Gruppe <span class="tk-sort-ind">${_jbGebSortCol === 'ui_gruppe' ? (_jbGebSortAsc ? '▲' : '▼') : '↕'}</span></th>
-              <th data-col-id="ui_feld" data-col-name="UI-Feld" data-sort-key="ui_feld" onclick="jbSortGebuehren('ui_feld')" class="tk-sortable" style="cursor: pointer; user-select: none;">UI-Feld <span class="tk-sort-ind">${_jbGebSortCol === 'ui_feld' ? (_jbGebSortAsc ? '▲' : '▼') : '↕'}</span></th>
-              <th data-col-id="ui_typ" data-col-name="UI-Typ" data-sort-key="ui_typ" onclick="jbSortGebuehren('ui_typ')" class="tk-sortable" style="cursor: pointer; user-select: none; width: 110px;">UI-Typ <span class="tk-sort-ind">${_jbGebSortCol === 'ui_typ' ? (_jbGebSortAsc ? '▲' : '▼') : '↕'}</span></th>
-              <th data-col-id="sort" data-col-name="Sortierung" data-sort-key="sort" onclick="jbSortGebuehren('sort')" class="tk-sortable text-center" style="cursor: pointer; user-select: none; width: 65px;">Sort <span class="tk-sort-ind">${_jbGebSortCol === 'sort' ? (_jbGebSortAsc ? '▲' : '▼') : '↕'}</span></th>
-              <th data-col-id="aktiv" data-col-name="Aktiv" data-sort-key="aktiv" onclick="jbSortGebuehren('aktiv')" class="tk-sortable text-center" style="cursor: pointer; user-select: none; width: 65px;">Aktiv <span class="tk-sort-ind">${_jbGebSortCol === 'aktiv' ? (_jbGebSortAsc ? '▲' : '▼') : '↕'}</span></th>
+              <th data-col-id="key" data-col-name="Key" data-sort-key="key" tabindex="0" aria-sort="${_jbGebSortCol === 'key' ? (_jbGebSortAsc ? 'ascending' : 'descending') : 'none'}" onclick="jbSortGebuehren('key')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();jbSortGebuehren('key');}" class="tk-sortable" style="cursor: pointer; user-select: none; width: 85px;">Key <span class="tk-sort-ind" aria-hidden="true">${_jbGebSortCol === 'key' ? (_jbGebSortAsc ? '▲' : '▼') : '↕'}</span></th>
+              <th data-col-id="kategorie" data-col-name="Kategorie" data-sort-key="kategorie" tabindex="0" aria-sort="${_jbGebSortCol === 'kategorie' ? (_jbGebSortAsc ? 'ascending' : 'descending') : 'none'}" onclick="jbSortGebuehren('kategorie')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();jbSortGebuehren('kategorie');}" class="tk-sortable" style="cursor: pointer; user-select: none; width: 110px;">Kategorie <span class="tk-sort-ind" aria-hidden="true">${_jbGebSortCol === 'kategorie' ? (_jbGebSortAsc ? '▲' : '▼') : '↕'}</span></th>
+              <th data-col-id="zielgruppe" data-col-name="Zielgruppe" data-sort-key="zielgruppe" tabindex="0" aria-sort="${_jbGebSortCol === 'zielgruppe' ? (_jbGebSortAsc ? 'ascending' : 'descending') : 'none'}" onclick="jbSortGebuehren('zielgruppe')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();jbSortGebuehren('zielgruppe');}" class="tk-sortable" style="cursor: pointer; user-select: none; width: 100px;">Zielgruppe <span class="tk-sort-ind" aria-hidden="true">${_jbGebSortCol === 'zielgruppe' ? (_jbGebSortAsc ? '▲' : '▼') : '↕'}</span></th>
+              <th data-col-id="bezeichnung" data-col-name="Bezeichnung Frontend" data-sort-key="bezeichnung" tabindex="0" aria-sort="${_jbGebSortCol === 'bezeichnung' ? (_jbGebSortAsc ? 'ascending' : 'descending') : 'none'}" onclick="jbSortGebuehren('bezeichnung')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();jbSortGebuehren('bezeichnung');}" class="tk-sortable" style="cursor: pointer; user-select: none;">Bezeichnung Frontend <span class="tk-sort-ind" aria-hidden="true">${_jbGebSortCol === 'bezeichnung' ? (_jbGebSortAsc ? '▲' : '▼') : '↕'}</span></th>
+              <th data-col-id="betrag" data-col-name="Betrag" data-sort-key="betrag" tabindex="0" aria-sort="${_jbGebSortCol === 'betrag' ? (_jbGebSortAsc ? 'ascending' : 'descending') : 'none'}" onclick="jbSortGebuehren('betrag')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();jbSortGebuehren('betrag');}" class="tk-sortable text-end" style="cursor: pointer; user-select: none; width: 95px;">Betrag <span class="tk-sort-ind" aria-hidden="true">${_jbGebSortCol === 'betrag' ? (_jbGebSortAsc ? '▲' : '▼') : '↕'}</span></th>
+              <th data-col-id="konto" data-col-name="Haben-Konto" data-sort-key="konto" tabindex="0" aria-sort="${_jbGebSortCol === 'konto' ? (_jbGebSortAsc ? 'ascending' : 'descending') : 'none'}" onclick="jbSortGebuehren('konto')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();jbSortGebuehren('konto');}" class="tk-sortable" style="cursor: pointer; user-select: none; width: 110px;">Haben-Konto <span class="tk-sort-ind" aria-hidden="true">${_jbGebSortCol === 'konto' ? (_jbGebSortAsc ? '▲' : '▼') : '↕'}</span></th>
+              <th data-col-id="ui_gruppe" data-col-name="UI-Gruppe" data-sort-key="ui_gruppe" tabindex="0" aria-sort="${_jbGebSortCol === 'ui_gruppe' ? (_jbGebSortAsc ? 'ascending' : 'descending') : 'none'}" onclick="jbSortGebuehren('ui_gruppe')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();jbSortGebuehren('ui_gruppe');}" class="tk-sortable" style="cursor: pointer; user-select: none;">UI-Gruppe <span class="tk-sort-ind" aria-hidden="true">${_jbGebSortCol === 'ui_gruppe' ? (_jbGebSortAsc ? '▲' : '▼') : '↕'}</span></th>
+              <th data-col-id="ui_feld" data-col-name="UI-Feld" data-sort-key="ui_feld" tabindex="0" aria-sort="${_jbGebSortCol === 'ui_feld' ? (_jbGebSortAsc ? 'ascending' : 'descending') : 'none'}" onclick="jbSortGebuehren('ui_feld')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();jbSortGebuehren('ui_feld');}" class="tk-sortable" style="cursor: pointer; user-select: none;">UI-Feld <span class="tk-sort-ind" aria-hidden="true">${_jbGebSortCol === 'ui_feld' ? (_jbGebSortAsc ? '▲' : '▼') : '↕'}</span></th>
+              <th data-col-id="ui_typ" data-col-name="UI-Typ" data-sort-key="ui_typ" tabindex="0" aria-sort="${_jbGebSortCol === 'ui_typ' ? (_jbGebSortAsc ? 'ascending' : 'descending') : 'none'}" onclick="jbSortGebuehren('ui_typ')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();jbSortGebuehren('ui_typ');}" class="tk-sortable" style="cursor: pointer; user-select: none; width: 110px;">UI-Typ <span class="tk-sort-ind" aria-hidden="true">${_jbGebSortCol === 'ui_typ' ? (_jbGebSortAsc ? '▲' : '▼') : '↕'}</span></th>
+              <th data-col-id="sort" data-col-name="Sortierung" data-sort-key="sort" tabindex="0" aria-sort="${_jbGebSortCol === 'sort' ? (_jbGebSortAsc ? 'ascending' : 'descending') : 'none'}" onclick="jbSortGebuehren('sort')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();jbSortGebuehren('sort');}" class="tk-sortable text-center" style="cursor: pointer; user-select: none; width: 65px;">Sort <span class="tk-sort-ind" aria-hidden="true">${_jbGebSortCol === 'sort' ? (_jbGebSortAsc ? '▲' : '▼') : '↕'}</span></th>
+              <th data-col-id="aktiv" data-col-name="Aktiv" data-sort-key="aktiv" tabindex="0" aria-sort="${_jbGebSortCol === 'aktiv' ? (_jbGebSortAsc ? 'ascending' : 'descending') : 'none'}" onclick="jbSortGebuehren('aktiv')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();jbSortGebuehren('aktiv');}" class="tk-sortable text-center" style="cursor: pointer; user-select: none; width: 65px;">Aktiv <span class="tk-sort-ind" aria-hidden="true">${_jbGebSortCol === 'aktiv' ? (_jbGebSortAsc ? '▲' : '▼') : '↕'}</span></th>
               <th data-col-id="actions" data-col-name="Aktion" class="text-end" style="width: 65px;">Aktion</th>
             </tr>
           </thead>
@@ -101,32 +101,27 @@ function jbEnsureGebuehrModals() {
 
 function renderGebuehrenConfigModals() {
   return `
-    <div class="modal fade" id="jbModalGebuehrEdit" tabindex="-1" aria-hidden="true">
+    <div class="modal fade" id="jbModalGebuehrEdit" tabindex="-1" aria-labelledby="jbModalGebuehrTitle" aria-hidden="true">
       <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
         <div class="modal-content border-0 rounded-4 shadow-lg overflow-hidden position-relative">
-          <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4" style="cursor: grab; user-select: none;">
-            <h5 class="modal-title fw-bold mb-0" id="jbModalGebuehrTitle"><i class="fas fa-sliders-h me-2"></i>Gebühr bearbeiten</h5>
-            <div class="d-flex align-items-center gap-2">
-              <button type="button" class="btn btn-sm text-white p-1 border-0 shadow-none rn-modal-maximize-btn" title="Maximieren / Wiederherstellen" style="opacity: 0.85; line-height: 1;">
-                <i class="fas fa-expand"></i>
-              </button>
-              <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
-            </div>
+          <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4">
+            <h5 class="modal-title fw-bold mb-0" id="jbModalGebuehrTitle"><i class="fas fa-sliders-h me-2" aria-hidden="true"></i>Gebühr bearbeiten</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
           </div>
-          <div class="modal-body p-4">
+          <div class="modal-body p-3 p-md-4">
             <!-- ⚠️ Fehler- und Hilfe-Banner bei Validierungsproblemen -->
-            <div id="jbGebuehrErrorAlert"></div>
+            <div id="jbGebuehrErrorAlert" role="alert" aria-live="assertive"></div>
 
             <form id="jbFormGebuehr" onsubmit="event.preventDefault(); jbSaveGebuehrFromModal();">
               
               <!-- 💡 Aufklappbarer Spickzettel & Erklärung der UI-Felder -->
               <div class="card border-info-subtle bg-light-subtle mb-3">
-                <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center" style="cursor: pointer;" data-bs-toggle="collapse" data-bs-target="#jbGebuehrenHelpCollapse">
+                <button type="button" class="card-header bg-white py-2 d-flex justify-content-between align-items-center w-100 border-0 text-start" data-bs-toggle="collapse" data-bs-target="#jbGebuehrenHelpCollapse" aria-expanded="false" aria-controls="jbGebuehrenHelpCollapse">
                   <span class="fw-bold text-primary small">
-                    <i class="fas fa-question-circle me-1 text-info"></i> 💡 Spickzettel: Wie funktionieren die 5 UI-Felder & Zielgruppen?
+                    <i class="fas fa-question-circle me-1 text-info" aria-hidden="true"></i> 💡 Spickzettel: Wie funktionieren die 5 UI-Felder & Zielgruppen?
                   </span>
-                  <span class="badge bg-light text-muted border small"><i class="fas fa-chevron-down"></i></span>
-                </div>
+                  <span class="badge bg-light text-muted border small"><i class="fas fa-chevron-down" aria-hidden="true"></i></span>
+                </button>
                 <div class="collapse" id="jbGebuehrenHelpCollapse">
                   <div class="card-body p-3 small text-muted" style="font-size: 11.5px; line-height: 1.5;">
                     <div class="row g-2">
@@ -170,19 +165,19 @@ function renderGebuehrenConfigModals() {
               <!-- Basisdaten Zeile 1 -->
               <div class="row g-3 mb-3">
                 <div class="col-md-3">
-                  <label class="form-label small fw-bold text-muted">Schlüssel (Key) *</label>
+                  <label class="form-label small fw-bold text-muted" for="g_key">Schlüssel (Key) *</label>
                   <input type="text" class="form-control form-control-sm font-monospace fw-bold" id="g_key" placeholder="z.B. KK009" required readonly style="background-color: #f8f9fa;">
                   <div class="form-text small" id="g_key_help" style="font-size: 10px;">Eindeutiger Code (automatisch vergeben)</div>
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label small fw-bold text-muted">Kategorie *</label>
+                  <label class="form-label small fw-bold text-muted" for="g_kategorie_select">Kategorie *</label>
                   <select class="form-select form-select-sm" id="g_kategorie_select" onchange="jbOnModalKategorieSelectChanged(this)">
                     <!-- Dynamisch geladen -->
                   </select>
-                  <input type="text" class="form-control form-control-sm mt-1" id="g_kategorie" placeholder="Kategorie eingeben" required style="display: none;" oninput="jbOnModalCustomKategorieInput(this.value)">
+                  <input type="text" class="form-control form-control-sm mt-1" id="g_kategorie" placeholder="Kategorie eingeben" aria-label="Neue Kategorie eingeben" required style="display: none;" oninput="jbOnModalCustomKategorieInput(this.value)">
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label small fw-bold text-muted">🎯 Zielgruppe *</label>
+                  <label class="form-label small fw-bold text-muted" for="g_zielgruppe">🎯 Zielgruppe *</label>
                   <select class="form-select form-select-sm fw-semibold" id="g_zielgruppe" onchange="jbUpdateGebuehrLivePreview()">
                     <option value="Alle">👥 Alle (Aktive & Junioren)</option>
                     <option value="Aktive">🎯 Nur Aktive (Erwachsene)</option>
@@ -190,10 +185,10 @@ function renderGebuehrenConfigModals() {
                   </select>
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label small fw-bold text-muted">Betrag (CHF)</label>
+                  <label class="form-label small fw-bold text-muted" for="g_betrag">Betrag (CHF)</label>
                   <div class="input-group input-group-sm">
                     <span class="input-group-text">CHF</span>
-                    <input type="number" step="0.05" class="form-control text-end" id="g_betrag" placeholder="0.00 (offen/variabel)" oninput="jbUpdateGebuehrLivePreview()">
+                    <input type="number" step="0.05" inputmode="decimal" class="form-control text-end" id="g_betrag" placeholder="0.00 (offen/variabel)" oninput="jbUpdateGebuehrLivePreview()">
                   </div>
                 </div>
               </div>
@@ -201,11 +196,11 @@ function renderGebuehrenConfigModals() {
               <!-- Zeile 2: Bezeichnungen -->
               <div class="row g-3 mb-3">
                 <div class="col-md-6">
-                  <label class="form-label small fw-bold text-muted">Bezeichnung Frontend *</label>
+                  <label class="form-label small fw-bold text-muted" for="g_bezeichnungfrontend">Bezeichnung Frontend *</label>
                   <input type="text" class="form-control form-control-sm" id="g_bezeichnungfrontend" placeholder="z.B. 50m Liegend Nachdoppel" required oninput="jbOnModalBezeichnungFrontendInput(this.value)">
                 </div>
                 <div class="col-md-6">
-                  <label class="form-label small fw-bold text-muted">Vollständige Bezeichnung (Rechnungsdruck)</label>
+                  <label class="form-label small fw-bold text-muted" for="g_bezeichnung">Vollständige Bezeichnung (Rechnungsdruck)</label>
                   <input type="text" class="form-control form-control-sm" id="g_bezeichnung" placeholder="Wird auf PDF-Rechnung gedruckt" oninput="this.dataset.manualEdit='1'">
                 </div>
               </div>
@@ -213,11 +208,11 @@ function renderGebuehrenConfigModals() {
               <!-- Zeile 3: Buchhaltungskonto (Kontenrahmen-Anbindung) -->
               <div class="row g-3 mb-3">
                 <div class="col-md-5">
-                  <label class="form-label small fw-bold text-muted">Haben-Konto (Ertragskonto) *</label>
+                  <label class="form-label small fw-bold text-muted" for="g_konto">Haben-Konto (Ertragskonto) *</label>
                   <div class="input-group input-group-sm">
                     <input type="text" class="form-control font-monospace fw-bold" id="g_konto" list="jb-konten-datalist" placeholder="z.B. 3000 oder 3200" onchange="jbOnGebuehrKontoChanged(this.value); jbUpdateGebuehrLivePreview();" required>
-                    <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Aus Kontenrahmen wählen">
-                      <i class="fas fa-book"></i>
+                    <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Haben-Konto aus Kontenrahmen wählen" title="Aus Kontenrahmen wählen">
+                      <i class="fas fa-book" aria-hidden="true"></i>
                     </button>
                     <ul class="dropdown-menu dropdown-menu-end shadow p-2" id="jb-gebuehr-konten-dropdown" style="max-height: 280px; overflow-y: auto; font-size: 12px; min-width: 280px;">
                       <!-- Dynamisch aus Kontenrahmen befüllt -->
@@ -226,7 +221,7 @@ function renderGebuehrenConfigModals() {
                   <div class="form-text text-muted small" style="font-size: 10px;">Aus KMU-Kontenrahmen wählen oder eingeben</div>
                 </div>
                 <div class="col-md-7">
-                  <label class="form-label small fw-bold text-muted">Kontobezeichnung (KMU-Kontenrahmen)</label>
+                  <label class="form-label small fw-bold text-muted" for="g_kontobezeichnung">Kontobezeichnung (KMU-Kontenrahmen)</label>
                   <input type="text" class="form-control form-control-sm bg-light" id="g_kontobezeichnung" placeholder="Wird automatisch ermittelt..." readonly>
                 </div>
               </div>
@@ -234,25 +229,25 @@ function renderGebuehrenConfigModals() {
               <!-- UI-Darstellung Card -->
               <div class="card p-3 bg-light border-0 rounded-3 mb-3">
                 <h6 class="text-secondary fw-bold mb-2 small text-uppercase" style="font-size: 11px;">
-                  <i class="fas fa-desktop me-1 text-primary"></i> UI-Darstellung in der Schnellerfassung
+                  <i class="fas fa-desktop me-1 text-primary" aria-hidden="true"></i> UI-Darstellung in der Schnellerfassung
                 </h6>
                 <div class="row g-3">
                   <div class="col-md-4">
-                    <label class="form-label small fw-bold text-muted">UI-Gruppe (Card-Überschrift) *</label>
+                    <label class="form-label small fw-bold text-muted" for="g_ui_gruppe_select">UI-Gruppe (Card-Überschrift) *</label>
                     <select class="form-select form-select-sm" id="g_ui_gruppe_select" onchange="jbOnModalGruppeSelectChanged(this)">
                       <!-- Dynamisch geladen -->
                     </select>
-                    <input type="text" class="form-control form-control-sm mt-1" id="g_ui_gruppe" placeholder="UI-Gruppe eingeben" style="display: none;" oninput="jbOnModalCustomGruppeInput(this.value)">
+                    <input type="text" class="form-control form-control-sm mt-1" id="g_ui_gruppe" placeholder="UI-Gruppe eingeben" aria-label="Neue UI-Gruppe eingeben" style="display: none;" oninput="jbOnModalCustomGruppeInput(this.value)">
                   </div>
                   <div class="col-md-4">
-                    <label class="form-label small fw-bold text-muted">UI-Feld (Steuerelement-Name) *</label>
+                    <label class="form-label small fw-bold text-muted" for="g_ui_feld_select">UI-Feld (Steuerelement-Name) *</label>
                     <select class="form-select form-select-sm" id="g_ui_feld_select" onchange="jbHandleSmartSelect(this, 'g_ui_feld'); jbUpdateGebuehrLivePreview();">
                       <!-- Dynamisch geladen -->
                     </select>
-                    <input type="text" class="form-control form-control-sm mt-1" id="g_ui_feld" placeholder="UI-Feld eingeben" style="display: none;" oninput="jbUpdateGebuehrLivePreview()">
+                    <input type="text" class="form-control form-control-sm mt-1" id="g_ui_feld" placeholder="UI-Feld eingeben" aria-label="Neues UI-Feld eingeben" style="display: none;" oninput="jbUpdateGebuehrLivePreview()">
                   </div>
                   <div class="col-md-4">
-                    <label class="form-label small fw-bold text-muted">UI-Typ *</label>
+                    <label class="form-label small fw-bold text-muted" for="g_ui_typ">UI-Typ *</label>
                     <select class="form-select form-select-sm fw-semibold" id="g_ui_typ" onchange="jbUpdateGebuehrLivePreview()">
                       <option value="checkbox">☑️ Checkbox (Toggle Ja/Nein)</option>
                       <option value="counter">🔢 Counter (Stiche-Zähler: 0, 1, 2, 3)</option>
@@ -264,8 +259,8 @@ function renderGebuehrenConfigModals() {
                 </div>
                 <div class="row g-3 mt-1">
                   <div class="col-md-4">
-                    <label class="form-label small fw-bold text-muted">Sortierung (ui_sort)</label>
-                    <input type="number" class="form-control form-control-sm" id="g_ui_sort" value="10" oninput="jbUpdateGebuehrLivePreview()">
+                    <label class="form-label small fw-bold text-muted" for="g_ui_sort">Sortierung (ui_sort)</label>
+                    <input type="number" inputmode="numeric" class="form-control form-control-sm" id="g_ui_sort" value="10" oninput="jbUpdateGebuehrLivePreview()">
                   </div>
                   <div class="col-md-4 d-flex align-items-center mt-4">
                     <div class="form-check form-switch mb-0">
@@ -274,7 +269,7 @@ function renderGebuehrenConfigModals() {
                     </div>
                   </div>
                   <div class="col-md-4">
-                    <label class="form-label small fw-bold text-muted">Bemerkung</label>
+                    <label class="form-label small fw-bold text-muted" for="g_bem">Bemerkung</label>
                     <input type="text" class="form-control form-control-sm" id="g_bem" placeholder="Optionale Notiz">
                   </div>
                 </div>
@@ -282,9 +277,9 @@ function renderGebuehrenConfigModals() {
 
               <!-- 👁️ Live-Vorschau in der Schnellerfassung -->
               <div class="card border border-2 border-primary-subtle p-3 rounded-3 bg-white mb-3 shadow-sm">
-                <div class="d-flex justify-content-between align-items-center mb-2 pb-1 border-bottom">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2 pb-1 border-bottom">
                   <span class="small fw-bold text-primary text-uppercase" style="font-size: 11px;">
-                    <i class="fas fa-eye me-1"></i> Live-Vorschau: Schnellerfassungs-Card & Anordnung
+                    <i class="fas fa-eye me-1" aria-hidden="true"></i> Live-Vorschau: Schnellerfassungs-Card & Anordnung
                   </span>
                   <span class="badge bg-primary-subtle text-primary border border-primary-subtle small font-monospace" id="jbGebuehrPreviewTypeBadge">Card-Vorschau</span>
                 </div>
@@ -293,17 +288,14 @@ function renderGebuehrenConfigModals() {
                 </div>
               </div>
 
-              <div class="modal-footer bg-light border-top px-4 py-3 rounded-bottom-4 d-flex justify-content-between">
+              <div class="modal-footer bg-light border-top px-3 px-md-4 py-3 rounded-bottom-4 d-flex flex-wrap gap-2 justify-content-between">
                 <button type="button" class="btn btn-secondary px-3" data-bs-dismiss="modal">Abbrechen</button>
                 <button type="submit" class="btn btn-success fw-bold px-4 shadow-sm" id="btnSaveGebuehr">
-                  <i class="fas fa-save me-1"></i> Gebühr speichern
+                  <i class="fas fa-save me-1" aria-hidden="true"></i> Gebühr speichern
                 </button>
               </div>
 
             </form>
-          </div>
-          <div class="rn-modal-resizer" title="Grösse durch Ziehen verändern" style="position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px; cursor: nwse-resize; z-index: 1060; display: flex; align-items: flex-end; justify-content: flex-end; padding: 2px; color: #94a3b8; user-select: none;">
-            <i class="fas fa-arrows-alt-diagonal" style="font-size: 10px; opacity: 0.5;"></i>
           </div>
         </div>
       </div>
@@ -376,10 +368,12 @@ function jbApplyGebuehrenSorting() {
 function jbUpdateGebuehrenHeaderVisuals() {
   document.querySelectorAll('#jbGebuehrenTable th[data-sort-key]').forEach(th => {
     const key = th.dataset.sortKey;
+    const isActive = key === _jbGebSortCol;
+    th.setAttribute('aria-sort', isActive ? (_jbGebSortAsc ? 'ascending' : 'descending') : 'none');
     const ind = th.querySelector('.tk-sort-ind');
     if (ind) {
-      ind.textContent = (key === _jbGebSortCol) ? (_jbGebSortAsc ? '▲' : '▼') : '↕';
-      ind.style.opacity = (key === _jbGebSortCol) ? '1' : '0.4';
+      ind.textContent = isActive ? (_jbGebSortAsc ? '▲' : '▼') : '↕';
+      ind.style.opacity = isActive ? '1' : '0.4';
     }
   });
 }
@@ -489,8 +483,8 @@ function jbRenderGebuehrenTable() {
           <i class="fas ${isAktiv ? 'fa-check-circle text-success' : 'fa-times-circle text-danger'}"></i>
         </td>
         <td class="tk-col-actions text-end" data-col-id="actions">
-          <button class="btn btn-xs btn-outline-primary py-1 px-2 rounded" onclick="jbOpenEditGebuehrModal('${k}')" title="Gebühr bearbeiten">
-            <i class="fas fa-edit"></i>
+          <button type="button" class="btn btn-xs btn-outline-primary py-1 px-2 rounded" onclick="jbOpenEditGebuehrModal('${k}')" aria-label="Gebühr ${k} bearbeiten" title="Gebühr bearbeiten">
+            <i class="fas fa-edit" aria-hidden="true"></i>
           </button>
         </td>
       </tr>
@@ -887,18 +881,18 @@ function jbUpdateGebuehrLivePreview() {
               <input class="form-check-input" type="checkbox" checked disabled>
             </div>
             <div class="col">
-              <input type="text" class="form-control form-control-sm bg-white" value="${jbEscHtml(item.ui_feld)}" readonly style="font-size: 11px;">
+              <input type="text" class="form-control form-control-sm bg-white jb-geb-preview-input" value="${jbEscHtml(item.ui_feld)}" aria-label="Vorschau Bezeichnung ${jbEscHtml(item.key)}" readonly>
             </div>
             <div class="col-3">
               <div class="input-group input-group-sm">
                 <span class="input-group-text px-1" style="font-size:10px;">CHF</span>
-                <input type="text" class="form-control form-control-sm text-end fw-bold bg-white" value="${item.betrag.toFixed(2)}" readonly style="font-size: 11px;">
+                <input type="text" class="form-control form-control-sm text-end fw-bold bg-white jb-geb-preview-input" value="${item.betrag.toFixed(2)}" aria-label="Vorschau Betrag ${jbEscHtml(item.key)}" readonly>
               </div>
             </div>
             <div class="col-auto">
               <div class="input-group input-group-sm" style="width: 110px;">
-                <input type="text" class="form-control form-control-sm font-monospace" value="${jbEscHtml(item.konto)}" readonly style="background-color: #e9ecef; font-size:10px;">
-                <button class="btn btn-outline-secondary" type="button" disabled><i class="fas fa-lock" style="font-size:9px;"></i></button>
+                <input type="text" class="form-control form-control-sm font-monospace jb-geb-preview-konto" value="${jbEscHtml(item.konto)}" aria-label="Vorschau Konto ${jbEscHtml(item.key)}" readonly>
+                <button class="btn btn-outline-secondary" type="button" aria-label="Konto gesperrt" disabled><i class="fas fa-lock" style="font-size:9px;" aria-hidden="true"></i></button>
               </div>
             </div>
           </div>
@@ -917,11 +911,11 @@ function jbUpdateGebuehrLivePreview() {
               <i class="fas fa-grip-vertical"></i>
             </span>
             <div class="btn-group btn-group-xs me-1">
-              <button type="button" class="btn btn-outline-secondary py-0 px-1 border" onclick="jbMovePreviewItem('${jbEscHtml(item.key)}', -1); return false;" title="Nach oben">
-                <i class="fas fa-chevron-up" style="font-size: 9px;"></i>
+              <button type="button" class="btn btn-outline-secondary py-0 px-1 border" onclick="jbMovePreviewItem('${jbEscHtml(item.key)}', -1); return false;" aria-label="${jbEscHtml(item.key)} nach oben verschieben" title="Nach oben">
+                <i class="fas fa-chevron-up" style="font-size: 9px;" aria-hidden="true"></i>
               </button>
-              <button type="button" class="btn btn-outline-secondary py-0 px-1 border" onclick="jbMovePreviewItem('${jbEscHtml(item.key)}', 1); return false;" title="Nach unten">
-                <i class="fas fa-chevron-down" style="font-size: 9px;"></i>
+              <button type="button" class="btn btn-outline-secondary py-0 px-1 border" onclick="jbMovePreviewItem('${jbEscHtml(item.key)}', 1); return false;" aria-label="${jbEscHtml(item.key)} nach unten verschieben" title="Nach unten">
+                <i class="fas fa-chevron-down" style="font-size: 9px;" aria-hidden="true"></i>
               </button>
             </div>
             <strong class="font-monospace small ${isCurrent ? 'text-primary' : 'text-dark'}">${jbEscHtml(item.key)}</strong>
@@ -1019,8 +1013,6 @@ function jbOpenEditGebuehrModal(key) {
 
   if (window.UIModalKit && typeof window.UIModalKit.makeMovableAndResizable === 'function') {
     window.UIModalKit.makeMovableAndResizable(modalEl);
-  } else if (window.TableKit && typeof window.TableKit.setupDraggableModal === 'function') {
-    window.TableKit.setupDraggableModal(modalEl);
   }
 
   const titleEl = document.getElementById('jbModalGebuehrTitle');
@@ -1035,7 +1027,10 @@ function jbOpenEditGebuehrModal(key) {
   }, { once: true });
 
   // Fehlermeldungen zurücksetzen
-  document.querySelectorAll('#jbFormGebuehr .is-invalid').forEach(el => el.classList.remove('is-invalid'));
+  document.querySelectorAll('#jbFormGebuehr .is-invalid').forEach(el => {
+    el.classList.remove('is-invalid');
+    el.removeAttribute('aria-invalid');
+  });
   document.querySelectorAll('#jbFormGebuehr .invalid-feedback').forEach(el => el.remove());
   const errorContainer = document.getElementById('jbGebuehrErrorAlert');
   if (errorContainer) errorContainer.innerHTML = '';
@@ -1120,7 +1115,10 @@ async function jbSaveGebuehrFromModal() {
   const btn = document.getElementById('btnSaveGebuehr');
   
   // 1. Frühere Validierungsfehler zurücksetzen
-  document.querySelectorAll('#jbFormGebuehr .is-invalid').forEach(el => el.classList.remove('is-invalid'));
+  document.querySelectorAll('#jbFormGebuehr .is-invalid').forEach(el => {
+    el.classList.remove('is-invalid');
+    el.removeAttribute('aria-invalid');
+  });
   document.querySelectorAll('#jbFormGebuehr .invalid-feedback').forEach(el => el.remove());
   const errorContainer = document.getElementById('jbGebuehrErrorAlert');
   if (errorContainer) errorContainer.innerHTML = '';
@@ -1179,6 +1177,7 @@ async function jbSaveGebuehrFromModal() {
   const setFieldError = (inputEl, message) => {
     if (!inputEl) return;
     inputEl.classList.add('is-invalid');
+    inputEl.setAttribute('aria-invalid', 'true');
     const feedback = document.createElement('div');
     feedback.className = 'invalid-feedback';
     feedback.style.display = 'block';
