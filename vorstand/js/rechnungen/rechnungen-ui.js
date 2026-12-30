@@ -114,8 +114,186 @@ window.rnEnsureCustomStyles = function() {
       font-weight: 700 !important;
       color: #0f3a5d !important;
     }
-    .rn-batch-item-row:hover {
-      background-color: rgba(13, 110, 253, 0.04) !important;
+
+    /* Container-Kontext für Rechnungen */
+    #view-rechnungen #rechnungen-container {
+      container: rn-workspace / inline-size;
+    }
+
+    /* Desktop-Browser-A11y & saubere Ziffernausrichtung */
+    #view-rechnungen :is(#rn-invoices-table .rn-amount-cell, #rn-revision-table .font-monospace, #rn-templates-table .text-end),
+    #rnModalInvoiceDetails #rn-detail-positions-table .tk-col-amount,
+    #rnModalBatchMahnung #rn-batch-table .text-end,
+    #rnModalMassSend #rn-mass-send-table .text-end,
+    #rnModalCreateInvoice #rnc-total-sum,
+    #rnModalEditInvoice #rne-total-sum {
+      font-variant-numeric: tabular-nums;
+    }
+    #view-rechnungen :is(.bh-tab-btn, .rn-kpi-clickable, .bh-sort-header, [role="region"][tabindex="0"]):focus-visible,
+    #rnModalInvoiceDetails [role="region"][tabindex="0"]:focus-visible,
+    #rnModalCreateInvoice [role="region"][tabindex="0"]:focus-visible,
+    #rnModalEditInvoice [role="region"][tabindex="0"]:focus-visible,
+    #rnModalBatchMahnung [role="region"][tabindex="0"]:focus-visible,
+    #rnModalMassSend [role="region"][tabindex="0"]:focus-visible {
+      outline: 2px solid #0d6efd;
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+
+    /* Ausgelagerte Modal-Select- & Editor-Styles (ersetzt Inline-Styles / <style>) */
+    #rnModalCreateInvoice #rnc-member-select {
+      min-height: 44px;
+      font-size: 14px;
+      border-radius: 8px;
+      border: 1.5px solid #cbd5e1;
+    }
+    #rnModalCreateInvoice #rnc-member-select optgroup {
+      font-weight: 700;
+      color: #0f3a5d;
+      background: #f1f5f9;
+      font-size: 12.5px;
+      padding: 4px;
+    }
+    #rnModalCreateInvoice #rnc-member-select option {
+      font-weight: 500;
+      color: #1e293b;
+      background: #ffffff;
+      padding: 4px 6px;
+      font-size: 13.5px;
+    }
+    #rnModalSendInvoiceMail #rnm-mail-body,
+    #rnModalSendMahnung #rn-mahnung-body {
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    /* Dynamische Scrollhöhen für Sammel-Modale */
+    #rnModalBatchMahnung .rn-batch-table-wrap {
+      max-height: min(360px, 46dvh);
+      overflow: auto;
+    }
+    #rnModalMassSend .rn-mass-table-wrap {
+      max-height: min(400px, 48dvh);
+      overflow: auto;
+    }
+
+    /* Alle 10 Rechnungs-Modale: dynamische Höhe, Scroll-Padding & Safe Area */
+    :is(#rnModalInvoiceDetails, #rnModalPayment, #rnModalSendInvoiceMail, #rnModalCreateInvoice, #rnModalEditInvoice, #rnModalSendMahnung, #rnModalBatchMahnung, #rnModalMassSend, #rnModalContact, #rnModalTemplateEdit) .modal-dialog,
+    :is(#rnModalInvoiceDetails, #rnModalPayment, #rnModalSendInvoiceMail, #rnModalCreateInvoice, #rnModalEditInvoice, #rnModalSendMahnung, #rnModalBatchMahnung, #rnModalMassSend, #rnModalContact, #rnModalTemplateEdit) .modal-content {
+      max-height: calc(100dvh - 1rem);
+    }
+    :is(#rnModalInvoiceDetails, #rnModalPayment, #rnModalSendInvoiceMail, #rnModalCreateInvoice, #rnModalEditInvoice, #rnModalSendMahnung, #rnModalBatchMahnung, #rnModalMassSend, #rnModalContact, #rnModalTemplateEdit) .modal-body {
+      scroll-padding-bottom: 5rem;
+      overscroll-behavior-y: contain;
+    }
+    :is(#rnModalInvoiceDetails, #rnModalPayment, #rnModalSendInvoiceMail, #rnModalCreateInvoice, #rnModalEditInvoice, #rnModalSendMahnung, #rnModalBatchMahnung, #rnModalMassSend, #rnModalContact, #rnModalTemplateEdit) .modal-footer {
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px)) !important;
+    }
+
+    /* WCAG 2.2 AA (SC 2.5.8): Mindestzielgrösse >= 24px (28px) */
+    #view-rechnungen .btn-xs,
+    :is(#rnModalInvoiceDetails, #rnModalSendInvoiceMail, #rnModalCreateInvoice, #rnModalEditInvoice, #rnModalSendMahnung, #rnModalBatchMahnung, #rnModalMassSend) .btn-xs {
+      min-height: 28px;
+      min-width: 28px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Hover ausschliesslich für Geräte mit echtem Hover */
+    @media (hover: hover) and (pointer: fine) {
+      .rn-batch-item-row:hover {
+        background-color: rgba(13, 110, 253, 0.04) !important;
+      }
+    }
+    @media (hover: none), (pointer: coarse) {
+      #view-rechnungen .rn-kpi-clickable:hover {
+        transform: none !important;
+      }
+    }
+
+    /* Tablet / iPad & schmale Viewports (< 1200px) */
+    @media (max-width: 1199.98px) {
+      #view-rechnungen #rn-tabs {
+        width: 100%;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scroll-snap-type: inline proximity;
+        scrollbar-width: none;
+      }
+      #view-rechnungen #rn-tabs::-webkit-scrollbar {
+        display: none;
+      }
+      #view-rechnungen #rn-tabs .bh-tab-btn {
+        flex: 0 0 auto;
+        white-space: nowrap;
+        scroll-snap-align: start;
+      }
+      #view-rechnungen #rn-table-scroll-wrap {
+        min-height: 280px !important;
+        padding-bottom: 48px !important;
+      }
+      #view-rechnungen #rn-invoices-table {
+        min-width: 960px;
+      }
+      #rnModalInvoiceDetails #rn-detail-positions-table {
+        min-width: 520px;
+      }
+      #view-rechnungen #rn-revision-table {
+        min-width: 820px;
+      }
+      #view-rechnungen #rn-contacts-table {
+        min-width: 860px;
+      }
+      #view-rechnungen #rn-templates-table {
+        min-width: 720px;
+      }
+      #rnModalBatchMahnung #rn-batch-table,
+      #rnModalMassSend #rn-mass-send-table {
+        min-width: 760px;
+      }
+    }
+
+    @container rn-workspace (inline-size < 840px) {
+      #view-rechnungen #rn-tabs {
+        width: 100%;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scroll-snap-type: inline proximity;
+        scrollbar-width: none;
+      }
+      #view-rechnungen #rn-tabs::-webkit-scrollbar {
+        display: none;
+      }
+      #view-rechnungen #rn-tabs .bh-tab-btn {
+        flex: 0 0 auto;
+        white-space: nowrap;
+        scroll-snap-align: start;
+      }
+    }
+
+    /* Projekt-Touch-Standard (44×44 px & 16 px Auto-Zoom-Schutz unter pointer: coarse) */
+    @media (pointer: coarse) {
+      #view-rechnungen :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea),
+      :is(#rnModalInvoiceDetails, #rnModalPayment, #rnModalSendInvoiceMail, #rnModalCreateInvoice, #rnModalEditInvoice, #rnModalSendMahnung, #rnModalBatchMahnung, #rnModalMassSend, #rnModalContact, #rnModalTemplateEdit) :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+        font-size: max(16px, 1rem) !important;
+        min-height: 44px;
+      }
+      #view-rechnungen :is(.bh-tab-btn, button, .btn, a.btn, .btn-close),
+      :is(#rnModalInvoiceDetails, #rnModalPayment, #rnModalSendInvoiceMail, #rnModalCreateInvoice, #rnModalEditInvoice, #rnModalSendMahnung, #rnModalBatchMahnung, #rnModalMassSend, #rnModalContact, #rnModalTemplateEdit) :is(button, .btn, a.btn, .btn-close) {
+        min-height: 44px;
+        min-width: 44px;
+      }
+      #view-rechnungen .dropdown-menu .dropdown-item,
+      :is(#rnModalPayment, #rnModalSendInvoiceMail, #rnModalCreateInvoice, #rnModalEditInvoice, #rnModalSendMahnung, #rnModalBatchMahnung, #rnModalMassSend, #rnModalContact) .form-check-label {
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+      }
     }
   `;
   document.head.appendChild(style);
@@ -182,23 +360,24 @@ window.renderRechnungen = function() {
   const container = document.getElementById('rechnungen-container');
   if (!container) return;
 
+  rnEnsureCustomStyles();
   rnInitializeTemplates();
 
   container.innerHTML = `
     <!-- Tab Navigation -->
     <div class="d-flex border-bottom mb-4 align-items-center justify-content-between flex-wrap" style="gap: 10px;">
-      <div class="d-flex" style="gap: 5px;">
-        <button class="bh-tab-btn ${window._rechnungenActiveTab === 'archiv' ? 'active' : ''}" id="rn-tab-btn-archiv" onclick="rnSwitchTab('archiv')">
-          <i class="fas fa-file-invoice me-1.5"></i> Rechnungs-Archiv
+      <div class="d-flex" id="rn-tabs" role="tablist" aria-label="Rechnungs-Ansichten" style="gap: 5px;">
+        <button type="button" role="tab" aria-selected="${window._rechnungenActiveTab === 'archiv' ? 'true' : 'false'}" class="bh-tab-btn ${window._rechnungenActiveTab === 'archiv' ? 'active' : ''}" id="rn-tab-btn-archiv" onclick="rnSwitchTab('archiv')">
+          <i class="fas fa-file-invoice me-1.5" aria-hidden="true"></i> Rechnungs-Archiv
         </button>
-        <button class="bh-tab-btn ${window._rechnungenActiveTab === 'kontakte' ? 'active' : ''}" id="rn-tab-btn-kontakte" onclick="rnSwitchTab('kontakte')">
-          <i class="fas fa-address-book me-1.5"></i> Externe Kontakte
+        <button type="button" role="tab" aria-selected="${window._rechnungenActiveTab === 'kontakte' ? 'true' : 'false'}" class="bh-tab-btn ${window._rechnungenActiveTab === 'kontakte' ? 'active' : ''}" id="rn-tab-btn-kontakte" onclick="rnSwitchTab('kontakte')">
+          <i class="fas fa-address-book me-1.5" aria-hidden="true"></i> Externe Kontakte
         </button>
-        <button class="bh-tab-btn ${window._rechnungenActiveTab === 'offen' || window._rechnungenActiveTab === 'revision' ? 'active' : ''}" id="rn-tab-btn-offen" onclick="rnSwitchTab('offen')">
-          <i class="fas fa-calculator me-1.5"></i> Revision & Auswertungen
+        <button type="button" role="tab" aria-selected="${window._rechnungenActiveTab === 'offen' || window._rechnungenActiveTab === 'revision' ? 'true' : 'false'}" class="bh-tab-btn ${window._rechnungenActiveTab === 'offen' || window._rechnungenActiveTab === 'revision' ? 'active' : ''}" id="rn-tab-btn-offen" onclick="rnSwitchTab('offen')">
+          <i class="fas fa-calculator me-1.5" aria-hidden="true"></i> Revision & Auswertungen
         </button>
-        <button class="bh-tab-btn ${window._rechnungenActiveTab === 'templates' ? 'active' : ''}" id="rn-tab-btn-templates" onclick="rnSwitchTab('templates')">
-          <i class="fas fa-boxes-stacked me-1.5"></i> Artikelstamm & Positionen
+        <button type="button" role="tab" aria-selected="${window._rechnungenActiveTab === 'templates' ? 'true' : 'false'}" class="bh-tab-btn ${window._rechnungenActiveTab === 'templates' ? 'active' : ''}" id="rn-tab-btn-templates" onclick="rnSwitchTab('templates')">
+          <i class="fas fa-boxes-stacked me-1.5" aria-hidden="true"></i> Artikelstamm & Positionen
         </button>
       </div>
     </div>
@@ -215,9 +394,17 @@ window.rnSwitchTab = function(tabName) {
   window._rechnungenActiveTab = tabName;
   document.querySelectorAll('#rechnungen-container .bh-tab-btn').forEach(btn => {
     btn.classList.remove('active');
+    btn.setAttribute('aria-selected', 'false');
   });
   const activeBtn = document.getElementById(`rn-tab-btn-${tabName}`);
-  if (activeBtn) activeBtn.classList.add('active');
+  if (activeBtn) {
+    activeBtn.classList.add('active');
+    activeBtn.setAttribute('aria-selected', 'true');
+    const tablist = document.getElementById('rn-tabs');
+    if (tablist && tablist.scrollWidth > tablist.clientWidth) {
+      tablist.scrollTo({ left: Math.max(0, activeBtn.offsetLeft - 12), behavior: 'smooth' });
+    }
+  }
   
   renderActiveRechnungenTab();
 };
@@ -308,26 +495,28 @@ window.renderTabArchiv = function(content) {
     <div class="row g-3 mb-4">
       <div class="col-md-4">
         <div class="bh-metric-card danger shadow-sm rn-kpi-clickable ${isOpenKpiActive ? 'rn-kpi-active' : ''}" 
-             data-kpi-status="offen" onclick="rnToggleFilterKpi('offen')" title="Klicken, um gestellte offene Rechnungen zu filtern">
+             tabindex="0" role="button" aria-pressed="${isOpenKpiActive ? 'true' : 'false'}"
+             data-kpi-status="offen" onclick="rnToggleFilterKpi('offen')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();rnToggleFilterKpi('offen');}" title="Klicken, um gestellte offene Rechnungen zu filtern">
           <div class="d-flex justify-content-between align-items-center">
             <div class="small text-muted fw-semibold">Offener Gesamtbetrag</div>
             <span class="badge bg-danger-subtle text-danger border border-danger-subtle small px-2 py-0.5 rounded-pill">
-              <i class="fas fa-filter me-1"></i>Filter
+              <i class="fas fa-filter me-1" aria-hidden="true"></i>Filter
             </span>
           </div>
           <h2 class="fw-bold mt-1 mb-0 text-danger">${fmtChf(openSum)}</h2>
           <div class="small text-muted mt-1">
-            ${openCount} offene Rechnungen ${dueCount > 0 ? `<span class="badge bg-danger text-white ms-1" title="${dueCount} überfällige Rechnungen"><i class="fas fa-clock me-0.5"></i>${dueCount} überfällig</span>` : ''}
+            ${openCount} offene Rechnungen ${dueCount > 0 ? `<span class="badge bg-danger text-white ms-1" title="${dueCount} überfällige Rechnungen"><i class="fas fa-clock me-0.5" aria-hidden="true"></i>${dueCount} überfällig</span>` : ''}
           </div>
         </div>
       </div>
       <div class="col-md-4">
         <div class="bh-metric-card success shadow-sm rn-kpi-clickable ${activeFilter === 'bezahlt' ? 'rn-kpi-active' : ''}" 
-             data-kpi-status="bezahlt" onclick="rnToggleFilterKpi('bezahlt')" title="Klicken, um bezahlte Rechnungen zu filtern">
+             tabindex="0" role="button" aria-pressed="${activeFilter === 'bezahlt' ? 'true' : 'false'}"
+             data-kpi-status="bezahlt" onclick="rnToggleFilterKpi('bezahlt')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();rnToggleFilterKpi('bezahlt');}" title="Klicken, um bezahlte Rechnungen zu filtern">
           <div class="d-flex justify-content-between align-items-center">
             <div class="small text-muted fw-semibold">Eingenommen (Bezahlt)</div>
             <span class="badge bg-success-subtle text-success border border-success-subtle small px-2 py-0.5 rounded-pill">
-              <i class="fas fa-filter me-1"></i>Filter
+              <i class="fas fa-filter me-1" aria-hidden="true"></i>Filter
             </span>
           </div>
           <h2 class="fw-bold mt-1 mb-0 text-success">${fmtChf(paidSum)}</h2>
@@ -336,11 +525,12 @@ window.renderTabArchiv = function(content) {
       </div>
       <div class="col-md-4">
         <div class="bh-metric-card info shadow-sm rn-kpi-clickable ${activeFilter === 'alle' ? 'rn-kpi-active' : ''}" 
-             data-kpi-status="alle" onclick="rnToggleFilterKpi('alle')" title="Klicken, um alle aktiven Rechnungen anzuzeigen">
+             tabindex="0" role="button" aria-pressed="${activeFilter === 'alle' ? 'true' : 'false'}"
+             data-kpi-status="alle" onclick="rnToggleFilterKpi('alle')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();rnToggleFilterKpi('alle');}" title="Klicken, um alle aktiven Rechnungen anzuzeigen">
           <div class="d-flex justify-content-between align-items-center">
             <div class="small text-muted fw-semibold">Gesamte Fakturierung</div>
             <span class="badge bg-primary-subtle text-primary border border-primary-subtle small px-2 py-0.5 rounded-pill">
-              <i class="fas fa-list me-1"></i>Alle
+              <i class="fas fa-list me-1" aria-hidden="true"></i>Alle
             </span>
           </div>
           <h2 class="fw-bold mt-1 mb-0 text-dark">${fmtChf(issuedTotalSum)}</h2>
@@ -352,21 +542,21 @@ window.renderTabArchiv = function(content) {
     <!-- Steuerung & Filter -->
     <div class="bh-report-section border border-light shadow-sm mb-4">
       <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap" style="gap:15px;">
-        <h5 class="fw-bold text-primary mb-0"><i class="fas fa-filter me-2"></i>Filter & Rechnungs-Archiv</h5>
+        <h5 class="fw-bold text-primary mb-0"><i class="fas fa-filter me-2" aria-hidden="true"></i>Filter & Rechnungs-Archiv</h5>
         <div class="d-flex gap-2 flex-wrap align-items-center">
           <div id="rn-column-toggle" class="d-inline-block"></div>
           ${typeof rnRenderNameOrderToggleHtml === 'function' ? rnRenderNameOrderToggleHtml('rn-archiv-name-order-btn') : ''}
-          <button class="btn btn-sm btn-outline-success fw-bold shadow-sm" onclick="rnExportArchivToExcel()" title="Aktuell gefilterte Rechnungen als Excel-Datei (.xlsx) exportieren">
-            <i class="fas fa-file-excel me-1"></i> Excel Export
+          <button type="button" class="btn btn-sm btn-outline-success fw-bold shadow-sm" onclick="rnExportArchivToExcel()" title="Aktuell gefilterte Rechnungen als Excel-Datei (.xlsx) exportieren">
+            <i class="fas fa-file-excel me-1" aria-hidden="true"></i> Excel Export
           </button>
-          <button class="btn btn-sm btn-outline-warning fw-bold shadow-sm write-protected" onclick="rnOpenBatchMahnungModal()" title="Alle fälligen offenen Rechnungen prüfen und per Klick gesammelt mahnen">
-            <i class="fas fa-bullhorn me-1"></i> Fällige Mahnungen (${dueDunningCount > 0 ? dueDunningCount : 'Mahnlauf'})
+          <button type="button" class="btn btn-sm btn-outline-warning fw-bold shadow-sm write-protected" onclick="rnOpenBatchMahnungModal()" title="Alle fälligen offenen Rechnungen prüfen und per Klick gesammelt mahnen">
+            <i class="fas fa-bullhorn me-1" aria-hidden="true"></i> Fällige Mahnungen (${dueDunningCount > 0 ? dueDunningCount : 'Mahnlauf'})
           </button>
-          <button class="btn btn-sm btn-primary fw-bold shadow-sm write-protected" onclick="rnOpenMassSendModal()" title="Mehrere Rechnungen gesammelt per E-Mail versenden">
-            <i class="fas fa-paper-plane me-1"></i> Massenversand
+          <button type="button" class="btn btn-sm btn-primary fw-bold shadow-sm write-protected" onclick="rnOpenMassSendModal()" title="Mehrere Rechnungen gesammelt per E-Mail versenden">
+            <i class="fas fa-paper-plane me-1" aria-hidden="true"></i> Massenversand
           </button>
-          <button class="btn btn-sm btn-success fw-bold shadow-sm write-protected" onclick="rnOpenCreateModal(this)">
-            <i class="fas fa-plus-circle me-1"></i> Rechnung erstellen
+          <button type="button" class="btn btn-sm btn-success fw-bold shadow-sm write-protected" onclick="rnOpenCreateModal(this)">
+            <i class="fas fa-plus-circle me-1" aria-hidden="true"></i> Rechnung erstellen
           </button>
         </div>
       </div>
@@ -411,17 +601,17 @@ window.renderTabArchiv = function(content) {
       <div class="row g-3">
         <div class="col-md-5">
           <div class="input-group input-group-sm">
-            <span class="input-group-text bg-light text-muted"><i class="fas fa-search"></i></span>
-            <input type="text" class="form-control" id="rn-search" placeholder="Suchen nach Empfänger, ID, Nr. oder Beleg..." oninput="rnFilterInvoices()">
-            <button class="btn btn-outline-secondary" type="button" onclick="const s=document.getElementById('rn-search'); if(s){s.value=''; rnFilterInvoices(); s.focus();}" title="Suche leeren">
-              <i class="fas fa-times"></i>
+            <span class="input-group-text bg-light text-muted"><i class="fas fa-search" aria-hidden="true"></i></span>
+            <input type="text" class="form-control" id="rn-search" placeholder="Suchen nach Empfänger, ID, Nr. oder Beleg..." aria-label="Rechnungen durchsuchen" oninput="rnFilterInvoices()">
+            <button class="btn btn-outline-secondary" type="button" onclick="const s=document.getElementById('rn-search'); if(s){s.value=''; rnFilterInvoices(); s.focus();}" aria-label="Suche leeren" title="Suche leeren">
+              <i class="fas fa-times" aria-hidden="true"></i>
             </button>
           </div>
         </div>
         <div class="col-md-3">
           <div class="input-group input-group-sm">
             <span class="input-group-text bg-light text-muted">Status</span>
-            <select class="form-select" id="rn-filter-status" onchange="rnChangeFilterStatus(this.value)">
+            <select class="form-select" id="rn-filter-status" aria-label="Rechnungen nach Status filtern" onchange="rnChangeFilterStatus(this.value)">
               <option value="alle" ${activeFilter === 'alle' ? 'selected' : ''}>Alle Status</option>
               <option value="entwurf" ${activeFilter === 'entwurf' ? 'selected' : ''}>Entwurf (noch nicht versendet)</option>
               <option value="offen" ${activeFilter === 'offen' ? 'selected' : ''}>Offen (gestellt, unbezahlt)</option>
@@ -436,7 +626,7 @@ window.renderTabArchiv = function(content) {
         <div class="col-md-4">
           <div class="input-group input-group-sm">
             <span class="input-group-text bg-light text-muted">Typ</span>
-            <select class="form-select" id="rn-filter-type" onchange="rnChangeFilterType(this.value)">
+            <select class="form-select" id="rn-filter-type" aria-label="Rechnungen nach Typ filtern" onchange="rnChangeFilterType(this.value)">
               <option value="alle">Alle Typen</option>
               <option value="Jahresbeitrag">Jahresbeitrag</option>
               <option value="Vermietung">Vermietung</option>
@@ -454,39 +644,39 @@ window.renderTabArchiv = function(content) {
     <!-- Tabelle -->
     <div class="bh-report-section border border-light shadow-sm">
       <!-- Floating Selection Action Bar -->
-      <div id="rn-table-selection-bar" class="d-none alert alert-primary d-flex justify-content-between align-items-center py-2 px-3 mb-3 shadow-sm rounded-3">
+      <div id="rn-table-selection-bar" class="d-none alert alert-primary d-flex justify-content-between align-items-center flex-wrap gap-2 py-2 px-3 mb-3 shadow-sm rounded-3">
         <div class="d-flex align-items-center gap-2">
           <span class="badge bg-primary fs-6 px-2.5 py-1" id="rn-selected-count">0</span>
           <span class="fw-semibold text-primary">Rechnungen ausgewählt</span>
         </div>
-        <div class="d-flex gap-2">
-          <button class="btn btn-sm btn-primary fw-bold shadow-sm write-protected" onclick="rnStartMassSendFromSelection()">
-            <i class="fas fa-paper-plane me-1"></i> Massenversand für Auswahl starten
+        <div class="d-flex flex-wrap gap-2">
+          <button type="button" class="btn btn-sm btn-primary fw-bold shadow-sm write-protected" onclick="rnStartMassSendFromSelection()">
+            <i class="fas fa-paper-plane me-1" aria-hidden="true"></i> Massenversand für Auswahl starten
           </button>
-          <button class="btn btn-sm btn-outline-danger fw-bold shadow-sm write-protected" onclick="rnDeleteSelectedInvoices()">
-            <i class="fas fa-trash-alt me-1"></i> Ausgewählte löschen
+          <button type="button" class="btn btn-sm btn-outline-danger fw-bold shadow-sm write-protected" onclick="rnDeleteSelectedInvoices()">
+            <i class="fas fa-trash-alt me-1" aria-hidden="true"></i> Ausgewählte löschen
           </button>
-          <button class="btn btn-sm btn-outline-secondary" onclick="rnClearTableSelection()">
+          <button type="button" class="btn btn-sm btn-outline-secondary" onclick="rnClearTableSelection()">
             Auswahl aufheben
           </button>
         </div>
       </div>
 
-      <div class="table-responsive" id="rn-table-scroll-wrap" style="min-height: 480px; padding-bottom: 120px;">
-        <table class="table table-hover align-middle bh-table rn-invoices-table mb-0" id="rn-invoices-table">
+      <div class="table-responsive" id="rn-table-scroll-wrap" tabindex="0" role="region" aria-label="Rechnungs-Archiv" style="min-height: 480px; padding-bottom: 120px;">
+        <table class="table table-hover align-middle bh-table rn-invoices-table mb-0 exclude-responsive" id="rn-invoices-table">
           <thead>
             <tr>
               <th data-col-id="check" data-col-name="Auswahl" style="width: 44px;" class="text-center">
-                <input type="checkbox" class="form-check-input" id="rn-table-select-all" title="Alle sichtbaren Rechnungen auswählen" onchange="rnToggleTableSelectAll(this.checked)">
+                <input type="checkbox" class="form-check-input" id="rn-table-select-all" aria-label="Alle sichtbaren Rechnungen auswählen" title="Alle sichtbaren Rechnungen auswählen" onchange="rnToggleTableSelectAll(this.checked)">
               </th>
-              <th data-col-id="id" data-col-name="Rechnungs-ID" data-sort-col="id" class="bh-sort-header" onclick="rnSortInvoices('id')" style="width: 145px;">Rechnungs-ID <span class="rn-sort-icon">${rnGetSortIndicator('id')}</span></th>
-              <th data-col-id="name" data-col-name="Empfänger" data-sort-col="name" class="bh-sort-header" onclick="rnSortInvoices('name')">Empfänger <span class="rn-sort-icon">${rnGetSortIndicator('name')}</span></th>
-              <th data-col-id="created_at" data-col-name="Rechnungsdatum" data-sort-col="created_at" class="bh-sort-header" onclick="rnSortInvoices('created_at')" style="width: 130px;" title="Datum der Rechnungserstellung (Fakturierung)">Rechnungsdatum <span class="rn-sort-icon">${rnGetSortIndicator('created_at')}</span></th>
-              <th data-col-id="send_date" data-col-name="Versanddatum" data-sort-col="send_date" class="bh-sort-header" onclick="rnSortInvoices('send_date')" style="width: 130px;" title="Datum des E-Mail-Versands">Versanddatum <span class="rn-sort-icon">${rnGetSortIndicator('send_date')}</span></th>
-              <th data-col-id="year" data-col-name="Jahr" data-sort-col="year" class="bh-sort-header" onclick="rnSortInvoices('year')" style="width: 80px;">Jahr <span class="rn-sort-icon">${rnGetSortIndicator('year')}</span></th>
-              <th data-col-id="type" data-col-name="Typ" data-sort-col="type" class="bh-sort-header" onclick="rnSortInvoices('type')" style="width: 130px;">Typ <span class="rn-sort-icon">${rnGetSortIndicator('type')}</span></th>
-              <th data-col-id="status" data-col-name="Status" data-sort-col="status" class="bh-sort-header text-center" onclick="rnSortInvoices('status')" style="width: 140px;">Status <span class="rn-sort-icon">${rnGetSortIndicator('status')}</span></th>
-              <th data-col-id="amount" data-col-name="Betrag" data-sort-col="total_amount" class="bh-sort-header text-end" onclick="rnSortInvoices('total_amount')" style="width: 135px;">Betrag <span class="rn-sort-icon">${rnGetSortIndicator('total_amount')}</span></th>
+              <th data-col-id="id" data-col-name="Rechnungs-ID" data-sort-col="id" tabindex="0" aria-sort="${window._invoicesSearchCol === 'id' ? (window._invoicesSearchAsc ? 'ascending' : 'descending') : 'none'}" class="bh-sort-header" onclick="rnSortInvoices('id')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();rnSortInvoices('id');}" style="width: 145px;">Rechnungs-ID <span class="rn-sort-icon" aria-hidden="true">${rnGetSortIndicator('id')}</span></th>
+              <th data-col-id="name" data-col-name="Empfänger" data-sort-col="name" tabindex="0" aria-sort="${window._invoicesSearchCol === 'name' ? (window._invoicesSearchAsc ? 'ascending' : 'descending') : 'none'}" class="bh-sort-header" onclick="rnSortInvoices('name')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();rnSortInvoices('name');}">Empfänger <span class="rn-sort-icon" aria-hidden="true">${rnGetSortIndicator('name')}</span></th>
+              <th data-col-id="created_at" data-col-name="Rechnungsdatum" data-sort-col="created_at" tabindex="0" aria-sort="${window._invoicesSearchCol === 'created_at' ? (window._invoicesSearchAsc ? 'ascending' : 'descending') : 'none'}" class="bh-sort-header" onclick="rnSortInvoices('created_at')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();rnSortInvoices('created_at');}" style="width: 130px;" title="Datum der Rechnungserstellung (Fakturierung)">Rechnungsdatum <span class="rn-sort-icon" aria-hidden="true">${rnGetSortIndicator('created_at')}</span></th>
+              <th data-col-id="send_date" data-col-name="Versanddatum" data-sort-col="send_date" tabindex="0" aria-sort="${window._invoicesSearchCol === 'send_date' ? (window._invoicesSearchAsc ? 'ascending' : 'descending') : 'none'}" class="bh-sort-header" onclick="rnSortInvoices('send_date')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();rnSortInvoices('send_date');}" style="width: 130px;" title="Datum des E-Mail-Versands">Versanddatum <span class="rn-sort-icon" aria-hidden="true">${rnGetSortIndicator('send_date')}</span></th>
+              <th data-col-id="year" data-col-name="Jahr" data-sort-col="year" tabindex="0" aria-sort="${window._invoicesSearchCol === 'year' ? (window._invoicesSearchAsc ? 'ascending' : 'descending') : 'none'}" class="bh-sort-header" onclick="rnSortInvoices('year')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();rnSortInvoices('year');}" style="width: 80px;">Jahr <span class="rn-sort-icon" aria-hidden="true">${rnGetSortIndicator('year')}</span></th>
+              <th data-col-id="type" data-col-name="Typ" data-sort-col="type" tabindex="0" aria-sort="${window._invoicesSearchCol === 'type' ? (window._invoicesSearchAsc ? 'ascending' : 'descending') : 'none'}" class="bh-sort-header" onclick="rnSortInvoices('type')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();rnSortInvoices('type');}" style="width: 130px;">Typ <span class="rn-sort-icon" aria-hidden="true">${rnGetSortIndicator('type')}</span></th>
+              <th data-col-id="status" data-col-name="Status" data-sort-col="status" tabindex="0" aria-sort="${window._invoicesSearchCol === 'status' ? (window._invoicesSearchAsc ? 'ascending' : 'descending') : 'none'}" class="bh-sort-header text-center" onclick="rnSortInvoices('status')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();rnSortInvoices('status');}" style="width: 140px;">Status <span class="rn-sort-icon" aria-hidden="true">${rnGetSortIndicator('status')}</span></th>
+              <th data-col-id="amount" data-col-name="Betrag" data-sort-col="total_amount" tabindex="0" aria-sort="${window._invoicesSearchCol === 'total_amount' ? (window._invoicesSearchAsc ? 'ascending' : 'descending') : 'none'}" class="bh-sort-header text-end" onclick="rnSortInvoices('total_amount')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();rnSortInvoices('total_amount');}" style="width: 135px;">Betrag <span class="rn-sort-icon" aria-hidden="true">${rnGetSortIndicator('total_amount')}</span></th>
               <th data-col-id="actions" data-col-name="Aktionen" class="text-end" style="width: 150px;">Aktionen</th>
             </tr>
           </thead>
@@ -576,6 +766,10 @@ window.rnRenderTable = function() {
   // 2. Sortieren
   const col = window._invoicesSearchCol;
   const asc = window._invoicesSearchAsc;
+  document.querySelectorAll('#rn-invoices-table th[data-sort-col]').forEach(th => {
+    const isActive = th.getAttribute('data-sort-col') === col;
+    th.setAttribute('aria-sort', isActive ? (asc ? 'ascending' : 'descending') : 'none');
+  });
   list.sort((a, b) => {
     if (col === 'name') {
       const dispA = typeof rnFormatRecipientDisplay === 'function' ? rnFormatRecipientDisplay(a) : String(a.name || '');
@@ -715,7 +909,7 @@ window.rnRenderTable = function() {
     return `
       <tr class="bh-account-row ${isCancelled ? 'opacity-75' : ''}" id="rn-row-${safeIdHtml}">
         <td data-col-id="check" class="text-center tk-col-check" onclick="event.stopPropagation()">
-          <input type="checkbox" class="form-check-input rn-table-row-check" data-id="${safeIdHtml}" value="${safeIdHtml}" onchange="rnOnTableRowSelectChange()">
+          <input type="checkbox" class="form-check-input rn-table-row-check" data-id="${safeIdHtml}" value="${safeIdHtml}" aria-label="Rechnung ${safeIdHtml} auswählen" onchange="rnOnTableRowSelectChange()">
         </td>
         <td data-col-id="id" class="tk-col-id">
           <span class="bh-konto-badge bh-konto-soll-badge rn-id-badge" style="cursor: pointer;" onclick="rnOpenDetailsModal('${safeIdJs}')" title="Klicken für Rechnungsdetails">
@@ -748,24 +942,24 @@ window.rnRenderTable = function() {
         <td data-col-id="actions" class="text-end tk-col-actions" style="white-space: nowrap; width: 160px;">
           <div class="d-inline-flex align-items-center gap-1.5 justify-content-end">
             ${item.pdf_url ? `
-              <a href="#" onclick="rnOpenInvoicePdf('${safeIdJs}', '${escapeJs(item.pdf_url)}', '${escapeJs(item.name)}', event)" class="btn btn-sm btn-outline-danger shadow-xs fw-semibold px-2 py-1" title="PDF QR-Rechnung herunterladen / im Browser ansehen">
-                <i class="fas fa-file-pdf me-1"></i>PDF
+              <a href="#" onclick="rnOpenInvoicePdf('${safeIdJs}', '${escapeJs(item.pdf_url)}', '${escapeJs(item.name)}', event)" class="btn btn-sm btn-outline-danger shadow-xs fw-semibold px-2 py-1" title="PDF QR-Rechnung herunterladen / im Browser ansehen" aria-label="PDF für Rechnung ${safeIdHtml} öffnen">
+                <i class="fas fa-file-pdf me-1" aria-hidden="true"></i>PDF
               </a>
             ` : (!isCancelled ? `
-              <button class="btn btn-sm btn-outline-secondary write-protected shadow-xs px-2 py-1" onclick="rnGeneratePDFOnly('${safeIdJs}', '${escapeJs(item.name)}')" title="PDF QR-Rechnung generieren">
-                <i class="fas fa-cog me-1"></i>PDF
+              <button type="button" class="btn btn-sm btn-outline-secondary write-protected shadow-xs px-2 py-1" onclick="rnGeneratePDFOnly('${safeIdJs}', '${escapeJs(item.name)}')" title="PDF QR-Rechnung generieren" aria-label="PDF für Rechnung ${safeIdHtml} generieren">
+                <i class="fas fa-cog me-1" aria-hidden="true"></i>PDF
               </button>
             ` : '')}
 
             ${!isCancelled ? `
-              <button class="btn btn-sm btn-outline-primary write-protected shadow-xs px-2 py-1" onclick="rnSendMailPrompt('${safeIdJs}', '${escapeJs(item.name)}')" title="QR-Rechnung per E-Mail versenden">
-                <i class="fas fa-paper-plane"></i>
+              <button type="button" class="btn btn-sm btn-outline-primary write-protected shadow-xs px-2 py-1" onclick="rnSendMailPrompt('${safeIdJs}', '${escapeJs(item.name)}')" title="QR-Rechnung per E-Mail versenden" aria-label="Rechnung ${safeIdHtml} per E-Mail versenden">
+                <i class="fas fa-paper-plane" aria-hidden="true"></i>
               </button>
             ` : ''}
 
             <div class="dropdown d-inline-block">
-              <button class="btn btn-sm btn-light border shadow-xs px-2 py-1" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" title="Weitere Aktionen für ${safeIdHtml}">
-                <i class="fas fa-ellipsis-v text-muted"></i>
+              <button class="btn btn-sm btn-light border shadow-xs px-2 py-1" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" aria-label="Weitere Aktionen für Rechnung ${safeIdHtml}" title="Weitere Aktionen für ${safeIdHtml}">
+                <i class="fas fa-ellipsis-v text-muted" aria-hidden="true"></i>
               </button>
               <ul class="dropdown-menu dropdown-menu-end shadow border-0 py-1" style="font-size: 13px; min-width: 230px; z-index: 1055;">
                 <li>
@@ -896,24 +1090,25 @@ window.rnOpenDetailsModal = async function(invoiceId) {
     modalEl.id = 'rnModalInvoiceDetails';
     modalEl.className = 'modal fade';
     modalEl.tabIndex = -1;
+    modalEl.setAttribute('aria-labelledby', 'rnModalInvoiceDetailsTitle');
     modalEl.setAttribute('aria-hidden', 'true');
     document.body.appendChild(modalEl);
   }
 
   modalEl.innerHTML = `
-    <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
       <div class="modal-content border-0 rounded-4 shadow">
         <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4">
-          <h5 class="modal-title fw-bold"><i class="fas fa-receipt me-2"></i>Rechnungsdetails (ID: ${escapeHtml(invoiceId)})</h5>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          <h5 class="modal-title fw-bold" id="rnModalInvoiceDetailsTitle"><i class="fas fa-receipt me-2" aria-hidden="true"></i>Rechnungsdetails (ID: ${escapeHtml(invoiceId)})</h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
         </div>
-        <div class="modal-body p-4" id="rn-details-modal-body">
+        <div class="modal-body p-3 p-md-4" id="rn-details-modal-body">
           <div class="text-center py-4">
             <div class="spinner-border text-primary" role="status"></div>
             <p class="mt-2 text-muted">Lade Detailpositionen...</p>
           </div>
         </div>
-        <div class="modal-footer bg-light py-2.5 px-4 border-top rounded-bottom-4 d-flex justify-content-between align-items-center" id="rn-details-modal-footer">
+        <div class="modal-footer bg-light py-2.5 px-3 px-md-4 border-top rounded-bottom-4 d-flex flex-wrap gap-2 justify-content-between align-items-center" id="rn-details-modal-footer">
           <button type="button" class="btn btn-sm btn-secondary px-3" data-bs-dismiss="modal">Schliessen</button>
         </div>
       </div>
@@ -996,26 +1191,26 @@ window.rnOpenDetailsModal = async function(invoiceId) {
 
       document.getElementById('rn-details-modal-body').innerHTML = `
         <div class="row g-3 mb-4 pb-3 border-bottom">
-          <div class="col-6">
+          <div class="col-12 col-sm-6">
             <div class="small text-muted fw-semibold">Rechnungsempfänger:</div>
             <h5 class="fw-bold text-dark mt-1 mb-0">${escapeHtml(inv.name)}</h5>
             ${inv.PersonNumber ? `<span class="badge bg-secondary mt-1">Mitglieds-Nr: ${escapeHtml(inv.PersonNumber)}</span>` : ''}
           </div>
-          <div class="col-6 text-end">
+          <div class="col-12 col-sm-6 text-sm-end">
             <div class="small text-muted fw-semibold">Status:</div>
             <span class="badge ${statusPillClass} px-2.5 py-1.5 rounded-pill mt-1 fw-bold">${escapeHtml(inv.status)}</span>
             <div class="text-muted small mt-1 font-monospace" style="font-size:11px;">Rechnungsdatum: ${escapeHtml(inv.created_at || '–')}</div>
-            <div class="text-muted small font-monospace" style="font-size:11px;">Versanddatum: ${inv.send_date ? escapeHtml(inv.send_date) : (invIsSent ? '<span class="text-success"><i class="fas fa-check me-0.5"></i>versendet</span>' : '–')}</div>
+            <div class="text-muted small font-monospace" style="font-size:11px;">Versanddatum: ${inv.send_date ? escapeHtml(inv.send_date) : (invIsSent ? '<span class="text-success"><i class="fas fa-check me-0.5" aria-hidden="true"></i>versendet</span>' : '–')}</div>
           </div>
         </div>
 
         <div class="mb-4">
-          <div class="d-flex justify-content-between align-items-center mb-3">
-            <h6 class="fw-bold text-primary mb-0"><i class="fas fa-list me-1.5"></i>Rechnungspositionen</h6>
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+            <h6 class="fw-bold text-primary mb-0"><i class="fas fa-list me-1.5" aria-hidden="true"></i>Rechnungspositionen</h6>
             <div id="rn-detail-col-toggle"></div>
           </div>
-          <div class="table-responsive">
-            <table class="table table-bordered table-striped table-hover align-middle mb-0" id="rn-detail-positions-table" style="font-size: 13px;">
+          <div class="table-responsive" tabindex="0" role="region" aria-label="Rechnungspositionen">
+            <table class="table table-bordered table-striped table-hover align-middle mb-0 exclude-responsive" id="rn-detail-positions-table" style="font-size: 13px;">
               <thead class="table-light">
                 <tr>
                   <th data-col-id="pos" data-col-name="Pos">Pos</th>
@@ -1051,8 +1246,8 @@ window.rnOpenDetailsModal = async function(invoiceId) {
               } catch (_) {}
               if (!Array.isArray(hist) || hist.length === 0) return '';
               return `
-                <div class="table-responsive">
-                  <table class="table table-sm table-bordered bg-white mb-0" style="font-size:11px;">
+                <div class="table-responsive" tabindex="0" role="region" aria-label="Mahnhistorie">
+                  <table class="table table-sm table-bordered bg-white mb-0 exclude-responsive" style="font-size:11px;">
                     <thead class="table-light"><tr><th>Stufe</th><th>Datum</th><th>Versendet an</th></tr></thead>
                     <tbody>
                       ${hist.map(h => `<tr><td><strong>Stufe ${h.stufe}</strong></td><td class="font-monospace">${escapeHtml(h.datum)}</td><td>${escapeHtml(h.email || '–')}</td></tr>`).join('')}
@@ -1630,8 +1825,8 @@ window.renderTabRevision = function(content) {
     }
 
     tableHtml = `
-      <div class="table-responsive">
-        <table class="table table-hover align-middle border mb-0" id="rn-revision-table">
+      <div class="table-responsive" tabindex="0" role="region" aria-label="Revisionsbericht">
+        <table class="table table-hover align-middle border mb-0 exclude-responsive" id="rn-revision-table">
           <thead class="table-light small">
             <tr>
               <th style="width:40px;" class="text-center">#</th>
@@ -1828,8 +2023,8 @@ window.renderTabRevision = function(content) {
       }).join('');
 
       tableHtml = `
-        <div class="table-responsive">
-          <table class="table table-hover align-middle border mb-0" id="rn-revision-table">
+        <div class="table-responsive" tabindex="0" role="region" aria-label="Revisionsbericht">
+          <table class="table table-hover align-middle border mb-0 exclude-responsive" id="rn-revision-table">
             <thead class="table-light small">
               <tr>
                 <th style="width:40px;" class="text-center">#</th>
@@ -1900,8 +2095,8 @@ window.renderTabRevision = function(content) {
       }).join('');
 
       tableHtml = `
-        <div class="table-responsive">
-          <table class="table table-hover align-middle border mb-0" id="rn-revision-table">
+        <div class="table-responsive" tabindex="0" role="region" aria-label="Revisionsbericht">
+          <table class="table table-hover align-middle border mb-0 exclude-responsive" id="rn-revision-table">
             <thead class="table-light small">
               <tr>
                 <th style="width:40px;" class="text-center">#</th>
@@ -1933,7 +2128,7 @@ window.renderTabRevision = function(content) {
 
   content.innerHTML = `
     <!-- Top Info & Action Header -->
-    <div class="card border-0 shadow-sm p-4 bg-white rounded-4 mb-4">
+    <div class="card border-0 shadow-sm p-3 p-md-4 bg-white rounded-4 mb-4">
       <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-3">
         <div>
           <h4 class="mb-1 text-primary fw-bold">
@@ -2156,14 +2351,14 @@ window.rnRenderContactsRows = function() {
         </td>
         <td data-col-id="actions" class="text-end tk-col-actions" style="width: 150px;">
           <div class="btn-group btn-group-sm shadow-sm">
-            <button class="btn btn-outline-primary write-protected" onclick="rnOpenCreateModal(); setTimeout(() => { const sel = document.getElementById('rnc-member-select'); if(sel) { sel.value = 'EXT:${escapeJs(c.id)}'; rnHandleMemberSelect(sel.value); } }, 200);" title="Rechnung an diesen Kontakt erstellen">
-              <i class="fas fa-file-invoice-dollar"></i>
+            <button type="button" class="btn btn-outline-primary write-protected" onclick="rnOpenCreateModal(); setTimeout(() => { const sel = document.getElementById('rnc-member-select'); if(sel) { sel.value = 'EXT:${escapeJs(c.id)}'; rnHandleMemberSelect(sel.value); } }, 200);" aria-label="Rechnung an ${mainTitle} erstellen" title="Rechnung an diesen Kontakt erstellen">
+              <i class="fas fa-file-invoice-dollar" aria-hidden="true"></i>
             </button>
-            <button class="btn btn-outline-secondary write-protected" onclick="rnOpenContactModal('${escapeJs(c.id)}')" title="Kontakt bearbeiten">
-              <i class="fas fa-edit"></i>
+            <button type="button" class="btn btn-outline-secondary write-protected" onclick="rnOpenContactModal('${escapeJs(c.id)}')" aria-label="Kontakt ${mainTitle} bearbeiten" title="Kontakt bearbeiten">
+              <i class="fas fa-edit" aria-hidden="true"></i>
             </button>
-            <button class="btn btn-outline-danger write-protected" onclick="rnDeleteContactPrompt('${escapeJs(c.id)}')" title="Kontakt löschen">
-              <i class="fas fa-trash-alt"></i>
+            <button type="button" class="btn btn-outline-danger write-protected" onclick="rnDeleteContactPrompt('${escapeJs(c.id)}')" aria-label="Kontakt ${mainTitle} löschen" title="Kontakt löschen">
+              <i class="fas fa-trash-alt" aria-hidden="true"></i>
             </button>
           </div>
         </td>
@@ -2178,20 +2373,20 @@ window.renderTabContacts = function(content) {
   const totalContacts = (window._externalContacts || []).length;
 
   content.innerHTML = `
-    <div class="card border-0 shadow-sm p-4 bg-white rounded-4 mb-4">
+    <div class="card border-0 shadow-sm p-3 p-md-4 bg-white rounded-4 mb-4">
       <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-4">
         <div>
           <h4 class="mb-1 text-primary fw-bold">
-            <i class="fas fa-address-book me-2"></i>Externe Kontakte (Rechnungsempfänger)
+            <i class="fas fa-address-book me-2" aria-hidden="true"></i>Externe Kontakte (Rechnungsempfänger)
           </h4>
           <p class="text-muted small mb-0">
             Zentrale Verwaltung externer Kontakte (Sponsoren, Mieter, Firmen, Behörden & Privatpersonen) mit QR-Rechnung- und Briefkopf-Konformität.
           </p>
         </div>
-        <div class="d-flex gap-2 align-items-center">
+        <div class="d-flex flex-wrap gap-2 align-items-center">
           <div id="rn-contacts-col-toggle"></div>
-          <button class="btn btn-primary fw-bold px-3 py-2 rounded-3 shadow-sm write-protected" onclick="rnOpenContactModal()">
-            <i class="fas fa-plus me-1.5"></i> Neuer Kontakt erfassen
+          <button type="button" class="btn btn-primary fw-bold px-3 py-2 rounded-3 shadow-sm write-protected" onclick="rnOpenContactModal()">
+            <i class="fas fa-plus me-1.5" aria-hidden="true"></i> Neuer Kontakt erfassen
           </button>
         </div>
       </div>
@@ -2200,8 +2395,8 @@ window.renderTabContacts = function(content) {
       <div class="row g-3 mb-3 align-items-center">
         <div class="col-md-5">
           <div class="input-group shadow-sm">
-            <span class="input-group-text bg-light text-muted border-end-0"><i class="fas fa-search"></i></span>
-            <input type="text" class="form-control border-start-0" placeholder="Suchen nach Firma, Name, Ort, E-Mail, Kategorie..." value="${escapeHtml(window._contactsSearchQuery || '')}" oninput="rnFilterContacts(this.value)">
+            <span class="input-group-text bg-light text-muted border-end-0"><i class="fas fa-search" aria-hidden="true"></i></span>
+            <input type="text" class="form-control border-start-0" aria-label="Externe Kontakte durchsuchen" placeholder="Suchen nach Firma, Name, Ort, E-Mail, Kategorie..." value="${escapeHtml(window._contactsSearchQuery || '')}" oninput="rnFilterContacts(this.value)">
           </div>
         </div>
         <div class="col-md-7 text-md-end text-muted small">
@@ -2211,8 +2406,8 @@ window.renderTabContacts = function(content) {
       </div>
 
       <!-- Tabelle -->
-      <div class="table-responsive border rounded-3 shadow-sm">
-        <table class="table table-hover align-middle mb-0" id="rn-contacts-table">
+      <div class="table-responsive border rounded-3 shadow-sm" tabindex="0" role="region" aria-label="Externe Kontakte">
+        <table class="table table-hover align-middle mb-0 exclude-responsive" id="rn-contacts-table">
           <thead class="table-light small">
             <tr>
               <th data-col-id="idx" data-col-name="#" style="width: 40px;" class="text-center">#</th>

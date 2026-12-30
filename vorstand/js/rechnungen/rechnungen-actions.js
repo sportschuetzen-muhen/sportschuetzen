@@ -294,6 +294,7 @@ window.rnOpenPaymentModal = function(invoiceId, amount) {
     modalEl.id = 'rnModalPayment';
     modalEl.className = 'modal fade';
     modalEl.tabIndex = -1;
+    modalEl.setAttribute('aria-labelledby', 'rnModalPaymentTitle');
     modalEl.setAttribute('aria-hidden', 'true');
     document.body.appendChild(modalEl);
   }
@@ -321,16 +322,16 @@ window.rnOpenPaymentModal = function(invoiceId, amount) {
     const cachedIban = cachedMember ? (cachedMember.iban || cachedMember.IBAN || '') : '';
 
     modalEl.innerHTML = `
-      <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content border-0 rounded-4 shadow">
           <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4">
-            <h5 class="modal-title fw-bold"><i class="fas fa-hand-holding-usd me-2"></i>Gutschrift ausgleichen</h5>
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            <h5 class="modal-title fw-bold" id="rnModalPaymentTitle"><i class="fas fa-hand-holding-usd me-2" aria-hidden="true"></i>Gutschrift ausgleichen</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
           </div>
-          <div class="modal-body p-4">
+          <div class="modal-body p-3 p-md-4">
             <form id="rn-payment-form" onsubmit="rnSavePayment(event, '${invoiceId}')">
               <input type="hidden" id="rnp-is-credit" value="1">
-              <div class="alert alert-light border shadow-xs p-3 rounded-3 mb-4 d-flex justify-content-between align-items-center">
+              <div class="alert alert-light border shadow-xs p-3 rounded-3 mb-4 d-flex flex-wrap gap-2 justify-content-between align-items-center">
                 <div>
                   <span class="text-muted small">Guthaben zugunsten Empfänger:</span>
                   <h5 class="fw-bold mb-0 text-dark">Gutschrift ${escapeHtml(invoiceId)}</h5>
@@ -339,17 +340,17 @@ window.rnOpenPaymentModal = function(invoiceId, amount) {
               </div>
 
               <div class="mb-3">
-                <label class="form-label fw-bold small text-muted">Gutschriftsbetrag (CHF)</label>
-                <input type="number" step="0.01" class="form-control fw-bold font-monospace text-success fs-5 bg-light" id="rnp-amount" value="${absAmt.toFixed(2)}" readonly required>
+                <label class="form-label fw-bold small text-muted" for="rnp-amount">Gutschriftsbetrag (CHF)</label>
+                <input type="number" step="0.01" inputmode="decimal" class="form-control fw-bold font-monospace text-success fs-5 bg-light" id="rnp-amount" value="${absAmt.toFixed(2)}" readonly required>
               </div>
 
               <div class="mb-3">
-                <label class="form-label fw-bold small text-muted">Ausgleichsdatum</label>
+                <label class="form-label fw-bold small text-muted" for="rnp-datum">Ausgleichsdatum</label>
                 <input type="date" class="form-control" id="rnp-datum" required value="${new Date().toISOString().split('T')[0]}">
               </div>
 
               <div class="mb-3">
-                <label class="form-label fw-bold small text-muted">Art des Ausgleichs</label>
+                <label class="form-label fw-bold small text-muted" for="rnp-methode">Art des Ausgleichs</label>
                 <select class="form-select" id="rnp-methode" required onchange="rnOnCreditMethodChange()">
                   <option value="bank_order" selected>Auszahlung Bank (Zahlungsauftrag in Buchhaltung erzeugen)</option>
                   <option value="bar_payout">Auszahlung Bar (Kassa 1000)</option>
@@ -366,8 +367,8 @@ window.rnOpenPaymentModal = function(invoiceId, amount) {
                     <option value="1022">1022 Sparkonto (CH81 …)</option>
                   </select>
                 </div>
-                <label class="form-label fw-bold small text-muted">Empfänger-IBAN für Zahlungsauftrag (pain.001) *</label>
-                <input type="text" class="form-control font-monospace" id="rnp-iban" value="${escapeHtml(cachedIban ? fmtIban(cachedIban) : '')}" placeholder="CH00 0000 0000 0000 0000 0" oninput="this.dataset.userEdited='1'">
+                <label class="form-label fw-bold small text-muted" for="rnp-iban">Empfänger-IBAN für Zahlungsauftrag (pain.001) *</label>
+                <input type="text" class="form-control font-monospace" id="rnp-iban" autocomplete="off" spellcheck="false" value="${escapeHtml(cachedIban ? fmtIban(cachedIban) : '')}" placeholder="CH00 0000 0000 0000 0000 0" oninput="this.dataset.userEdited='1'">
                 ${isMember ? `
                 <div class="form-check mt-2">
                   <input class="form-check-input" type="checkbox" id="rnp-save-iban" checked>
@@ -379,11 +380,11 @@ window.rnOpenPaymentModal = function(invoiceId, amount) {
               </div>
 
               <div id="rnp-carryover-hint" class="alert alert-info py-2 px-3 small d-none mb-3">
-                <i class="fas fa-info-circle me-1"></i>Alle Positionen werden im aktuellen Jahr gegen Passivkonto <code>2040</code> (Guthaben Mitglieder / Überzahlungen) verbucht. Der Saldo bleibt als Verbindlichkeit fürs Folgejahr stehen.
+                <i class="fas fa-info-circle me-1" aria-hidden="true"></i>Alle Positionen werden im aktuellen Jahr gegen Passivkonto <code>2040</code> (Guthaben Mitglieder / Überzahlungen) verbucht. Der Saldo bleibt als Verbindlichkeit fürs Folgejahr stehen.
               </div>
 
               <div class="mb-3">
-                <label class="form-label fw-bold small text-muted">Beleg / Referenz (optional)</label>
+                <label class="form-label fw-bold small text-muted" for="rnp-beleg">Beleg / Referenz (optional)</label>
                 <input type="text" class="form-control fw-bold" id="rnp-beleg" placeholder="Wird bei Zahlungsauftrag automatisch (ZA-YYYY-XXX) vergeben">
               </div>
 
@@ -430,17 +431,17 @@ window.rnOpenPaymentModal = function(invoiceId, amount) {
   }
 
   modalEl.innerHTML = `
-    <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
       <div class="modal-content border-0 rounded-4 shadow">
         <div class="modal-header bg-success text-white border-0 py-3 rounded-top-4">
-          <h5 class="modal-title fw-bold"><i class="fas fa-coins me-2"></i>Zahlungseingang erfassen</h5>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          <h5 class="modal-title fw-bold" id="rnModalPaymentTitle"><i class="fas fa-coins me-2" aria-hidden="true"></i>Zahlungseingang erfassen</h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
         </div>
-        <div class="modal-body p-4">
+        <div class="modal-body p-3 p-md-4">
           <form id="rn-payment-form" onsubmit="rnSavePayment(event, '${invoiceId}')">
             <input type="hidden" id="rnp-is-credit" value="0">
             
-            <div class="alert alert-light border shadow-xs p-3 rounded-3 mb-4 d-flex justify-content-between align-items-center">
+            <div class="alert alert-light border shadow-xs p-3 rounded-3 mb-4 d-flex flex-wrap gap-2 justify-content-between align-items-center">
               <div>
                 <span class="text-muted small">Zu begleichender Betrag:</span>
                 <h5 class="fw-bold mb-0 text-dark">Rechnung ${invoiceId}</h5>
@@ -449,18 +450,18 @@ window.rnOpenPaymentModal = function(invoiceId, amount) {
             </div>
 
             <div class="mb-3">
-              <label class="form-label fw-bold small text-muted">Zahlungsbetrag (CHF)</label>
-              <input type="number" step="0.01" class="form-control fw-bold font-monospace text-primary fs-5" id="rnp-amount" value="${Number(amount || 0).toFixed(2)}" required min="0.01">
+              <label class="form-label fw-bold small text-muted" for="rnp-amount">Zahlungsbetrag (CHF)</label>
+              <input type="number" step="0.01" inputmode="decimal" class="form-control fw-bold font-monospace text-primary fs-5" id="rnp-amount" value="${Number(amount || 0).toFixed(2)}" required min="0.01">
               <div class="form-text text-muted small">Unterstützt Voll- und Teilzahlungen.</div>
             </div>
 
             <div class="mb-3">
-              <label class="form-label fw-bold small text-muted">Zahlungsdatum</label>
+              <label class="form-label fw-bold small text-muted" for="rnp-datum">Zahlungsdatum</label>
               <input type="date" class="form-control" id="rnp-datum" required value="${new Date().toISOString().split('T')[0]}">
             </div>
 
             <div class="mb-3">
-              <label class="form-label fw-bold small text-muted">Zahlungsmethode</label>
+              <label class="form-label fw-bold small text-muted" for="rnp-methode">Zahlungsmethode</label>
               <select class="form-select" id="rnp-methode" required>
                 <option value="Überweisung Raiffeisen" selected>Überweisung Bank (Raiffeisen)</option>
                 <option value="Kassabuch Bar">Barzahlung (Kassa)</option>
@@ -470,7 +471,7 @@ window.rnOpenPaymentModal = function(invoiceId, amount) {
             </div>
 
             <div class="mb-4">
-              <label class="form-label fw-bold small text-muted">Beleg / Buchungsnummer</label>
+              <label class="form-label fw-bold small text-muted" for="rnp-beleg">Beleg / Buchungsnummer</label>
               <input type="text" class="form-control fw-bold" id="rnp-beleg" value="ZAL-${invoiceId}">
               <div class="form-text text-muted small">Wird als Buchungsreferenz im Hauptbuch verbucht.</div>
             </div>
@@ -1165,6 +1166,7 @@ window.rnOpenSendMailModal = async function(invoiceId, name) {
   modalEl.id = 'rnModalSendInvoiceMail';
   modalEl.className = 'modal fade';
   modalEl.tabIndex = -1;
+  modalEl.setAttribute('aria-labelledby', 'rnModalSendInvoiceMailTitle');
   modalEl.setAttribute('aria-hidden', 'true');
   document.body.appendChild(modalEl);
 
@@ -1174,23 +1176,18 @@ window.rnOpenSendMailModal = async function(invoiceId, name) {
   const pdfFilename = `Rechnung_${cleanPdfId}_${escapeHtml(String(inv.name || 'Empfaenger').replace(/\s+/g, '_'))}.pdf`;
 
   modalEl.innerHTML = `
-    <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
       <div class="modal-content border-0 rounded-4 shadow" style="position: relative;">
         
-        <!-- Modal Header mit Move & Maximize -->
-        <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4" style="cursor: grab; user-select: none;">
-          <h5 class="modal-title fw-bold mb-0">
-            <i class="fas fa-paper-plane me-2"></i>QR-Rechnung per E-Mail versenden
+        <!-- Modal Header (UIModalKit) -->
+        <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4">
+          <h5 class="modal-title fw-bold mb-0" id="rnModalSendInvoiceMailTitle">
+            <i class="fas fa-paper-plane me-2" aria-hidden="true"></i>QR-Rechnung per E-Mail versenden
           </h5>
-          <div class="d-flex align-items-center gap-2 ms-auto">
-            <button type="button" class="btn btn-sm text-white p-1 border-0 shadow-none rn-modal-maximize-btn" title="Maximieren / Wiederherstellen" style="opacity: 0.85; line-height: 1;">
-              <i class="fas fa-expand"></i>
-            </button>
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
-          </div>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
         </div>
 
-        <div class="modal-body p-4">
+        <div class="modal-body p-3 p-md-4">
           
           <!-- Rechnungs-Info Leiste -->
           <div class="d-flex flex-wrap align-items-center justify-content-between p-3 bg-light rounded-3 border mb-4 gap-2">
@@ -1277,7 +1274,7 @@ window.rnOpenSendMailModal = async function(invoiceId, name) {
 
                 <!-- Pane 1: Vollständiger Text-Editor -->
                 <div id="rnm-pane-edit">
-                  <textarea class="form-control font-monospace" id="rnm-mail-body" rows="9" style="font-size: 13px; line-height: 1.5;" placeholder="Vollständiger Nachrichtentext...">${escapeHtml(defaultBody)}</textarea>
+                  <textarea class="form-control font-monospace" id="rnm-mail-body" rows="9" placeholder="Vollständiger Nachrichtentext...">${escapeHtml(defaultBody)}</textarea>
                   <div class="form-text text-muted d-flex justify-content-between" style="font-size: 11px;">
                     <span><i class="fas fa-info-circle me-1"></i>Vollständiger E-Mail-Text aus der Vorlage ('${escapeHtml(inv.type || 'Sonstige')}'). Kann vor dem Senden frei angepasst werden.</span>
                   </div>
@@ -1350,21 +1347,16 @@ window.rnOpenSendMailModal = async function(invoiceId, name) {
             <!-- Fehlermeldungs-Container -->
             <div id="rnm-error-alert" class="alert alert-danger d-none mt-3 mb-0" role="alert"></div>
 
-            <div class="modal-footer px-0 pb-0 pt-4 border-top mt-4 d-flex justify-content-between">
+            <div class="modal-footer px-0 pb-0 pt-4 border-top mt-4 d-flex flex-wrap gap-2 justify-content-between">
               <button type="button" class="btn btn-light border" data-bs-dismiss="modal">
                 Abbrechen
               </button>
               <button type="submit" class="btn btn-primary fw-bold px-4 shadow-sm" id="rnm-btn-submit">
-                <i class="fas fa-paper-plane me-1.5"></i>Jetzt verbindlich senden
+                <i class="fas fa-paper-plane me-1.5" aria-hidden="true"></i>Jetzt verbindlich senden
               </button>
             </div>
           </form>
 
-        </div>
-
-        <!-- Resize-Grip Ecke unten rechts -->
-        <div class="rn-modal-resizer" style="position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px; cursor: nwse-resize; z-index: 1060; display: flex; align-items: flex-end; justify-content: flex-end; padding: 2px; color: #94a3b8; user-select: none;" title="Grösse durch Ziehen verändern">
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M11 1v10H1V11h10z M11 5v6H5V11h6z M11 9v2H9V11h2z"/></svg>
         </div>
 
       </div>
@@ -1943,6 +1935,7 @@ function rnEnsurePositionsTableStyles() {
       border-spacing: 0 !important;
       table-layout: fixed !important;
       width: 100% !important;
+      min-width: 780px !important;
     }
     #rnc-positions-table th, #rne-positions-table th,
     #rnc-positions-table td, #rne-positions-table td {
@@ -2655,6 +2648,7 @@ window.rnOpenCreateModal = async function(btnEl) {
     modalEl.id = 'rnModalCreateInvoice';
     modalEl.className = 'modal fade';
     modalEl.tabIndex = -1;
+    modalEl.setAttribute('aria-labelledby', 'rnModalCreateInvoiceTitle');
     modalEl.setAttribute('aria-hidden', 'true');
     document.body.appendChild(modalEl);
   }
@@ -2702,18 +2696,13 @@ window.rnOpenCreateModal = async function(btnEl) {
   }
 
   modalEl.innerHTML = `
-    <div class="modal-dialog modal-dialog-centered modal-xl" style="max-width: 1100px;">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-xl" style="max-width: 1100px;">
       <div class="modal-content border-0 rounded-4 shadow" style="position: relative;">
-        <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4" style="cursor: grab; user-select: none;">
-          <h5 class="modal-title fw-bold mb-0"><i class="fas fa-file-invoice me-2"></i>Neue Rechnung verfassen</h5>
-          <div class="d-flex align-items-center gap-2 ms-auto">
-            <button type="button" class="btn btn-sm text-white p-1 border-0 shadow-none rn-modal-maximize-btn" title="Maximieren / Verkleinern" style="opacity: 0.85; line-height: 1;">
-              <i class="fas fa-expand"></i>
-            </button>
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-          </div>
+        <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4">
+          <h5 class="modal-title fw-bold mb-0" id="rnModalCreateInvoiceTitle"><i class="fas fa-file-invoice me-2" aria-hidden="true"></i>Neue Rechnung verfassen</h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
         </div>
-        <div class="modal-body p-4">
+        <div class="modal-body p-3 p-md-4">
           <form id="rn-create-form" onsubmit="rnSaveCreateInvoice(event)">
             <input type="hidden" id="rnc-contact-id" value="">
             
@@ -2762,29 +2751,11 @@ window.rnOpenCreateModal = async function(btnEl) {
                   <div id="rnc-search-count-hint" class="text-muted small" style="display: none; font-size: 11.5px;"></div>
                 </div>
 
-                <style>
-                  #rnc-member-select optgroup {
-                    font-weight: 700;
-                    color: #0f3a5d;
-                    background: #f1f5f9;
-                    font-size: 12.5px;
-                    padding: 4px;
-                  }
-                  #rnc-member-select option {
-                    font-weight: 500;
-                    color: #1e293b;
-                    background: #ffffff;
-                    padding: 4px 6px;
-                    font-size: 13.5px;
-                  }
-                </style>
-
-                <!-- Großzügiges Dropdown -->
+                <!-- Grosszügiges Dropdown -->
                 <select class="form-select fw-bold text-primary shadow-sm" 
                         id="rnc-member-select" 
                         required 
-                        onchange="rnHandleMemberSelect(this.value)" 
-                        style="min-height: 44px; font-size: 14px; border-radius: 8px; border: 1.5px solid #cbd5e1;">
+                        onchange="rnHandleMemberSelect(this.value)">
                 </select>
               </div>
             </div>
@@ -2922,8 +2893,8 @@ window.rnOpenCreateModal = async function(btnEl) {
                 </div>
               </div>
 
-              <div class="table-responsive">
-                <table class="table table-bordered table-striped align-middle mb-0" id="rnc-positions-table" style="font-size: 13px;">
+              <div class="table-responsive" tabindex="0" role="region" aria-label="Rechnungspositionen erstellen">
+                <table class="table table-bordered table-striped align-middle mb-0 exclude-responsive" id="rnc-positions-table" style="font-size: 13px;">
                   <thead class="table-light">
                     <tr>
                       <th data-col="idx" data-col-id="idx" data-col-name="#" style="width: 38px;" class="text-center">#</th>
@@ -2953,14 +2924,10 @@ window.rnOpenCreateModal = async function(btnEl) {
             <!-- Submit -->
             <div class="d-grid mt-4">
               <button type="submit" class="btn btn-success py-2.5 fw-bold rounded-3 shadow-sm" id="rnc-submit-btn" disabled>
-                <i class="fas fa-check-circle me-1"></i> Rechnung verbindlich erstellen
+                <i class="fas fa-check-circle me-1" aria-hidden="true"></i> Rechnung verbindlich erstellen
               </button>
             </div>
           </form>
-        </div>
-        <!-- Resize-Grip Ecke unten rechts -->
-        <div class="rn-modal-resizer" style="position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px; cursor: nwse-resize; z-index: 1060; display: flex; align-items: flex-end; justify-content: flex-end; padding: 2px; color: #94a3b8; user-select: none;" title="Grösse durch Ziehen verändern">
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M11 1v10H1V11h10z M11 5v6H5V11h6z M11 9v2H9V11h2z"/></svg>
         </div>
       </div>
     </div>
@@ -3473,6 +3440,7 @@ window.rnOpenEditModal = async function(invoiceId) {
     modalEl.id = 'rnModalEditInvoice';
     modalEl.className = 'modal fade';
     modalEl.tabIndex = -1;
+    modalEl.setAttribute('aria-labelledby', 'rnModalEditInvoiceTitle');
     modalEl.setAttribute('aria-hidden', 'true');
     document.body.appendChild(modalEl);
   }
@@ -3621,18 +3589,13 @@ window.rnOpenEditModal = async function(invoiceId) {
   }
 
   modalEl.innerHTML = `
-    <div class="modal-dialog modal-dialog-centered modal-xl" style="max-width: 1100px;">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-xl" style="max-width: 1100px;">
       <div class="modal-content border-0 rounded-4 shadow" style="position: relative;">
-        <div class="modal-header bg-warning text-dark border-0 py-3 rounded-top-4" style="cursor: grab; user-select: none;">
-          <h5 class="modal-title fw-bold mb-0"><i class="fas fa-edit me-2"></i>Rechnung bearbeiten (ID: ${inv.id})</h5>
-          <div class="d-flex align-items-center gap-2 ms-auto">
-            <button type="button" class="btn btn-sm text-dark p-1 border-0 shadow-none rn-modal-maximize-btn" title="Maximieren / Verkleinern" style="opacity: 0.85; line-height: 1;">
-              <i class="fas fa-expand"></i>
-            </button>
-            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-          </div>
+        <div class="modal-header bg-warning text-dark border-0 py-3 rounded-top-4">
+          <h5 class="modal-title fw-bold mb-0" id="rnModalEditInvoiceTitle"><i class="fas fa-edit me-2" aria-hidden="true"></i>Rechnung bearbeiten (ID: ${inv.id})</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schliessen"></button>
         </div>
-        <div class="modal-body p-4">
+        <div class="modal-body p-3 p-md-4">
           <form id="rn-edit-form" onsubmit="rnSaveEditInvoice(event, '${inv.id}')">
             <input type="hidden" id="rne-contact-id" value="${escapeHtml(contactId)}">
             
@@ -3771,8 +3734,8 @@ window.rnOpenEditModal = async function(invoiceId) {
                 </div>
               </div>
 
-              <div class="table-responsive">
-                <table class="table table-bordered table-striped align-middle mb-0" id="rne-positions-table" style="font-size: 13px;">
+              <div class="table-responsive" tabindex="0" role="region" aria-label="Rechnungspositionen bearbeiten">
+                <table class="table table-bordered table-striped align-middle mb-0 exclude-responsive" id="rne-positions-table" style="font-size: 13px;">
                   <thead class="table-light">
                     <tr>
                       <th data-col="idx" data-col-id="idx" data-col-name="#" style="width: 38px;" class="text-center">#</th>
@@ -3802,14 +3765,10 @@ window.rnOpenEditModal = async function(invoiceId) {
             <!-- Submit -->
             <div class="d-grid mt-4">
               <button type="submit" class="btn btn-warning py-2.5 fw-bold rounded-3 shadow-sm text-dark" id="rne-submit-btn">
-                <i class="fas fa-save me-1"></i> Änderungen verbindlich speichern
+                <i class="fas fa-save me-1" aria-hidden="true"></i> Änderungen verbindlich speichern
               </button>
             </div>
           </form>
-        </div>
-        <!-- Resize-Grip Ecke unten rechts -->
-        <div class="rn-modal-resizer" style="position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px; cursor: nwse-resize; z-index: 1060; display: flex; align-items: flex-end; justify-content: flex-end; padding: 2px; color: #94a3b8; user-select: none;" title="Grösse durch Ziehen verändern">
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M11 1v10H1V11h10z M11 5v6H5V11h6z M11 9v2H9V11h2z"/></svg>
         </div>
       </div>
     </div>
@@ -4598,27 +4557,23 @@ window.rnOpenMahnungModal = async function(invoiceId, name) {
   modalEl.id = 'rnModalSendMahnung';
   modalEl.className = 'modal fade';
   modalEl.tabIndex = -1;
+  modalEl.setAttribute('aria-labelledby', 'rnModalSendMahnungTitle');
   modalEl.setAttribute('aria-hidden', 'true');
   document.body.appendChild(modalEl);
 
   modalEl.innerHTML = `
-    <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
       <div class="modal-content border-0 rounded-4 shadow" style="position: relative;">
         
-        <!-- Modal Header mit Move & Maximize -->
-        <div class="modal-header bg-warning text-dark border-0 py-3 rounded-top-4" style="cursor: grab; user-select: none;">
-          <h5 class="modal-title fw-bold mb-0">
-            <i class="fas fa-exclamation-triangle me-2 text-dark"></i>Mahnwesen – Rechnung ${escapeHtml(inv.id)}
+        <!-- Modal Header (UIModalKit) -->
+        <div class="modal-header bg-warning text-dark border-0 py-3 rounded-top-4">
+          <h5 class="modal-title fw-bold mb-0" id="rnModalSendMahnungTitle">
+            <i class="fas fa-exclamation-triangle me-2 text-dark" aria-hidden="true"></i>Mahnwesen – Rechnung ${escapeHtml(inv.id)}
           </h5>
-          <div class="d-flex align-items-center gap-2 ms-auto">
-            <button type="button" class="btn btn-sm text-dark p-1 border-0 shadow-none rn-modal-maximize-btn" title="Maximieren / Wiederherstellen" style="opacity: 0.85; line-height: 1;">
-              <i class="fas fa-expand"></i>
-            </button>
-            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schliessen"></button>
-          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schliessen"></button>
         </div>
 
-        <div class="modal-body p-4">
+        <div class="modal-body p-3 p-md-4">
           
           <!-- Optionale Mahn-Alerts -->
           ${nieMahnen ? `
@@ -4785,7 +4740,7 @@ window.rnOpenMahnungModal = async function(invoiceId, name) {
 
                 <!-- Pane 1: Vollständiger Text-Editor -->
                 <div id="rnm-mahn-pane-edit">
-                  <textarea class="form-control font-monospace" id="rn-mahnung-body" rows="9" style="font-size: 13px; line-height: 1.5;" placeholder="Vollständiger Mahnungs-Nachrichtentext...">${escapeHtml(initialBody)}</textarea>
+                  <textarea class="form-control font-monospace" id="rn-mahnung-body" rows="9" placeholder="Vollständiger Mahnungs-Nachrichtentext...">${escapeHtml(initialBody)}</textarea>
                   <div class="form-text text-muted d-flex justify-content-between" style="font-size: 11px;">
                     <span id="rn-mahnung-body-hint"><i class="fas fa-info-circle me-1"></i>Vollständiger E-Mail-Text aus der Vorlage ('Mahnung ${recommendedStufe}'). Kann vor dem Senden frei angepasst werden.</span>
                   </div>
@@ -4836,22 +4791,17 @@ window.rnOpenMahnungModal = async function(invoiceId, name) {
             <!-- Fehlermeldungs-Container -->
             <div id="rn-mahnung-error-alert" class="alert alert-danger d-none mt-3 mb-0" role="alert"></div>
 
-            <div class="modal-footer px-0 pb-0 pt-4 border-top mt-4 d-flex justify-content-between">
+            <div class="modal-footer px-0 pb-0 pt-4 border-top mt-4 d-flex flex-wrap gap-2 justify-content-between">
               <button type="button" class="btn btn-light border" data-bs-dismiss="modal">
                 Abbrechen
               </button>
               <button type="submit" class="btn btn-warning fw-bold px-4 shadow-sm" id="rn-mahnung-submit-btn">
-                <i class="fas fa-paper-plane me-1.5"></i>Mahnung jetzt verbindlich versenden
+                <i class="fas fa-paper-plane me-1.5" aria-hidden="true"></i>Mahnung jetzt verbindlich versenden
               </button>
             </div>
 
           </form>
 
-        </div>
-
-        <!-- Resize-Grip Ecke unten rechts -->
-        <div class="rn-modal-resizer" style="position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px; cursor: nwse-resize; z-index: 1060; display: flex; align-items: flex-end; justify-content: flex-end; padding: 2px; color: #94a3b8; user-select: none;" title="Grösse durch Ziehen verändern">
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M11 1v10H1V11h10z M11 5v6H5V11h6z M11 9v2H9V11h2z"/></svg>
         </div>
 
       </div>
@@ -5459,6 +5409,7 @@ window.rnOpenBatchMahnungModal = async function() {
     modalEl.id = 'rnModalBatchMahnung';
     modalEl.className = 'modal fade';
     modalEl.tabIndex = -1;
+    modalEl.setAttribute('aria-labelledby', 'rnModalBatchMahnungTitle');
     modalEl.setAttribute('aria-hidden', 'true');
     document.body.appendChild(modalEl);
   }
@@ -5507,15 +5458,15 @@ window.rnOpenBatchMahnungModal = async function() {
   `;
 
   modalEl.innerHTML = `
-    <div class="modal-dialog modal-dialog-centered modal-xl">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-xl">
       <div class="modal-content border-0 rounded-4 shadow">
         <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4">
-          <h5 class="modal-title fw-bold">
-            <i class="fas fa-bullhorn me-2"></i>Automatischer Sammel-Mahnlauf (Fällige Mahnungen prüfen)
+          <h5 class="modal-title fw-bold" id="rnModalBatchMahnungTitle">
+            <i class="fas fa-bullhorn me-2" aria-hidden="true"></i>Automatischer Sammel-Mahnlauf (Fällige Mahnungen prüfen)
           </h5>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
         </div>
-        <div class="modal-body p-4">
+        <div class="modal-body p-3 p-md-4">
           <div class="alert alert-info py-2.5 px-3 rounded-3 small mb-3">
             <i class="fas fa-info-circle me-1.5"></i>
             Das System hat alle Rechnungen nach Schweizer Standardregeln geprüft:
@@ -5569,12 +5520,12 @@ window.rnOpenBatchMahnungModal = async function() {
             <div id="rn-batch-prev-body" class="small text-dark p-2.5 bg-light rounded border" style="max-height: 200px; overflow-y: auto;"></div>
           </div>
 
-          <div class="table-responsive border rounded-3 mb-3" style="max-height: 360px; overflow-y: auto;">
-            <table class="table table-hover align-middle mb-0" id="rn-batch-table" style="font-size: 13px;">
+          <div class="table-responsive border rounded-3 mb-3 rn-batch-table-wrap" tabindex="0" role="region" aria-label="Kandidaten für den Sammel-Mahnlauf">
+            <table class="table table-hover align-middle mb-0 exclude-responsive" id="rn-batch-table" style="font-size: 13px;">
               <thead class="table-light sticky-top">
                 <tr>
                   <th data-col-id="check" style="width: 40px;" class="text-center">
-                    <input type="checkbox" class="form-check-input" id="rn-batch-select-all" checked onchange="rnToggleBatchSelectAll(this.checked)">
+                    <input type="checkbox" class="form-check-input" id="rn-batch-select-all" aria-label="Alle fälligen Mahnungen auswählen" checked onchange="rnToggleBatchSelectAll(this.checked)">
                   </th>
                   <th data-col-id="recipient">Empfänger / Rechnung</th>
                   <th data-col-id="amount" class="text-end" style="width: 130px;">Offener Betrag</th>
@@ -6029,6 +5980,7 @@ window.rnOpenMassSendModal = async function(preselectedIds = []) {
     modalEl.id = 'rnModalMassSend';
     modalEl.className = 'modal fade';
     modalEl.tabIndex = -1;
+    modalEl.setAttribute('aria-labelledby', 'rnModalMassSendTitle');
     modalEl.setAttribute('aria-hidden', 'true');
     document.body.appendChild(modalEl);
   }
@@ -6172,15 +6124,15 @@ window.rnRenderMassSendModalContent = function(modalEl) {
       <div class="modal-content border-0 shadow-lg rounded-4">
         <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4">
           <div>
-            <h5 class="modal-title fw-bold mb-0">
-              <i class="fas fa-paper-plane me-2"></i>Massenversand: Rechnungen per E-Mail
+            <h5 class="modal-title fw-bold mb-0" id="rnModalMassSendTitle">
+              <i class="fas fa-paper-plane me-2" aria-hidden="true"></i>Massenversand: Rechnungen per E-Mail
             </h5>
             <div class="small text-white-50 mt-0.5">Automatisierter Rechnungsversand mit Schweizer QR-Rechnung (PDF-Anhang)</div>
           </div>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close" id="rn-mass-close-x"></button>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen" id="rn-mass-close-x"></button>
         </div>
 
-        <div class="modal-body p-4">
+        <div class="modal-body p-3 p-md-4">
           <!-- Filterleiste & Schnellfilter -->
           <div class="p-3 bg-light rounded-3 border mb-3">
             <div class="row g-2 align-items-center justify-content-between">
@@ -6203,7 +6155,7 @@ window.rnRenderMassSendModalContent = function(modalEl) {
                 <div id="rn-mass-col-toggle" class="d-inline-block ms-1"></div>
               </div>
               <div class="col-md-4 text-md-end">
-                <select class="form-select form-select-sm" id="rn-mass-type-select" onchange="rnSetMassSendTypeFilter(this.value)">
+                <select class="form-select form-select-sm" id="rn-mass-type-select" aria-label="Rechnungstyp für Massenversand filtern" onchange="rnSetMassSendTypeFilter(this.value)">
                   <option value="alle" ${typeFilter === 'alle' ? 'selected' : ''}>Alle Rechnungstypen</option>
                   <option value="Jahresbeitrag" ${typeFilter === 'Jahresbeitrag' ? 'selected' : ''}>Jahresbeitrag</option>
                   <option value="Vermietung" ${typeFilter === 'Vermietung' ? 'selected' : ''}>Vermietung</option>
@@ -6235,12 +6187,12 @@ window.rnRenderMassSendModalContent = function(modalEl) {
           </div>
 
           <!-- Tabelle mit Kandidaten -->
-          <div class="table-responsive border rounded-3 mb-3" style="max-height: 400px; overflow-y: auto;">
-            <table class="table table-hover align-middle mb-0" style="font-size: 13.5px;" id="rn-mass-send-table">
+          <div class="table-responsive border rounded-3 mb-3 rn-mass-table-wrap" tabindex="0" role="region" aria-label="Kandidaten für den Massenversand">
+            <table class="table table-hover align-middle mb-0 exclude-responsive" style="font-size: 13.5px;" id="rn-mass-send-table">
               <thead class="table-light sticky-top">
                 <tr>
                   <th data-col-id="check" data-col-name="Auswahl" style="width: 44px;" class="text-center">
-                    <input type="checkbox" class="form-check-input" id="rn-mass-select-all" checked onchange="rnToggleMassSendSelectAll(this.checked)">
+                    <input type="checkbox" class="form-check-input" id="rn-mass-select-all" aria-label="Alle Rechnungen im Massenversand auswählen" checked onchange="rnToggleMassSendSelectAll(this.checked)">
                   </th>
                   <th data-col-id="id" data-col-name="Rechnung" style="width: 170px;">Rechnung</th>
                   <th data-col-id="recipient" data-col-name="Empfänger">Empfänger</th>
@@ -6695,6 +6647,7 @@ window.rnOpenContactModal = function(contactId = null) {
     modalEl.id = 'rnModalContact';
     modalEl.className = 'modal fade';
     modalEl.tabIndex = -1;
+    modalEl.setAttribute('aria-labelledby', 'rnModalContactTitle');
     modalEl.setAttribute('aria-hidden', 'true');
     document.body.appendChild(modalEl);
   }
@@ -6708,21 +6661,16 @@ window.rnOpenContactModal = function(contactId = null) {
   const currentCategory = (contact && contact.kategorie) ? contact.kategorie : (isFirma ? 'Sponsor' : 'Privat');
 
   modalEl.innerHTML = `
-    <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
       <div class="modal-content border-0 rounded-4 shadow-lg" style="position: relative;">
-        <div class="modal-header ${contact ? 'bg-warning text-dark' : 'bg-primary text-white'} border-0 py-3 rounded-top-4" style="cursor: grab; user-select: none;">
-          <h5 class="modal-title fw-bold mb-0">
-            <i class="fas ${contact ? 'fa-user-edit' : 'fa-user-plus'} me-2"></i>
+        <div class="modal-header ${contact ? 'bg-warning text-dark' : 'bg-primary text-white'} border-0 py-3 rounded-top-4">
+          <h5 class="modal-title fw-bold mb-0" id="rnModalContactTitle">
+            <i class="fas ${contact ? 'fa-user-edit' : 'fa-user-plus'} me-2" aria-hidden="true"></i>
             ${contact ? 'Externen Kontakt bearbeiten' : 'Neuer externer Kontakt erfassen'}
           </h5>
-          <div class="d-flex align-items-center gap-2 ms-auto">
-            <button type="button" class="btn btn-sm ${contact ? 'text-dark' : 'text-white'} p-1 border-0 shadow-none rn-modal-maximize-btn" title="Maximieren / Verkleinern" style="opacity: 0.85; line-height: 1;">
-              <i class="fas fa-expand"></i>
-            </button>
-            <button type="button" class="btn-close ${contact ? '' : 'btn-close-white'}" data-bs-dismiss="modal" aria-label="Close"></button>
-          </div>
+          <button type="button" class="btn-close ${contact ? '' : 'btn-close-white'}" data-bs-dismiss="modal" aria-label="Schliessen"></button>
         </div>
-        <div class="modal-body p-4">
+        <div class="modal-body p-3 p-md-4">
           <form id="rn-contact-form" onsubmit="rnSaveContactForm(event)">
             <input type="hidden" id="rnc-crud-id" value="${contact ? contact.id : ''}">
             
@@ -6744,7 +6692,7 @@ window.rnOpenContactModal = function(contactId = null) {
                   </div>
                 </div>
                 <div class="col-md-6">
-                  <label class="form-label fw-bold small text-muted mb-1">Kategorie / Segment</label>
+                  <label class="form-label fw-bold small text-muted mb-1" for="rnc-crud-kategorie">Kategorie / Segment</label>
                   <select class="form-select shadow-sm" id="rnc-crud-kategorie" onchange="rnUpdateContactLivePreview()">
                     <option value="Privat" ${currentCategory === 'Privat' ? 'selected' : ''}>👤 Privatperson</option>
                     <option value="Sponsor" ${currentCategory === 'Sponsor' ? 'selected' : ''}>⭐ Sponsor / Werbepartner</option>
@@ -6763,11 +6711,11 @@ window.rnOpenContactModal = function(contactId = null) {
             <div id="rnc-firma-section" style="${isFirma ? '' : 'display:none;'}">
               <div class="row g-3 mb-3">
                 <div class="col-md-7">
-                  <label class="form-label fw-bold small text-muted">Firma / Organisationsname *</label>
+                  <label class="form-label fw-bold small text-muted" for="rnc-crud-firma">Firma / Organisationsname *</label>
                   <input type="text" class="form-control fw-bold text-dark" id="rnc-crud-firma" value="${escapeHtml(contact ? contact.firma || contact.name || '' : '')}" placeholder="z.B. Müller Holzbau AG oder Gemeinde Muhen" oninput="rnUpdateContactLivePreview()">
                 </div>
                 <div class="col-md-5">
-                  <label class="form-label fw-bold small text-muted">Abteilung / Zusatz (optional)</label>
+                  <label class="form-label fw-bold small text-muted" for="rnc-crud-abteilung">Abteilung / Zusatz (optional)</label>
                   <input type="text" class="form-control" id="rnc-crud-abteilung" value="${escapeHtml(contact ? contact.abteilung || '' : '')}" placeholder="z.B. Finanzverwaltung oder Sponsoring" oninput="rnUpdateContactLivePreview()">
                 </div>
               </div>
@@ -6776,12 +6724,12 @@ window.rnOpenContactModal = function(contactId = null) {
             <!-- ANSPRECHPERSON / NAME -->
             <div class="card border rounded-3 p-3 mb-3 bg-white">
               <div class="fw-bold small text-primary mb-2">
-                <i class="fas fa-id-card me-1.5"></i>
+                <i class="fas fa-id-card me-1.5" aria-hidden="true"></i>
                 <span id="rnc-person-section-title">${isFirma ? 'Ansprechperson / Kontaktperson (optional)' : 'Persönliche Angaben (Privatperson)'}</span>
               </div>
               <div class="row g-2">
                 <div class="col-md-3">
-                  <label class="form-label fw-bold small text-muted">Anrede</label>
+                  <label class="form-label fw-bold small text-muted" for="rnc-crud-anrede">Anrede</label>
                   <select class="form-select" id="rnc-crud-anrede" onchange="rnUpdateContactLivePreview()">
                     <option value="" ${!contact || !contact.anrede ? 'selected' : ''}>– Keine –</option>
                     <option value="Herr" ${contact && contact.anrede === 'Herr' ? 'selected' : ''}>Herr</option>
@@ -6789,11 +6737,11 @@ window.rnOpenContactModal = function(contactId = null) {
                   </select>
                 </div>
                 <div class="col-md-4">
-                  <label class="form-label fw-bold small text-muted">Vorname</label>
+                  <label class="form-label fw-bold small text-muted" for="rnc-crud-vorname">Vorname</label>
                   <input type="text" class="form-control" id="rnc-crud-vorname" value="${escapeHtml(contact ? contact.vorname || '' : '')}" placeholder="Hans" oninput="rnUpdateContactLivePreview()">
                 </div>
                 <div class="col-md-5">
-                  <label class="form-label fw-bold small text-muted">Nachname *</label>
+                  <label class="form-label fw-bold small text-muted" for="rnc-crud-nachname">Nachname *</label>
                   <input type="text" class="form-control fw-bold" id="rnc-crud-nachname" value="${escapeHtml(contact ? contact.nachname || (!isFirma ? contact.name || '' : '') : '')}" placeholder="Meier" oninput="rnUpdateContactLivePreview()">
                 </div>
               </div>
@@ -6802,29 +6750,29 @@ window.rnOpenContactModal = function(contactId = null) {
             <!-- ADRESSE -->
             <div class="card border rounded-3 p-3 mb-3 bg-white">
               <div class="fw-bold small text-primary mb-2">
-                <i class="fas fa-map-marker-alt me-1.5"></i> Postadresse (QR-Rechnung & Briefkopf konform)
+                <i class="fas fa-map-marker-alt me-1.5" aria-hidden="true"></i> Postadresse (QR-Rechnung & Briefkopf konform)
               </div>
               <div class="row g-2 mb-2">
                 <div class="col-md-8">
-                  <label class="form-label fw-bold small text-muted">Strasse & Hausnummer *</label>
+                  <label class="form-label fw-bold small text-muted" for="rnc-crud-strasse">Strasse & Hausnummer *</label>
                   <input type="text" class="form-control" id="rnc-crud-strasse" required value="${escapeHtml(contact ? contact.strasse || '' : '')}" placeholder="Hauptstrasse 12" oninput="rnUpdateContactLivePreview()">
                 </div>
                 <div class="col-md-4">
-                  <label class="form-label fw-bold small text-muted">Adresszusatz / c/o / Postfach</label>
+                  <label class="form-label fw-bold small text-muted" for="rnc-crud-adresszusatz">Adresszusatz / c/o / Postfach</label>
                   <input type="text" class="form-control" id="rnc-crud-adresszusatz" value="${escapeHtml(contact ? contact.adresszusatz || '' : '')}" placeholder="z.B. Postfach 45" oninput="rnUpdateContactLivePreview()">
                 </div>
               </div>
               <div class="row g-2">
                 <div class="col-md-3">
-                  <label class="form-label fw-bold small text-muted">PLZ *</label>
-                  <input type="text" class="form-control font-monospace" id="rnc-crud-plz" required value="${escapeHtml(contact ? contact.plz || '' : '')}" placeholder="5037" oninput="rnUpdateContactLivePreview()">
+                  <label class="form-label fw-bold small text-muted" for="rnc-crud-plz">PLZ *</label>
+                  <input type="text" inputmode="numeric" class="form-control font-monospace" id="rnc-crud-plz" required value="${escapeHtml(contact ? contact.plz || '' : '')}" placeholder="5037" oninput="rnUpdateContactLivePreview()">
                 </div>
                 <div class="col-md-6">
-                  <label class="form-label fw-bold small text-muted">Ort *</label>
+                  <label class="form-label fw-bold small text-muted" for="rnc-crud-ort">Ort *</label>
                   <input type="text" class="form-control" id="rnc-crud-ort" required value="${escapeHtml(contact ? contact.ort || '' : '')}" placeholder="Muhen" oninput="rnUpdateContactLivePreview()">
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label fw-bold small text-muted">Land</label>
+                  <label class="form-label fw-bold small text-muted" for="rnc-crud-land">Land</label>
                   <input type="text" class="form-control font-monospace text-uppercase" id="rnc-crud-land" value="${escapeHtml(contact ? contact.land || 'CH' : 'CH')}" placeholder="CH" oninput="rnUpdateContactLivePreview()">
                 </div>
               </div>
@@ -6833,19 +6781,19 @@ window.rnOpenContactModal = function(contactId = null) {
             <!-- KONTAKTDATEN & BEMERKUNGEN -->
             <div class="row g-3 mb-3">
               <div class="col-md-6">
-                <label class="form-label fw-bold small text-muted"><i class="fas fa-envelope me-1"></i>E-Mail (Rechnungsversand)</label>
-                <input type="email" class="form-control" id="rnc-crud-email" value="${escapeHtml(contact ? contact.email || '' : '')}" placeholder="rechnung@beispiel.ch">
+                <label class="form-label fw-bold small text-muted" for="rnc-crud-email"><i class="fas fa-envelope me-1" aria-hidden="true"></i>E-Mail (Rechnungsversand)</label>
+                <input type="email" inputmode="email" class="form-control" id="rnc-crud-email" value="${escapeHtml(contact ? contact.email || '' : '')}" placeholder="rechnung@beispiel.ch">
               </div>
               <div class="col-md-6">
-                <label class="form-label fw-bold small text-muted"><i class="fas fa-phone me-1"></i>Telefon / Mobil</label>
-                <input type="text" class="form-control" id="rnc-crud-telefon" value="${escapeHtml(contact ? contact.telefon || '' : '')}" placeholder="+41 62 123 45 67">
+                <label class="form-label fw-bold small text-muted" for="rnc-crud-telefon"><i class="fas fa-phone me-1" aria-hidden="true"></i>Telefon / Mobil</label>
+                <input type="tel" inputmode="tel" class="form-control" id="rnc-crud-telefon" value="${escapeHtml(contact ? contact.telefon || '' : '')}" placeholder="+41 62 123 45 67">
               </div>
               <div class="col-md-12">
-                <label class="form-label fw-bold small text-muted"><i class="fas fa-university me-1"></i>IBAN (optional – für Auszahlungen / pain.001)</label>
-                <input type="text" class="form-control font-monospace" id="rnc-crud-iban" value="${escapeHtml(contact && contact.iban ? (window.UIFormatKit?.formatIban ? window.UIFormatKit.formatIban(contact.iban) : contact.iban) : '')}" placeholder="CH.. .... .... .... .">
+                <label class="form-label fw-bold small text-muted" for="rnc-crud-iban"><i class="fas fa-university me-1" aria-hidden="true"></i>IBAN (optional – für Auszahlungen / pain.001)</label>
+                <input type="text" class="form-control font-monospace" id="rnc-crud-iban" autocomplete="off" spellcheck="false" value="${escapeHtml(contact && contact.iban ? (window.UIFormatKit?.formatIban ? window.UIFormatKit.formatIban(contact.iban) : contact.iban) : '')}" placeholder="CH.. .... .... .... .">
               </div>
               <div class="col-md-12">
-                <label class="form-label fw-bold small text-muted"><i class="fas fa-sticky-note me-1"></i>Bemerkungen / Notizen / Vereinbarungen</label>
+                <label class="form-label fw-bold small text-muted" for="rnc-crud-bemerkungen"><i class="fas fa-sticky-note me-1" aria-hidden="true"></i>Bemerkungen / Notizen / Vereinbarungen</label>
                 <input type="text" class="form-control" id="rnc-crud-bemerkungen" value="${escapeHtml(contact ? contact.bemerkungen || '' : '')}" placeholder="z.B. Sponsoringvertrag 2026/2027; Rabatt 10%">
               </div>
             </div>
@@ -6863,14 +6811,10 @@ window.rnOpenContactModal = function(contactId = null) {
 
             <div class="d-grid">
               <button type="submit" class="btn ${contact ? 'btn-warning' : 'btn-primary'} py-2.5 fw-bold rounded-3 shadow">
-                <i class="fas fa-save me-1.5"></i> ${contact ? 'Änderungen speichern' : 'Kontakt verbindlich anlegen'}
+                <i class="fas fa-save me-1.5" aria-hidden="true"></i> ${contact ? 'Änderungen speichern' : 'Kontakt verbindlich anlegen'}
               </button>
             </div>
           </form>
-        </div>
-        <!-- Resize-Grip Ecke unten rechts -->
-        <div class="rn-modal-resizer" style="position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px; cursor: nwse-resize; z-index: 1060; display: flex; align-items: flex-end; justify-content: flex-end; padding: 2px; color: #94a3b8; user-select: none;" title="Grösse durch Ziehen verändern">
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M11 1v10H1V11h10z M11 5v6H5V11h6z M11 9v2H9V11h2z"/></svg>
         </div>
       </div>
     </div>

@@ -235,7 +235,7 @@ window.renderTabLayouts = function(content) {
 
             <!-- Zahlungsziel & Hinweise -->
             <div class="mb-4">
-              <label class="form-label fw-bold small text-muted">Zahlungsziel & Fußzeilen-Hinweis</label>
+              <label class="form-label fw-bold small text-muted">Zahlungsziel & Fusszeilen-Hinweis</label>
               <input type="text" class="form-control" id="rnl-notice" value="${escapeHtml(layout.notice || '')}" onfocus="window._rnLastFocusedLayoutField = this" onclick="window._rnLastFocusedLayoutField = this" oninput="rnUpdateLayoutPreview()">
             </div>
 
@@ -298,7 +298,7 @@ window.renderTabLayouts = function(content) {
               <div class="mb-3 text-secondary text-break" id="prev-intro" style="white-space: pre-line;">...</div>
 
               <!-- Beispiel Positionstabelle -->
-              <table class="table table-sm table-bordered my-2" style="font-size: 10px;">
+              <table class="table table-sm table-bordered my-2 exclude-responsive" style="font-size: 10px;">
                 <thead class="table-light">
                   <tr>
                     <th>Pos</th>

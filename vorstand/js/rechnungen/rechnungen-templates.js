@@ -116,11 +116,11 @@ function rnBuildTemplateRowsHtml(templates) {
         <td data-col-id="price" data-cell="price" class="text-end font-monospace fw-bold tk-col-price">${priceLabel}</td>
         <td data-col-id="konto" data-cell="konto" class="text-center tk-col-konto">${kontoHtml}</td>
         <td data-col-id="actions" class="text-end tk-col-actions">
-          <button type="button" class="btn btn-xs btn-outline-warning me-1 write-protected" onclick="rnOpenTemplateModal('${safeId}')" title="Position bearbeiten">
-            <i class="fas fa-edit"></i>
+          <button type="button" class="btn btn-xs btn-outline-warning me-1 write-protected" onclick="rnOpenTemplateModal('${safeId}')" aria-label="Position ${escapeHtml(t.desc)} bearbeiten" title="Position bearbeiten">
+            <i class="fas fa-edit" aria-hidden="true"></i>
           </button>
-          <button type="button" class="btn btn-xs btn-outline-danger write-protected" onclick="rnDeleteTemplate('${safeId}')" title="Position löschen">
-            <i class="fas fa-trash-alt"></i>
+          <button type="button" class="btn btn-xs btn-outline-danger write-protected" onclick="rnDeleteTemplate('${safeId}')" aria-label="Position ${escapeHtml(t.desc)} löschen" title="Position löschen">
+            <i class="fas fa-trash-alt" aria-hidden="true"></i>
           </button>
         </td>
       </tr>
@@ -229,19 +229,19 @@ window.renderTabTemplates = function(content) {
     : `${filteredTemplates.length} / ${allTemplates.length}`;
 
   content.innerHTML = `
-    <div class="card border border-light shadow-sm p-4">
+    <div class="card border border-light shadow-sm p-3 p-md-4">
       <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
         <div class="d-flex align-items-center gap-2 flex-wrap">
-          <h5 class="fw-bold text-primary mb-0"><i class="fas fa-boxes-stacked me-2"></i>Artikelstamm & Standard-Positionen verwalten</h5>
-          <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill" id="rn-templates-count">${escapeHtml(countLabel)}</span>
+          <h5 class="fw-bold text-primary mb-0"><i class="fas fa-boxes-stacked me-2" aria-hidden="true"></i>Artikelstamm & Standard-Positionen verwalten</h5>
+          <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill" id="rn-templates-count" role="status" aria-live="polite">${escapeHtml(countLabel)}</span>
         </div>
         <div class="d-flex gap-2 align-items-center flex-wrap">
           <div id="rn-templates-col-toggle"></div>
           <button type="button" class="btn btn-sm btn-outline-success fw-semibold" onclick="rnExportTemplatesToExcel()" title="Als Excel-Datei exportieren">
-            <i class="fas fa-file-excel me-1"></i> Excel
+            <i class="fas fa-file-excel me-1" aria-hidden="true"></i> Excel
           </button>
           <button type="button" class="btn btn-sm btn-success fw-bold shadow-sm write-protected" onclick="rnOpenTemplateModal(null)">
-            <i class="fas fa-plus-circle me-1"></i> Artikel / Position hinzufügen
+            <i class="fas fa-plus-circle me-1" aria-hidden="true"></i> Artikel / Position hinzufügen
           </button>
         </div>
       </div>
@@ -253,23 +253,24 @@ window.renderTabTemplates = function(content) {
       <div class="row g-2 mb-3 align-items-center">
         <div class="col-md-5 col-lg-4">
           <div class="input-group input-group-sm">
-            <span class="input-group-text bg-light text-muted"><i class="fas fa-search"></i></span>
+            <span class="input-group-text bg-light text-muted"><i class="fas fa-search" aria-hidden="true"></i></span>
             <input type="text" class="form-control" id="rn-templates-search"
                    value="${escapeHtml(window._rnTemplatesSearch)}"
+                   aria-label="Artikelstamm durchsuchen"
                    placeholder="Suchen nach Beschreibung, Kategorie oder Konto..."
                    oninput="rnOnTemplatesSearchInput(this.value)">
           </div>
         </div>
         <div class="col-md-4 col-lg-3">
-          <select class="form-select form-select-sm" id="rn-templates-cat-filter" onchange="rnOnTemplatesCategoryChange(this.value)">
+          <select class="form-select form-select-sm" id="rn-templates-cat-filter" aria-label="Artikelstamm nach Kategorie filtern" onchange="rnOnTemplatesCategoryChange(this.value)">
             <option value="alle" ${window._rnTemplatesCategoryFilter === 'alle' ? 'selected' : ''}>Alle Kategorien</option>
             ${categoryOptions}
           </select>
         </div>
       </div>
 
-      <div class="table-responsive">
-        <table class="table table-hover align-middle bh-table mb-0" id="rn-templates-table" style="font-size: 13.5px;">
+      <div class="table-responsive" tabindex="0" role="region" aria-label="Artikelstamm und Standard-Positionen">
+        <table class="table table-hover align-middle bh-table mb-0 exclude-responsive" id="rn-templates-table" style="font-size: 13.5px;">
           <thead>
             <tr>
               <th data-col-id="cat" data-col-name="Kategorie" data-sort-key="cat" style="width: 140px;">Kategorie</th>
@@ -331,6 +332,7 @@ window.rnOpenTemplateModal = async function(templateId = null) {
     modalEl.id = 'rnModalTemplateEdit';
     modalEl.className = 'modal fade';
     modalEl.tabIndex = -1;
+    modalEl.setAttribute('aria-labelledby', 'rnModalTemplateEditTitle');
     modalEl.setAttribute('aria-hidden', 'true');
     document.body.appendChild(modalEl);
   }
@@ -378,13 +380,13 @@ window.rnOpenTemplateModal = async function(templateId = null) {
   const hasKontenList = Array.isArray(window._bhKontenrahmen) && window._bhKontenrahmen.length > 0;
 
   modalEl.innerHTML = `
-    <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
       <div class="modal-content border-0 rounded-4 shadow">
         <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4">
-          <h5 class="modal-title fw-bold"><i class="fas fa-boxes-stacked me-2"></i>${isNew ? 'Standard-Position hinzufügen' : 'Standard-Position bearbeiten'}</h5>
+          <h5 class="modal-title fw-bold" id="rnModalTemplateEditTitle"><i class="fas fa-boxes-stacked me-2" aria-hidden="true"></i>${isNew ? 'Standard-Position hinzufügen' : 'Standard-Position bearbeiten'}</h5>
           <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
         </div>
-        <div class="modal-body p-4">
+        <div class="modal-body p-3 p-md-4">
           <form id="rnt-template-form" onsubmit="rnSaveTemplate(event, ${tIdParam})" novalidate>
             <div class="mb-3">
               <label class="form-label fw-bold small text-muted" for="rnt-category">Kategorie</label>
@@ -445,6 +447,7 @@ window.rnOpenTemplateModal = async function(templateId = null) {
   if (priceEl) {
     priceEl.addEventListener('input', () => {
       priceEl.classList.remove('is-invalid');
+      priceEl.removeAttribute('aria-invalid');
       if (priceFbEl) {
         priceFbEl.style.display = 'none';
         priceFbEl.textContent = '';
@@ -454,6 +457,7 @@ window.rnOpenTemplateModal = async function(templateId = null) {
       const parsed = rnParseChfInput(priceEl.value);
       if (parsed.invalid) {
         priceEl.classList.add('is-invalid');
+        priceEl.setAttribute('aria-invalid', 'true');
         if (priceFbEl) {
           priceFbEl.textContent = 'Bitte gib einen gültigen Betrag ab 0.00 ein (z. B. 3.15 oder 3,15).';
           priceFbEl.style.display = 'block';
@@ -461,6 +465,7 @@ window.rnOpenTemplateModal = async function(templateId = null) {
         return;
       }
       priceEl.classList.remove('is-invalid');
+      priceEl.removeAttribute('aria-invalid');
       if (priceFbEl) {
         priceFbEl.style.display = 'none';
         priceFbEl.textContent = '';
@@ -471,7 +476,10 @@ window.rnOpenTemplateModal = async function(templateId = null) {
 
   const descEl = modalEl.querySelector('#rnt-desc');
   if (descEl) {
-    descEl.addEventListener('input', () => descEl.classList.remove('is-invalid'));
+    descEl.addEventListener('input', () => {
+      descEl.classList.remove('is-invalid');
+      descEl.removeAttribute('aria-invalid');
+    });
   }
 
   // Bei neuen Positionen: Kategorie-Wechsel setzt Default-Konto solange nicht manuell editiert
@@ -481,6 +489,7 @@ window.rnOpenTemplateModal = async function(templateId = null) {
     kontoEl.addEventListener('input', () => {
       kontoEl.dataset.userEdited = '1';
       kontoEl.classList.remove('is-invalid');
+      kontoEl.removeAttribute('aria-invalid');
     });
   }
   if (isNew && catEl && kontoEl) {
@@ -521,6 +530,7 @@ window.rnSaveTemplate = async function(event, templateId) {
   if (!desc) {
     if (descEl) {
       descEl.classList.add('is-invalid');
+      descEl.setAttribute('aria-invalid', 'true');
       descEl.focus();
     }
     return;
@@ -529,6 +539,7 @@ window.rnSaveTemplate = async function(event, templateId) {
   if (parsedPrice.invalid) {
     if (priceEl) {
       priceEl.classList.add('is-invalid');
+      priceEl.setAttribute('aria-invalid', 'true');
       priceEl.focus();
     }
     if (priceFbEl) {
@@ -541,6 +552,7 @@ window.rnSaveTemplate = async function(event, templateId) {
   if (!habenkonto) {
     if (kontoEl) {
       kontoEl.classList.add('is-invalid');
+      kontoEl.setAttribute('aria-invalid', 'true');
       kontoEl.focus();
     }
     return;
