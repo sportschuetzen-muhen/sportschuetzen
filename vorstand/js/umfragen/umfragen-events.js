@@ -72,13 +72,13 @@ function renderDesktopEventRow(e, idx, canWrite) {
         <td data-col-id="id" class="text-muted small align-middle">${escapeHtml(e.id || '-')}</td>
         <td data-col-id="title">
             <div class="d-flex flex-column gap-1">
-                <input type="text" class="form-control form-control-sm" value="${escapeHtml(e.title || '')}" onchange="onUmfrageTitleChange(${idx}, this.value)" ${!canWrite?'readonly disabled':''}>
-                ${isGv ? '<span class="badge bg-primary-subtle text-primary border border-primary-subtle text-start py-0.5 px-1.5" style="font-size:0.68rem; width: fit-content;"><i class="fas fa-landmark me-1"></i>Generalversammlung</span>' : ''}
+                <input type="text" class="form-control form-control-sm" aria-label="Titel des Events" value="${escapeHtml(e.title || '')}" onchange="onUmfrageTitleChange(${idx}, this.value)" ${!canWrite?'readonly disabled':''}>
+                ${isGv ? '<span class="badge bg-primary-subtle text-primary border border-primary-subtle text-start py-0.5 px-1.5" style="font-size:0.68rem; width: fit-content;"><i class="fas fa-landmark me-1" aria-hidden="true"></i>Generalversammlung</span>' : ''}
             </div>
         </td>
-        <td data-col-id="datum"><input type="date" class="form-control form-control-sm" value="${formatISODate(e.datum)}" onchange="umfragenState[${idx}].datum=this.value; syncEventField(${idx}, 'datum', this.value); window.markUnsaved()" ${!canWrite?'readonly disabled':''}></td>
+        <td data-col-id="datum"><input type="date" class="form-control form-control-sm" aria-label="Datum des Events" value="${formatISODate(e.datum)}" onchange="umfragenState[${idx}].datum=this.value; syncEventField(${idx}, 'datum', this.value); window.markUnsaved()" ${!canWrite?'readonly disabled':''}></td>
         <td data-col-id="gruppe">
-            <select class="form-select form-select-sm" onchange="umfragenState[${idx}].gruppe=this.value; syncEventField(${idx}, 'gruppe', this.value); window.markUnsaved()" ${!canWrite?'disabled':''}>
+            <select class="form-select form-select-sm" aria-label="Personenkreis" onchange="umfragenState[${idx}].gruppe=this.value; syncEventField(${idx}, 'gruppe', this.value); window.markUnsaved()" ${!canWrite?'disabled':''}>
                 <option value="aktiv" ${(e.gruppe === 'aktiv' || !e.gruppe) ? 'selected' : ''}>Aktiv</option>
                 <option value="passiv" ${e.gruppe === 'passiv' ? 'selected' : ''}>Passiv</option>
                 <option value="alle" ${e.gruppe === 'alle' ? 'selected' : ''}>Alle</option>
@@ -86,9 +86,9 @@ function renderDesktopEventRow(e, idx, canWrite) {
         </td>
         <td data-col-id="schiessanlass" class="text-center align-middle">
             <div style="display:flex; flex-direction:column; align-items:center; gap:3px;">
-                <input type="checkbox" id="cb-schiess-${idx}" class="form-check-input" ${isSchiess ? 'checked' : ''}
+                <input type="checkbox" id="cb-schiess-${idx}" class="form-check-input" aria-label="Externes Gruppenschiessen" ${isSchiess ? 'checked' : ''}
                     onchange="onSchiessanlassChange(${idx}, this.checked)" ${!canWrite?'disabled':''}>
-                <button id="poll-btn-${idx}" class="btn btn-xs btn-outline-primary px-1 py-0"
+                <button type="button" id="poll-btn-${idx}" class="btn btn-xs btn-outline-primary px-1 py-0"
                     style="font-size:0.65rem; display:${isSchiess ? 'inline-block' : 'none'};"
                     onclick="togglePollOptionsEditor(${idx})" ${!canWrite?'disabled':''}>
                     📅 ${optCount > 0 ? optCount + ' Opt.' : 'Optionen'}
@@ -96,30 +96,30 @@ function renderDesktopEventRow(e, idx, canWrite) {
             </div>
         </td>
         <td data-col-id="aktiv" class="text-center align-middle">
-            <input type="checkbox" id="cb-aktiv-${idx}" class="form-check-input" ${isTrue(e.aktiv) ? 'checked' : ''} onchange="umfragenState[${idx}].aktiv=this.checked; syncEventField(${idx}, 'aktiv', this.checked); window.markUnsaved()" ${!canWrite?'disabled':''}>
+            <input type="checkbox" id="cb-aktiv-${idx}" class="form-check-input" aria-label="Event aktiv" ${isTrue(e.aktiv) ? 'checked' : ''} onchange="umfragenState[${idx}].aktiv=this.checked; syncEventField(${idx}, 'aktiv', this.checked); window.markUnsaved()" ${!canWrite?'disabled':''}>
         </td>
         <td data-col-id="showparticipants" class="text-center align-middle" style="opacity:${isSchiess ? '0.3' : '1'}" title="${isSchiess ? 'Bei externen Gruppenschiessen automatisch sichtbar (für Teambildung)' : ''}">
-            <input type="checkbox" id="cb-part-${idx}" class="form-check-input" ${(isSchiess || isTrue(e.showparticipants)) ? 'checked' : ''}
+            <input type="checkbox" id="cb-part-${idx}" class="form-check-input" aria-label="Teilnehmer sichtbar" ${(isSchiess || isTrue(e.showparticipants)) ? 'checked' : ''}
                 onchange="umfragenState[${idx}].showparticipants=this.checked; syncEventField(${idx}, 'showparticipants', this.checked); window.markUnsaved()"
                 ${!canWrite || isSchiess ? 'disabled' : ''}>
         </td>
         <td data-col-id="frage_begleitung" class="text-center align-middle" style="opacity:${isSchiess ? '0.3' : '1'}" title="${isSchiess ? 'Nicht anwendbar bei externen Gruppenschiessen' : ''}">
-            <input type="checkbox" id="cb-begl-${idx}" class="form-check-input" ${isTrue(e.frage_begleitung) && !isSchiess ? 'checked' : ''}
+            <input type="checkbox" id="cb-begl-${idx}" class="form-check-input" aria-label="Frage nach Begleitung" ${isTrue(e.frage_begleitung) && !isSchiess ? 'checked' : ''}
                 onchange="umfragenState[${idx}].frage_begleitung=this.checked; syncEventField(${idx}, 'frage_begleitung', this.checked); window.markUnsaved()"
                 ${!canWrite || isSchiess ? 'disabled' : ''}>
         </td>
         <td data-col-id="frage_essen" class="text-center align-middle" style="opacity:${isSchiess ? '0.3' : '1'}" title="${isSchiess ? 'Nicht anwendbar bei externen Gruppenschiessen' : ''}">
-            <input type="checkbox" id="cb-essen-${idx}" class="form-check-input" ${isTrue(e.frage_essen) && !isSchiess ? 'checked' : ''}
+            <input type="checkbox" id="cb-essen-${idx}" class="form-check-input" aria-label="Frage nach Essen" ${isTrue(e.frage_essen) && !isSchiess ? 'checked' : ''}
                 onchange="umfragenState[${idx}].frage_essen=this.checked; syncEventField(${idx}, 'frage_essen', this.checked); window.markUnsaved()"
                 ${!canWrite || isSchiess ? 'disabled' : ''}>
         </td>
         <td data-col-id="frage_grund" class="text-center align-middle" style="opacity:${isSchiess ? '0.3' : '1'}" title="${isSchiess ? 'Nicht anwendbar bei externen Gruppenschiessen' : ''}">
-            <input type="checkbox" id="cb-grund-${idx}" class="form-check-input" ${isTrue(e.frage_grund) && !isSchiess ? 'checked' : ''}
+            <input type="checkbox" id="cb-grund-${idx}" class="form-check-input" aria-label="Frage nach Abmeldegrund" ${isTrue(e.frage_grund) && !isSchiess ? 'checked' : ''}
                 onchange="umfragenState[${idx}].frage_grund=this.checked; syncEventField(${idx}, 'frage_grund', this.checked); window.markUnsaved()"
                 ${!canWrite || isSchiess ? 'disabled' : ''}>
         </td>
         <td data-col-id="questions" class="text-center align-middle">
-            <button class="btn btn-xs ${qCount > 0 ? 'btn-primary' : 'btn-outline-secondary'} px-2 py-1"
+            <button type="button" class="btn btn-xs ${qCount > 0 ? 'btn-primary' : 'btn-outline-secondary'} px-2 py-1"
                 id="btn-questions-${idx}"
                 style="font-size:0.75rem;"
                 title="Zusatzfragen für diesen Anlass verwalten"
@@ -130,16 +130,17 @@ function renderDesktopEventRow(e, idx, canWrite) {
         <td data-col-id="dokument" class="align-middle">
             <div class="input-group input-group-sm" style="min-width: 185px;">
                 <input type="text" id="event-doc-input-${idx}" class="form-control form-control-sm"
+                    aria-label="Dokument-URL oder Drive-ID"
                     placeholder="URL(s), Drive-ID(s)..."
                     title="Mehrere Dokumente einfach durch Komma trennen (z.B. url1, url2)"
                     value="${escapeHtml(e.dokument_url || '')}"
                     onchange="umfragenState[${idx}].dokument_url=this.value.trim(); renderUmfragenEventDocAction(${idx}); window.markUnsaved()"
                     ${!canWrite ? 'readonly disabled' : ''}>
                 
-                <button class="btn btn-outline-primary px-2" type="button" title="Datei(en) hochladen (auch mehrere auswählbar)"
+                <button class="btn btn-outline-primary px-2" type="button" title="Datei(en) hochladen (auch mehrere auswählbar)" aria-label="Datei(en) hochladen"
                     onclick="document.getElementById('event-file-upload-${idx}').click()"
                     ${!canWrite ? 'disabled' : ''}>
-                    <i class="fas fa-cloud-upload-alt" id="event-upload-icon-${idx}"></i>
+                    <i class="fas fa-cloud-upload-alt" id="event-upload-icon-${idx}" aria-hidden="true"></i>
                 </button>
                 
                 <span id="event-doc-links-container-${idx}" class="d-inline-flex align-items-center">
@@ -152,7 +153,7 @@ function renderDesktopEventRow(e, idx, canWrite) {
             <div id="event-doc-status-${idx}" class="small" style="font-size:0.75rem;"></div>
         </td>
         <td data-col-id="aktionen" class="text-center align-middle">
-            <button class="btn btn-link text-danger p-0" onclick="removeUmfrageEvent(${idx})" ${!canWrite ? 'disabled':''} title="Event löschen">🗑️</button>
+            <button type="button" class="btn btn-link text-danger p-0 umf-icon-btn" onclick="removeUmfrageEvent(${idx})" ${!canWrite ? 'disabled':''} title="Event löschen" aria-label="Event löschen">🗑️</button>
         </td>
     </tr>
     `;
@@ -180,12 +181,13 @@ function renderMobileEventCard(e, idx, canWrite) {
                 <div class="form-check form-switch m-0" title="Event aktiv schalten">
                     <input type="checkbox" class="form-check-input" role="switch"
                         id="mob-cb-aktiv-${idx}"
+                        aria-label="Event aktiv schalten"
                         ${isAktiv ? 'checked' : ''}
                         onchange="umfragenState[${idx}].aktiv=this.checked; syncEventField(${idx}, 'aktiv', this.checked); window.markUnsaved()"
                         ${!canWrite ? 'disabled' : ''}>
                 </div>
-                <button class="btn btn-sm btn-outline-danger p-1 px-2"
-                    onclick="removeUmfrageEvent(${idx})" ${!canWrite ? 'disabled' : ''} title="Event löschen">
+                <button type="button" class="btn btn-sm btn-outline-danger p-1 px-2"
+                    onclick="removeUmfrageEvent(${idx})" ${!canWrite ? 'disabled' : ''} title="Event löschen" aria-label="Event löschen">
                     🗑️
                 </button>
             </div>
@@ -193,9 +195,9 @@ function renderMobileEventCard(e, idx, canWrite) {
 
         <!-- Titel Input (Vollbreite, sofort lesbar & editierbar) -->
         <div class="mb-2">
-            <div class="d-flex justify-content-between align-items-center mb-1">
-                <label class="form-label text-muted small mb-0 fw-bold">Titel des Anlasses</label>
-                ${(e.title || '').toLowerCase().includes('generalversammlung') ? '<span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size:0.68rem;"><i class="fas fa-landmark me-1"></i>Generalversammlung</span>' : ''}
+            <div class="d-flex justify-content-between align-items-center mb-1 flex-wrap gap-1">
+                <label class="form-label text-muted small mb-0 fw-bold" for="mob-input-title-${idx}">Titel des Anlasses</label>
+                ${(e.title || '').toLowerCase().includes('generalversammlung') ? '<span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size:0.68rem;"><i class="fas fa-landmark me-1" aria-hidden="true"></i>Generalversammlung</span>' : ''}
             </div>
             <input type="text" id="mob-input-title-${idx}" class="form-control"
                 value="${escapeHtml(e.title || '')}"
@@ -203,22 +205,22 @@ function renderMobileEventCard(e, idx, canWrite) {
                 onchange="onUmfrageTitleChange(${idx}, this.value)"
                 ${!canWrite ? 'readonly disabled' : ''}>
             <div class="form-text text-muted" style="font-size:0.72rem;">
-                <i class="fas fa-info-circle text-primary me-1"></i>
+                <i class="fas fa-info-circle text-primary me-1" aria-hidden="true"></i>
                 <strong>Tipp für die GV:</strong> Der Titel muss das Wort <strong>«Generalversammlung»</strong> enthalten (Gross-/Kleinschreibung egal), damit Anmeldungen &amp; Menüwünsche automatisch mit der GV-Schaltzentrale und der Mitglieder-App verknüpft werden.
             </div>
         </div>
 
         <!-- Datum & Personenkreis nebeneinander -->
         <div class="row g-2 mb-2">
-            <div class="col-6">
-                <label class="form-label text-muted small mb-1 fw-bold">Datum</label>
+            <div class="col-12 col-sm-6">
+                <label class="form-label text-muted small mb-1 fw-bold" for="mob-input-datum-${idx}">Datum</label>
                 <input type="date" id="mob-input-datum-${idx}" class="form-control form-control-sm"
                     value="${formatISODate(e.datum)}"
                     onchange="umfragenState[${idx}].datum=this.value; syncEventField(${idx}, 'datum', this.value); window.markUnsaved()"
                     ${!canWrite ? 'readonly disabled' : ''}>
             </div>
-            <div class="col-6">
-                <label class="form-label text-muted small mb-1 fw-bold">Personenkreis</label>
+            <div class="col-12 col-sm-6">
+                <label class="form-label text-muted small mb-1 fw-bold" for="mob-select-gruppe-${idx}">Personenkreis</label>
                 <select id="mob-select-gruppe-${idx}" class="form-select form-select-sm"
                     onchange="umfragenState[${idx}].gruppe=this.value; syncEventField(${idx}, 'gruppe', this.value); window.markUnsaved()"
                     ${!canWrite ? 'disabled' : ''}>
@@ -231,7 +233,7 @@ function renderMobileEventCard(e, idx, canWrite) {
 
         <!-- Optionen Box -->
         <div class="p-2 mb-2 rounded border bg-light">
-            <div class="d-flex justify-content-between align-items-center mb-2">
+            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
                 <div class="form-check m-0">
                     <input type="checkbox" class="form-check-input" id="mob-cb-schiess-${idx}"
                         ${isSchiess ? 'checked' : ''}
@@ -241,7 +243,7 @@ function renderMobileEventCard(e, idx, canWrite) {
                         🎯 Ext. Gruppenschiessen
                     </label>
                 </div>
-                <button id="mob-poll-btn-${idx}" class="btn btn-xs btn-outline-primary px-2 py-1"
+                <button type="button" id="mob-poll-btn-${idx}" class="btn btn-xs btn-outline-primary px-2 py-1"
                     style="font-size:0.75rem; display:${isSchiess ? 'inline-block' : 'none'};"
                     onclick="togglePollOptionsEditor(${idx})" ${!canWrite ? 'disabled' : ''}>
                     📅 ${optCount > 0 ? optCount + ' Optionen' : '+ Optionen'}
@@ -282,7 +284,7 @@ function renderMobileEventCard(e, idx, canWrite) {
 
             <!-- Zusatzfragen Button (Mobile) -->
             <div class="mt-2 d-flex justify-content-between align-items-center">
-                <button class="btn btn-xs ${Array.isArray(e.questions_schema) && e.questions_schema.length > 0 ? 'btn-primary' : 'btn-outline-secondary'} py-1 px-2"
+                <button type="button" class="btn btn-xs ${Array.isArray(e.questions_schema) && e.questions_schema.length > 0 ? 'btn-primary' : 'btn-outline-secondary'} py-1 px-2"
                     id="mob-btn-questions-${idx}"
                     style="font-size:0.75rem;"
                     onclick="toggleQuestionsSchemaEditor(${idx})">
@@ -295,12 +297,12 @@ function renderMobileEventCard(e, idx, canWrite) {
             <!-- Mobiler Poll-Optionen Editor Container -->
             <div id="mob-poll-editor-${idx}" class="mt-2 p-2 rounded border bg-white" style="display:none;">
                 <div style="font-weight:700; color:#0f3a5d; font-size:0.8rem; margin-bottom:6px;">
-                    📅 Poll-Optionen fuer &laquo;${escapeHtml(e.title || 'Anlass')}&raquo;
+                    📅 Poll-Optionen für &laquo;${escapeHtml(e.title || 'Anlass')}&raquo;
                 </div>
                 <div id="mob-poll-options-list-${idx}" style="display:flex; flex-direction:column; gap:6px; margin-bottom:8px;">
                     ${(e.options || []).map((opt, oi) => renderPollOptionRow(idx, oi, opt)).join('')}
                 </div>
-                <button class="btn btn-xs btn-outline-primary py-1 px-2" style="font-size:0.75rem;" onclick="addPollOption(${idx})">
+                <button type="button" class="btn btn-xs btn-outline-primary py-1 px-2" style="font-size:0.75rem;" onclick="addPollOption(${idx})">
                     + Zeitoption hinzufügen
                 </button>
             </div>
@@ -308,7 +310,7 @@ function renderMobileEventCard(e, idx, canWrite) {
 
         <!-- Dokument / Link / Upload -->
         <div>
-            <label class="form-label text-muted small mb-1 fw-bold">📄 Dokument / Beilage (PDF, Word, Drive-ID)</label>
+            <label class="form-label text-muted small mb-1 fw-bold" for="event-doc-input-mob-${idx}">📄 Dokument / Beilage (PDF, Word, Drive-ID)</label>
             <div class="input-group input-group-sm">
                 <input type="text" id="event-doc-input-mob-${idx}" class="form-control"
                     placeholder="URL(s), Drive-ID(s)..."
@@ -316,10 +318,10 @@ function renderMobileEventCard(e, idx, canWrite) {
                     onchange="umfragenState[${idx}].dokument_url=this.value.trim(); renderUmfragenEventDocAction(${idx}); window.markUnsaved()"
                     ${!canWrite ? 'readonly disabled' : ''}>
                 
-                <button class="btn btn-outline-primary px-2" type="button" title="Datei(en) hochladen"
+                <button class="btn btn-outline-primary px-2" type="button" title="Datei(en) hochladen" aria-label="Datei(en) hochladen"
                     onclick="document.getElementById('event-file-upload-mob-${idx}').click()"
                     ${!canWrite ? 'disabled' : ''}>
-                    <i class="fas fa-cloud-upload-alt" id="event-upload-icon-mob-${idx}"></i>
+                    <i class="fas fa-cloud-upload-alt" id="event-upload-icon-mob-${idx}" aria-hidden="true"></i>
                 </button>
                 
                 <span id="event-doc-links-container-mob-${idx}" class="d-inline-flex align-items-center">
@@ -409,13 +411,15 @@ async function removeUmfrageEvent(idx) {
     const eventTitle = e.title || 'Unbenannter Anlass';
     const isPersisted = window._umfragenOriginalState && window._umfragenOriginalState.some(o => String(o.id) === String(e.id));
 
-    const confirmed = await (window.UIConfirmKit ? UIConfirmKit.confirm({
-        title: 'Event endgültig löschen?',
-        message: `Möchtest du den Anlass <b>«${escapeHtml(eventTitle)}»</b> wirklich löschen?<br><br><span class="text-danger small"><i class="fas fa-exclamation-triangle me-1"></i>Hinweis: Alle zugehörigen Rückmeldungen und Abstimmungen in Supabase werden ebenfalls unwiderruflich gelöscht.</span>`,
-        type: 'danger',
-        confirmText: 'Endgültig löschen',
-        cancelText: 'Abbrechen'
-    }) : Promise.resolve(confirm(`Event «${eventTitle}» wirklich löschen?`)));
+    const confirmed = await umfConfirm(
+        `Möchtest du den Anlass <b>«${escapeHtml(eventTitle)}»</b> wirklich löschen?<br><br><span class="text-danger small"><i class="fas fa-exclamation-triangle me-1" aria-hidden="true"></i>Hinweis: Alle zugehörigen Rückmeldungen und Abstimmungen in Supabase werden ebenfalls unwiderruflich gelöscht.</span>`,
+        {
+            title: 'Event endgültig löschen?',
+            type: 'danger',
+            confirmText: 'Endgültig löschen',
+            cancelText: 'Abbrechen'
+        }
+    );
 
     if (!confirmed) return;
 
@@ -427,29 +431,13 @@ async function removeUmfrageEvent(idx) {
             const { error: delErr } = await supa.from('poll_events').delete().eq('id', String(e.id));
             if (delErr) {
                 console.error("Fehler beim Löschen des Events aus Supabase:", delErr);
-                if (window.UIConfirmKit) {
-                    await UIConfirmKit.alert({
-                        title: 'Fehler beim Löschen',
-                        message: 'Der Event konnte in Supabase nicht gelöscht werden: ' + delErr.message,
-                        type: 'danger'
-                    });
-                } else {
-                    alert('Fehler beim Löschen: ' + delErr.message);
-                }
+                await umfAlert('Der Event konnte in Supabase nicht gelöscht werden: ' + delErr.message, 'Fehler beim Löschen', 'danger');
                 return;
             }
             console.log(`🗑️ Event «${eventTitle}» (${e.id}) erfolgreich aus Supabase gelöscht.`);
         } catch (err) {
             console.error("Netzwerk-/DB-Fehler beim Löschen:", err);
-            if (window.UIConfirmKit) {
-                await UIConfirmKit.alert({
-                    title: 'Verbindungsfehler',
-                    message: 'Der Löschvorgang ist fehlgeschlagen: ' + err.message,
-                    type: 'danger'
-                });
-            } else {
-                alert('Fehler: ' + err.message);
-            }
+            await umfAlert('Der Löschvorgang ist fehlgeschlagen: ' + err.message, 'Verbindungsfehler', 'danger');
             return;
         }
     }
@@ -475,13 +463,15 @@ async function saveUmfragenData() {
     const changeCount = typeof getUmfragenChangeCount === 'function' ? getUmfragenChangeCount() : 0;
     if (changeCount === 0) return;
 
-    const confirmed = await (window.UIConfirmKit ? UIConfirmKit.confirm({
-        title: 'Änderungen speichern?',
-        message: `Möchtest du die <b>${changeCount} Änderung(en)</b> an den Events in Supabase speichern?`,
-        type: 'primary',
-        confirmText: 'Speichern',
-        cancelText: 'Abbrechen'
-    }) : Promise.resolve(confirm("Alle Events in der Umfrage-App speichern?")));
+    const confirmed = await umfConfirm(
+        `Möchtest du die <b>${changeCount} Änderung(en)</b> an den Events in Supabase speichern?`,
+        {
+            title: 'Änderungen speichern?',
+            type: 'primary',
+            confirmText: 'Speichern',
+            cancelText: 'Abbrechen'
+        }
+    );
 
     if (!confirmed) return;
 
@@ -547,15 +537,7 @@ async function saveUmfragenData() {
         window.clearUnsaved();
         window._umfragenOriginalState = JSON.parse(JSON.stringify(umfragenState));
         if (typeof updateUmfragenSaveButtonState === 'function') updateUmfragenSaveButtonState(false);
-        if (window.UIConfirmKit) {
-            await UIConfirmKit.alert({
-                title: 'Erfolgreich gespeichert',
-                message: 'Alle Änderungen an den Events wurden erfolgreich in Supabase gespeichert.',
-                type: 'info'
-            });
-        } else {
-            alert("✅ Umfragen erfolgreich in Supabase gespeichert!");
-        }
+        await umfAlert('Alle Änderungen an den Events wurden erfolgreich in Supabase gespeichert.', 'Erfolgreich gespeichert', 'info');
         loadUmfragenData();
     };
 
@@ -567,15 +549,7 @@ async function saveUmfragenData() {
         }
     } catch(e) {
         if (typeof updateUmfragenSaveButtonState === 'function') updateUmfragenSaveButtonState(false);
-        if (window.UIConfirmKit) {
-            await UIConfirmKit.alert({
-                title: 'Fehler beim Speichern',
-                message: 'Fehler beim Speichern der Umfragen: ' + e.message,
-                type: 'danger'
-            });
-        } else {
-            alert("Fehler beim Speichern der Umfragen: " + e.message);
-        }
+        await umfAlert('Fehler beim Speichern der Umfragen: ' + e.message, 'Fehler beim Speichern', 'danger');
     }
 }
 window.saveUmfragenData = saveUmfragenData;
@@ -743,17 +717,17 @@ function renderPollOptionsEditor(idx) {
     editorRow.id = `poll-editor-${idx}`;
     editorRow.style.background = '#eef6ff';
     const td = document.createElement('td');
-    td.colSpan = 12;
+    td.colSpan = 13;
     td.style.padding = '12px 16px';
     td.innerHTML = `
-        <div style="font-weight:700; color:#0f3a5d; margin-bottom:10px;">📅 Poll-Optionen (Datum + Uhrzeit) fuer &laquo;${escapeHtml(e.title || 'Anlass')}&raquo;</div>
+        <div style="font-weight:700; color:#0f3a5d; margin-bottom:10px;">📅 Poll-Optionen (Datum + Uhrzeit) für &laquo;${escapeHtml(e.title || 'Anlass')}&raquo;</div>
         <div id="poll-options-list-${idx}" style="display:flex; flex-direction:column; gap:6px; margin-bottom:10px;">
             ${(e.options || []).map((opt, oi) => renderPollOptionRow(idx, oi, opt)).join('')}
         </div>
-        <button class="btn btn-sm btn-outline-primary" onclick="addPollOption(${idx})">
-            + Zeitoption hinzufuegen
+        <button type="button" class="btn btn-sm btn-outline-primary" onclick="addPollOption(${idx})">
+            + Zeitoption hinzufügen
         </button>
-        <small class="text-muted ms-2">Der User sieht alle Optionen als Checkboxen und kann mehrere auswaehlen.</small>
+        <small class="text-muted ms-2">Du siehst im Portal alle Optionen; Mitglieder können mehrere auswählen.</small>
     `;
     editorRow.appendChild(td);
     targetRow.insertAdjacentElement('afterend', editorRow);
@@ -763,16 +737,19 @@ function renderPollOptionRow(idx, oi, opt) {
     return `
         <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;" id="poll-opt-row-${idx}-${oi}">
             <input type="date" class="form-control form-control-sm" style="flex:1; min-width:130px;"
+                aria-label="Datum der Zeitoption ${oi + 1}"
                 value="${opt.datum || ''}"
                 onchange="updatePollOption(${idx}, ${oi}, 'datum', this.value)">
             <input type="time" class="form-control form-control-sm" style="width:90px;"
+                aria-label="Startzeit der Zeitoption ${oi + 1}"
                 value="${opt.start || ''}" placeholder="09:00"
                 onchange="updatePollOption(${idx}, ${oi}, 'start', this.value)">
-            <span class="text-muted">&ndash;</span>
+            <span class="text-muted" aria-hidden="true">&ndash;</span>
             <input type="time" class="form-control form-control-sm" style="width:90px;"
+                aria-label="Endzeit der Zeitoption ${oi + 1}"
                 value="${opt.ende || ''}" placeholder="12:00"
                 onchange="updatePollOption(${idx}, ${oi}, 'ende', this.value)">
-            <button class="btn btn-sm btn-outline-danger" onclick="removePollOption(${idx}, ${oi})">x</button>
+            <button type="button" class="btn btn-sm btn-outline-danger umf-icon-btn" aria-label="Zeitoption ${oi + 1} entfernen" onclick="removePollOption(${idx}, ${oi})">&times;</button>
         </div>
     `;
 }
@@ -882,17 +859,19 @@ function renderDocActionLinksHtml(dokumentUrl) {
     const urls = String(dokumentUrl).split(',').map(u => u.trim()).filter(Boolean);
     if (urls.length === 0) return '';
     if (urls.length === 1) {
-        return `<a href="${formatDocLink(urls[0])}" target="_blank"
-            class="btn btn-outline-secondary px-2"
+        return `<a href="${formatDocLink(urls[0])}" target="_blank" rel="noopener noreferrer"
+            class="btn btn-outline-secondary px-2 umf-icon-btn"
+            aria-label="Dokument in neuem Tab öffnen"
             title="Dokument / Link in neuem Tab öffnen">
-            <i class="fas fa-external-link-alt"></i>
+            <i class="fas fa-external-link-alt" aria-hidden="true"></i>
         </a>`;
     }
     // Mehrere Dokumente: Buttons mit 1, 2, ...
     return urls.map((u, i) => `
-        <a href="${formatDocLink(u)}" target="_blank"
-            class="btn btn-outline-secondary px-2 d-inline-flex align-items-center justify-content-center"
+        <a href="${formatDocLink(u)}" target="_blank" rel="noopener noreferrer"
+            class="btn btn-outline-secondary px-2 umf-icon-btn"
             style="font-size:0.72rem; font-weight:700; min-width:28px;"
+            aria-label="Dokument ${i + 1} in neuem Tab öffnen"
             title="Dokument ${i + 1} in neuem Tab öffnen">
             ${i + 1} ↗
         </a>
@@ -1085,14 +1064,14 @@ function renderQuestionRowHtml(idx, qi, q) {
         <div class="card p-2 bg-light border" id="q-row-${idx}-${qi}">
             <div class="row g-2 align-items-center">
                 <div class="col-md-4 col-12">
-                    <label class="form-label small fw-bold mb-1">Fragetext / Bezeichnung:</label>
-                    <input type="text" class="form-control form-control-sm" placeholder="z.B. T-Shirt Grösse, Kuchenspende..."
+                    <label class="form-label small fw-bold mb-1" for="q-title-${idx}-${qi}">Fragetext / Bezeichnung:</label>
+                    <input type="text" id="q-title-${idx}-${qi}" class="form-control form-control-sm" placeholder="z.B. T-Shirt Grösse, Kuchenspende..."
                         value="${escapeHtml(q.title || '')}"
                         onchange="updateQuestionField(${idx}, ${qi}, 'title', this.value)">
                 </div>
-                <div class="col-md-2 col-6">
-                    <label class="form-label small fw-bold mb-1">Antworttyp:</label>
-                    <select class="form-select form-select-sm" onchange="updateQuestionField(${idx}, ${qi}, 'type', this.value); reRenderQuestionsList(${idx});">
+                <div class="col-md-2 col-12 col-sm-6">
+                    <label class="form-label small fw-bold mb-1" for="q-type-${idx}-${qi}">Antworttyp:</label>
+                    <select id="q-type-${idx}-${qi}" class="form-select form-select-sm" onchange="updateQuestionField(${idx}, ${qi}, 'type', this.value); reRenderQuestionsList(${idx});">
                         <option value="text" ${q.type === 'text' ? 'selected' : ''}>Text (einzeilig)</option>
                         <option value="textarea" ${q.type === 'textarea' ? 'selected' : ''}>Kommentar (mehrzeilig)</option>
                         <option value="select" ${q.type === 'select' ? 'selected' : ''}>Auswahl (Dropdown)</option>
@@ -1101,24 +1080,24 @@ function renderQuestionRowHtml(idx, qi, q) {
                         <option value="boolean" ${q.type === 'boolean' ? 'selected' : ''}>Ja / Nein</option>
                     </select>
                 </div>
-                <div class="col-md-3 col-6" style="${isChoice ? '' : 'opacity:0.35;'}">
-                    <label class="form-label small fw-bold mb-1">Optionen (Kommagetrennt):</label>
-                    <input type="text" class="form-control form-control-sm" placeholder="z.B. S, M, L, XL"
+                <div class="col-md-3 col-12 col-sm-6" style="${isChoice ? '' : 'opacity:0.35;'}">
+                    <label class="form-label small fw-bold mb-1" for="q-opts-${idx}-${qi}">Optionen (Kommagetrennt):</label>
+                    <input type="text" id="q-opts-${idx}-${qi}" class="form-control form-control-sm" placeholder="z.B. S, M, L, XL"
                         value="${escapeHtml(optVal)}"
                         ${!isChoice ? 'disabled' : ''}
                         onchange="updateQuestionOptions(${idx}, ${qi}, this.value)">
                 </div>
                 <div class="col-md-2 col-6 text-center">
-                    <label class="form-label small fw-bold mb-1 d-block">Pflichtfeld:</label>
+                    <label class="form-label small fw-bold mb-1 d-block" for="q-req-${idx}-${qi}">Pflichtfeld:</label>
                     <div class="form-check form-switch d-inline-block">
-                        <input class="form-check-input" type="checkbox" ${q.required ? 'checked' : ''}
+                        <input id="q-req-${idx}-${qi}" class="form-check-input" type="checkbox" ${q.required ? 'checked' : ''}
                             onchange="updateQuestionField(${idx}, ${qi}, 'required', this.checked)">
                     </div>
                 </div>
                 <div class="col-md-1 col-6 text-end">
                     <label class="form-label small d-none d-md-block mb-1">&nbsp;</label>
-                    <button type="button" class="btn btn-sm btn-outline-danger" title="Frage löschen" onclick="removeQuestionFromEvent(${idx}, ${qi})">
-                        <i class="fas fa-trash-alt"></i>
+                    <button type="button" class="btn btn-sm btn-outline-danger umf-icon-btn" title="Frage löschen" aria-label="Frage löschen" onclick="removeQuestionFromEvent(${idx}, ${qi})">
+                        <i class="fas fa-trash-alt" aria-hidden="true"></i>
                     </button>
                 </div>
             </div>

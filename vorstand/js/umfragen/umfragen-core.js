@@ -12,6 +12,56 @@ let rawResponsesLog = [];
 let rawViewsLog = [];
 let rawUmfragenMembers = [];
 
+// === ZENTRALE DIALOG-HELPER (UIConfirmKit ohne native Popups) ===
+async function umfAlert(message, title = 'Hinweis', type = 'info') {
+    if (window.UIConfirmKit && typeof window.UIConfirmKit.alert === 'function') {
+        await window.UIConfirmKit.alert({ title, message: String(message ?? ''), type });
+        return;
+    }
+    if (typeof window.showToast === 'function') {
+        const toastType = type === 'danger' ? 'danger' : (type === 'warning' ? 'warning' : 'info');
+        window.showToast(String(message ?? ''), toastType);
+        return;
+    }
+    console.warn(`[Umfragen Alert] ${title}:`, message);
+}
+window.umfAlert = umfAlert;
+
+async function umfConfirm(message, options = {}) {
+    const opts = typeof options === 'object' && options !== null ? options : {};
+    if (window.UIConfirmKit && typeof window.UIConfirmKit.confirm === 'function') {
+        return await window.UIConfirmKit.confirm({
+            title: opts.title || 'Bestätigung',
+            message: String(message ?? ''),
+            type: opts.type || 'primary',
+            confirmText: opts.confirmText || 'OK',
+            cancelText: opts.cancelText || 'Abbrechen'
+        });
+    }
+    console.warn('[Umfragen Confirm] UIConfirmKit nicht verfügbar – Aktion abgebrochen:', message);
+    return false;
+}
+window.umfConfirm = umfConfirm;
+
+async function umfPrompt(message, options = {}) {
+    const opts = typeof options === 'object' && options !== null ? options : {};
+    if (window.UIConfirmKit && typeof window.UIConfirmKit.prompt === 'function') {
+        return await window.UIConfirmKit.prompt({
+            title: opts.title || 'Eingabe erforderlich',
+            message: String(message ?? ''),
+            defaultValue: opts.defaultValue || '',
+            placeholder: opts.placeholder || '',
+            type: opts.type || 'primary',
+            inputType: opts.inputType || 'text',
+            confirmText: opts.confirmText || 'OK',
+            cancelText: opts.cancelText || 'Abbrechen'
+        });
+    }
+    console.warn('[Umfragen Prompt] UIConfirmKit nicht verfügbar – Aktion abgebrochen:', message);
+    return null;
+}
+window.umfPrompt = umfPrompt;
+
 function isTrue(val) {
     if(val === true || val === 1 || String(val).toLowerCase() === 'ja' || String(val).toLowerCase() === 'true') return true;
     return false;

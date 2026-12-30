@@ -85,10 +85,10 @@ async function loadParticipantsIfEventSelected() {
         let html = '';
         if (pData.length > 0) {
             html += `
-            <div class="d-flex gap-3 justify-content-center bg-light p-2 rounded border mb-3 text-center">
-                <span class="text-primary fw-bold" style="font-size:0.85rem;"><i class="fas fa-users"></i> Personen: ${sumCount}</span>
-                <span class="text-success fw-bold" style="font-size:0.85rem;"><i class="fas fa-utensils"></i> Standard-Essen: ${sumEssen}</span>
-                <span class="text-warning fw-bold" style="font-size:0.85rem;"><i class="fas fa-leaf text-success"></i> Vegi-Essen: ${sumVegi}</span>
+            <div class="d-flex flex-wrap gap-3 justify-content-center bg-light p-2 rounded border mb-3 text-center">
+                <span class="text-primary fw-bold" style="font-size:0.85rem;"><i class="fas fa-users" aria-hidden="true"></i> Personen: ${sumCount}</span>
+                <span class="text-success fw-bold" style="font-size:0.85rem;"><i class="fas fa-utensils" aria-hidden="true"></i> Standard-Essen: ${sumEssen}</span>
+                <span class="text-warning-emphasis fw-bold" style="font-size:0.85rem;"><i class="fas fa-leaf text-success" aria-hidden="true"></i> Vegi-Essen: ${sumVegi}</span>
             </div>
             `;
         }
@@ -96,15 +96,15 @@ async function loadParticipantsIfEventSelected() {
         const currentEv = (umfragenState || []).find(e => String(e.id) === String(currentEventId));
         const qSchema = (currentEv && Array.isArray(currentEv.questions_schema)) ? currentEv.questions_schema : [];
 
-        html += `<div class="table-responsive"><table class="table table-sm table-striped">
+        html += `<div class="table-responsive" tabindex="0" role="region" aria-label="Angemeldete Teilnehmer"><table class="table table-sm table-striped align-middle mb-0 exclude-responsive" style="min-width: 640px;">
             <thead><tr>
-                <th>Lizenz</th>
-                <th>Name</th>
-                <th>Adresse (aus DB)</th>
-                <th>Begl.</th>
-                <th>Essen</th>
-                <th>Vegi</th>
-                ${qSchema.map(q => `<th>${escapeHtml(q.title || 'Frage')}</th>`).join('')}
+                <th scope="col">Lizenz</th>
+                <th scope="col">Name</th>
+                <th scope="col">Adresse (aus DB)</th>
+                <th scope="col">Begl.</th>
+                <th scope="col">Essen</th>
+                <th scope="col">Vegi</th>
+                ${qSchema.map(q => `<th scope="col">${escapeHtml(q.title || 'Frage')}</th>`).join('')}
             </tr></thead>
             <tbody>`;
 
@@ -216,7 +216,7 @@ function downloadSelectedEventICS() {
     if (!currentEventId) return;
     const ev = (umfragenState || []).find(e => String(e.id) === String(currentEventId));
     if (!ev) {
-        alert("Bitte zuerst einen Event auswählen.");
+        if (typeof umfAlert === 'function') umfAlert('Bitte wähle zuerst einen Event aus.', 'Kein Event gewählt', 'warning');
         return;
     }
     const title = ev.title || 'Sportschützen Event';
@@ -231,7 +231,7 @@ function generateMailForParticipants() {
     const emails = eventParticipants.map(p => p.email).filter(e => e && e.trim() !== "");
     
     if(emails.length === 0) {
-        alert("Keiner der Teilnehmer hat eine hinterlegte E-Mail-Adresse.");
+        if (typeof umfAlert === 'function') umfAlert('Keiner der Teilnehmer hat eine hinterlegte E-Mail-Adresse.', 'Keine E-Mail-Adresse', 'warning');
         return;
     }
 
@@ -316,6 +316,89 @@ async function loadGroupsIfEventSelected() {
     }
 }
 
+function updateGroupCardCounters(container) {
+    if (!container) return;
+    const cards = container.querySelectorAll('.card');
+    cards.forEach((card, idx) => {
+        const rowCount = card.querySelectorAll('tbody tr').length;
+        const badge = card.querySelector('.badge');
+        if (badge) badge.innerText = `${rowCount} / 5`;
+
+        const header = card.querySelector('.card-header');
+        const headerSpan = header ? header.querySelector('.fw-bold') : null;
+        const isFull = rowCount === 5;
+        const isOver = rowCount > 5;
+
+        if (headerSpan) {
+            if (isOver) {
+                headerSpan.innerText = `Muhen ${idx + 1} (Zu viele!)`;
+            } else if (!isFull) {
+                headerSpan.innerText = `Muhen ${idx + 1} (Unvollständig)`;
+            } else {
+                headerSpan.innerText = `Muhen ${idx + 1}`;
+            }
+        }
+
+        if (header) {
+            if (isOver) {
+                header.classList.remove('bg-warning', 'bg-primary', 'text-dark', 'text-white');
+                header.classList.add('bg-danger', 'text-white');
+            } else if (isFull) {
+                header.classList.remove('bg-warning', 'bg-danger', 'text-dark', 'text-white');
+                header.classList.add('bg-primary', 'text-white');
+            } else {
+                header.classList.remove('bg-primary', 'bg-danger', 'text-white');
+                header.classList.add('bg-warning', 'text-dark');
+            }
+        }
+    });
+}
+
+function moveGroupParticipantRow(btn, dir) {
+    const row = btn.closest('tr');
+    const container = document.getElementById('umfragen-gruppen-container');
+    if (!row || !container) return;
+    const currentTbody = row.closest('tbody.sortable-group-list');
+    if (!currentTbody) return;
+    const tbodies = Array.from(container.querySelectorAll('tbody.sortable-group-list'));
+    const bodyIdx = tbodies.indexOf(currentTbody);
+    let moved = false;
+
+    if (dir < 0) {
+        const prev = row.previousElementSibling;
+        if (prev) {
+            prev.before(row);
+            moved = true;
+        } else if (bodyIdx > 0) {
+            tbodies[bodyIdx - 1].appendChild(row);
+            moved = true;
+        }
+    } else if (dir > 0) {
+        const next = row.nextElementSibling;
+        if (next) {
+            next.after(row);
+            moved = true;
+        } else if (bodyIdx >= 0 && bodyIdx < tbodies.length - 1) {
+            const targetTbody = tbodies[bodyIdx + 1];
+            targetTbody.insertBefore(row, targetTbody.firstElementChild);
+            moved = true;
+        }
+    }
+
+    if (moved) {
+        updateGroupCardCounters(container);
+        btn.focus({ preventScroll: true });
+        const statusEl = document.getElementById('umfragen-gruppen-status');
+        if (statusEl) {
+            const card = row.closest('.card');
+            const gLabel = card?.querySelector('.card-header .fw-bold')?.innerText || 'Gruppe';
+            const pName = row.querySelector('b')?.innerText || 'Schütze';
+            statusEl.textContent = `${pName} nach ${dir < 0 ? 'oben' : 'unten'} verschoben (${gLabel}).`;
+        }
+    }
+}
+window.moveGroupParticipantRow = moveGroupParticipantRow;
+
 function renderGroups(container, mailBtn) {
     if (currentGroupParticipants.length === 0) {
         container.innerHTML = `<div class="alert alert-info">Noch keine Anmeldungen für diesen Anlass vorhanden.</div>`;
@@ -330,7 +413,7 @@ function renderGroups(container, mailBtn) {
         groups.push(currentGroupParticipants.slice(i, i + 5));
     }
 
-    let html = '';
+    let html = `<div id="umfragen-gruppen-status" class="visually-hidden" role="status" aria-live="polite"></div>`;
     groups.forEach((group, idx) => {
         const isFull = group.length === 5;
         const groupName = `Muhen ${idx + 1}`;
@@ -342,32 +425,42 @@ function renderGroups(container, mailBtn) {
                     <span class="badge bg-light text-dark">${group.length} / 5</span>
                 </div>
                 <div class="card-body p-0">
-                    <table class="table table-sm table-hover mb-0">
+                    <div class="table-responsive" tabindex="0" role="region" aria-label="Gruppe ${groupName}">
+                    <table class="table table-sm table-hover mb-0 exclude-responsive" style="min-width: 520px;">
                         <colgroup>
-                            <col style="width: 20%;">
+                            <col style="width: 22%;">
                             <col style="width: 40%;">
-                            <col style="width: 15%;">
-                            <col style="width: 25%;">
+                            <col style="width: 14%;">
+                            <col style="width: 24%;">
                         </colgroup>
                         <thead class="table-light small">
                             <tr>
-                                <th>Lizenz</th>
-                                <th>Name</th>
-                                <th>Jahrgang</th>
-                                <th>Ort</th>
+                                <th scope="col">Lizenz</th>
+                                <th scope="col">Name</th>
+                                <th scope="col">Jahrgang</th>
+                                <th scope="col">Ort</th>
                             </tr>
                         </thead>
                         <tbody class="small sortable-group-list">
                             ${group.map(p => `
-                                <tr data-lizenz="${escapeHtml(p.lizenz)}" style="cursor: grab;">
-                                    <td><i class="fa-solid fa-grip-vertical text-muted me-2"></i>${escapeHtml(p.lizenz)}</td>
-                                    <td><b>${escapeHtml(p.name)}</b></td>
+                                <tr data-lizenz="${escapeHtml(p.lizenz)}">
+                                    <td class="text-nowrap"><span class="umf-drag-handle" aria-hidden="true" title="Zum Verschieben ziehen"><i class="fa-solid fa-grip-vertical text-muted"></i></span>${escapeHtml(p.lizenz)}</td>
+                                    <td>
+                                        <span class="d-inline-flex align-items-center flex-wrap gap-1">
+                                            <b>${escapeHtml(p.name)}</b>
+                                            <span class="umf-group-move-controls ms-1">
+                                                <button type="button" class="btn btn-outline-secondary btn-xs py-0 px-1" aria-label="${escapeHtml(p.name)} nach oben verschieben" onclick="moveGroupParticipantRow(this, -1)">↑</button>
+                                                <button type="button" class="btn btn-outline-secondary btn-xs py-0 px-1" aria-label="${escapeHtml(p.name)} nach unten verschieben" onclick="moveGroupParticipantRow(this, 1)">↓</button>
+                                            </span>
+                                        </span>
+                                    </td>
                                     <td>${escapeHtml(p.jahrgang)}</td>
                                     <td>${escapeHtml(p.ort)}</td>
                                 </tr>
                             `).join('')}
                         </tbody>
                     </table>
+                    </div>
                 </div>
             </div>
         `;
@@ -375,48 +468,16 @@ function renderGroups(container, mailBtn) {
 
     container.innerHTML = html;
 
-    // Drag & Drop für Gruppen initialisieren
+    // Drag & Drop für Gruppen initialisieren (dedizierter Griff blockiert kein Touch-Scroll)
     if (typeof Sortable !== 'undefined') {
         const lists = container.querySelectorAll('.sortable-group-list');
         lists.forEach(list => {
             new Sortable(list, {
                 group: 'shared',
                 animation: 150,
-                handle: 'tr',
+                handle: '.umf-drag-handle',
                 onEnd: function () {
-                    // Counter und Header updaten
-                    const cards = container.querySelectorAll('.card');
-                    cards.forEach((card, idx) => {
-                        const rowCount = card.querySelectorAll('tbody tr').length;
-                        const badge = card.querySelector('.badge');
-                        if (badge) badge.innerText = `${rowCount} / 5`;
-                        
-                        const header = card.querySelector('.card-header');
-                        const headerSpan = header.querySelector('.fw-bold');
-                        const isFull = rowCount === 5;
-                        const isOver = rowCount > 5;
-                        
-                        if (headerSpan) {
-                            if (isOver) {
-                                headerSpan.innerText = `Muhen ${idx + 1} (Zu viele!)`;
-                            } else if (!isFull) {
-                                headerSpan.innerText = `Muhen ${idx + 1} (Unvollständig)`;
-                            } else {
-                                headerSpan.innerText = `Muhen ${idx + 1}`;
-                            }
-                        }
-
-                        if (isOver) {
-                            header.classList.remove('bg-warning', 'bg-primary', 'text-dark', 'text-white');
-                            header.classList.add('bg-danger', 'text-white');
-                        } else if (isFull) {
-                            header.classList.remove('bg-warning', 'bg-danger', 'text-dark', 'text-white');
-                            header.classList.add('bg-primary', 'text-white');
-                        } else {
-                            header.classList.remove('bg-primary', 'bg-danger', 'text-white');
-                            header.classList.add('bg-warning', 'text-dark');
-                        }
-                    });
+                    updateGroupCardCounters(container);
                 }
             });
         });
@@ -427,7 +488,7 @@ async function generateGroupMail() {
     if (currentGroupParticipants.length === 0) return;
 
     if (!hasWriteAccess || !hasWriteAccess('umfragen')) {
-        alert("Keine Berechtigung zum Mailversand");
+        await umfAlert('Du hast keine Berechtigung zum Mailversand.', 'Keine Berechtigung', 'danger');
         return;
     }
 
@@ -553,7 +614,13 @@ async function generateGroupMail() {
         : `<div style="font-family: Arial, sans-serif; font-size:14px; color:#333; max-width:700px;">${bodyContent}</div>`;
 
     try {
-        const recipient = prompt("Empfänger E-Mail-Adresse für die Gruppenanmeldung:", "info@sportschuetzen-muhen.ch");
+        const recipient = await umfPrompt('Empfänger-E-Mail-Adresse für die Gruppenanmeldung:', {
+            title: 'Gruppenanmeldung versenden',
+            defaultValue: 'info@sportschuetzen-muhen.ch',
+            placeholder: 'name@verein.ch',
+            inputType: 'email',
+            confirmText: 'Senden'
+        });
         if (!recipient) return;
 
         if (typeof window.sendMailViaEngine === 'function') {
@@ -566,11 +633,11 @@ async function generateGroupMail() {
             if (!mailRes.success) {
                 throw new Error(mailRes.error || "E-Mail-Versand fehlgeschlagen");
             }
-            alert("✅ Gruppenanmeldung erfolgreich versendet!");
+            await umfAlert('Gruppenanmeldung erfolgreich versendet!', 'Gesendet', 'info');
         } else {
             throw new Error("Mail Engine steht nicht zur Verfügung.");
         }
     } catch (e) {
-        alert("Fehler beim Mailversand: " + e.message);
+        await umfAlert('Fehler beim Mailversand: ' + e.message, 'Fehler', 'danger');
     }
 }

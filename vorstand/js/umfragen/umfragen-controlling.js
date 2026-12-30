@@ -223,7 +223,7 @@ function renderGVListEmbedded() {
     } else if (label.toLowerCase() === 'logo') {
       fieldHtml = '<div class="mb-3 border rounded p-2 bg-light">' +
         '<div class="d-flex justify-content-between align-items-center mb-1"><label class="form-label small fw-bold mb-0 text-muted">' + escapeHtml(label) + ' (Geschützt)</label>' +
-        '<button class="btn btn-xs btn-outline-secondary py-0" onclick="document.getElementById(\'gv-logo-edit-' + i + '\').classList.toggle(\'d-none\')"><i class="fas fa-lock-open"></i> Ändern</button></div>' +
+        '<button type="button" class="btn btn-xs btn-outline-secondary py-0" onclick="document.getElementById(\'gv-logo-edit-' + i + '\').classList.toggle(\'d-none\')"><i class="fas fa-lock-open" aria-hidden="true"></i> Ändern</button></div>' +
         '<div id="gv-logo-edit-' + i + '" class="d-none mt-2"><input type="text" class="form-control form-control-sm write-protected" value="' + escapeHtml(value) + '" onchange="gvState.platzhalter[' + i + '].inhalt=this.value"></div>' +
         '</div>';
     } else {
@@ -232,7 +232,7 @@ function renderGVListEmbedded() {
       const isDocAttachment = ['dokument', 'anhänge', 'einladung', 'protokoll', 'jahresbericht'].some(t => label.toLowerCase().includes(t));
       let hint = '';
       if (label.toLowerCase().includes('anhänge')) {
-          hint = '<div class="form-text text-info" style="font-size:0.75rem;"><i class="fas fa-info-circle"></i> Bei mehreren Anhängen diese mit Komma trennen.</div>';
+          hint = '<div class="form-text text-info-emphasis" style="font-size:0.75rem;"><i class="fas fa-info-circle" aria-hidden="true"></i> Bei mehreren Anhängen diese mit Komma trennen.</div>';
       }
       if (isDocAttachment) {
         const fileBadges = typeof renderGVFileBadges === 'function' ? renderGVFileBadges(i, value, p.erklaerung || p.erklärung || p.erkl_rung || '', 'gv-doc-input-emb-' + i, 'gv-doc-status-emb-' + i) : '';
@@ -299,8 +299,8 @@ function renderGVListEmbedded() {
             <i class="fas fa-file-pdf text-primary me-1.5"></i>
             <strong>GV-Dokumente &amp; Berichte:</strong> Werden zentral im Modul <strong>Generalversammlung</strong> als Beilagen hochgeladen &amp; assembliert.
           </div>
-          <button class="btn btn-outline-primary btn-sm py-1 px-2.5" onclick="navTo('gv-dossier')">
-            <i class="fas fa-arrow-right me-1"></i> Zum GV-Cockpit
+          <button type="button" class="btn btn-outline-primary btn-sm py-1 px-2.5" onclick="navTo('gv-dossier')">
+            <i class="fas fa-arrow-right me-1" aria-hidden="true"></i> Zum GV-Cockpit
           </button>
         </div>
     </div>
@@ -680,7 +680,7 @@ function renderGvTableBody() {
     }
 
     const essenSummaryBadge = (countEssen + countVegi > 0)
-        ? `<span class="text-info fw-bold" style="font-size:0.85rem;"><i class="fas fa-utensils"></i> Essen Total: ${countEssen + countVegi} (Standard: ${countEssen}, Vegi: ${countVegi})</span>`
+        ? `<span class="text-info-emphasis fw-bold" style="font-size:0.85rem;"><i class="fas fa-utensils" aria-hidden="true"></i> Essen Total: ${countEssen + countVegi} (Standard: ${countEssen}, Vegi: ${countVegi})</span>`
         : '';
 
     const summaryHtml = `
@@ -705,7 +705,7 @@ function openGvEditModal(memberName, forceStatus = null, forceReason = null) {
     if (!window.currentGvData) return;
     const member = window.currentGvData.find(m => String(m.name).trim() === String(memberName).trim());
     if (!member) {
-        alert("Mitglied konnte nicht gefunden werden: " + memberName);
+        if (typeof umfAlert === 'function') umfAlert('Mitglied konnte nicht gefunden werden: ' + memberName, 'Nicht gefunden', 'warning');
         return;
     }
 
@@ -802,11 +802,11 @@ async function submitGvManualRSVP() {
     const eventId = state ? state.linked_event : null;
 
     if (!eventId) {
-        alert("Fehler: Kein verknüpftes GV-Event ausgewählt.");
+        await umfAlert('Kein verknüpftes GV-Event ausgewählt.', 'Fehler', 'danger');
         return;
     }
     if (!lizenz) {
-        alert(`Fehler: Für '${name}' konnte keine Lizenznummer / PIN gefunden werden. Bitte prüfe die Mitglieder-Datenbank.`);
+        await umfAlert(`Für '${escapeHtml(name)}' konnte keine Lizenznummer / PIN gefunden werden. Bitte prüfe die Mitglieder-Datenbank.`, 'Fehler', 'danger');
         return;
     }
 
@@ -831,11 +831,7 @@ async function submitGvManualRSVP() {
         attendingParam = 'offen'; // bzw. delete
     }
 
-    const originalBtnText = saveBtn.innerHTML;
-    saveBtn.disabled = true;
-    saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Speichern...';
-
-    try {
+    const saveAction = async () => {
         const supa = (typeof getPollSupabaseClient === 'function') ? getPollSupabaseClient() : (window.supabaseClient || null);
         if (!supa) throw new Error("Supabase-Verbindung nicht verfügbar");
 
@@ -886,12 +882,28 @@ async function submitGvManualRSVP() {
             : ((statusVal === 'ja') ? `✅ '${name}' erfolgreich angemeldet!` : `✅ Status von '${name}' auf 'Offen' zurückgesetzt.`);
         
         console.log("GV Manual RSVP success:", toastMsg);
+    };
 
+    try {
+        if (window.UIButtonKit && typeof window.UIButtonKit.withLoading === 'function') {
+            await window.UIButtonKit.withLoading('#gv-rsvp-save-btn', saveAction);
+        } else {
+            const originalBtnText = saveBtn ? saveBtn.innerHTML : '';
+            if (saveBtn) {
+                saveBtn.disabled = true;
+                saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Speichern...';
+            }
+            try {
+                await saveAction();
+            } finally {
+                if (saveBtn) {
+                    saveBtn.disabled = false;
+                    saveBtn.innerHTML = originalBtnText;
+                }
+            }
+        }
     } catch (err) {
-        alert("Fehler beim Speichern der Teilnahme: " + err.message);
-    } finally {
-        saveBtn.disabled = false;
-        saveBtn.innerHTML = originalBtnText;
+        await umfAlert('Fehler beim Speichern der Teilnahme: ' + err.message, 'Fehler', 'danger');
     }
 }
 
@@ -923,16 +935,16 @@ async function runGVTool(toolName) {
             }
         }
         if (!hasDoc) {
-            if (!confirm("⚠️ Achtung: Es ist kein Einladungs-PDF als Anhang hinterlegt.\n\nMöchtest du die Einladungs-Mails trotzdem OHNE PDF-Anhang versenden?")) {
+            if (!(await umfConfirm('Es ist kein Einladungs-PDF als Anhang hinterlegt.<br><br>Möchtest du die Einladungs-Mails trotzdem <b>OHNE PDF-Anhang</b> versenden?', { title: 'Kein Anhang hinterlegt', type: 'warning', confirmText: 'Trotzdem senden' }))) {
                 return;
             }
         } else {
-            if (!confirm("Möchtest du die GV-Einladungs-Mails inkl. PDF-Anhang jetzt versenden?")) return;
+            if (!(await umfConfirm('Möchtest du die GV-Einladungs-Mails inkl. PDF-Anhang jetzt versenden?', { title: 'Einladungen versenden', type: 'primary', confirmText: 'Jetzt versenden' }))) return;
         }
     } else if (toolName === 'genPDF') {
-        if (!confirm("Möchtest du das GV-Einladungs-PDF inkl. Jahresprogramm jetzt via zentrale PDF-Engine generieren?")) return;
+        if (!(await umfConfirm('Möchtest du das GV-Einladungs-PDF inkl. Jahresprogramm jetzt über die zentrale PDF-Engine generieren?', { title: 'PDF generieren', type: 'primary', confirmText: 'Generieren' }))) return;
     } else {
-        if(!confirm('Tool "'+toolName+'" starten?')) return;
+        if (!(await umfConfirm(`Tool "${escapeHtml(toolName)}" starten?`, { title: 'Tool starten', type: 'primary', confirmText: 'Starten' }))) return;
     }
 
     try {
@@ -1011,7 +1023,7 @@ async function runGVTool(toolName) {
                 if (typeof showToast === 'function') {
                     showToast(`✅ GV-Einladung ${year} erfolgreich generiert und verknüpft!`, 'success');
                 } else {
-                    alert(`✅ GV-Einladung ${year} erfolgreich generiert!`);
+                    await umfAlert(`GV-Einladung ${year} erfolgreich generiert!`, 'Erfolg', 'info');
                 }
             } else {
                 throw new Error(res?.error || "Fehler beim Generieren der Einladungs-PDF.");
@@ -1025,20 +1037,20 @@ async function runGVTool(toolName) {
             }
         }
         if (toolName === 'sendMails' || toolName === 'sendReminders' || toolName === 'sendPraesenz' || toolName === 'sendSummary') {
-            alert(`ℹ️ Tool "${toolName}": Bitte den Versand über das Einladungs-Mail Modal der zentralen Mail-Engine ausführen.`);
+            await umfAlert(`Tool "${escapeHtml(toolName)}": Bitte führe den Versand über das Einladungs-Mail-Modal der zentralen Mail-Engine aus.`, 'Hinweis', 'info');
             return;
         }
-        alert(`ℹ️ Tool "${toolName}": Google Apps Script ist entkoppelt. Alle Funktionen laufen direkt über Supabase.`);
+        await umfAlert(`Tool "${escapeHtml(toolName)}": Google Apps Script ist entkoppelt. Alle Funktionen laufen direkt über Supabase.`, 'Hinweis', 'info');
         return;
-    } catch(e) { alert("Fehler: " + e); }
+    } catch(e) { await umfAlert('Fehler: ' + e, 'Fehler', 'danger'); }
 }
 
 async function saveGVData(silent = false) {
-  if (!silent && !confirm("GV-Aenderungen speichern?")) return;
+  if (!silent && !(await umfConfirm('Möchtest du die GV-Änderungen speichern?', { title: 'GV-Änderungen speichern', type: 'primary', confirmText: 'Speichern' }))) return;
   const user = localStorage.getItem('portal_user') || "Admin";
   const stateToSave = getGVState();
   if (!stateToSave || !stateToSave.platzhalter) {
-    if (!silent) alert("Fehler: Keine GV-Daten vorhanden.");
+    if (!silent) await umfAlert('Keine GV-Daten vorhanden.', 'Fehler', 'danger');
     return;
   }
 
@@ -1096,16 +1108,16 @@ async function saveGVData(silent = false) {
       console.log(`✅ [Supabase] GV-Instanz für ${year} erfolgreich gespeichert.`);
     } catch (supaErr) {
       console.error("❌ [Supabase] Fehler beim Speichern der GV-Daten:", supaErr);
-      if (!silent) alert("Fehler beim Speichern in Supabase: " + (supaErr.message || supaErr));
+      if (!silent) await umfAlert('Fehler beim Speichern in Supabase: ' + (supaErr.message || supaErr), 'Fehler beim Speichern', 'danger');
       return;
     }
   } else {
-    if (!silent) alert("Fehler: Kein Supabase-Client verfügbar.");
+    if (!silent) await umfAlert('Kein Supabase-Client verfügbar.', 'Fehler', 'danger');
     return;
   }
 
   if (typeof window.clearUnsaved === 'function') window.clearUnsaved();
-  if (!silent) alert("✅ Gespeichert!");
+  if (!silent) await umfAlert('Die GV-Daten wurden erfolgreich gespeichert.', 'Gespeichert', 'info');
 }
 
 async function syncPraesenzToSupabase(pData, year) {
@@ -1293,9 +1305,9 @@ async function uploadGVDocumentFile(fileOrFileList, idx, inputId, statusId) {
 
     if (errors.length > 0) {
         if (statusEl) {
-            statusEl.innerHTML = `<span class="text-danger"><i class="fas fa-exclamation-triangle me-1"></i> Upload fehlgeschlagen: ${escapeHtml(errors.join('; '))}</span>`;
+            statusEl.innerHTML = `<span class="text-danger"><i class="fas fa-exclamation-triangle me-1" aria-hidden="true"></i> Upload fehlgeschlagen: ${escapeHtml(errors.join('; '))}</span>`;
         }
-        alert("Upload-Fehler:\n" + errors.join('\n'));
+        await umfAlert('Upload-Fehler:<br>' + errors.map(e => escapeHtml(e)).join('<br>'), 'Upload fehlgeschlagen', 'danger');
     }
 }
 
@@ -1387,7 +1399,7 @@ function setGVMailTextInState(text) {
 function openGVMailWizard() {
   const state = getGVState();
   if (!state) {
-    alert("GV-Daten sind noch nicht geladen. Bitte kurz warten oder Seite neu laden.");
+    if (typeof umfAlert === 'function') umfAlert('GV-Daten sind noch nicht geladen. Bitte warte kurz oder lade die Seite neu.', 'Noch nicht bereit', 'warning');
     return;
   }
 
@@ -1609,11 +1621,11 @@ async function executeGVMailSend() {
   }
 
   if (!hasDoc) {
-    if (!confirm("⚠️ Achtung: Es ist kein Einladungs-PDF als Anhang hinterlegt.\n\nMöchtest du die Einladungs-Mails trotzdem OHNE PDF-Anhang an alle Mitglieder versenden?")) {
+    if (!(await umfConfirm('Es ist kein Einladungs-PDF als Anhang hinterlegt.<br><br>Möchtest du die Einladungs-Mails trotzdem <b>OHNE PDF-Anhang</b> an alle Mitglieder versenden?', { title: 'Kein Anhang hinterlegt', type: 'warning', confirmText: 'Trotzdem senden' }))) {
       return;
     }
   } else {
-    if (!confirm("Möchtest du die GV-Einladungs-Mails mit diesem Begleittext jetzt an alle Mitglieder versenden?")) {
+    if (!(await umfConfirm('Möchtest du die GV-Einladungs-Mails mit diesem Begleittext jetzt an alle Mitglieder versenden?', { title: 'Einladungen versenden', type: 'primary', confirmText: 'Jetzt versenden' }))) {
       return;
     }
   }
@@ -1682,14 +1694,14 @@ async function executeGVMailSend() {
       sentCount++;
     }
 
-    alert(`✅ GV-Einladungs-Mails wurden an ${sentCount} Mitglieder via zentrale Mail-Engine versendet!`);
+    await umfAlert(`GV-Einladungs-Mails wurden an ${sentCount} Mitglieder über die zentrale Mail-Engine versendet!`, 'Versand erfolgreich', 'info');
     const modalEl = document.getElementById('gv-mail-modal');
     if (modalEl && typeof bootstrap !== 'undefined') {
       const inst = bootstrap.Modal.getInstance(modalEl);
       if (inst) inst.hide();
     }
   } catch (err) {
-    alert("Fehler beim Mailversand: " + err.message);
+    await umfAlert('Fehler beim Mailversand: ' + err.message, 'Fehler', 'danger');
   } finally {
     if (sendBtn) sendBtn.disabled = false;
     if (sendBtnText) sendBtnText.classList.remove('d-none');

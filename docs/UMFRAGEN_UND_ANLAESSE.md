@@ -174,7 +174,8 @@ Gemäss **Projekt-Richtlinie 7** (`AGENTS.md`) gilt für das Modul das symmetris
   * Spalten-Ausblender (`setupColumnToggle`) und Excel-Export via `UIExportKit.exportTableToExcel`.
   * Live-Suche und Status-Filter-Pills (`setupFilter`) für Desktop und mobile Card-Ansicht.
   * Double-Submit-Schutz mit Ladespinner via `UIButtonKit.withLoading`.
-  * Dialogführung ausnahmslos über `UIConfirmKit.confirm` und `UIConfirmKit.alert` in vereinsnaher Du-Form.
+  * Dialogführung ausnahmslos über `UIConfirmKit.confirm`, `UIConfirmKit.alert` und `UIConfirmKit.prompt` in vereinsnaher Du-Form (keine nativen Browser-Popups in den Umfragen-Submodulen).
+* **iPad-/iPhone-, Touch- & WCAG-2.2-AA-Standard:** Alle modulbezogenen Layout- und Touch-Regeln sind über `ensureUmfragenStylesOnce()` auf `#view-umfragen` und `#gv-manual-rsvp-modal` gekapselt (inkl. horizontal wischbarer Tab-Leiste `#umfragen-tabs`, `44×44 px` Touch-Zielen und `16 px` Eingabeschutz unter `@media (pointer: coarse)` sowie `100dvh`-Begrenzung und Safe-Area im Modal); das Desktop-Layout (`>= 1200 px`) bleibt unverändert. Sämtliche 5 Portal-Tabellen tragen `.exclude-responsive` mit tastaturfokusfähigen Scroll-Regionen (`tabindex="0" role="region"`), die Historie-Header sortieren per `<button type="button">` und `aria-sort`, und die Gruppenschiessen-5er-Teams bieten neben dem dedizierten Drag-Griff (`.umf-drag-handle`) eine barrierefreie `↑`/`↓`-Verschiebe-Alternative (`SC 2.5.7`) inkl. `role="status"`-Ansage.
 
 ---
 

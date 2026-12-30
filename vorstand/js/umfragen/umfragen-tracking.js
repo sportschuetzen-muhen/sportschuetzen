@@ -123,6 +123,18 @@ function parseTimestampDate(ts) {
     return null;
 }
 
+function updateHistorieSortAria(tabType) {
+    const tableId = tabType === 'rsvp' ? 'umfragen-hist-rsvp-table' : 'umfragen-hist-views-table';
+    const activeCol = tabType === 'rsvp' ? _histRsvpSortCol : _histViewsSortCol;
+    const isAsc = tabType === 'rsvp' ? _histRsvpSortAsc : _histViewsSortAsc;
+    const tableEl = document.getElementById(tableId);
+    if (!tableEl) return;
+    tableEl.querySelectorAll('thead th').forEach((th) => th.removeAttribute('aria-sort'));
+    const activeBtn = tableEl.querySelector(`thead button[data-sort-col="${activeCol}"]`);
+    const activeTh = activeBtn ? activeBtn.closest('th') : null;
+    if (activeTh) activeTh.setAttribute('aria-sort', isAsc ? 'ascending' : 'descending');
+}
+
 function sortHistorieTable(tabType, colKey) {
     if (tabType === 'rsvp') {
         if (_histRsvpSortCol === colKey) _histRsvpSortAsc = !_histRsvpSortAsc;
@@ -131,10 +143,13 @@ function sortHistorieTable(tabType, colKey) {
         if (_histViewsSortCol === colKey) _histViewsSortAsc = !_histViewsSortAsc;
         else { _histViewsSortCol = colKey; _histViewsSortAsc = true; }
     }
+    updateHistorieSortAria(tabType);
     filterHistorieData();
 }
 
 function filterHistorieData() {
+    updateHistorieSortAria('rsvp');
+    updateHistorieSortAria('views');
     const rsvpBody = document.getElementById('hist-rsvp-body');
     const viewsBody = document.getElementById('hist-views-body');
     if (!rsvpBody || !viewsBody) return;
