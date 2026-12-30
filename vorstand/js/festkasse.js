@@ -6,6 +6,109 @@
 
 let currentCertConfig = null;
 
+function ensureFestkasseStylesOnce() {
+    if (document.getElementById('festkasse-responsive-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'festkasse-responsive-styles';
+    style.textContent = `
+        #view-festkasse {
+            container: festkasse-workspace / inline-size;
+        }
+        #view-festkasse .fk-icon-circle {
+            flex-shrink: 0;
+        }
+        #view-festkasse .fk-compact-btn {
+            min-height: 28px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #view-festkasse .fk-url-pill {
+            max-width: 100%;
+            overflow-wrap: anywhere;
+        }
+
+        /* Modal: dynamische Höhe (dvh), Safe Areas & Umbruch langer Befehle */
+        #modal-cert-renewal-guide .modal-dialog-scrollable {
+            max-height: calc(100dvh - 1rem);
+        }
+        #modal-cert-renewal-guide .modal-body {
+            overscroll-behavior-y: contain;
+            scroll-padding-bottom: 4rem;
+        }
+        #modal-cert-renewal-guide .modal-footer {
+            padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+        }
+        #modal-cert-renewal-guide code,
+        #modal-cert-renewal-guide .font-monospace {
+            overflow-wrap: anywhere;
+            word-break: break-word;
+        }
+
+        /* Container Queries: Feature-Karten (iPad Hochformat & iPhone) */
+        @container festkasse-workspace (inline-size >= 600px) and (inline-size < 840px) {
+            #view-festkasse .fk-feature-grid > .fk-feature-col {
+                flex: 0 0 50%;
+                max-width: 50%;
+            }
+        }
+        @container festkasse-workspace (inline-size < 600px) {
+            #view-festkasse .fk-feature-grid > .fk-feature-col {
+                flex: 0 0 100%;
+                max-width: 100%;
+            }
+        }
+
+        /* Mobile (<= 767.98 px) */
+        @media (max-width: 767.98px) {
+            #view-festkasse .fk-preview-iframe-wrap {
+                height: min(520px, 70dvh) !important;
+            }
+        }
+
+        /* Schmale Smartphones (<= 575.98 px) */
+        @media (max-width: 575.98px) {
+            #view-festkasse .fk-event-input-group {
+                flex-direction: column;
+                gap: 0.5rem;
+            }
+            #view-festkasse .fk-event-input-group > .form-select,
+            #view-festkasse .fk-event-input-group > .btn {
+                width: 100%;
+                flex: 0 0 auto;
+                border-radius: 0.375rem !important;
+                margin-left: 0 !important;
+            }
+        }
+
+        /* Touch-Standard (44x44 px) & iOS Auto-Zoom-Schutz (>= 16 px) */
+        @media (pointer: coarse) {
+            #view-festkasse select,
+            #view-festkasse input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #view-festkasse textarea,
+            #modal-cert-renewal-guide select,
+            #modal-cert-renewal-guide input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #modal-cert-renewal-guide textarea {
+                font-size: max(1rem, 1em) !important;
+                min-height: 44px;
+            }
+            #view-festkasse .btn,
+            #modal-cert-renewal-guide .btn {
+                min-height: 44px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+            }
+            #view-festkasse .fk-switch-wrap {
+                min-height: 44px;
+                display: inline-flex;
+                align-items: center;
+            }
+        }
+    `;
+    document.head.appendChild(style);
+}
+
 function getFestkasseUrl() {
     if (window.AppUrls && typeof window.AppUrls.getAppUrls === 'function') {
         return window.AppUrls.getAppUrls().kasse;
@@ -65,7 +168,7 @@ async function toggleFestkasseMemberVisibility(enabled) {
                 type: 'danger'
             });
         } else {
-            alert('Keine Verbindung zu Supabase verfügbar. Bitte lade die Seite neu.');
+            console.error('[Festkasse] Keine Verbindung zu Supabase verfügbar.');
         }
         updateFestkasseToggleUI(!enabled);
         return;
@@ -147,10 +250,10 @@ async function renderFestkasseEventDetails(selectedEventId) {
     container.innerHTML = `
         <div class="row g-3 align-items-center">
             <div class="col-lg-6">
-                <label class="form-label small fw-bold text-dark mb-1">
+                <label for="select-festkasse-active-event" class="form-label small fw-bold text-dark mb-1">
                     📅 Aktiver Anlass (steuert Sortiment, Preise &amp; Becherpfand):
                 </label>
-                <div class="input-group">
+                <div class="input-group fk-event-input-group">
                     <select class="form-select fw-semibold" id="select-festkasse-active-event" onchange="renderFestkasseEventDetails(this.value)">
                         ${currentFestkasseEvents.map(ev => {
                             const dateStr = (window.UIFormatKit && typeof window.UIFormatKit.formatDate === 'function')
@@ -164,7 +267,7 @@ async function renderFestkasseEventDetails(selectedEventId) {
                         }).join('')}
                     </select>
                     <button class="btn ${isCurrentlyActive ? 'btn-success' : 'btn-primary'} fw-bold px-3" type="button" id="btn-save-festkasse-event" onclick="saveFestkasseActiveEvent()">
-                        <i class="fas ${isCurrentlyActive ? 'fa-check' : 'fa-save'} me-1"></i>${isCurrentlyActive ? 'Aktiv' : 'Aktivieren'}
+                        <i class="fas ${isCurrentlyActive ? 'fa-check' : 'fa-save'} me-1" aria-hidden="true"></i>${isCurrentlyActive ? 'Aktiv' : 'Aktivieren'}
                     </button>
                 </div>
                 <div class="form-text small text-muted mt-1">
@@ -176,24 +279,24 @@ async function renderFestkasseEventDetails(selectedEventId) {
 
             <div class="col-lg-6">
                 <div class="p-2.5 rounded-3 border bg-light">
-                    <div class="d-flex justify-content-between align-items-center mb-1">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-1">
                         <span class="small fw-bold text-dark">
                             Sortiment: <strong class="text-primary">${activeEvent ? escapeHtml(activeEvent.name) : 'Kein Anlass gewählt'}</strong>
                         </span>
-                        <button class="btn btn-sm btn-outline-secondary py-0 px-2 small" onclick="if (typeof navTo === 'function') navTo('anlaesse');" title="Mengenrechner in Anlässe öffnen">
+                        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 small fk-compact-btn" onclick="if (typeof navTo === 'function') navTo('anlaesse');" title="Mengenrechner in Anlässe öffnen">
                             Mengenrechner ↗
                         </button>
                     </div>
                     <div class="d-flex gap-2 flex-wrap small">
                         <span class="badge bg-success text-white rounded-pill px-2.5 py-1">
-                            <i class="fas fa-utensils me-1"></i>${salesItems.length} Verkaufsartikel
+                            <i class="fas fa-utensils me-1" aria-hidden="true"></i>${salesItems.length} Verkaufsartikel
                         </span>
                         <span class="badge ${depotItems.length > 0 ? 'bg-warning text-dark' : 'bg-light text-muted border'} rounded-pill px-2.5 py-1">
-                            <i class="fas fa-recycle me-1"></i>${depotItems.length > 0 ? `${depotItems.length} Depot-Artikel aktiv` : 'Kein Depot / Kaution'}
+                            <i class="fas fa-recycle me-1" aria-hidden="true"></i>${depotItems.length > 0 ? `${depotItems.length} Depot-Artikel aktiv` : 'Kein Depot / Kaution'}
                         </span>
                         ${autoDepotCount > 0 ? `
-                            <span class="badge bg-info text-white rounded-pill px-2.5 py-1">
-                                <i class="fas fa-beer-mug-empty me-1"></i>${autoDepotCount} mit autom. Becherpfand
+                            <span class="badge bg-info text-dark rounded-pill px-2.5 py-1">
+                                <i class="fas fa-beer-mug-empty me-1" aria-hidden="true"></i>${autoDepotCount} mit autom. Becherpfand
                             </span>
                         ` : ''}
                     </div>
@@ -211,31 +314,40 @@ async function saveFestkasseActiveEvent() {
     if (!supa) return;
 
     const btn = document.getElementById('btn-save-festkasse-event');
-    if (btn) btn.disabled = true;
+    const runSave = async () => {
+        try {
+            const { error } = await supa
+                .from('system_app_configs')
+                .upsert({
+                    key: 'active_festkasse_event_id',
+                    value: eventId,
+                    description: 'Aktuell aktiver Anlass für die Festkassen-PWA und fliegende Kellner-iPhones (steuert Sortiment, Preise und Depot)',
+                    category: 'festkasse'
+                }, { onConflict: 'key' });
 
-    try {
-        const { error } = await supa
-            .from('system_app_configs')
-            .upsert({
-                key: 'active_festkasse_event_id',
-                value: eventId,
-                description: 'Aktuell aktiver Anlass für die Festkassen-PWA und fliegende Kellner-iPhones (steuert Sortiment, Preise und Depot)',
-                category: 'festkasse'
-            }, { onConflict: 'key' });
+            if (error) throw error;
+            currentFestkasseActiveEventId = eventId;
+            if (typeof showToast === 'function') {
+                showToast('Aktiver Festanlass gespeichert! Alle Kassen & iPhones übernehmen nun dieses Sortiment.', 'success');
+            }
+            await renderFestkasseEventDetails(eventId);
+        } catch (err) {
+            console.error('Fehler:', err);
+            if (typeof showToast === 'function') {
+                showToast('Fehler beim Speichern: ' + (err.message || err), 'danger');
+            }
+        }
+    };
 
-        if (error) throw error;
-        currentFestkasseActiveEventId = eventId;
-        if (typeof showToast === 'function') {
-            showToast('Aktiver Festanlass gespeichert! Alle Kassen & iPhones übernehmen nun dieses Sortiment.', 'success');
+    if (window.UIButtonKit && typeof window.UIButtonKit.withLoading === 'function' && btn) {
+        await window.UIButtonKit.withLoading('#btn-save-festkasse-event', runSave);
+    } else {
+        if (btn) btn.disabled = true;
+        try {
+            await runSave();
+        } finally {
+            if (btn) btn.disabled = false;
         }
-        await renderFestkasseEventDetails(eventId);
-    } catch (err) {
-        console.error('Fehler:', err);
-        if (typeof showToast === 'function') {
-            showToast('Fehler beim Speichern: ' + (err.message || err), 'danger');
-        }
-    } finally {
-        if (btn) btn.disabled = false;
     }
 }
 
@@ -308,7 +420,7 @@ async function loadFestkasseCertStatus() {
             <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 pt-1">
                 <div class="d-flex align-items-center gap-2 flex-wrap">
                     <span class="badge rounded-pill px-3 py-2 fw-bold ${badgeClass}">
-                        <i class="fas ${badgeIcon} me-1"></i>${badgeText}
+                        <i class="fas ${badgeIcon} me-1" aria-hidden="true"></i>${badgeText}
                     </span>
                     <span class="badge bg-light text-secondary border rounded-pill px-2.5 py-1.5 small">
                         Drucker: ${certData.printer_ip || '192.168.68.200'}:443
@@ -317,12 +429,12 @@ async function loadFestkasseCertStatus() {
                         Root CA: 10 Jahre (bis 2036)
                     </span>
                 </div>
-                <div class="d-flex align-items-center gap-2">
-                    <button class="btn btn-outline-secondary btn-sm rounded-pill px-3" id="btn-check-printer-cert" onclick="checkPrinterCertLive()">
-                        <i class="fas fa-sync-alt me-1"></i>Status prüfen
+                <div class="d-flex align-items-center flex-wrap gap-2">
+                    <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" id="btn-check-printer-cert" onclick="checkPrinterCertLive()">
+                        <i class="fas fa-sync-alt me-1" aria-hidden="true"></i>Status prüfen
                     </button>
-                    <button class="btn btn-outline-primary btn-sm rounded-pill px-3" onclick="openCertRenewalModal()">
-                        <i class="fas fa-book-open me-1"></i>Anleitung Erneuerung
+                    <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3" onclick="openCertRenewalModal()">
+                        <i class="fas fa-book-open me-1" aria-hidden="true"></i>Anleitung Erneuerung
                     </button>
                 </div>
             </div>
@@ -373,6 +485,7 @@ async function checkPrinterCertLive() {
 }
 
 function openCertRenewalModal() {
+    ensureFestkasseStylesOnce();
     const modalId = 'modal-cert-renewal-guide';
     let modalEl = document.getElementById(modalId);
     if (!modalEl) {
@@ -380,20 +493,21 @@ function openCertRenewalModal() {
         modalEl.id = modalId;
         modalEl.className = 'modal fade';
         modalEl.setAttribute('tabindex', '-1');
+        modalEl.setAttribute('aria-labelledby', 'modal-cert-renewal-title');
         modalEl.setAttribute('aria-hidden', 'true');
         modalEl.innerHTML = `
-            <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
                 <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
                     <div class="modal-header text-white" style="background: linear-gradient(135deg, #0284c7, #0369a1);">
                         <div class="d-flex align-items-center gap-2">
-                            <span class="fs-4">🔐</span>
-                            <h5 class="modal-title fw-bold mb-0">Epson Bondrucker TLS-Zertifikat erneuern</h5>
+                            <span class="fs-4" aria-hidden="true">🔐</span>
+                            <h5 class="modal-title fw-bold mb-0" id="modal-cert-renewal-title">Epson Bondrucker TLS-Zertifikat erneuern</h5>
                         </div>
                         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
                     </div>
-                    <div class="modal-body p-4">
+                    <div class="modal-body p-3 p-md-4">
                         <div class="alert alert-info border-0 rounded-3 p-3 mb-4 d-flex align-items-start gap-3" style="background: rgba(2, 132, 199, 0.08);">
-                            <span class="fs-4">💡</span>
+                            <span class="fs-4" aria-hidden="true">💡</span>
                             <div class="small">
                                 <strong>Wichtigste Erleichterung (Keine iPad-Reinstallation nötig):</strong><br>
                                 Die Stammzertifizierungsstelle (<strong>Sportschützen Muhen Root CA</strong>) ist für 10 Jahre (bis November 2036) gültig und bereits auf allen Schützenhaus-Tablets installiert. Bei einer Erneuerung des Druckerzertifikats musst du auf den iPads/iPhones <strong>kein neues Profil installieren</strong> – die Tablets akzeptieren das neue Zertifikat sofort automatisch!
@@ -427,7 +541,7 @@ function openCertRenewalModal() {
                                 <li>Lade die Datei <code>epson_printer.pfx</code> von CT 117 auf deinen PC herunter:<br>
                                     <code class="bg-white px-2 py-1 rounded border user-select-all">scp root@192.168.68.117:/opt/muhen-ca/epson_printer.pfx ~/Downloads/</code>
                                 </li>
-                                <li>Öffne das Epson-Webinterface im Browser: <a href="https://192.168.68.200" target="_blank" class="fw-bold text-decoration-none">https://192.168.68.200 ↗</a></li>
+                                <li>Öffne das Epson-Webinterface im Browser: <a href="https://192.168.68.200" target="_blank" rel="noopener noreferrer" class="fw-bold text-decoration-none">https://192.168.68.200 ↗</a></li>
                                 <li>Klicke im linken Menü unter <strong>Authentication</strong> auf <strong>«Certificate Import»</strong>.</li>
                                 <li>Wähle <strong>«Password Protected PKCS#12 Certificate»</strong>, wähle die Datei <code>epson_printer.pfx</code> aus und gib als Passwort <code>epson</code> ein. Klicke auf <strong>«Import»</strong>.</li>
                                 <li>Klicke im linken Menü unter <strong>Security</strong> auf <strong>«SSL/TLS»</strong> und stelle sicher, dass <strong>Server Certificate</strong> auf <strong>«CA-Signed Certificate 1»</strong> steht. Klicke auf <strong>«Send»</strong>.</li>
@@ -436,8 +550,8 @@ function openCertRenewalModal() {
                         </div>
 
                         <div class="card p-3 border-0 rounded-3 mb-0" style="background: #f8fafc;">
-                            <div class="d-flex align-items-center gap-2 fw-bold text-info mb-2">
-                                <span class="badge bg-info text-white rounded-pill">Schritt 3</span>
+                            <div class="d-flex align-items-center gap-2 fw-bold text-info-emphasis mb-2">
+                                <span class="badge bg-info text-dark rounded-pill">Schritt 3</span>
                                 <span>Verifikation</span>
                             </div>
                             <p class="small text-muted mb-0">
@@ -445,7 +559,7 @@ function openCertRenewalModal() {
                             </p>
                         </div>
                     </div>
-                    <div class="modal-footer bg-light py-2 px-4">
+                    <div class="modal-footer bg-light py-2 px-3 px-md-4 flex-wrap gap-2">
                         <button type="button" class="btn btn-secondary btn-sm rounded-pill px-4" data-bs-dismiss="modal">Verstanden &amp; Schliessen</button>
                     </div>
                 </div>
@@ -453,11 +567,12 @@ function openCertRenewalModal() {
         `;
         document.body.appendChild(modalEl);
     }
-    const bsModal = new bootstrap.Modal(modalEl);
+    const bsModal = bootstrap.Modal.getOrCreateInstance(modalEl);
     bsModal.show();
 }
 
 function renderFestkasseView() {
+    ensureFestkasseStylesOnce();
     const container = document.getElementById('view-festkasse');
     if (!container) return;
 
@@ -466,9 +581,9 @@ function renderFestkasseView() {
     container.innerHTML = `
         <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-3">
             <div>
-                <div class="d-flex align-items-center gap-2 mb-1">
+                <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
                     <span class="badge bg-success text-white px-2.5 py-1 rounded-pill fw-bold" style="font-size: 0.75rem;">
-                        <i class="fas fa-check-circle me-1"></i>PWA Offline-Ready
+                        <i class="fas fa-check-circle me-1" aria-hidden="true"></i>PWA Offline-Ready
                     </span>
                     <span class="badge bg-light text-secondary border px-2.5 py-1 rounded-pill fw-bold" style="font-size: 0.75rem;">
                         WaiterOne Touch POS
@@ -481,7 +596,7 @@ function renderFestkasseView() {
                 <a href="${kasseUrl}" target="_blank" rel="noopener noreferrer" 
                    class="btn btn-success btn-sm fw-bold shadow-sm d-inline-flex align-items-center gap-2 px-3 py-2 rounded-pill"
                    style="background: linear-gradient(135deg, #10b981, #059669); border: none;">
-                    <i class="fas fa-external-link-alt"></i> Festkasse jetzt starten ↗
+                    <i class="fas fa-external-link-alt" aria-hidden="true"></i> Festkasse jetzt starten ↗
                 </a>
             </div>
         </div>
@@ -490,7 +605,7 @@ function renderFestkasseView() {
         <div class="card p-3 shadow-sm border-0 rounded-4 mb-3" style="background: white;" id="card-festkasse-event">
             <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-2">
                 <div class="d-flex align-items-center gap-3">
-                    <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 44px; height: 44px; font-size: 1.3rem; background: rgba(14, 165, 233, 0.1); color: #0284c7;">
+                    <div class="rounded-circle d-flex align-items-center justify-content-center fk-icon-circle" aria-hidden="true" style="width: 44px; height: 44px; font-size: 1.3rem; background: rgba(14, 165, 233, 0.1); color: #0284c7;">
                         🎉
                     </div>
                     <div>
@@ -501,7 +616,7 @@ function renderFestkasseView() {
                     </div>
                 </div>
             </div>
-            <div id="festkasse-event-control-area">
+            <div id="festkasse-event-control-area" aria-live="polite">
                 <div class="text-muted small">Anlassdaten werden geladen...</div>
             </div>
         </div>
@@ -510,7 +625,7 @@ function renderFestkasseView() {
         <div class="card p-3 shadow-sm border-0 rounded-4 mb-3" style="background: white;">
             <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
                 <div class="d-flex align-items-center gap-3">
-                    <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 44px; height: 44px; font-size: 1.3rem; background: rgba(16, 185, 129, 0.1); color: #10b981;">
+                    <div class="rounded-circle d-flex align-items-center justify-content-center fk-icon-circle" aria-hidden="true" style="width: 44px; height: 44px; font-size: 1.3rem; background: rgba(16, 185, 129, 0.1); color: #10b981;">
                         🌐
                     </div>
                     <div>
@@ -520,11 +635,12 @@ function renderFestkasseView() {
                         </div>
                     </div>
                 </div>
-                <div class="d-flex align-items-center gap-2">
-                    <div class="form-check form-switch fs-5 mb-0">
-                        <input class="form-check-input" type="checkbox" role="switch" id="toggle-festkasse-visibility" onchange="toggleFestkasseMemberVisibility(this.checked)">
+                <div class="d-flex align-items-center flex-wrap gap-2">
+                    <div class="form-check form-switch fs-5 mb-0 fk-switch-wrap">
+                        <input class="form-check-input" type="checkbox" role="switch" id="toggle-festkasse-visibility" aria-describedby="festkasse-visibility-desc" onchange="toggleFestkasseMemberVisibility(this.checked)">
+                        <label class="form-check-label visually-hidden" for="toggle-festkasse-visibility">Festkasse im Mitgliederbereich freigeben</label>
                     </div>
-                    <span class="badge rounded-pill px-3 py-2 fw-bold bg-light text-secondary border" id="badge-festkasse-visibility" style="font-size: 0.85rem;">
+                    <span class="badge rounded-pill px-3 py-2 fw-bold bg-light text-secondary border" id="badge-festkasse-visibility" role="status" aria-live="polite" style="font-size: 0.85rem;">
                         Wird geladen...
                     </span>
                 </div>
@@ -535,7 +651,7 @@ function renderFestkasseView() {
         <div class="card p-3 shadow-sm border-0 rounded-4 mb-4" style="background: white;" id="card-festkasse-cert">
             <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-2">
                 <div class="d-flex align-items-center gap-3">
-                    <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 44px; height: 44px; font-size: 1.3rem; background: rgba(2, 132, 199, 0.1); color: #0284c7;">
+                    <div class="rounded-circle d-flex align-items-center justify-content-center fk-icon-circle" aria-hidden="true" style="width: 44px; height: 44px; font-size: 1.3rem; background: rgba(2, 132, 199, 0.1); color: #0284c7;">
                         🔐
                     </div>
                     <div>
@@ -546,17 +662,17 @@ function renderFestkasseView() {
                     </div>
                 </div>
             </div>
-            <div id="festkasse-cert-status-area">
+            <div id="festkasse-cert-status-area" aria-live="polite">
                 <div class="text-muted small">Zertifikatsstatus wird geladen...</div>
             </div>
         </div>
 
         <!-- 3 FEATURES KARTEN -->
-        <div class="row g-3 mb-4">
-            <div class="col-md-4">
+        <div class="row g-3 mb-4 fk-feature-grid">
+            <div class="col-md-4 fk-feature-col">
                 <div class="card p-3 shadow-sm border-0 h-100 rounded-4">
                     <div class="d-flex align-items-center gap-2 mb-2">
-                        <div class="rounded-circle bg-success bg-opacity-10 text-success d-flex align-items-center justify-content-center" style="width: 40px; height: 40px; font-size: 1.25rem;">
+                        <div class="rounded-circle bg-success bg-opacity-10 text-success d-flex align-items-center justify-content-center fk-icon-circle" aria-hidden="true" style="width: 40px; height: 40px; font-size: 1.25rem;">
                             🛒
                         </div>
                         <h6 class="fw-bold mb-0 text-dark">WaiterOne Touch-POS</h6>
@@ -572,10 +688,10 @@ function renderFestkasseView() {
                 </div>
             </div>
 
-            <div class="col-md-4">
+            <div class="col-md-4 fk-feature-col">
                 <div class="card p-3 shadow-sm border-0 h-100 rounded-4">
                     <div class="d-flex align-items-center gap-2 mb-2">
-                        <div class="rounded-circle bg-primary bg-opacity-10 text-primary d-flex align-items-center justify-content-center" style="width: 40px; height: 40px; font-size: 1.25rem;">
+                        <div class="rounded-circle bg-primary bg-opacity-10 text-primary d-flex align-items-center justify-content-center fk-icon-circle" aria-hidden="true" style="width: 40px; height: 40px; font-size: 1.25rem;">
                             📊
                         </div>
                         <h6 class="fw-bold mb-0 text-dark">Kassensturz & Z-Bericht</h6>
@@ -591,10 +707,10 @@ function renderFestkasseView() {
                 </div>
             </div>
 
-            <div class="col-md-4">
+            <div class="col-md-4 fk-feature-col">
                 <div class="card p-3 shadow-sm border-0 h-100 rounded-4">
                     <div class="d-flex align-items-center gap-2 mb-2">
-                        <div class="rounded-circle bg-warning bg-opacity-10 text-warning d-flex align-items-center justify-content-center" style="width: 40px; height: 40px; font-size: 1.25rem;">
+                        <div class="rounded-circle bg-warning bg-opacity-10 text-warning d-flex align-items-center justify-content-center fk-icon-circle" aria-hidden="true" style="width: 40px; height: 40px; font-size: 1.25rem;">
                             📱
                         </div>
                         <h6 class="fw-bold mb-0 text-dark">Handheld-Kellner (iPhone)</h6>
@@ -613,7 +729,7 @@ function renderFestkasseView() {
 
         <!-- INFO-BANNER CLOUD-SYNC AUSBAU -->
         <div class="alert alert-info border-0 shadow-sm rounded-4 p-3 d-flex align-items-start gap-3 mb-4" style="background: rgba(14, 165, 233, 0.08);">
-            <div style="font-size: 1.5rem; line-height: 1;">💡</div>
+            <div aria-hidden="true" style="font-size: 1.5rem; line-height: 1;">💡</div>
             <div class="small">
                 <strong>Ausblick & geplante Supabase-Anbindung:</strong><br>
                 Die Festkasse läuft heute zu 100% autark und lokal im Browser via IndexedDB (damit sie auch bei Strom- oder Netzausfall im Festzelt nicht stehen bleibt). Im nächsten Ausbauschritt wird ein 1-Klick-Upload integriert, der den fertigen Z-Kassenbericht automatisch als Kassenbuchung auf das <strong>Konto 1000 (Kasse)</strong> in die Finanzbuchhaltung schreibt und mit der Anlass-Nachkalkulation abgleicht.
@@ -622,13 +738,13 @@ function renderFestkasseView() {
 
         <!-- SCHNELLSTART & VORSCHAU CONTAINER -->
         <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
-            <div class="card-header bg-white py-3 px-4 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div class="card-header bg-white py-3 px-3 px-md-4 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
                 <div class="fw-bold text-dark">
-                    <i class="fas fa-desktop me-2 text-primary"></i>Kassen-Arbeitsplatz
+                    <i class="fas fa-desktop me-2 text-primary" aria-hidden="true"></i>Kassen-Arbeitsplatz
                 </div>
                 <div>
                     <a href="${kasseUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-semibold">
-                        <i class="fas fa-up-right-and-down-left-from-center me-1"></i>In neuem Tab öffnen
+                        <i class="fas fa-up-right-and-down-left-from-center me-1" aria-hidden="true"></i>In neuem Tab öffnen
                     </a>
                 </div>
             </div>
@@ -637,27 +753,27 @@ function renderFestkasseView() {
                     ? window.AppUrls.isCrossOriginUrl(kasseUrl)
                     : (new URL(kasseUrl, window.location.href).origin !== window.location.origin);
                 if (!isCrossOrigin) {
-                    return `<div class="card-body p-0" style="background: #0b1120; height: 620px; position: relative;">
+                    return `<div class="card-body p-0 fk-preview-iframe-wrap" style="background: #0b1120; height: 620px; position: relative;">
                         <iframe src="${kasseUrl}" style="width: 100%; height: 100%; border: none;" title="Festkasse Vorschau"></iframe>
                     </div>`;
                 }
                 const safeKasseUrl = typeof escapeHtml === 'function' ? escapeHtml(kasseUrl) : kasseUrl;
-                return `<div class="card-body p-4 text-center" style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); color: #f8fafc;">
+                return `<div class="card-body p-3 p-md-4 text-center" style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); color: #f8fafc;">
                     <div class="mx-auto" style="max-width: 560px;">
-                        <div style="font-size: 2.6rem; line-height: 1; margin-bottom: 0.75rem;">🛒</div>
+                        <div aria-hidden="true" style="font-size: 2.6rem; line-height: 1; margin-bottom: 0.75rem;">🛒</div>
                         <h5 class="fw-bold text-white mb-2">Eigenständige Kassen-App (isolierte Origin)</h5>
                         <p class="small mb-3" style="color: #cbd5e1; line-height: 1.55;">
                             Die Festkasse läuft aus Sicherheits- und Offline-Gründen (eigene IndexedDB, eigener Service Worker &amp; strenge CSP / <code>X-Frame-Options: SAMEORIGIN</code>) auf einer separaten Domain und wird daher direkt im eigenen Tab geöffnet.
                             Deine Vorstandsportal-Sitzung bleibt in diesem Tab unverändert aktiv – es werden keine Auth-Tokens über die URL übergeben.
                         </p>
-                        <div class="d-inline-block px-3 py-1.5 rounded-3 mb-3 font-monospace small" style="background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(148, 163, 184, 0.25); color: #38bdf8;">
+                        <div class="d-inline-block px-3 py-1.5 rounded-3 mb-3 font-monospace small fk-url-pill" style="background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(148, 163, 184, 0.25); color: #38bdf8;">
                             ${safeKasseUrl}
                         </div>
                         <div class="d-flex justify-content-center gap-2 flex-wrap">
                             <a href="${kasseUrl}" target="_blank" rel="noopener noreferrer"
                                class="btn btn-success fw-bold rounded-pill px-4 py-2 shadow-sm"
                                style="background: linear-gradient(135deg, #10b981, #059669); border: none;">
-                                <i class="fas fa-external-link-alt me-2"></i>Festkasse jetzt direkt starten ↗
+                                <i class="fas fa-external-link-alt me-2" aria-hidden="true"></i>Festkasse jetzt direkt starten ↗
                             </a>
                         </div>
                         <div class="mt-3" style="font-size: 0.78rem; color: #94a3b8;">
