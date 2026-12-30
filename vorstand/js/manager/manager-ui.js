@@ -121,10 +121,11 @@ function renderContestUI() {
           <div class="sidebar-stack">
             <div class="card shadow-sm border-secondary sidebar-card">
               <div class="card-header bg-secondary text-white py-2">
-                <i class="fas fa-users"></i> Pool
+                <div><i class="fas fa-users" aria-hidden="true"></i> Pool</div>
                 <input type="text" class="form-control form-control-sm mt-1"
                   placeholder="Suchen..."
-                  onkeyup="filterPool(this.value)">
+                  aria-label="Schützen im Pool suchen"
+                  oninput="filterPool(this.value)">
               </div>
               <div class="card-body dropzone bg-light pool-body"
                 data-target-type="pool">
@@ -133,7 +134,7 @@ function renderContestUI() {
                   ? '<div class="text-muted text-center small mt-3 py-3">Alle eingeteilt</div>'
                   : ''}
               </div>
-              <div class="card-footer small text-muted text-center py-1">
+              <div class="card-footer small text-muted text-center py-1" role="status" aria-live="polite">
                 ${appState.pool.length} verfügbar
               </div>
             </div>
@@ -222,11 +223,10 @@ function renderTeamCard(team, config) {
                 <div class="card-body p-2">${zonesHtml}</div>
                 ${canWrite ? `
                 <div class="text-end p-2 pt-0">
-                    <small class="text-danger text-decoration-underline"
-                           onclick="removeTeamFromState('${escapeJs(team.name)}')"
-                           style="cursor:pointer; font-size: 0.75rem;">
+                    <button type="button" class="btn btn-link btn-sm text-danger text-decoration-underline p-1 tm-remove-team-btn"
+                           onclick="removeTeamFromState('${escapeJs(team.name)}')">
                         Team entfernen
-                    </small>
+                    </button>
                 </div>
                 ` : ''}
             </div>
@@ -239,8 +239,9 @@ function renderPlayerItem(player) {
       <div class="card mb-1 ${canWrite ? 'draggable-player' : ''} border-0 shadow-sm"
            draggable="${canWrite ? 'true' : 'false'}"
            data-id="${escapeHtml(String(player.id))}"
+           ${canWrite ? `tabindex="0" role="button" aria-label="${escapeHtml(player.name)} – zum Zuweisen tippen oder Enter drücken"` : ''}
            style="border-left: 3px solid var(--primary) !important; overflow:hidden;">
-        ${canWrite ? '<div class="drag-handle">⠿</div>' : ''}
+        ${canWrite ? '<div class="drag-handle" aria-hidden="true">⠿</div>' : ''}
         <div class="card-body p-1 px-2 pointer-events-none" style="padding-left:${canWrite ? '26px' : '10px'} !important;">
           <div class="player-row pointer-events-none">
             <span class="player-name small fw-bold pointer-events-none"
@@ -260,9 +261,11 @@ function renderMailItem(player) {
                 <div class="text-truncate small" style="max-width:80%">
                     ${escapeHtml(player.name)}
                 </div>
-                <i class="fas fa-times text-danger"
-                   style="cursor:pointer;"
-                   onclick="removeFromMail('${escapeJs(String(player.id))}')"></i>
+                <button type="button" class="btn btn-link btn-sm text-danger p-1 tm-icon-btn"
+                   aria-label="${escapeHtml(player.name)} aus Mail-Liste entfernen"
+                   onclick="removeFromMail('${escapeJs(String(player.id))}')">
+                   <i class="fas fa-times" aria-hidden="true"></i>
+                </button>
             </div>
         </div>`;
 }
@@ -270,6 +273,14 @@ function renderMailItem(player) {
 
 /* --- BOTTOM SHEET LOGIK & UI --- */
 function ensureTapSheet() {
+    if (!window._tmTapSheetEscBound) {
+        window._tmTapSheetEscBound = true;
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && document.getElementById('tap-sheet')?.classList.contains('visible')) {
+                closeTapSheet();
+            }
+        });
+    }
     if (document.getElementById('tap-overlay')) return;
 
     const overlay = document.createElement('div');
@@ -280,8 +291,11 @@ function ensureTapSheet() {
     const sheet = document.createElement('div');
     sheet.id = 'tap-sheet';
     sheet.className = 'tap-sheet';
+    sheet.setAttribute('role', 'dialog');
+    sheet.setAttribute('aria-modal', 'true');
+    sheet.setAttribute('aria-labelledby', 'tap-sheet-title');
     sheet.innerHTML = `
-        <div class="tap-sheet-handle"></div>
+        <div class="tap-sheet-handle" aria-hidden="true"></div>
         <div class="tap-sheet-header" id="tap-sheet-header"></div>
         <div class="tap-sheet-body" id="tap-sheet-body"></div>
     `;
@@ -312,8 +326,11 @@ function handlePlayerTap(playerId, inTeam, currentTeamName) {
     // Header
     const header = document.getElementById('tap-sheet-header');
     header.innerHTML = `
-        <div style="font-weight:700; font-size:1rem; color:#0f172a;">${escapeHtml(player.name)}</div>
-        <div style="font-size:0.8rem; color:#64748b; margin-top:2px;">${inTeam ? '👥 ' + escapeHtml(currentTeamName) : '🟡 Im Pool'}</div>
+        <div style="min-width:0;">
+            <div id="tap-sheet-title" style="font-weight:700; font-size:1rem; color:#0f172a;">${escapeHtml(player.name)}</div>
+            <div style="font-size:0.8rem; color:#64748b; margin-top:2px;">${inTeam ? '👥 ' + escapeHtml(currentTeamName) : '🟡 Im Pool'}</div>
+        </div>
+        <button type="button" class="btn-close tap-sheet-close" aria-label="Schliessen" onclick="closeTapSheet()"></button>
     `;
 
     // Body
@@ -322,8 +339,8 @@ function handlePlayerTap(playerId, inTeam, currentTeamName) {
 
     if (inTeam) {
         buttonsHtml += `
-            <button class="tap-team-btn danger" onclick="tapAssignPlayer('${escapeJs(playerId)}', null, null, '${escapeJs(currentTeamName)}')">
-                <i class="fas fa-arrow-left"></i>
+            <button type="button" class="tap-team-btn danger" onclick="tapAssignPlayer('${escapeJs(playerId)}', null, null, '${escapeJs(currentTeamName)}')">
+                <i class="fas fa-arrow-left" aria-hidden="true"></i>
                 Zurück in Pool
             </button>
         `;
@@ -346,10 +363,10 @@ function handlePlayerTap(playerId, inTeam, currentTeamName) {
             const statusLabel = isFull ? 'Voll' : `${filled}/${limit}`;
 
             buttonsHtml += `
-                <button class="tap-team-btn${isFull ? ' danger' : ''}" 
+                <button type="button" class="tap-team-btn${isFull ? ' danger' : ''}" 
                         ${isFull ? 'disabled' : ''}
                         onclick="tapAssignPlayer('${escapeJs(playerId)}', '${escapeJs(team.name)}', '${escapeJs(zone.key)}', '${inTeam ? escapeJs(currentTeamName) : ''}')">
-                    <i class="fas fa-shield-alt"></i>
+                    <i class="fas fa-shield-alt" aria-hidden="true"></i>
                     ${escapeHtml(btnLabel)}
                     <span class="tap-badge">${statusLabel}</span>
                 </button>
@@ -379,7 +396,15 @@ function tapAssignPlayer(playerId, targetTeamName, zoneKey, fromTeamName) {
             const limit = config.zones.find(z => z.key === targetZoneKey)?.limit || 99;
             const filled = targetTeam.shooters.filter(s => s.zone === targetZoneKey && String(s.id) !== id).length;
             if (filled >= limit) {
-                alert("Dieses Team bzw. diese Zone ist bereits voll!");
+                if (window.UIConfirmKit) {
+                    UIConfirmKit.alert({
+                        title: 'Team voll',
+                        message: 'Dieses Team bzw. diese Zone ist bereits voll.',
+                        type: 'warning'
+                    });
+                } else if (typeof showError === 'function') {
+                    showError('Dieses Team bzw. diese Zone ist bereits voll.');
+                }
                 return;
             }
         }

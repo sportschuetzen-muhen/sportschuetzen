@@ -61,18 +61,18 @@ function showMailModal() {
     const year = Number(appState.activeYear || new Date().getFullYear());
     if (!document.getElementById('mailWizardModal')) {
         document.body.insertAdjacentHTML('beforeend', `
-            <div class="modal fade" id="mailWizardModal" tabindex="-1">
-              <div class="modal-dialog modal-lg modal-fullscreen-sm-down">
+            <div class="modal fade" id="mailWizardModal" tabindex="-1" aria-labelledby="mail-wizard-title" aria-hidden="true">
+              <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
                 <div class="modal-content">
                   <div class="modal-header bg-dark text-white">
-                    <h5 class="modal-title" id="mail-wizard-title"><i class="fas fa-paper-plane me-2"></i>Mail senden (Saison ${year})</h5>
+                    <h5 class="modal-title" id="mail-wizard-title"><i class="fas fa-paper-plane me-2" aria-hidden="true"></i>Mail senden (Saison ${year})</h5>
                     <span class="badge bg-secondary ms-2" id="mail-step-badge">Schritt 1 / 4</span>
-                    <button type="button" class="btn-close btn-close-white ms-auto" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close btn-close-white ms-auto" data-bs-dismiss="modal" aria-label="Schliessen"></button>
                   </div>
-                  <div class="modal-body" id="mail-wizard-body" style="min-height:260px;"></div>
-                  <div class="modal-footer">
-                    <button class="btn btn-secondary" id="mail-btn-back" onclick="mailWizardBack()">← Zurück</button>
-                    <button class="btn btn-primary" id="mail-btn-next" onclick="mailWizardNext()">Weiter →</button>
+                  <div class="modal-body p-3 p-md-4" id="mail-wizard-body" style="min-height:260px;"></div>
+                  <div class="modal-footer flex-wrap gap-2">
+                    <button type="button" class="btn btn-secondary" id="mail-btn-back" onclick="mailWizardBack()">← Zurück</button>
+                    <button type="button" class="btn btn-primary" id="mail-btn-next" onclick="mailWizardNext()">Weiter →</button>
                   </div>
                 </div>
               </div>
@@ -175,7 +175,7 @@ function renderMailStep() {
         body.innerHTML = `
             <h6 class="fw-bold mb-1">Empfänger ausschliessen</h6>
             <p class="text-muted small mb-3">${list.length} Empfänger gefunden – deaktiviere einzelne zum Ausschliessen.</p>
-            <div style="max-height:350px; overflow-y:auto;">
+            <div style="max-height:45dvh; overflow-y:auto;">
             ${list.map(p => `
                 <div class="form-check mb-1">
                     <input class="form-check-input" type="checkbox" id="ex_${p.id}"
@@ -217,7 +217,18 @@ function mailWizardNext() {
     // Validierung Step 1
     if (mailWizard.step === 1) {
         const anySelected = Object.values(mailWizard.recipientGroups).some(v => v);
-        if (!anySelected) { alert('Bitte mindestens eine Empfänger-Gruppe wählen.'); return; }
+        if (!anySelected) {
+            if (window.UIConfirmKit) {
+                UIConfirmKit.alert({
+                    title: 'Empfänger wählen',
+                    message: 'Bitte wähle mindestens eine Empfänger-Gruppe aus.',
+                    type: 'warning'
+                });
+            } else if (typeof showError === 'function') {
+                showError('Bitte wähle mindestens eine Empfänger-Gruppe aus.');
+            }
+            return;
+        }
     }
     mailWizard.step++;
     renderMailStep();
@@ -277,7 +288,18 @@ async function executeMailSend() {
     console.log('[Mail] PDFs:', Object.entries(mailWizard.pdfAttachments).filter(([k,v])=>v&&k!=='none').map(([k])=>k));
 
     const mails = final.map(p => p.email).filter(Boolean);
-    if (!mails.length) { alert('Keine Empfänger.'); return; }
+    if (!mails.length) {
+        if (window.UIConfirmKit) {
+            await UIConfirmKit.alert({
+                title: 'Keine Empfänger',
+                message: 'Es wurden keine gültigen Empfänger mit E-Mail-Adresse gefunden.',
+                type: 'warning'
+            });
+        } else if (typeof showError === 'function') {
+            showError('Es wurden keine gültigen Empfänger mit E-Mail-Adresse gefunden.');
+        }
+        return;
+    }
 
     const btnNext = document.getElementById('mail-btn-next');
     btnNext.disabled = true;
@@ -364,6 +386,15 @@ async function executeMailSend() {
             throw new Error("Zentrale Mail-Engine (sendMailViaEngine) ist nicht verfügbar.");
         }
 
+        const bodyText = bodyContent
+            .replace(/<br\s*\/?>/gi, '\n')
+            .replace(/<\/(p|div|li|ul|h[1-6])>/gi, '\n')
+            .replace(/<[^>]+>/g, '')
+            .replace(/&nbsp;/gi, ' ')
+            .replace(/&amp;/gi, '&')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim();
+
         const mailResult = await window.sendMailViaEngine({
             to: mails,
             subject: subject,
@@ -384,7 +415,15 @@ async function executeMailSend() {
         showToast(`✅ Aufgebot an ${mails.length} Empfänger erfolgreich versandt!`, 'success');
 
     } catch (e) {
-        alert('Fehler: ' + e.message);
+        if (window.UIConfirmKit) {
+            await UIConfirmKit.alert({
+                title: 'Fehler beim E-Mail-Versand',
+                message: escapeHtml(e.message || String(e)),
+                type: 'danger'
+            });
+        } else if (typeof showError === 'function') {
+            showError('Fehler: ' + (e.message || String(e)));
+        }
     } finally {
         btnNext.disabled = false;
         btnNext.innerHTML = '<i class="fas fa-paper-plane"></i> Senden';

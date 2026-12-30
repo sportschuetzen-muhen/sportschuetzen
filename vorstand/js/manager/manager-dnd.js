@@ -197,6 +197,21 @@ function initDragAndDrop() {
 
         handlePlayerTap(playerId, inTeam, teamName);
     }, { passive: true });
+
+    // --- KEYBOARD / SINGLE-POINTER ALTERNATIVE (WCAG 2.1.1 / SC 2.5.7) ---
+    document.addEventListener('keydown', (e) => {
+        if (e.isComposing) return;
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const el = e.target.closest('.draggable-player');
+        if (!el) return;
+        if (typeof hasWriteAccess === 'function' && !hasWriteAccess('manager')) return;
+        e.preventDefault();
+        const playerId = el.dataset.id;
+        const teamZoneEl = el.closest('[data-target-type="team"]');
+        const inTeam = !!teamZoneEl;
+        const teamName = teamZoneEl ? teamZoneEl.dataset.team : '';
+        handlePlayerTap(playerId, inTeam, teamName);
+    });
 }
 
 function removeDropHighlights() {
@@ -292,7 +307,15 @@ function removeFromMail(id) {
 
 function addTeamToState(silent = false) {
     if (typeof hasWriteAccess === 'function' && !hasWriteAccess('manager')) {
-        alert("Keine Berechtigung zum Bearbeiten von Teams.");
+        if (window.UIConfirmKit) {
+            UIConfirmKit.alert({
+                title: 'Keine Berechtigung',
+                message: 'Du hast keine Berechtigung zum Bearbeiten von Teams.',
+                type: 'danger'
+            });
+        } else if (typeof showError === 'function') {
+            showError('Du hast keine Berechtigung zum Bearbeiten von Teams.');
+        }
         return;
     }
     window.markUnsaved();
@@ -307,12 +330,29 @@ function addTeamToState(silent = false) {
     if (!silent) renderContestUI();
 }
 
-function removeTeamFromState(teamName) {
+async function removeTeamFromState(teamName) {
     if (typeof hasWriteAccess === 'function' && !hasWriteAccess('manager')) {
-        alert("Keine Berechtigung zum Löschen von Teams.");
+        if (window.UIConfirmKit) {
+            await UIConfirmKit.alert({
+                title: 'Keine Berechtigung',
+                message: 'Du hast keine Berechtigung zum Löschen von Teams.',
+                type: 'danger'
+            });
+        } else if (typeof showError === 'function') {
+            showError('Du hast keine Berechtigung zum Löschen von Teams.');
+        }
         return;
     }
-    if (!confirm(`Team "${teamName}" wirklich löschen?`)) return;
+    const ok = window.UIConfirmKit
+        ? await UIConfirmKit.confirm({
+            title: 'Team löschen?',
+            message: `Möchtest du das Team «${escapeHtml(teamName)}» wirklich löschen? Eingeteilte Schützen werden in den Pool zurückgelegt.`,
+            type: 'danger',
+            confirmText: 'Löschen',
+            cancelText: 'Abbrechen'
+        })
+        : false;
+    if (!ok) return;
     window.markUnsaved();
     const idx = appState.teams.findIndex(t => t.name === teamName);
     if (idx === -1) return;

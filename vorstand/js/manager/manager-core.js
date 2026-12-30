@@ -81,7 +81,14 @@ window.appState = appState;
     const style = document.createElement('style');
     style.id = 'manager-inline-styles';
     style.textContent = `
-        :root {
+        /* =========================================================
+           TEAM MANAGER – RESPONSIVE, TOUCH & A11Y
+           Strikt gekapselt auf #view-manager, #tap-overlay,
+           #tap-sheet & #mailWizardModal (kein globales :root-Override!).
+           ========================================================= */
+        #view-manager,
+        #tap-sheet,
+        #mailWizardModal {
             --primary: #0d6efd;
             --secondary: #6c757d;
             --success: #198754;
@@ -98,12 +105,12 @@ window.appState = appState;
            damit hover-Effekte auf Karten unterdrückt werden.
            Die .dropzone-Container und .drag-handle behalten pointer-events
            damit drop/dragover/dragenter/touchend korrekt funktionieren. */
-        body.body-dragging .draggable-player:not(.dragging) {
+        body.body-dragging #view-manager .draggable-player:not(.dragging) {
             pointer-events: none;
         }
         /* Einzige Definition – touch-action: pan-y erlaubt vertikales Scrollen,
            nur das .drag-handle sperrt Touches für DnD */
-        .draggable-player {
+        #view-manager .draggable-player {
             cursor: grab;
             user-select: none;
             transition: transform 0.15s ease, box-shadow 0.15s ease;
@@ -114,7 +121,7 @@ window.appState = appState;
             touch-action: pan-y;
         }
         /* Drag Handle – nur dieser Bereich triggert Touch-Drag */
-        .drag-handle {
+        #view-manager .drag-handle {
             position: absolute;
             left: 0; top: 0; bottom: 0;
             width: 22px;
@@ -126,39 +133,39 @@ window.appState = appState;
             z-index: 1;
         }
 
-        .draggable-player .card-body {
+        #view-manager .draggable-player .card-body {
             padding-left: 24px !important; /* Platz für Handle */
             width: 100%;
         }
 
-        .dropzone {
+        #view-manager .dropzone {
             transition: background-color 0.2s, border-color 0.2s;
         }
-        .dropzone.drag-over {
+        #view-manager .dropzone.drag-over {
             background-color: rgba(25, 135, 84, 0.1) !important;
             border: 2px dashed var(--success) !important;
-            animation: pulse-border 1.2s infinite;
+            animation: tm-pulse-border 1.2s infinite;
         }
-        @keyframes pulse-border {
+        @keyframes tm-pulse-border {
             0% { border-color: rgba(25, 135, 84, 0.4); }
             50% { border-color: rgba(25, 135, 84, 1); }
             100% { border-color: rgba(25, 135, 84, 0.4); }
         }
 
-        .zone-full {
+        #view-manager .zone-full {
             background-color: #f8f9fa !important;
             border: 1px solid #dee2e6 !important;
         }
 
-.pool-scroll-area {
-    box-shadow: inset -3px 0 0 #dee2e6;
-}
+        #view-manager .pool-scroll-area {
+            box-shadow: inset -3px 0 0 #dee2e6;
+        }
 
-.teams-scroll-area {
-    box-shadow: inset 3px 0 0 #dee2e6;
-}
+        #view-manager .teams-scroll-area {
+            box-shadow: inset 3px 0 0 #dee2e6;
+        }
 
-        .ghost-slot {
+        #view-manager .ghost-slot {
             border: 2px dashed #cbd5e1 !important;
             background: rgba(255,255,255,0.5);
             pointer-events: none;
@@ -176,56 +183,64 @@ window.appState = appState;
             padding: 8px 12px;
             border-radius: 6px;
             box-shadow: 0 8px 20px rgba(0,0,0,0.25);
-            border-left: 4px solid var(--primary);
+            border-left: 4px solid #0d6efd;
             opacity: 0.95;
             width: 220px;
             transform: scale(1.05);
         }
 
         /* --- Desktop Sidebar --- */
-        .sidebar-stack { display: flex; flex-direction: column; gap: .75rem; }
-        .sidebar-card .card-header { padding: .45rem .65rem; }
-        .sidebar-card .card-body { padding: .5rem; }
+        #view-manager .sidebar-stack { display: flex; flex-direction: column; gap: .75rem; }
+        #view-manager .sidebar-card .card-header { padding: .45rem .65rem; }
+        #view-manager .sidebar-card .card-body { padding: .5rem; }
 
-        .mail-body {
+        #view-manager .mail-body {
             max-height: var(--mail-max);
             overflow: auto;
             border: 2px dashed #ccc;
         }
-     .pool-body {
-    overflow: visible;             /* Mobile: kein eigener Scroll-Container */
-}
-@media (min-width: 768px) {
-    .pool-body {
-        max-height: var(--pool-max);
-        overflow: auto;
-    }
-}
+        #view-manager .pool-body {
+            overflow: visible;             /* Mobile: kein eigener Scroll-Container */
+        }
+        @media (min-width: 768px) {
+            #view-manager .pool-body {
+                max-height: var(--pool-max);
+                overflow: auto;
+            }
+        }
+
+        /* Team entfernen Button (WCAG 2.2 AA SC 2.5.8 >= 24px auch Desktop) */
+        #view-manager .tm-remove-team-btn {
+            font-size: 0.75rem;
+            min-height: 28px;
+            display: inline-flex;
+            align-items: center;
+        }
 
         /* --- Skeleton Loading --- */
-        .skeleton-block {
+        #view-manager .skeleton-block {
             background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%);
             background-size: 200% 100%;
-            animation: skeleton-loading 1.5s infinite;
+            animation: tm-skeleton-loading 1.5s infinite;
             border-radius: 4px;
         }
-        @keyframes skeleton-loading {
+        @keyframes tm-skeleton-loading {
             0% { background-position: 200% 0; }
             100% { background-position: -200% 0; }
         }
 
         /* --- Floating Action Button (FAB) Speed Dial --- */
-        .fab-container {
+        #view-manager .fab-container {
             position: fixed;
-            bottom: 24px;
-            right: 24px;
+            bottom: max(24px, calc(16px + env(safe-area-inset-bottom, 0px)));
+            right: max(24px, env(safe-area-inset-right, 0px));
             z-index: 1050;
             display: flex;
             flex-direction: column-reverse;
             align-items: center;
             gap: 12px;
         }
-        .fab-main {
+        #view-manager .fab-main {
             width: 56px;
             height: 56px;
             border-radius: 50%;
@@ -240,12 +255,12 @@ window.appState = appState;
             transition: transform 0.2s, background-color 0.2s;
             cursor: pointer;
         }
-        .fab-main.active {
+        #view-manager .fab-main.active {
             transform: rotate(45deg);
             background-color: var(--danger);
             box-shadow: 0 4px 12px rgba(220, 53, 69, 0.4);
         }
-        .fab-menu {
+        #view-manager .fab-menu {
             display: flex;
             flex-direction: column;
             gap: 12px;
@@ -254,13 +269,12 @@ window.appState = appState;
             pointer-events: none;
             transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
         }
-        .fab-container:hover .fab-menu,
-        .fab-container.open .fab-menu {
+        #view-manager .fab-container.open .fab-menu {
             opacity: 1;
             transform: translateY(0) scale(1);
             pointer-events: auto;
         }
-        .fab-item {
+        #view-manager .fab-item {
             width: 48px;
             height: 48px;
             border-radius: 50%;
@@ -273,12 +287,12 @@ window.appState = appState;
             cursor: pointer;
             position: relative;
         }
-        /* FAB Labels */
-        .fab-item::before {
+        /* FAB Labels: bei .open immer sichtbar (Touch), bei Maus-Hover ebenfalls */
+        #view-manager .fab-item::before {
             content: attr(data-label);
             position: absolute;
             right: 56px;
-            background: rgba(0,0,0,0.75);
+            background: rgba(0,0,0,0.78);
             color: white;
             padding: 4px 10px;
             border-radius: 4px;
@@ -288,238 +302,327 @@ window.appState = appState;
             pointer-events: none;
             transition: opacity 0.2s;
         }
-        .fab-item:hover::before { opacity: 1; }
+        #view-manager .fab-container.open .fab-item::before {
+            opacity: 1;
+        }
+
+        /* Hover-Effekte sauber auf echte Mauszeiger begrenzen */
+        @media (hover: hover) and (pointer: fine) {
+            #view-manager .fab-container:hover .fab-menu {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+                pointer-events: auto;
+            }
+            #view-manager .fab-item:hover::before {
+                opacity: 1;
+            }
+        }
 
         @media print {
-            .no-print { display: none !important; }
-            .card { break-inside: avoid; border: 1px solid #ccc !important; box-shadow: none !important; }
-            body { background: white; }
-            .fab-container { display: none !important; }
+            #view-manager .no-print { display: none !important; }
+            #view-manager .card { break-inside: avoid; border: 1px solid #ccc !important; box-shadow: none !important; }
+            #view-manager .fab-container { display: none !important; }
         }
 
         /* --- MOBILE SPECIFIC (< 768px) --- */
-@media (max-width: 767px) {
-  .manager-split {
-    display: grid;
-    grid-template-columns: 150px 1fr;
-    gap: 8px;
-    height: calc(100dvh - var(--toolbar-h) - 80px);
-    overflow: hidden;
-  }
+        @media (max-width: 767.98px) {
+            #view-manager .fab-container {
+                right: max(16px, env(safe-area-inset-right, 0px));
+            }
+            #view-manager .manager-split {
+                display: grid;
+                grid-template-columns: 150px 1fr;
+                gap: 8px;
+                height: calc(100dvh - var(--toolbar-h) - 80px);
+                min-height: 360px;
+                overflow: hidden;
+            }
 
-  /* Pool-Spalte: direkt scrollbar, simpel */
-  .pool-scroll-area {
-    overflow-y: scroll;
-    -webkit-overflow-scrolling: touch;
-    overscroll-behavior-y: contain;
-    height: 100%;
-    border-right: 1px solid #dee2e6;
-    padding-right: 4px;
-  }
+            /* Pool-Spalte: direkt scrollbar, simpel */
+            #view-manager .pool-scroll-area {
+                overflow-y: auto;
+                overscroll-behavior-y: contain;
+                height: 100%;
+                border-right: 1px solid #dee2e6;
+                padding-right: 4px;
+                padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+                scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+            }
 
-  /* sidebar-card nimmt gesamte Höhe, scrollt NICHT selbst */
-  .sidebar-card {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    overflow: visible;
-  }
+            /* sidebar-card nimmt gesamte Höhe, scrollt NICHT selbst */
+            #view-manager .sidebar-card {
+                height: 100%;
+                display: flex;
+                flex-direction: column;
+                overflow: visible;
+            }
 
-  /* pool-body: kein eigener Scroll – das macht pool-scroll-area */
-  .pool-body {
-    overflow: visible !important;
-    max-height: none !important;
-    flex: 1;
-  }
+            /* pool-body: kein eigener Scroll – das macht pool-scroll-area */
+            #view-manager .pool-body {
+                overflow: visible !important;
+                max-height: none !important;
+                flex: 1;
+            }
 
-  /* Teams-Spalte: scrollbar */
-  .teams-scroll-area {
-    overflow-y: scroll;
-    -webkit-overflow-scrolling: touch;
-    overscroll-behavior-y: contain;
-    height: 100%;
-  }
+            /* Teams-Spalte: scrollbar */
+            #view-manager .teams-scroll-area {
+                overflow-y: auto;
+                overscroll-behavior-y: contain;
+                height: 100%;
+                padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+                scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+            }
 
-  /* Kompakte Namen */
-  .pool-scroll-area .player-name {
-    font-size: 0.75rem;
-    max-width: 110px;
-  }
-  .teams-scroll-area .player-name {
-    max-width: calc(100% - 30px);
-  }
-  .player-name {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .pool-scroll-area .draggable-player .card-body {
-    padding: 4px 6px 4px 20px !important;
-  }
+            /* Kompakte Namen */
+            #view-manager .pool-scroll-area .player-name {
+                font-size: 0.75rem;
+                max-width: 110px;
+            }
+            #view-manager .teams-scroll-area .player-name {
+                max-width: calc(100% - 30px);
+            }
+            #view-manager .player-name {
+                display: block;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            #view-manager .pool-scroll-area .draggable-player .card-body {
+                padding: 4px 6px 4px 20px !important;
+            }
 
-  .mobile-tabs { display: none; }
-  .mobile-sticky { position: static; border-bottom: none; }
-  .sidebar-card .card-header { display: flex; }
-}
+            #view-manager .mobile-tabs { display: none; }
+            #view-manager .mobile-sticky { position: static; border-bottom: none; }
+            /* Pool-Header vertikal stapeln, damit Suche in 150px-Spalte nicht gequetscht wird */
+            #view-manager .sidebar-card .card-header {
+                display: flex;
+                flex-direction: column;
+                align-items: stretch;
+                gap: 4px;
+            }
+        }
 
         /* Desktop Hides Mobile Tabs */
         @media (min-width: 768px) {
-            .mobile-tabs { display: none; }
-            .mobile-tab-content { display: contents; }
-            .mobile-sticky { position: sticky; top: calc(var(--toolbar-h) + .5rem); align-self: flex-start; }
+            #view-manager .mobile-tabs { display: none; }
+            #view-manager .mobile-tab-content { display: contents; }
+            #view-manager .mobile-sticky { position: sticky; top: calc(var(--toolbar-h) + .5rem); align-self: flex-start; }
         }
 
-/* ── Desktop: Pool links (schmal), Teams rechts (breit) ── */
-@media (min-width: 768px) {
-  .manager-split {
-    display: grid;
-    grid-template-columns: 220px 1fr;
-    gap: 12px;
-    height: calc(100dvh - var(--toolbar-h) - 80px);
-    overflow: hidden;
-  }
-  .pool-scroll-area {
-    overflow-y: auto;
-    height: 100%;
-    border-right: 1px solid #dee2e6;
-    padding-right: 6px;
-  }
-  .teams-scroll-area {
-    overflow-y: auto;
-    height: 100%;
-  }
-  .pool-body {
-    overflow: visible !important;
-    max-height: none !important;
-  }
-  .sidebar-card {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-  }
-  .sidebar-card .card-body {
-    flex: 1;
-    overflow: visible;
-  }
+        /* ── Desktop: Pool links (schmal), Teams rechts (breit) ── */
+        @media (min-width: 768px) {
+            #view-manager .manager-split {
+                display: grid;
+                grid-template-columns: 220px 1fr;
+                gap: 12px;
+                height: calc(100dvh - var(--toolbar-h) - 80px);
+                min-height: 360px;
+                overflow: hidden;
+            }
+            #view-manager .pool-scroll-area {
+                overflow-y: auto;
+                height: 100%;
+                border-right: 1px solid #dee2e6;
+                padding-right: 6px;
+                padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+                scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+            }
+            #view-manager .teams-scroll-area {
+                overflow-y: auto;
+                height: 100%;
+                padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+                scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+            }
+            #view-manager .pool-body {
+                overflow: visible !important;
+                max-height: none !important;
+            }
+            #view-manager .sidebar-card {
+                height: 100%;
+                display: flex;
+                flex-direction: column;
+            }
+            #view-manager .sidebar-card .card-body {
+                flex: 1;
+                overflow: visible;
+            }
 
-  .pool-scroll-area .player-name {
-    font-size: 0.8rem;
-    max-width: 170px;
-  }
-  .pool-scroll-area .draggable-player .card-body {
-    padding: 5px 8px 5px 22px !important;
-  }
-}
+            #view-manager .pool-scroll-area .player-name {
+                font-size: 0.8rem;
+                max-width: 170px;
+            }
+            #view-manager .pool-scroll-area .draggable-player .card-body {
+                padding: 5px 8px 5px 22px !important;
+            }
+        }
 
-/* ─── Mobile Tap-Dialog (Bottom Sheet) ─── */
-.tap-overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(15, 58, 93, 0.4);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
-    z-index: 9000;
-    opacity: 0;
-    transition: opacity 0.25s ease;
-    pointer-events: none;
-}
-.tap-overlay.visible {
-    opacity: 1;
-    pointer-events: auto;
-}
-.tap-sheet {
-    position: fixed;
-    left: 0; right: 0; bottom: 0;
-    background: white;
-    border-radius: 20px 20px 0 0;
-    padding: 0 0 env(safe-area-inset-bottom, 16px);
-    z-index: 9001;
-    transform: translateY(100%);
-    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    box-shadow: 0 -8px 32px rgba(15,58,93,0.18);
-    max-height: 80dvh;
-    display: flex;
-    flex-direction: column;
-}
-.tap-sheet.visible {
-    transform: translateY(0);
-}
+        /* ─── Mobile Tap-Dialog (Bottom Sheet) ─── */
+        #tap-overlay.tap-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 58, 93, 0.4);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            z-index: 9000;
+            opacity: 0;
+            transition: opacity 0.25s ease;
+            pointer-events: none;
+        }
+        #tap-overlay.tap-overlay.visible {
+            opacity: 1;
+            pointer-events: auto;
+        }
+        #tap-sheet.tap-sheet {
+            position: fixed;
+            left: 0; right: 0; bottom: 0;
+            background: white;
+            border-radius: 20px 20px 0 0;
+            padding: 0 0 env(safe-area-inset-bottom, 16px);
+            z-index: 9001;
+            transform: translateY(100%);
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 -8px 32px rgba(15,58,93,0.18);
+            max-height: 80dvh;
+            display: flex;
+            flex-direction: column;
+        }
+        #tap-sheet.tap-sheet.visible {
+            transform: translateY(0);
+        }
 
-@media (min-width: 576px) {
-    .tap-sheet {
-        left: 50%;
-        right: auto;
-        width: 450px;
-        transform: translate(-50%, 100%);
-        border-radius: 20px 20px 0 0;
-    }
-    .tap-sheet.visible {
-        transform: translate(-50%, 0);
-    }
-}
+        @media (min-width: 576px) {
+            #tap-sheet.tap-sheet {
+                left: 50%;
+                right: auto;
+                width: 450px;
+                transform: translate(-50%, 100%);
+                border-radius: 20px 20px 0 0;
+            }
+            #tap-sheet.tap-sheet.visible {
+                transform: translate(-50%, 0);
+            }
+        }
 
-.tap-sheet-handle {
-    width: 44px; height: 5px;
-    background: #dee2e6;
-    border-radius: 3px;
-    margin: 12px auto 0;
-    flex-shrink: 0;
-}
-.tap-sheet-header {
-    padding: 12px 20px 8px;
-    border-bottom: 1px solid #f0f0f0;
-    flex-shrink: 0;
-}
-.tap-sheet-body {
-    overflow-y: auto;
-    padding: 12px 16px 16px;
-    -webkit-overflow-scrolling: touch;
-}
-.tap-team-btn {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
-    border-radius: 12px;
-    padding: 14px 16px;
-    margin-bottom: 10px;
-    font-size: 0.95rem;
-    font-weight: 600;
-    color: #0f172a;
-    cursor: pointer;
-    transition: background 0.15s, transform 0.1s;
-    text-align: left;
-}
-.tap-team-btn:active {
-    background: #eef2ff;
-    transform: scale(0.98);
-}
-.tap-team-btn[disabled] {
-    opacity: 0.5;
-    cursor: not-allowed;
-    pointer-events: none;
-    background: #f1f5f9;
-    border-color: #cbd5e1;
-    color: #94a3b8;
-}
-.tap-team-btn.danger {
-    background: #fff5f5;
-    border-color: #fecaca;
-    color: #dc2626;
-}
-.tap-team-btn .tap-badge {
-    margin-left: auto;
-    font-size: 0.78rem;
-    font-weight: 500;
-    color: #64748b;
-    background: #e2e8f0;
-    padding: 2px 8px;
-    border-radius: 20px;
-    white-space: nowrap;
-}
+        #tap-sheet .tap-sheet-handle {
+            width: 44px; height: 5px;
+            background: #dee2e6;
+            border-radius: 3px;
+            margin: 12px auto 0;
+            flex-shrink: 0;
+        }
+        #tap-sheet .tap-sheet-header {
+            padding: 12px 20px 8px;
+            border-bottom: 1px solid #f0f0f0;
+            flex-shrink: 0;
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 12px;
+        }
+        #tap-sheet .tap-sheet-close {
+            min-width: 36px;
+            min-height: 36px;
+            flex-shrink: 0;
+        }
+        #tap-sheet .tap-sheet-body {
+            overflow-y: auto;
+            padding: 12px 16px 16px;
+            overscroll-behavior-y: contain;
+            scroll-padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+        }
+        #tap-sheet .tap-team-btn {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            width: 100%;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            padding: 14px 16px;
+            margin-bottom: 10px;
+            font-size: 0.95rem;
+            font-weight: 600;
+            color: #0f172a;
+            cursor: pointer;
+            transition: background 0.15s, transform 0.1s;
+            text-align: left;
+        }
+        #tap-sheet .tap-team-btn:active {
+            background: #eef2ff;
+            transform: scale(0.98);
+        }
+        #tap-sheet .tap-team-btn[disabled] {
+            opacity: 0.5;
+            cursor: not-allowed;
+            pointer-events: none;
+            background: #f1f5f9;
+            border-color: #cbd5e1;
+            color: #94a3b8;
+        }
+        #tap-sheet .tap-team-btn.danger {
+            background: #fff5f5;
+            border-color: #fecaca;
+            color: #dc2626;
+        }
+        #tap-sheet .tap-team-btn .tap-badge {
+            margin-left: auto;
+            font-size: 0.78rem;
+            font-weight: 500;
+            color: #64748b;
+            background: #e2e8f0;
+            padding: 2px 8px;
+            border-radius: 20px;
+            white-space: nowrap;
+        }
+
+        /* Mail-Wizard Modal Scroll-Polster */
+        #mailWizardModal .modal-body {
+            overscroll-behavior-y: contain;
+            scroll-padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+        }
+
+        /* Projekt-Touch-Standard (44x44 CSS-px) & iOS 16px Auto-Zoom-Schutz */
+        @media (pointer: coarse) {
+            #view-manager button:not(.btn-close),
+            #view-manager select,
+            #view-manager input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #view-manager .tm-remove-team-btn,
+            #tap-sheet .tap-sheet-close,
+            #tap-sheet .tap-team-btn,
+            #mailWizardModal button:not(.btn-close),
+            #mailWizardModal .form-check-label {
+                min-height: 44px;
+            }
+            #tap-sheet .tap-sheet-close,
+            #view-manager .tm-icon-btn {
+                min-width: 44px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+            }
+            #mailWizardModal .form-check-label {
+                display: inline-flex;
+                align-items: center;
+            }
+            #view-manager input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #view-manager select,
+            #mailWizardModal input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #mailWizardModal select {
+                font-size: max(1rem, 1em) !important;
+            }
+        }
+
+        /* Reduzierte Bewegung respektieren (WCAG 2.3.3 AAA / Projekt-SHOULD) */
+        @media (prefers-reduced-motion: reduce) {
+            #view-manager *,
+            #tap-overlay,
+            #tap-sheet,
+            #mailWizardModal * {
+                transition: none !important;
+                animation: none !important;
+                scroll-behavior: auto !important;
+            }
+        }
     `;
     document.head.appendChild(style);
 })();
@@ -532,10 +635,21 @@ async function loadContestData(moduleKey, force = false, isPreload = false) {
     if (!isPreload) {
         ensureManagerShell();
 
-        if (appState.isDirty && !confirm("Ungespeicherte Änderungen verwerfen?")) {
-            const sel = document.getElementById('module-selector');
-            if (sel) sel.value = appState.activeModule;
-            return;
+        if (appState.isDirty) {
+            const ok = window.UIConfirmKit
+                ? await UIConfirmKit.confirm({
+                    title: 'Ungespeicherte Änderungen',
+                    message: 'Du hast ungespeicherte Änderungen. Möchtest du sie wirklich verwerfen und den Wettbewerb wechseln?',
+                    type: 'warning',
+                    confirmText: 'Verwerfen',
+                    cancelText: 'Abbrechen'
+                })
+                : false;
+            if (!ok) {
+                const sel = document.getElementById('module-selector');
+                if (sel) sel.value = appState.activeModule;
+                return;
+            }
         }
     }
 
@@ -785,10 +899,11 @@ function ensureManagerShell() {
       <div class="container-fluid py-3" id="manager-app">
 
         <!-- TOOLBAR -->
-        <div class="d-flex justify-content-between align-items-center mb-3 sticky-top bg-white p-3 shadow-sm rounded no-print"
+        <div class="d-flex justify-content-between align-items-center mb-3 sticky-top bg-white p-3 shadow-sm rounded no-print flex-wrap gap-2"
              style="z-index: 900;">
             <div class="d-flex align-items-center gap-2 flex-wrap">
                 <select id="module-selector" class="form-select fw-bold border-primary text-primary"
+                        aria-label="Wettbewerb auswählen"
                         style="width:auto; min-width:160px;">
                     <option value="grenzland">🛡️ Grenzland</option>
                     <option value="mannschaft">👥 Mannschaft</option>
@@ -802,25 +917,25 @@ function ensureManagerShell() {
                     </select>
                 </div>
                 ${canWrite ? `
-                <button class="btn btn-outline-secondary btn-sm" onclick="addTeamToState()" title="Neues Team">
-                    <i class="fas fa-plus"></i> <span class="d-none d-sm-inline">Team</span>
+                <button type="button" class="btn btn-outline-secondary btn-sm" onclick="addTeamToState()" title="Neues Team">
+                    <i class="fas fa-plus" aria-hidden="true"></i> <span class="d-none d-sm-inline">Team</span>
                 </button>
-                <button id="btn-manager-copy-prev" class="btn btn-outline-primary btn-sm write-protected"
+                <button type="button" id="btn-manager-copy-prev" class="btn btn-outline-primary btn-sm write-protected"
                         onclick="copyTeamsFromPreviousYear()"
                         title="Übernimmt die Team-Einteilung der letzten Runde des Vorjahres als Startbasis">
-                    <i class="fas fa-history me-1"></i><span class="d-none d-sm-inline">Aus Vorjahr</span>
+                    <i class="fas fa-history me-1" aria-hidden="true"></i><span class="d-none d-sm-inline">Aus Vorjahr</span>
                 </button>
                 ` : ''}
             </div>
             <div class="d-none d-md-flex gap-2">
-                <button class="btn btn-outline-dark btn-sm" onclick="exportPDF()" title="PDF Export">
-                    <i class="fas fa-file-pdf text-danger"></i> PDF
+                <button type="button" class="btn btn-outline-dark btn-sm" onclick="exportPDF()" title="PDF Export">
+                    <i class="fas fa-file-pdf text-danger" aria-hidden="true"></i> PDF
                 </button>
-                <button class="btn btn-outline-primary btn-sm" onclick="exportAllPDF()" title="Alle 3 Module">
-                    <i class="fas fa-layer-group"></i> Alle
+                <button type="button" class="btn btn-outline-primary btn-sm" onclick="exportAllPDF()" title="Alle 3 Module">
+                    <i class="fas fa-layer-group" aria-hidden="true"></i> Alle
                 </button>
                 ${canWrite ? `
-                <button id="btn-save-manager-desktop" class="btn btn-sm btn-outline-secondary write-protected" disabled onclick="saveContest()">
+                <button type="button" id="btn-save-manager-desktop" class="btn btn-sm btn-outline-secondary write-protected" disabled onclick="saveContest()">
                     💾 Gespeichert
                 </button>
                 ` : ''}
@@ -837,23 +952,23 @@ function ensureManagerShell() {
 
         <!-- FAB Speed Dial (Mobile & Quick Access) -->
         <div class="fab-container no-print" id="fab-container">
-            <button class="fab-main" onclick="document.getElementById('fab-container').classList.toggle('open')">
-                <i class="fas fa-plus"></i>
+            <button type="button" class="fab-main" id="fab-main-btn" aria-label="Schnellaktionen öffnen" aria-expanded="false" onclick="const fc = document.getElementById('fab-container'); const isOpen = fc.classList.toggle('open'); this.classList.toggle('active', isOpen); this.setAttribute('aria-expanded', String(isOpen)); this.setAttribute('aria-label', isOpen ? 'Schnellaktionen schliessen' : 'Schnellaktionen öffnen');">
+                <i class="fas fa-plus" aria-hidden="true"></i>
             </button>
             <div class="fab-menu">
                 ${canWrite ? `
-                <button class="fab-item bg-success" data-label="Speichern" onclick="saveContest(); document.getElementById('fab-container').classList.remove('open')">
-                    <i class="fas fa-save"></i>
+                <button type="button" class="fab-item bg-success" data-label="Speichern" aria-label="Speichern" onclick="saveContest(); const fc = document.getElementById('fab-container'); fc.classList.remove('open'); const fm = document.getElementById('fab-main-btn'); if (fm) { fm.classList.remove('active'); fm.setAttribute('aria-expanded', 'false'); fm.setAttribute('aria-label', 'Schnellaktionen öffnen'); }">
+                    <i class="fas fa-save" aria-hidden="true"></i>
                 </button>
                 ` : ''}
-                <button class="fab-item bg-warning text-dark" data-label="Alle PDFs" onclick="exportAllPDF(); document.getElementById('fab-container').classList.remove('open')">
-                    <i class="fas fa-layer-group"></i>
+                <button type="button" class="fab-item bg-warning text-dark" data-label="Alle PDFs" aria-label="Alle PDFs exportieren" onclick="exportAllPDF(); const fc = document.getElementById('fab-container'); fc.classList.remove('open'); const fm = document.getElementById('fab-main-btn'); if (fm) { fm.classList.remove('active'); fm.setAttribute('aria-expanded', 'false'); fm.setAttribute('aria-label', 'Schnellaktionen öffnen'); }">
+                    <i class="fas fa-layer-group" aria-hidden="true"></i>
                 </button>
-                <button class="fab-item bg-danger" data-label="PDF Aktuell" onclick="exportPDF(); document.getElementById('fab-container').classList.remove('open')">
-                    <i class="fas fa-file-pdf"></i>
+                <button type="button" class="fab-item bg-danger" data-label="PDF Aktuell" aria-label="Aktuelles PDF exportieren" onclick="exportPDF(); const fc = document.getElementById('fab-container'); fc.classList.remove('open'); const fm = document.getElementById('fab-main-btn'); if (fm) { fm.classList.remove('active'); fm.setAttribute('aria-expanded', 'false'); fm.setAttribute('aria-label', 'Schnellaktionen öffnen'); }">
+                    <i class="fas fa-file-pdf" aria-hidden="true"></i>
                 </button>
-                <button class="fab-item bg-dark" data-label="Mail Senden" onclick="openMailWizard(); document.getElementById('fab-container').classList.remove('open')">
-                    <i class="fas fa-paper-plane"></i>
+                <button type="button" class="fab-item bg-dark" data-label="Mail Senden" aria-label="Mail senden" onclick="openMailWizard(); const fc = document.getElementById('fab-container'); fc.classList.remove('open'); const fm = document.getElementById('fab-main-btn'); if (fm) { fm.classList.remove('active'); fm.setAttribute('aria-expanded', 'false'); fm.setAttribute('aria-label', 'Schnellaktionen öffnen'); }">
+                    <i class="fas fa-paper-plane" aria-hidden="true"></i>
                 </button>
             </div>
         </div>
