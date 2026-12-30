@@ -59,7 +59,7 @@ async function loadTermineData(force = false) {
   // 2. Supabase PostgreSQL direkt abfragen
   if (!supa) {
     console.warn('⚠️ Supabase Client nicht verfügbar. Termine können nicht geladen werden.');
-    container.innerHTML = `<div class="alert alert-danger"><i class="fas fa-times-circle me-2"></i>Supabase Client nicht verfügbar.</div>`;
+    container.innerHTML = `<div class="alert alert-danger"><i class="fas fa-times-circle me-2" aria-hidden="true"></i>Supabase Client nicht verfügbar.</div>`;
     showTermineOverlay(false);
     return;
   }
@@ -110,7 +110,7 @@ async function loadTermineData(force = false) {
     const errText = (typeof escapeHtml === 'function')
       ? escapeHtml(supaErr.message || String(supaErr))
       : String(supaErr.message || supaErr);
-    container.innerHTML = `<div class="alert alert-danger"><i class="fas fa-times-circle me-2"></i>Fehler beim Laden aus Supabase: ${errText}</div>`;
+    container.innerHTML = `<div class="alert alert-danger"><i class="fas fa-times-circle me-2" aria-hidden="true"></i>Fehler beim Laden aus Supabase: ${errText}</div>`;
   } finally {
     showTermineOverlay(false);
   }
@@ -343,7 +343,7 @@ function renderTermineContainerShell(container) {
   container.innerHTML = `
     <div id="termine-shell">
       <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-        <div class="small text-muted" id="last-sync">Zuletzt aktualisiert: -</div>
+        <div class="small text-muted" id="last-sync" role="status" aria-live="polite">Zuletzt aktualisiert: -</div>
       </div>
       <div id="termine-ui"></div>
     </div>

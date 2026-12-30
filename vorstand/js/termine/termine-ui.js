@@ -20,34 +20,164 @@ function ensureTermineStylesOnce() {
   const s = document.createElement('style');
   s.id = 'termine-inline-style';
   s.textContent = `
-    #termine-container {
+    #view-termine #termine-container {
       position: relative;
       padding-bottom: 90px;
+      container: termine-workspace / inline-size;
     }
-    #termine-container .termine-overlay {
-      position: absolute; inset: 0;
-      background: rgba(255,255,255,.85);
-      display: flex; align-items: center; justify-content: center;
+    #view-termine #termine-container .termine-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(255, 255, 255, 0.85);
+      display: flex;
+      align-items: center;
+      justify-content: center;
       z-index: 2000;
       border-radius: 12px;
     }
-    #termine-container .row-provisorisch { background-color: #fff8e1 !important; }
-    #termine-container .row-abgesagt { opacity: .55; text-decoration: line-through; background-color: #f8f9fa !important; }
-    #termine-container .row-warn { background-color: #fff3cd !important; }
+    #view-termine #termine-container .row-provisorisch { background-color: #fff8e1 !important; }
+    #view-termine #termine-container .row-abgesagt { opacity: .72; text-decoration: line-through; background-color: #f8f9fa !important; }
+    #view-termine #termine-container .row-warn { background-color: #fff3cd !important; }
 
-    .termine-map-btn {
+    #view-termine .termine-map-btn {
       color: #0d6efd;
       text-decoration: none;
       font-size: 0.9rem;
-      padding: 0 4px;
+      min-width: 28px;
+      min-height: 28px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
     }
-    .termine-map-btn:hover {
-      color: #0a58ca;
+    @media (hover: hover) and (pointer: fine) {
+      #view-termine .termine-map-btn:hover {
+        color: #0a58ca;
+      }
     }
 
-    @media (max-width: 1199px) {
-      #termine-container {
+    /* Mindest-Zielgrössen Desktop (WCAG 2.2 AA SC 2.5.8 >= 24x24 px) */
+    #view-termine .termine-icon-btn {
+      min-width: 28px;
+      min-height: 28px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #view-termine .termine-hdr-btn {
+      min-height: 28px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Ort-Eingabe Desktop */
+    #view-termine #edit-orte .termine-ort-name-input {
+      flex: 0 0 45%;
+      width: 45%;
+    }
+
+    /* Touch-Verschiebe-Buttons auf Desktop ausgeblendet */
+    #view-termine .termine-touch-move-group {
+      display: none;
+    }
+
+    /* Container Query: Stammdaten auf iPad Hochformat & iPhone stapeln */
+    @container termine-workspace (inline-size < 840px) {
+      #view-termine .termine-master-grid > .termine-master-col {
+        flex: 0 0 100%;
+        max-width: 100%;
+      }
+    }
+
+    /* Tablet & Mobile (<= 1199.98 px) */
+    @media (max-width: 1199.98px) {
+      #view-termine #termine-container {
         padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px));
+      }
+      #view-termine #termine-table {
+        min-width: 960px !important;
+      }
+    }
+
+    /* Mobile (<= 767.98 px) */
+    @media (max-width: 767.98px) {
+      #view-termine #termine-tabs {
+        flex-wrap: nowrap !important;
+        overflow-x: auto;
+        scroll-snap-type: inline proximity;
+        scrollbar-width: none;
+        padding-bottom: 2px;
+      }
+      #view-termine #termine-tabs::-webkit-scrollbar {
+        display: none;
+      }
+      #view-termine #termine-tabs .nav-item {
+        flex: 0 0 auto;
+      }
+      #view-termine #termine-tabs .nav-link {
+        white-space: nowrap;
+        scroll-snap-align: start;
+      }
+      #view-termine .termine-search-group {
+        max-width: 100% !important;
+        flex: 1 1 100%;
+      }
+      #view-termine #termine-status-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem;
+      }
+      #view-termine #edit-orte .tk-draggable-item {
+        flex-wrap: wrap;
+      }
+      #view-termine #edit-orte .termine-ort-name-input {
+        flex: 1 1 0;
+        width: auto;
+        min-width: 0;
+      }
+      #view-termine #edit-orte .termine-ort-map-group {
+        flex: 1 0 100%;
+        order: 3;
+      }
+    }
+
+    /* Touch-Standard (44x44 px), iOS Auto-Zoom-Schutz (>= 16 px) & Single-Pointer-Reordering */
+    @media (pointer: coarse) {
+      #view-termine input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+      #view-termine select,
+      #view-termine textarea {
+        font-size: max(1rem, 1em) !important;
+        min-height: 44px;
+      }
+      #view-termine .nav-link,
+      #view-termine .btn,
+      #view-termine .tk-pill-btn {
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+      }
+      #view-termine .termine-icon-btn,
+      #view-termine .termine-map-btn {
+        min-width: 44px;
+        min-height: 44px;
+        justify-content: center;
+      }
+      #view-termine .tk-drag-handle {
+        display: none !important;
+      }
+      #view-termine .termine-touch-move-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      #view-termine .termine-touch-move-group .btn {
+        min-width: 44px;
+        min-height: 44px;
+        padding: 0;
+        justify-content: center;
+      }
+      #view-termine .tk-col-drag {
+        min-width: 100px;
       }
     }
   `;
@@ -62,9 +192,11 @@ function showTermineOverlay(show, text) {
   if (!overlay) {
     overlay = document.createElement('div');
     overlay.className = 'termine-overlay';
+    overlay.setAttribute('role', 'status');
+    overlay.setAttribute('aria-live', 'polite');
     overlay.innerHTML = `
       <div class="text-center p-4 bg-white border rounded-3 shadow-sm">
-        <div class="spinner-border text-primary"></div>
+        <div class="spinner-border text-primary" aria-hidden="true"></div>
         <div class="mt-2 small text-muted" id="termine-overlay-text">Lade…</div>
       </div>
     `;
@@ -82,14 +214,14 @@ function renderTermineUI(container) {
 
   container.innerHTML = `
     <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-      <ul class="nav nav-pills" id="termine-tabs">
-        <li class="nav-item">
-          <a class="nav-link active" data-bs-toggle="tab" href="#tab-kalender">
+      <ul class="nav nav-pills" id="termine-tabs" role="tablist" aria-label="Jahresprogramm-Bereiche">
+        <li class="nav-item" role="presentation">
+          <a class="nav-link active" id="termine-tab-kalender" role="tab" aria-selected="true" aria-controls="tab-kalender" data-bs-toggle="tab" href="#tab-kalender">
             📅 Jahresprogramm <span class="badge bg-secondary ms-1" id="termine-count-badge">0</span>
           </a>
         </li>
-        <li class="nav-item">
-          <a class="nav-link" data-bs-toggle="tab" href="#tab-stammdaten">
+        <li class="nav-item" role="presentation">
+          <a class="nav-link" id="termine-tab-stammdaten" role="tab" aria-selected="false" aria-controls="tab-stammdaten" data-bs-toggle="tab" href="#tab-stammdaten">
             📍 Anlässe & Orte (Stammdaten)
           </a>
         </li>
@@ -98,13 +230,13 @@ function renderTermineUI(container) {
 
     <div class="tab-content">
       <!-- TAB 1: TERMINE / JAHRESPROGRAMM -->
-      <div class="tab-pane fade show active" id="tab-kalender">
+      <div class="tab-pane fade show active" id="tab-kalender" role="tabpanel" aria-labelledby="termine-tab-kalender">
         <div class="card border-0 shadow-sm mb-3">
           <div class="card-body p-3">
             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
               <div class="d-flex align-items-center flex-wrap gap-2">
                 <button type="button" class="btn btn-sm btn-success write-protected ${!canWrite ? 'd-none' : ''}" onclick="addTerminRow()">
-                  <i class="fas fa-plus me-1"></i> Neuer Termin
+                  <i class="fas fa-plus me-1" aria-hidden="true"></i> Neuer Termin
                 </button>
                 <button type="button" id="btn-save-termine" class="btn btn-sm btn-outline-secondary btn-save write-protected ${!canWrite ? 'd-none' : ''}" disabled onclick="saveTermineData()">
                   💾 Gespeichert
@@ -120,14 +252,14 @@ function renderTermineUI(container) {
                 </div>
               </div>
               <!-- Suchfeld, Spalten Toggle & Excel Export -->
-              <div class="d-flex align-items-center gap-2">
-                <div class="input-group input-group-sm" style="max-width: 240px;">
-                  <span class="input-group-text bg-white border-end-0"><i class="fas fa-search text-muted"></i></span>
-                  <input type="search" id="termine-search-input" class="form-control border-start-0 tk-search-input" placeholder="Termine filtern…">
+              <div class="d-flex align-items-center flex-wrap gap-2">
+                <div class="input-group input-group-sm termine-search-group" style="max-width: 240px;">
+                  <span class="input-group-text bg-white border-end-0"><i class="fas fa-search text-muted" aria-hidden="true"></i></span>
+                  <input type="search" id="termine-search-input" class="form-control border-start-0 tk-search-input" placeholder="Termine filtern…" aria-label="Termine filtern" enterkeyhint="search">
                 </div>
                 <div id="termine-column-toggle"></div>
                 <button type="button" class="btn btn-sm btn-outline-success py-1 fw-bold" onclick="exportTermineToExcel()" title="Jahresprogramm nach Excel exportieren">
-                  <i class="fas fa-file-excel me-1"></i>Excel
+                  <i class="fas fa-file-excel me-1" aria-hidden="true"></i>Excel
                 </button>
               </div>
             </div>
@@ -135,8 +267,8 @@ function renderTermineUI(container) {
         </div>
 
         <!-- TABELLE -->
-        <div class="table-responsive bg-white border rounded-3 shadow-sm">
-          <table class="table table-sm table-hover align-middle mb-0" id="termine-table" style="min-width: 860px;">
+        <div class="table-responsive bg-white border rounded-3 shadow-sm" tabindex="0" role="region" aria-label="Jahresprogramm-Tabelle">
+          <table class="table table-sm table-hover align-middle mb-0 exclude-responsive" id="termine-table" style="min-width: 860px;">
             <thead class="table-light">
               <tr>
                 <th data-col-id="drag" style="width: 40px;" class="text-center" title="Manuell verschieben (Drag & Drop)">⋮⋮</th>
@@ -153,27 +285,27 @@ function renderTermineUI(container) {
             <tbody id="termine-body"></tbody>
           </table>
         </div>
-        <div class="small text-muted mt-2 d-flex justify-content-between">
-          <span><i class="fas fa-info-circle me-1"></i>Tipp: Klicke auf die Spaltenüberschriften zum <strong>Sortieren</strong>${canWrite ? ' oder ziehe Zeilen an <strong>⋮⋮</strong> zum <strong>Verschieben</strong>' : ''}.</span>
-          <span id="termine-filter-status" class="fw-bold"></span>
+        <div class="small text-muted mt-2 d-flex justify-content-between flex-wrap gap-2">
+          <span><i class="fas fa-info-circle me-1" aria-hidden="true"></i>Tipp: Klicke auf die Spaltenüberschriften zum <strong>Sortieren</strong>${canWrite ? ' oder ziehe Zeilen an <strong>⋮⋮</strong> zum <strong>Verschieben</strong>' : ''}.</span>
+          <span id="termine-filter-status" class="fw-bold" role="status" aria-live="polite"></span>
         </div>
       </div>
 
       <!-- TAB 2: STAMMDATEN (ANLÄSSE & ORTE) -->
-      <div class="tab-pane fade" id="tab-stammdaten">
-        <div class="row g-3">
+      <div class="tab-pane fade" id="tab-stammdaten" role="tabpanel" aria-labelledby="termine-tab-stammdaten">
+        <div class="row g-3 termine-master-grid">
           <!-- ANLASS-TYPEN -->
-          <div class="col-md-6">
+          <div class="col-md-6 termine-master-col">
             <div class="card shadow-sm border-0 h-100">
-              <div class="card-header bg-white border-bottom d-flex justify-content-between align-items-center py-2">
+              <div class="card-header bg-white border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2 py-2">
                 <h6 class="mb-0 fw-bold" id="header-anlaesse">
-                  <i class="fas fa-bullseye text-primary me-2"></i>Anlass-Typen
+                  <i class="fas fa-bullseye text-primary me-2" aria-hidden="true"></i>Anlass-Typen
                 </h6>
                 <div class="d-flex gap-1">
-                  <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 write-protected ${!canWrite ? 'd-none' : ''}" onclick="sortAnlaesseAZ()" title="Alphabetisch sortieren (A-Z)">
-                    A–Z <i class="fas fa-sort-alpha-down"></i>
+                  <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 termine-hdr-btn write-protected ${!canWrite ? 'd-none' : ''}" onclick="sortAnlaesseAZ()" title="Alphabetisch sortieren (A-Z)">
+                    A–Z <i class="fas fa-sort-alpha-down ms-1" aria-hidden="true"></i>
                   </button>
-                  <button type="button" class="btn btn-primary btn-sm py-0 px-2 write-protected ${!canWrite ? 'd-none' : ''}" onclick="addAnlass()">
+                  <button type="button" class="btn btn-primary btn-sm py-0 px-2 termine-hdr-btn write-protected ${!canWrite ? 'd-none' : ''}" onclick="addAnlass()">
                     + Typ
                   </button>
                 </div>
@@ -186,17 +318,17 @@ function renderTermineUI(container) {
           </div>
 
           <!-- ORTE & MAPS -->
-          <div class="col-md-6">
+          <div class="col-md-6 termine-master-col">
             <div class="card shadow-sm border-0 h-100">
-              <div class="card-header bg-white border-bottom d-flex justify-content-between align-items-center py-2">
+              <div class="card-header bg-white border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2 py-2">
                 <h6 class="mb-0 fw-bold" id="header-orte">
-                  <i class="fas fa-map-marker-alt text-danger me-2"></i>Orte & Google Maps
+                  <i class="fas fa-map-marker-alt text-danger me-2" aria-hidden="true"></i>Orte & Google Maps
                 </h6>
                 <div class="d-flex gap-1">
-                  <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 write-protected ${!canWrite ? 'd-none' : ''}" onclick="sortOrteAZ()" title="Alphabetisch sortieren (A-Z)">
-                    A–Z <i class="fas fa-sort-alpha-down"></i>
+                  <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 termine-hdr-btn write-protected ${!canWrite ? 'd-none' : ''}" onclick="sortOrteAZ()" title="Alphabetisch sortieren (A-Z)">
+                    A–Z <i class="fas fa-sort-alpha-down ms-1" aria-hidden="true"></i>
                   </button>
-                  <button type="button" class="btn btn-primary btn-sm py-0 px-2 write-protected ${!canWrite ? 'd-none' : ''}" onclick="addOrt()">
+                  <button type="button" class="btn btn-primary btn-sm py-0 px-2 termine-hdr-btn write-protected ${!canWrite ? 'd-none' : ''}" onclick="addOrt()">
                     + Ort
                   </button>
                 </div>
@@ -247,31 +379,37 @@ function renderTermineList() {
 
       const mapUrl = t.austragungsorte_map || '';
       const mapBtn = mapUrl
-        ? `<a href="${escapeHtml(mapUrl)}" target="_blank" rel="noopener" class="termine-map-btn" title="Google Maps öffnen"><i class="fas fa-map-marked-alt"></i></a>`
+        ? `<a href="${escapeHtml(mapUrl)}" target="_blank" rel="noopener" class="termine-map-btn" title="Google Maps öffnen" aria-label="Ort in Google Maps öffnen"><i class="fas fa-map-marked-alt" aria-hidden="true"></i></a>`
         : '';
 
       const hasUnknownAnlass = t.anlasstitel && !anlassList.includes(t.anlasstitel);
       const hasUnknownOrt = t.ort && !orteList.some(o => o[0] === t.ort);
+      const isFirst = idx === 0;
+      const isLast = idx === adminState.termine.length - 1;
 
       return `
         <tr data-id="${escapeHtml(String(t.id))}" class="tk-draggable-item ${rowClass}" draggable="${canWrite ? 'true' : 'false'}" data-index="${idx}">
           <td class="text-center align-middle tk-col-drag" data-col-id="drag">
             <span class="tk-drag-handle ${!canWrite ? 'd-none' : ''}" title="Zeile ziehen zum Verschieben">⋮⋮</span>
+            <span class="termine-touch-move-group write-protected ${!canWrite ? 'd-none' : ''}">
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-action="move-up" aria-label="Termin nach oben verschieben" ${isFirst ? 'disabled' : ''}>↑</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-action="move-down" aria-label="Termin nach unten verschieben" ${isLast ? 'disabled' : ''}>↓</button>
+            </span>
           </td>
           <td class="tk-col-datum" data-col-id="datum">
-            <input data-field="datum" type="date" class="form-control form-control-sm write-protected"
+            <input data-field="datum" type="date" class="form-control form-control-sm write-protected" aria-label="Datum"
               value="${isoDate(t.datum)}" ${!canWrite ? 'readonly disabled' : ''}>
           </td>
           <td class="tk-col-startzeit" data-col-id="startzeit">
-            <input data-field="startzeit" type="time" class="form-control form-control-sm write-protected"
+            <input data-field="startzeit" type="time" class="form-control form-control-sm write-protected" aria-label="Startzeit"
               value="${formatTime(t.startzeit)}" ${!canWrite ? 'readonly disabled' : ''}>
           </td>
           <td class="tk-col-endzeit" data-col-id="endzeit">
-            <input data-field="endzeit" type="time" class="form-control form-control-sm write-protected"
+            <input data-field="endzeit" type="time" class="form-control form-control-sm write-protected" aria-label="Endzeit"
               value="${formatTime(t.endzeit)}" ${!canWrite ? 'readonly disabled' : ''}>
           </td>
           <td class="tk-col-anlasstitel" data-col-id="anlasstitel">
-            <select data-field="anlasstitel" class="form-select form-select-sm write-protected" ${!canWrite ? 'readonly disabled' : ''}>
+            <select data-field="anlasstitel" class="form-select form-select-sm write-protected" aria-label="Anlass" ${!canWrite ? 'readonly disabled' : ''}>
               <option value="">-- Anlass --</option>
               ${hasUnknownAnlass ? `<option value="${escapeHtml(t.anlasstitel)}" selected>${escapeHtml(t.anlasstitel)}</option>` : ''}
               ${anlassList.map(a =>
@@ -281,7 +419,7 @@ function renderTermineList() {
           </td>
           <td class="tk-col-ort" data-col-id="ort">
             <div class="d-flex align-items-center gap-1">
-              <select data-field="ort" class="form-select form-select-sm write-protected" ${!canWrite ? 'readonly disabled' : ''}>
+              <select data-field="ort" class="form-select form-select-sm write-protected" aria-label="Ort" ${!canWrite ? 'readonly disabled' : ''}>
                 <option value="">-- Ort --</option>
                 ${hasUnknownOrt ? `<option value="${escapeHtml(t.ort)}" selected>${escapeHtml(t.ort)}</option>` : ''}
                 ${orteList.map(o =>
@@ -292,22 +430,22 @@ function renderTermineList() {
             </div>
           </td>
           <td class="tk-col-kategorie" data-col-id="kategorie">
-            <select data-field="kategorie" class="form-select form-select-sm write-protected" ${!canWrite ? 'readonly disabled' : ''}>
+            <select data-field="kategorie" class="form-select form-select-sm write-protected" aria-label="Kategorie" ${!canWrite ? 'readonly disabled' : ''}>
               ${katList.map(k =>
                 `<option value="${escapeHtml(k)}" ${k === t.kategorie ? 'selected' : ''}>${escapeHtml(k)}</option>`
               ).join('')}
             </select>
           </td>
           <td class="tk-col-status" data-col-id="status">
-            <select data-field="status" class="form-select form-select-sm write-protected" ${!canWrite ? 'readonly disabled' : ''}>
+            <select data-field="status" class="form-select form-select-sm write-protected" aria-label="Status" ${!canWrite ? 'readonly disabled' : ''}>
               ${['fix', 'provisorisch', 'abgesagt'].map(s =>
                 `<option value="${s}" ${s === t.status ? 'selected' : ''}>${s}</option>`
               ).join('')}
             </select>
           </td>
           <td class="text-center tk-col-actions" data-col-id="actions">
-            <button type="button" class="btn btn-link text-danger p-0 write-protected ${!canWrite ? 'd-none' : ''}" data-action="remove" title="Termin löschen">
-              <i class="fas fa-trash-alt"></i>
+            <button type="button" class="btn btn-link text-danger p-0 termine-icon-btn write-protected ${!canWrite ? 'd-none' : ''}" data-action="remove" title="Termin löschen" aria-label="Termin löschen">
+              <i class="fas fa-trash-alt" aria-hidden="true"></i>
             </button>
           </td>
         </tr>
@@ -333,11 +471,15 @@ function renderDropdownEditor() {
     a.innerHTML = arr.map((val, i) => `
       <div class="d-flex align-items-center gap-2 tk-draggable-item p-1 bg-light rounded" data-index="${i}" data-id="anlass_${i}" draggable="${canWrite ? 'true' : 'false'}">
         <span class="tk-drag-handle ${!canWrite ? 'd-none' : ''}" title="Verschieben">⋮⋮</span>
+        <span class="termine-touch-move-group write-protected ${!canWrite ? 'd-none' : ''}">
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-action="move-anlass-up" data-index="${i}" aria-label="Anlass nach oben verschieben" ${i === 0 ? 'disabled' : ''}>↑</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-action="move-anlass-down" data-index="${i}" aria-label="Anlass nach unten verschieben" ${i === arr.length - 1 ? 'disabled' : ''}>↓</button>
+        </span>
         <input type="text" class="form-control form-control-sm write-protected bg-white"
           value="${escapeHtml(val || '')}"
-          placeholder="Anlass-Bezeichnung"
+          placeholder="Anlass-Bezeichnung" aria-label="Anlass-Bezeichnung"
           onchange="onAnlassInputChange(${i}, this.value)" ${!canWrite ? 'readonly disabled' : ''}>
-        <button type="button" class="btn btn-outline-danger btn-sm write-protected ${!canWrite ? 'd-none' : ''}" onclick="removeAnlass(${i})" title="Entfernen">✕</button>
+        <button type="button" class="btn btn-outline-danger btn-sm termine-icon-btn write-protected ${!canWrite ? 'd-none' : ''}" onclick="removeAnlass(${i})" title="Entfernen" aria-label="Anlass entfernen">✕</button>
       </div>
     `).join('');
   }
@@ -349,16 +491,20 @@ function renderDropdownEditor() {
     o.innerHTML = arr.map((pair, i) => `
       <div class="d-flex align-items-center gap-2 tk-draggable-item p-1 bg-light rounded" data-index="${i}" data-id="ort_${i}" draggable="${canWrite ? 'true' : 'false'}">
         <span class="tk-drag-handle ${!canWrite ? 'd-none' : ''}" title="Verschieben">⋮⋮</span>
-        <input type="text" class="form-control form-control-sm write-protected bg-white"
-          placeholder="Ort" value="${escapeHtml(pair[0] || '')}" style="width: 45%;"
+        <span class="termine-touch-move-group write-protected ${!canWrite ? 'd-none' : ''}">
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-action="move-ort-up" data-index="${i}" aria-label="Ort nach oben verschieben" ${i === 0 ? 'disabled' : ''}>↑</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-action="move-ort-down" data-index="${i}" aria-label="Ort nach unten verschieben" ${i === arr.length - 1 ? 'disabled' : ''}>↓</button>
+        </span>
+        <input type="text" class="form-control form-control-sm write-protected bg-white termine-ort-name-input"
+          placeholder="Ort" value="${escapeHtml(pair[0] || '')}" aria-label="Ortsname"
           onchange="onOrtInputChange(${i}, 0, this.value)" ${!canWrite ? 'readonly disabled' : ''}>
-        <div class="input-group input-group-sm">
-          <input type="text" class="form-control form-control-sm write-protected bg-white"
-            placeholder="Google Maps Link" value="${escapeHtml(pair[1] || '')}"
+        <div class="input-group input-group-sm termine-ort-map-group">
+          <input type="text" inputmode="url" class="form-control form-control-sm write-protected bg-white"
+            placeholder="Google Maps Link" value="${escapeHtml(pair[1] || '')}" aria-label="Google Maps Link"
             onchange="onOrtInputChange(${i}, 1, this.value)" ${!canWrite ? 'readonly disabled' : ''}>
-          ${pair[1] ? `<a href="${escapeHtml(pair[1])}" target="_blank" rel="noopener" class="btn btn-outline-secondary" title="Karte öffnen"><i class="fas fa-external-link-alt"></i></a>` : ''}
+          ${pair[1] ? `<a href="${escapeHtml(pair[1])}" target="_blank" rel="noopener" class="btn btn-outline-secondary termine-icon-btn" title="Karte öffnen" aria-label="Google Maps Link öffnen"><i class="fas fa-external-link-alt" aria-hidden="true"></i></a>` : ''}
         </div>
-        <button type="button" class="btn btn-outline-danger btn-sm write-protected ${!canWrite ? 'd-none' : ''}" onclick="removeOrt(${i})" title="Entfernen">✕</button>
+        <button type="button" class="btn btn-outline-danger btn-sm termine-icon-btn write-protected ${!canWrite ? 'd-none' : ''}" onclick="removeOrt(${i})" title="Entfernen" aria-label="Ort entfernen">✕</button>
       </div>
     `).join('');
   }
@@ -517,6 +663,23 @@ function bindTermineEventsOnce() {
   if (!root || root.dataset.eventsBound === '1') return;
   root.dataset.eventsBound = '1';
 
+  root.addEventListener('shown.bs.tab', (e) => {
+    const activeTab = e.target;
+    if (!activeTab?.closest('#termine-tabs')) return;
+    const tablist = document.getElementById('termine-tabs');
+    if (!tablist) return;
+    tablist.querySelectorAll('.nav-link').forEach(link => {
+      link.setAttribute('aria-selected', link === activeTab ? 'true' : 'false');
+    });
+    if (tablist.scrollWidth > tablist.clientWidth) {
+      const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      tablist.scrollTo({
+        left: Math.max(0, activeTab.offsetLeft - 12),
+        behavior: prefersReduced ? 'auto' : 'smooth'
+      });
+    }
+  });
+
   root.addEventListener('change', (e) => {
     const el = e.target;
     if (!el?.dataset?.field) return;
@@ -550,7 +713,7 @@ function bindTermineEventsOnce() {
       const iconSpan = tr.querySelector('.ort-map-icon');
       if (iconSpan) {
         iconSpan.innerHTML = t?.austragungsorte_map
-          ? `<a href="${escapeHtml(t.austragungsorte_map)}" target="_blank" rel="noopener" class="termine-map-btn" title="Google Maps öffnen"><i class="fas fa-map-marked-alt"></i></a>`
+          ? `<a href="${escapeHtml(t.austragungsorte_map)}" target="_blank" rel="noopener" class="termine-map-btn" title="Google Maps öffnen" aria-label="Ort in Google Maps öffnen"><i class="fas fa-map-marked-alt" aria-hidden="true"></i></a>`
           : '';
       }
     }
@@ -568,6 +731,50 @@ function bindTermineEventsOnce() {
   });
 
   root.addEventListener('click', (e) => {
+    const moveBtn = e.target.closest('button[data-action^="move-"]');
+    if (moveBtn) {
+      if (!canWriteTermine()) return;
+      const action = moveBtn.dataset.action;
+      if (action === 'move-up' || action === 'move-down') {
+        const tr = moveBtn.closest('tr[data-id]');
+        if (!tr || !adminState?.termine) return;
+        const idx = adminState.termine.findIndex(t => String(t.id) === String(tr.dataset.id));
+        const targetIdx = action === 'move-up' ? idx - 1 : idx + 1;
+        if (idx < 0 || targetIdx < 0 || targetIdx >= adminState.termine.length) return;
+        [adminState.termine[idx], adminState.termine[targetIdx]] = [adminState.termine[targetIdx], adminState.termine[idx]];
+        adminState.termine.forEach((t, i) => { t.sort_order = i + 1; });
+        if (window.markUnsaved) window.markUnsaved();
+        renderTermineList();
+        if (termineFilterCtrl) termineFilterCtrl.apply();
+        updateTermineSaveButtonState();
+        return;
+      }
+      if (action === 'move-anlass-up' || action === 'move-anlass-down') {
+        const idx = parseInt(moveBtn.dataset.index, 10);
+        const arr = adminState?.dropdowns?.anlaesse;
+        const targetIdx = action === 'move-anlass-up' ? idx - 1 : idx + 1;
+        if (!Array.isArray(arr) || isNaN(idx) || targetIdx < 0 || targetIdx >= arr.length) return;
+        [arr[idx], arr[targetIdx]] = [arr[targetIdx], arr[idx]];
+        if (window.markUnsaved) window.markUnsaved();
+        renderDropdownEditor();
+        syncTermineDropdownsInTable();
+        updateTermineSaveButtonState();
+        return;
+      }
+      if (action === 'move-ort-up' || action === 'move-ort-down') {
+        const idx = parseInt(moveBtn.dataset.index, 10);
+        const arr = adminState?.dropdowns?.orteMitMaps;
+        const targetIdx = action === 'move-ort-up' ? idx - 1 : idx + 1;
+        if (!Array.isArray(arr) || isNaN(idx) || targetIdx < 0 || targetIdx >= arr.length) return;
+        [arr[idx], arr[targetIdx]] = [arr[targetIdx], arr[idx]];
+        if (window.markUnsaved) window.markUnsaved();
+        renderDropdownEditor();
+        syncTermineDropdownsInTable();
+        updateTermineSaveButtonState();
+        return;
+      }
+    }
+
     const btn = e.target.closest('button[data-action="remove"]');
     if (!btn || !btn.closest('#termine-body')) return;
     if (!canWriteTermine()) return;
