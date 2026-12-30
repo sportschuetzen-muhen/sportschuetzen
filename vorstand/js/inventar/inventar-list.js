@@ -39,6 +39,7 @@ function updateStatusPillButtons() {
         const btnStatus = btn.getAttribute('data-status');
         const isActive = (btnStatus === inventarFilterStatus);
         btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
 
         if (btnStatus === 'all') {
             btn.className = `btn btn-sm ${isActive ? 'btn-secondary' : 'btn-outline-secondary'} fw-semibold`;
@@ -453,9 +454,11 @@ function renderInventoryTable() {
     let html = '<thead class="table-light"><tr class="border-bottom">';
     // ID-Spalte (links fixiert)
     html += `<th class="inv-col-sticky-id" style="cursor:pointer;user-select:none;white-space:nowrap;font-size:12px;font-weight:700;letter-spacing:0.5px;color:#475569;"
-                 data-sort-key="ID" data-col-id="col_id" onclick="sortBestand('ID')">
+                 tabindex="0" aria-sort="${bestandSortCol === 'ID' ? (bestandSortDir === 'asc' ? 'ascending' : 'descending') : 'none'}"
+                 data-sort-key="ID" data-col-id="col_id" onclick="sortBestand('ID')"
+                 onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();sortBestand('ID');}">
                  ID
-                 <span class="text-muted small">${bestandSortCol === 'ID' ? (bestandSortDir === 'asc' ? ' ▲' : ' ▼') : ' ⇅'}</span>
+                 <span class="text-muted small" aria-hidden="true">${bestandSortCol === 'ID' ? (bestandSortDir === 'asc' ? ' ▲' : ' ▼') : ' ⇅'}</span>
              </th>`;
 
     const colLabels = {
@@ -483,11 +486,13 @@ function renderInventoryTable() {
         const label = colLabels[h] || h.replace(/_/g,' ');
         const isHiddenDefault = (defaultHiddenCols[target] || []).includes(h);
         html += `<th style="cursor:pointer;user-select:none;white-space:normal;line-height:1.25;vertical-align:bottom;font-size:12px;font-weight:700;letter-spacing:0.3px;color:#475569;min-width:80px;"
+                     tabindex="0" aria-sort="${bestandSortCol === h ? (bestandSortDir === 'asc' ? 'ascending' : 'descending') : 'none'}"
                      data-sort-key="${h}" data-col-id="col_${h.toLowerCase()}"
                      ${isHiddenDefault ? 'data-col-default="hidden"' : ''}
-                     onclick="sortBestand('${h}')">
+                     onclick="sortBestand('${h}')"
+                     onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();sortBestand('${h}');}">
                      <span class="d-inline-block">${label}</span>
-                     <span class="text-muted small">${arrow}</span>
+                     <span class="text-muted small" aria-hidden="true">${arrow}</span>
                  </th>`;
     });
     // Aktionen-Spalte (rechts fixiert)
@@ -538,10 +543,10 @@ function renderInventoryTable() {
         const jsSafeId = invEscapeHtml(String(row.ID || '')).replace(/'/g, "\\'");
         return `<tr>${idCell}${cells}<td class="text-center inv-col-sticky-action" data-col-id="col_aktionen">
             <div class="btn-group btn-group-sm">
-                ${canAdd() ? `<button class="btn btn-outline-primary btn-sm rounded-2 me-1"
-                        onclick="editInventarItem('${jsSafeTarget}','${jsSafeId}')" title="Bearbeiten"><i class="fas fa-edit"></i></button>` : ''}
-                ${canDelete() ? `<button class="btn btn-outline-danger btn-sm rounded-2"
-                        onclick="deleteInventarItem('${jsSafeTarget}','${jsSafeId}')" title="Löschen"><i class="fas fa-trash"></i></button>` : ''}
+                ${canAdd() ? `<button type="button" class="btn btn-outline-primary btn-sm rounded-2 me-1 inv-icon-btn"
+                        onclick="editInventarItem('${jsSafeTarget}','${jsSafeId}')" title="Bearbeiten" aria-label="Artikel ${safeRowId} bearbeiten"><i class="fas fa-edit" aria-hidden="true"></i></button>` : ''}
+                ${canDelete() ? `<button type="button" class="btn btn-outline-danger btn-sm rounded-2 inv-icon-btn"
+                        onclick="deleteInventarItem('${jsSafeTarget}','${jsSafeId}')" title="Löschen" aria-label="Artikel ${safeRowId} löschen"><i class="fas fa-trash" aria-hidden="true"></i></button>` : ''}
             </div>
         </td></tr>`;
     }).join('');
@@ -646,16 +651,18 @@ function renderItemModalFields(target) {
         "Depotbetrag": "Depotbetrag / Kaution CHF"
     };
 
+    const decimalFields = ['Kaufpreis', 'Verkaufspreis', 'Katalogpreis', 'Sponsoring', 'Grundpreis', 'Veredelung', 'Depotbetrag'];
     fieldsDiv.innerHTML = (configs[target]||[]).map(field => {
         const displayLabel = fieldLabels[field] || field.replace(/_/g,' ');
+        const fieldId = `inv-item-field-${field.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
         if (field.endsWith("_ID")) {
             const sorted = [...(inventarState.mitglieder||[])]
                 .sort((a,b)=>(a.Nachname||"").localeCompare(b.Nachname||""));
             const options = sorted
                 .map(m=>`<option value="${m.ID}">${m.Nachname} ${m.Vorname}</option>`).join('');
             return `<div class="col-md-6 mb-3">
-                <label class="form-label fw-bold small text-muted text-uppercase mb-1">${displayLabel}</label>
-                <select name="${field}" class="form-select form-select-sm">
+                <label for="${fieldId}" class="form-label fw-bold small text-muted text-uppercase mb-1">${displayLabel}</label>
+                <select id="${fieldId}" name="${field}" class="form-select form-select-sm">
                     <option value="">-- Mitglied wählen --</option>${options}
                 </select></div>`;
         }
@@ -674,25 +681,26 @@ function renderItemModalFields(target) {
             // Kleidung / Schiessbekleidung: Grössen und Typen flexibel via Datalist (Auswahl oder Freitext)
             if (field === 'Groesse' || field === 'Typ') {
                 return `<div class="col-md-6 mb-3">
-                    <label class="form-label fw-bold small text-muted text-uppercase mb-1">${displayLabel}</label>
-                    <input type="text" name="${field}" list="datalist-${field}" class="form-control form-control-sm" placeholder="Auswählen oder eintippen..." autocomplete="off">
+                    <label for="${fieldId}" class="form-label fw-bold small text-muted text-uppercase mb-1">${displayLabel}</label>
+                    <input type="text" id="${fieldId}" name="${field}" list="datalist-${field}" class="form-control form-control-sm" placeholder="Auswählen oder eintippen..." autocomplete="off">
                     <datalist id="datalist-${field}">
                         ${options}
                     </datalist>
-                    <div class="form-text text-muted" style="font-size: 11px;"><i class="fas fa-keyboard me-1"></i>Aus Liste wählen oder frei eingeben (wird gemerkt)</div>
+                    <div class="form-text text-muted" style="font-size: 11px;"><i class="fas fa-keyboard me-1" aria-hidden="true"></i>Aus Liste wählen oder frei eingeben (wird gemerkt)</div>
                 </div>`;
             }
 
             return `<div class="col-md-6 mb-3">
-                <label class="form-label fw-bold small text-muted text-uppercase mb-1">${displayLabel}</label>
-                <select name="${field}" class="form-select form-select-sm" ${field === 'Bezeichnung' ? 'required' : ''}>
+                <label for="${fieldId}" class="form-label fw-bold small text-muted text-uppercase mb-1">${displayLabel}</label>
+                <select id="${fieldId}" name="${field}" class="form-select form-select-sm" ${field === 'Bezeichnung' ? 'required' : ''}>
                     <option value="">-- wählen --</option>${options}
                 </select></div>`;
         }
         const isDate = ['datum','date','Jahr'].some(d=>field.toLowerCase().includes(d.toLowerCase()));
+        const isDecimal = decimalFields.includes(field);
         return `<div class="col-md-6 mb-3">
-            <label class="form-label fw-bold small text-muted text-uppercase mb-1">${displayLabel}</label>
-            <input type="${isDate?'date':'text'}" name="${field}" class="form-control form-control-sm" placeholder="${field.includes('preis')||field.includes('Sponsoring')||field.includes('betrag') ? '0.00' : ''}">
+            <label for="${fieldId}" class="form-label fw-bold small text-muted text-uppercase mb-1">${displayLabel}</label>
+            <input type="${isDate?'date':'text'}" id="${fieldId}" name="${field}" class="form-control form-control-sm" ${isDecimal ? 'inputmode="decimal"' : ''} placeholder="${field.includes('preis')||field.includes('Sponsoring')||field.includes('betrag') ? '0.00' : ''}">
         </div>`;
     }).join('');
 }

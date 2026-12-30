@@ -24,8 +24,6 @@ function sortAusleihen(col) {
 function renderOffeneAusleihen() {
     const journalSection = document.getElementById('inv-section-journal');
     if (!journalSection) return;
-    const existing = journalSection.querySelector('.offene-ausleihen-card');
-    if (existing) existing.remove();
 
     const keyMap = {
         "gewehre":"gewehr","schluessel":"schluessel",
@@ -66,6 +64,31 @@ function renderOffeneAusleihen() {
         });
     });
 
+    if (!journalSection.querySelector('.offene-ausleihen-card')) {
+        const cardHtml = `
+            <div class="card border-0 shadow-sm p-3 p-md-4 mb-4 offene-ausleihen-card">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div>
+                        <h4 class="fw-bold mb-0 text-slate-800 d-inline-flex align-items-center">
+                            <span class="me-2" aria-hidden="true">📋</span> Offene Ausleihen
+                        </h4>
+                        <div class="small text-muted" id="journal-ausleihen-stats" role="status" aria-live="polite"></div>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <div class="input-group input-group-sm inv-journal-search" style="max-width: 250px;">
+                            <span class="input-group-text bg-white border-end-0 text-muted"><i class="fas fa-search" aria-hidden="true"></i></span>
+                            <input type="text" id="inv-search-ausleihen" class="form-control border-start-0" placeholder="Ausleihen durchsuchen..." aria-label="Offene Ausleihen durchsuchen" enterkeyhint="search" oninput="renderOffeneAusleihen()">
+                        </div>
+                        <div id="tk-toggle-ausleihen"></div>
+                    </div>
+                </div>
+                <div class="table-responsive rounded-3 border" tabindex="0" role="region" aria-label="Offene Ausleihen">
+                    <table class="table table-hover table-sm align-middle mb-0 exclude-responsive" id="table-offene-ausleihen"></table>
+                </div>
+            </div>`;
+        journalSection.insertAdjacentHTML('afterbegin', cardHtml);
+    }
+
     const searchInput = document.getElementById('inv-search-ausleihen');
     const search = (searchInput?.value || '').toLowerCase().trim();
     let rows = [...allRows];
@@ -95,64 +118,51 @@ function renderOffeneAusleihen() {
         return ausleihenSortDir === 'asc' ? res : -res;
     });
 
-    const sh = (l, c, id) => sortHeader(l, c, ausleihenSortCol, ausleihenSortDir, 'sortAusleihen', id);
+    const statsEl = document.getElementById('journal-ausleihen-stats');
+    if (statsEl) {
+        statsEl.innerHTML = search
+            ? `<span class="text-primary fw-bold">Zeige ${rows.length}</span> von ${allRows.length} Ausleihen`
+            : `${rows.length} Gegenstände aktuell ausgeliehen`;
+    }
 
-    let html = `
-        <div class="card border-0 shadow-sm p-3 p-md-4 mb-4 offene-ausleihen-card">
-            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                <div>
-                    <h4 class="fw-bold mb-0 text-slate-800 d-inline-flex align-items-center">
-                        <span class="me-2">📋</span> Offene Ausleihen
-                    </h4>
-                    <div class="small text-muted" id="journal-ausleihen-stats">
-                        ${search ? `<span class="text-primary fw-bold">Zeige ${rows.length}</span> von ${allRows.length} Ausleihen` : `${rows.length} Gegenstände aktuell ausgeliehen`}
-                    </div>
-                </div>
-                <div class="d-flex flex-wrap align-items-center gap-2">
-                    <div class="input-group input-group-sm" style="max-width: 250px;">
-                        <span class="input-group-text bg-white border-end-0 text-muted"><i class="fas fa-search"></i></span>
-                        <input type="text" id="inv-search-ausleihen" class="form-control border-start-0" placeholder="Ausleihen durchsuchen..." value="${search ? search.replace(/"/g, '&quot;') : ''}" oninput="renderOffeneAusleihen()">
-                    </div>
-                    <div id="tk-toggle-ausleihen"></div>
-                </div>
-            </div>
-            <div class="table-responsive rounded-3 border">
-                <table class="table table-hover table-sm align-middle mb-0" id="table-offene-ausleihen">
-                    <thead class="table-light border-bottom"><tr>
-                        ${sh('Mitglied', 'mitglied', 'col_mitglied')}
-                        ${sh('Kategorie', 'kat', 'col_kategorie')}
-                        ${sh('Gegenstand', 'gegen', 'col_gegenstand')}
-                        ${sh('Seit', 'seit', 'col_seit')}
-                        ${sh('Pfand', 'pfand', 'col_pfand')}
-                        <th class="text-center" data-col-id="col_aktionen" data-col-toggle="false">Aktion</th>
-                    </tr></thead>
-                    <tbody>`;
+    const tableEl = document.getElementById('table-offene-ausleihen');
+    if (!tableEl) return;
+
+    const sh = (l, c, id) => sortHeader(l, c, ausleihenSortCol, ausleihenSortDir, 'sortAusleihen', id);
+    let tableHtml = `<thead class="table-light border-bottom"><tr>
+        ${sh('Mitglied', 'mitglied', 'col_mitglied')}
+        ${sh('Kategorie', 'kat', 'col_kategorie')}
+        ${sh('Gegenstand', 'gegen', 'col_gegenstand')}
+        ${sh('Seit', 'seit', 'col_seit')}
+        ${sh('Pfand', 'pfand', 'col_pfand')}
+        <th class="text-center" data-col-id="col_aktionen" data-col-toggle="false">Aktion</th>
+    </tr></thead><tbody>`;
 
     if (rows.length === 0) {
-        html += `<tr><td colspan="6" class="text-muted text-center py-3">${search ? 'Keine passenden Ausleihen gefunden' : '✅ Keine offenen Ausleihen'}</td></tr>`;
+        tableHtml += `<tr><td colspan="6" class="text-muted text-center py-3">${search ? 'Keine passenden Ausleihen gefunden' : '✅ Keine offenen Ausleihen'}</td></tr>`;
     } else {
         rows.forEach(r => {
             const jsMitglied = invEscapeHtml(String(r.besitzer || '')).replace(/'/g, "\\'");
             const jsKat = invEscapeHtml(String(r.katKey || '')).replace(/'/g, "\\'");
             const jsItem = invEscapeHtml(String(r.itemId || '')).replace(/'/g, "\\'");
-            html += `<tr>
+            tableHtml += `<tr>
                 <td data-col-id="col_mitglied"><span class="fw-semibold text-dark">${invEscapeHtml(r.mitglied)}</span></td>
                 <td data-col-id="col_kategorie"><span class="badge bg-secondary-subtle text-secondary border">${invEscapeHtml(r.kategorie)}</span></td>
                 <td data-col-id="col_gegenstand">${invEscapeHtml(r.itemLabel)}</td>
                 <td data-col-id="col_seit"><span class="font-monospace small text-muted">${invEscapeHtml(r.seit)}</span></td>
                 <td data-col-id="col_pfand"><span class="font-monospace fw-bold ${r.pfandNum > 0 ? 'text-primary' : 'text-muted'}">${invEscapeHtml(r.pfandStr)}</span></td>
                 <td data-col-id="col_aktionen" class="text-center">
-                    <button class="btn btn-xs btn-outline-success fw-bold py-0.5 px-2"
+                    <button type="button" class="btn btn-xs btn-outline-success fw-bold py-0.5 px-2 inv-quick-btn"
                             onclick="startCheckinFromJournal('${jsMitglied}', '${jsKat}', '${jsItem}')"
                             title="Rückgabe erfassen">
-                        <i class="fas fa-undo me-1"></i>Rückgabe
+                        <i class="fas fa-undo me-1" aria-hidden="true"></i>Rückgabe
                     </button>
                 </td>
             </tr>`;
         });
     }
-    html += `</tbody></table></div></div>`;
-    journalSection.insertAdjacentHTML('afterbegin', html);
+    tableHtml += `</tbody>`;
+    tableEl.innerHTML = tableHtml;
 
     // TableKit All-in-One Initialisierung für Offene Ausleihen
     if (window.TableKit?.initTable) {
@@ -335,17 +345,17 @@ function renderTransaktionenTable() {
                     const isGroupCancelled = group.some(gt => (gt.Aktion||'').toUpperCase() === 'STORNO' || (gt.Bemerkungen||'').includes('[STORNIERT]'));
                     const pdfBtn = bustedPdfUrl
                         ? `<a href="${invEscapeHtml(bustedPdfUrl)}" target="_blank"
-                              class="btn btn-sm btn-outline-success py-1 px-2 rounded-2" title="Quittungs-PDF öffnen"><i class="fas fa-file-pdf"></i></a>`
-                        : `<button class="btn btn-sm btn-outline-secondary py-1 px-2 rounded-2"
-                                   title="PDF lokal generieren"
-                                   onclick="regeneratePDF('${safeGroup}')"><i class="fas fa-file-pdf"></i></button>`;
+                              class="btn btn-sm btn-outline-success py-1 px-2 rounded-2 inv-icon-btn" title="Quittungs-PDF öffnen" aria-label="Quittungs-PDF öffnen"><i class="fas fa-file-pdf" aria-hidden="true"></i></a>`
+                        : `<button type="button" class="btn btn-sm btn-outline-secondary py-1 px-2 rounded-2 inv-icon-btn"
+                                   title="PDF lokal generieren" aria-label="Quittungs-PDF generieren"
+                                   onclick="regeneratePDF('${safeGroup}')"><i class="fas fa-file-pdf" aria-hidden="true"></i></button>`;
 
                     const stornoBtn = isGroupCancelled
                         ? `<span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle py-1 px-2" title="Buchung bereits storniert">Storniert</span>`
-                        : (canDelete() ? `<button class="btn btn-sm btn-outline-danger py-1 px-2 rounded-2"
+                        : (canDelete() ? `<button type="button" class="btn btn-sm btn-outline-danger py-1 px-2 rounded-2"
                                     title="Buchung stornieren / rückgängig machen"
                                     onclick="storniereInventarBuchung('${safeGroup}')">
-                                <i class="fas fa-undo me-1"></i>Storno
+                                <i class="fas fa-undo me-1" aria-hidden="true"></i>Storno
                             </button>` : '');
 
                     actionCell = `<td rowspan="${rowspan}" data-col-id="col_aktionen" class="text-center align-middle" style="white-space:nowrap;">
@@ -756,7 +766,7 @@ function renderFinanzen() {
             } else if ((p.Zahlungsart || '').toLowerCase().includes('bar')) {
                 paymentBadge = `<span class="badge bg-success-subtle text-success border border-success-subtle"><i class="fas fa-coins me-1"></i>Bar bezahlt</span>`;
             } else if ((p.Zahlungsart || '').toLowerCase().includes('twint')) {
-                paymentBadge = `<span class="badge bg-info-subtle text-info border border-info-subtle"><i class="fas fa-mobile-alt me-1"></i>Twint bezahlt</span>`;
+                paymentBadge = `<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle"><i class="fas fa-mobile-alt me-1" aria-hidden="true"></i>Twint bezahlt</span>`;
             } else {
                 paymentBadge = `<span class="badge bg-light text-secondary border">${p.Zahlungsart || '-'}</span>`;
             }

@@ -435,7 +435,7 @@ async function invAlert(title, message, type = 'info') {
         });
     } else {
         const plain = String(message || '').replace(/<[^>]+>/g, '');
-        alert(title ? `${title}\n\n${plain}` : plain);
+        console.error('[Inventar]', title ? `${title}: ${plain}` : plain);
     }
 }
 
@@ -444,7 +444,8 @@ async function invConfirm(options = {}) {
         return await window.UIConfirmKit.confirm(options);
     }
     const plain = String(options.message || '').replace(/<[^>]+>/g, '');
-    return confirm(options.title ? `${options.title}\n\n${plain}` : plain);
+    console.error('[Inventar] UIConfirmKit nicht verfügbar – Bestätigung abgebrochen:', options.title ? `${options.title}: ${plain}` : plain);
+    return false;
 }
 
 function getInventarNameFromId(id) {
@@ -482,11 +483,15 @@ function getItemLabelFromTrans(t) {
 function sortHeader(label, col, currentCol, currentDir, callbackFn, colId, extraAttrs = '') {
     const arrow = currentCol === col
         ? (currentDir === 'asc' ? ' ▲' : ' ▼') : ' ⇅';
+    const ariaSort = currentCol === col
+        ? (currentDir === 'asc' ? 'ascending' : 'descending') : 'none';
     const cid = colId || `col_${String(col).toLowerCase().replace(/[^a-z0-9_]/g, '_')}`;
     return `<th style="cursor:pointer;user-select:none;white-space:nowrap;font-size:12px;font-weight:700;letter-spacing:0.3px;color:#475569;"
+                tabindex="0" aria-sort="${ariaSort}"
                 data-col-id="${cid}" ${extraAttrs}
-                onclick="${callbackFn}('${col}')">
-                ${label}<span class="text-muted small ms-1">${arrow}</span>
+                onclick="${callbackFn}('${col}')"
+                onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();${callbackFn}('${col}');}">
+                ${label}<span class="text-muted small ms-1" aria-hidden="true">${arrow}</span>
             </th>`;
 }
 

@@ -145,8 +145,8 @@ function renderWarenkorb() {
     const action = document.getElementById('select-action').value;
 
     container.innerHTML = `
-        <div class="table-responsive w-100 mb-1" style="overflow-x: auto;">
-            <table class="table table-sm table-bordered mb-0 align-middle">
+        <div class="table-responsive w-100 mb-1" tabindex="0" role="region" aria-label="Warenkorb-Positionen" style="overflow-x: auto;">
+            <table class="table table-sm table-bordered mb-0 align-middle exclude-responsive">
                 <thead><tr class="table-light">
                     <th style="width: 55px;">Kat.</th>
                     <th>Gegenstand</th>
@@ -173,7 +173,7 @@ function renderWarenkorb() {
                             <td><small>${invEscapeHtml(action==='checkout' || action==='verkauf' ? w.zustandAbgabe : w.zustandRueckgabe)}</small></td>
                             <td><small class="fw-bold">${w.pfandBetrag>0 ? `CHF ${w.pfandBetrag.toFixed(2)}${invEscapeHtml(methodeInfo)}${sponsorBadge}` : '-'}</small></td>
                             <td style="width: 36px; text-align: center;">
-                                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" title="Position entfernen"
+                                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 inv-cart-remove-btn" title="Position entfernen" aria-label="Position ${invEscapeHtml(w.label)} entfernen"
                                         onclick="warenkorbRemove(${i})">✕</button>
                             </td>
                         </tr>`;
@@ -192,7 +192,7 @@ function renderWarenkorb() {
 }
 
 // =========================================================
-//  SUBMIT – Buchung anstoßen
+//  SUBMIT – Buchung anstossen
 // =========================================================
 async function handleInventarSubmit(e) {
     e.preventDefault();

@@ -15,6 +15,7 @@ window.openInventarExcelImportModal = function() {
         modalEl.className = 'modal fade';
         modalEl.tabIndex = -1;
         modalEl.setAttribute('aria-hidden', 'true');
+        modalEl.setAttribute('aria-labelledby', 'inv-import-modal-title');
         document.body.appendChild(modalEl);
     }
 
@@ -29,19 +30,19 @@ window.openInventarExcelImportModal = function() {
             <div class="modal-content border-0 rounded-4 shadow-lg">
                 <div class="modal-header bg-success text-white border-0 py-3 rounded-top-4">
                     <div>
-                        <h5 class="modal-title fw-bold mb-0">
-                            <i class="fas fa-file-excel me-2"></i>Inventar: Excel / CSV Import
+                        <h5 class="modal-title fw-bold mb-0" id="inv-import-modal-title">
+                            <i class="fas fa-file-excel me-2" aria-hidden="true"></i>Inventar: Excel / CSV Import
                         </h5>
-                        <div class="small text-white-50 mt-0.5">Schneller Massenimport von Inventargegenständen via .xlsx, .xls oder .csv</div>
+                        <div class="small text-white opacity-90 mt-0.5">Schneller Massenimport von Inventargegenständen via .xlsx, .xls oder .csv</div>
                     </div>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
                 </div>
 
-                <div class="modal-body p-4">
+                <div class="modal-body p-3 p-md-4">
                     <!-- Steuerungsleiste & Muster-Download -->
                     <div class="row g-3 align-items-end mb-4 bg-light p-3 rounded-3 border">
                         <div class="col-md-4">
-                            <label class="form-label fw-bold small text-muted">Ziel-Kategorie</label>
+                            <label for="inv-import-category" class="form-label fw-bold small text-muted">Ziel-Kategorie</label>
                             <select class="form-select form-select-sm" id="inv-import-category" onchange="invOnImportCategoryChange(this.value)">
                                 <option value="kleidung" ${defaultCat === 'kleidung' ? 'selected' : ''}>👕 Vereinskleidung (K-*)</option>
                                 <option value="schluessel" ${defaultCat === 'schluessel' ? 'selected' : ''}>🔑 Schlüssel (SCH-*)</option>
@@ -50,12 +51,12 @@ window.openInventarExcelImportModal = function() {
                             </select>
                         </div>
                         <div class="col-md-5">
-                            <label class="form-label fw-bold small text-muted">Datei auswählen (.xlsx, .xls, .csv)</label>
+                            <label for="inv-import-file-input" class="form-label fw-bold small text-muted">Datei auswählen (.xlsx, .xls, .csv)</label>
                             <input type="file" class="form-control form-control-sm" id="inv-import-file-input" accept=".xlsx,.xls,.csv" onchange="invHandleImportFileSelect(event)">
                         </div>
                         <div class="col-md-3 text-md-end">
                             <button type="button" class="btn btn-outline-success btn-sm fw-bold w-100" onclick="invDownloadExcelTemplate()">
-                                <i class="fas fa-download me-1"></i> Muster-Vorlage (.xlsx)
+                                <i class="fas fa-download me-1" aria-hidden="true"></i> Muster-Vorlage (.xlsx)
                             </button>
                         </div>
                     </div>
@@ -63,7 +64,7 @@ window.openInventarExcelImportModal = function() {
                     <!-- Erklärung & Anleitung -->
                     <div class="alert alert-light border border-info-subtle rounded-3 p-3 mb-3 small shadow-xs">
                         <div class="d-flex align-items-start">
-                            <i class="fas fa-lightbulb text-warning fs-5 me-2.5 mt-0.5"></i>
+                            <i class="fas fa-lightbulb text-warning fs-5 me-2.5 mt-0.5" aria-hidden="true"></i>
                             <div>
                                 <div class="fw-bold mb-1 text-dark">Hinweise zur Excel-Mustervorlage:</div>
                                 <ul class="mb-0 ps-3 text-secondary" style="line-height: 1.55;">
@@ -77,28 +78,30 @@ window.openInventarExcelImportModal = function() {
 
                     <!-- Dropzone -->
                     <div id="inv-import-dropzone" class="border border-2 border-dashed rounded-3 p-4 text-center mb-3 bg-white" 
+                         role="button" tabindex="0" aria-label="Excel- oder CSV-Datei auswählen"
                          style="cursor: pointer; border-color: #cbd5e1 !important;"
                          onclick="document.getElementById('inv-import-file-input').click()"
+                         onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();document.getElementById('inv-import-file-input').click();}"
                          ondragover="event.preventDefault(); this.style.borderColor='#198754';"
                          ondragleave="this.style.borderColor='#cbd5e1';"
                          ondrop="invHandleDrop(event)">
-                        <i class="fas fa-cloud-arrow-up text-success fs-1 mb-2"></i>
+                        <i class="fas fa-cloud-arrow-up text-success fs-1 mb-2" aria-hidden="true"></i>
                         <h6 class="fw-bold mb-1">Datei hier ablegen oder durchsuchen</h6>
                         <p class="text-muted small mb-0">Unterstützt Excel-Dateien (.xlsx, .xls) sowie formatierte CSV-Dateien mit Kopfzeile</p>
                     </div>
 
                     <!-- Feedback & Info-Leiste -->
-                    <div id="inv-import-stats" class="d-none alert alert-info py-2 px-3 small rounded-3 mb-3 d-flex justify-content-between align-items-center">
+                    <div id="inv-import-stats" class="d-none alert alert-info py-2 px-3 small rounded-3 mb-3 d-flex justify-content-between align-items-center" role="status" aria-live="polite">
                         <div>
-                            <i class="fas fa-info-circle me-1"></i>
+                            <i class="fas fa-info-circle me-1" aria-hidden="true"></i>
                             <span id="inv-import-stats-text">0 Datensätze geladen</span>
                         </div>
                         <span class="badge bg-success" id="inv-import-badge-valid">0 bereit</span>
                     </div>
 
                     <!-- Vorschau-Tabelle -->
-                    <div class="table-responsive border rounded-3 mb-3 d-none" id="inv-import-preview-wrapper" style="max-height: 380px; overflow-y: auto;">
-                        <table class="table table-hover table-sm align-middle mb-0" id="inv-import-preview-table" style="font-size: 13px;">
+                    <div class="table-responsive border rounded-3 mb-3 d-none" id="inv-import-preview-wrapper" tabindex="0" role="region" aria-label="Import-Vorschau" style="max-height: min(380px, 45dvh); overflow-y: auto;">
+                        <table class="table table-hover table-sm align-middle mb-0 exclude-responsive" id="inv-import-preview-table">
                             <thead class="table-light sticky-top border-bottom">
                                 <tr id="inv-import-preview-thead"></tr>
                             </thead>
@@ -107,10 +110,10 @@ window.openInventarExcelImportModal = function() {
                     </div>
                 </div>
 
-                <div class="modal-footer bg-light border-0 py-2.5 rounded-bottom-4">
+                <div class="modal-footer bg-light border-0 py-2.5 rounded-bottom-4 flex-wrap gap-2">
                     <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Abbrechen</button>
                     <button type="button" class="btn btn-sm btn-success fw-bold px-4" id="btn-inv-do-import" disabled onclick="invExecuteImport()">
-                        <i class="fas fa-check-circle me-1"></i> Jetzt importieren
+                        <i class="fas fa-check-circle me-1" aria-hidden="true"></i> Jetzt importieren
                     </button>
                 </div>
             </div>

@@ -3,101 +3,338 @@
 //  - UI Shell, Tab-Navigation, Dropdowns & Booking Field Toggles
 // =========================================================
 
+function ensureInventarStylesOnce() {
+    if (document.getElementById('inventar-responsive-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'inventar-responsive-styles';
+    style.textContent = `
+        #view-inventar #inventar-container {
+            container: inv-workspace / inline-size;
+        }
+        #view-inventar .sig-container {
+            border: 1px solid #ccc;
+            background: #fff;
+            height: 150px;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        #view-inventar .sig-container canvas {
+            width: 100% !important;
+            height: 100% !important;
+            touch-action: none;
+        }
+        #view-inventar .nav-btn {
+            font-weight: bold;
+            border-radius: 10px;
+            padding: 8px 16px;
+        }
+        #view-inventar .table-sm {
+            font-size: 0.85rem;
+        }
+        #view-inventar .warenkorb-card {
+            border: 2px dashed #0d6efd;
+            border-radius: 10px;
+            background: #f8f9ff;
+            overflow-x: auto;
+            max-width: 100%;
+        }
+        #view-inventar #warenkorb-list {
+            overflow-x: auto;
+            max-width: 100%;
+        }
+
+        /* Sticky Spalten für Bestandsliste (ID links, Aktionen rechts) */
+        #view-inventar #inventory-table th.inv-col-sticky-id,
+        #view-inventar #inventory-table td.inv-col-sticky-id {
+            position: sticky !important;
+            left: 0 !important;
+            background-color: #ffffff !important;
+            z-index: 10 !important;
+        }
+        #view-inventar #inventory-table thead th.inv-col-sticky-id {
+            background-color: #f8fafc !important;
+            z-index: 22 !important;
+        }
+        #view-inventar #inventory-table th.inv-col-sticky-action,
+        #view-inventar #inventory-table td.inv-col-sticky-action {
+            position: sticky !important;
+            right: 0 !important;
+            background-color: #ffffff !important;
+            box-shadow: -4px 0 8px rgba(0, 0, 0, 0.06);
+            z-index: 10 !important;
+        }
+        #view-inventar #inventory-table thead th.inv-col-sticky-action {
+            background-color: #f8fafc !important;
+            z-index: 22 !important;
+        }
+        @media (hover: hover) and (pointer: fine) {
+            #view-inventar #inventory-table tr:hover td.inv-col-sticky-id,
+            #view-inventar #inventory-table tr:hover td.inv-col-sticky-action {
+                background-color: #f1f5f9 !important;
+            }
+        }
+
+        /* Toolbar-Ebene & Dropdown-Sicherheit gegen Header-Überlagerung */
+        #view-inventar .inv-toolbar-card {
+            position: relative !important;
+            z-index: 45 !important;
+            overflow: visible !important;
+        }
+        #view-inventar .inv-dropdown-menu {
+            z-index: 1070 !important;
+            min-width: 260px;
+            max-width: calc(100vw - 1.5rem);
+            background-color: #ffffff !important;
+            border: 1px solid rgba(0, 0, 0, 0.08) !important;
+            box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.2), 0 8px 10px -6px rgba(15, 23, 42, 0.2) !important;
+        }
+
+        /* Kontrast-Fix für Status-Pill "Ausgegeben" (WCAG 2.2 AA SC 1.4.3) */
+        #view-inventar .inv-status-pills .btn-outline-warning {
+            color: #92400e;
+            border-color: #d97706;
+        }
+        #view-inventar .inv-status-pills .btn-outline-warning:hover,
+        #view-inventar .inv-status-pills .btn-outline-warning.active {
+            color: #212529;
+            background-color: #ffc107;
+            border-color: #ffc107;
+        }
+
+        /* Mindest-Zielgrössen Desktop (WCAG 2.2 AA SC 2.5.8 >= 24x24 px) */
+        #view-inventar .inv-icon-btn {
+            min-width: 30px;
+            min-height: 30px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #view-inventar .inv-cart-remove-btn {
+            min-width: 28px;
+            min-height: 28px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #view-inventar .inv-sig-clear-btn {
+            min-height: 28px;
+            padding: 2px 6px;
+            display: inline-flex;
+            align-items: center;
+        }
+        #view-inventar .inv-quick-btn {
+            min-height: 28px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* Import-Vorschau-Tabelle */
+        #invModalExcelImport #inv-import-preview-table {
+            font-size: 0.8125rem;
+        }
+
+        /* Modale: dynamische Höhe (dvh), Safe Areas & Tastatur-Scrollpolster */
+        #modal-inventar-item .modal-dialog-scrollable,
+        #invModalExcelImport .modal-dialog-scrollable {
+            max-height: calc(100dvh - 1rem);
+        }
+        #modal-inventar-item .modal-body,
+        #invModalExcelImport .modal-body {
+            overscroll-behavior-y: contain;
+            scroll-padding-bottom: 5rem;
+        }
+        #modal-inventar-item .modal-footer,
+        #invModalExcelImport .modal-footer {
+            padding-bottom: max(0.625rem, env(safe-area-inset-bottom, 0px));
+        }
+
+        /* Container Queries: Buchungsraster (iPad Hochformat & iPhone) */
+        @container inv-workspace (inline-size >= 640px) and (inline-size < 840px) {
+            #view-inventar .inv-booking-grid > .inv-booking-col:nth-child(1),
+            #view-inventar .inv-booking-grid > .inv-booking-col:nth-child(2) {
+                flex: 0 0 50%;
+                max-width: 50%;
+            }
+            #view-inventar .inv-booking-grid > .inv-booking-col:nth-child(2) {
+                border-right: none !important;
+            }
+            #view-inventar .inv-booking-grid > .inv-booking-col:nth-child(3) {
+                flex: 0 0 100%;
+                max-width: 100%;
+                border-top: 1px solid #e2e8f0;
+                padding-top: 1rem;
+                margin-top: 0.5rem;
+            }
+        }
+        @container inv-workspace (inline-size < 640px) {
+            #view-inventar .inv-booking-grid > .inv-booking-col {
+                flex: 0 0 100%;
+                max-width: 100%;
+                border-right: none !important;
+            }
+            #view-inventar .inv-booking-grid > .inv-booking-col:not(:last-child) {
+                border-bottom: 1px solid #e2e8f0;
+                padding-bottom: 1rem;
+                margin-bottom: 0.25rem;
+            }
+        }
+
+        /* Tabellen-Mindestbreiten unter <= 1199.98 px */
+        @media (max-width: 1199.98px) {
+            #view-inventar #pfand-table { min-width: 640px; }
+            #view-inventar #table-offene-ausleihen { min-width: 620px; }
+            #view-inventar #table-transaktionen { min-width: 760px; }
+            #view-inventar #table-protokoll { min-width: 560px; }
+            #view-inventar #warenkorb-list table { min-width: 420px; }
+            #invModalExcelImport #inv-import-preview-table { min-width: 720px; }
+        }
+
+        /* Mobile (<= 767.98 px) */
+        @media (max-width: 767.98px) {
+            #view-inventar .inv-nav-tabs {
+                flex-wrap: nowrap !important;
+                overflow-x: auto;
+                scroll-snap-type: inline proximity;
+                scrollbar-width: none;
+                padding-bottom: 2px;
+            }
+            #view-inventar .inv-nav-tabs::-webkit-scrollbar {
+                display: none;
+            }
+            #view-inventar .inv-nav-tabs .nav-btn {
+                flex: 0 0 auto;
+                white-space: nowrap;
+                scroll-snap-align: start;
+            }
+            #view-inventar .inv-booking-col.border-end {
+                border-right: none !important;
+                border-bottom: 1px solid #e2e8f0;
+                padding-bottom: 1rem;
+                margin-bottom: 0.25rem;
+            }
+            #view-inventar .inv-status-pills {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.35rem;
+            }
+            #view-inventar .inv-status-pills > .btn {
+                border-radius: 0.375rem !important;
+                margin-left: 0 !important;
+            }
+            #view-inventar #inv-filter-dropdowns-row select {
+                flex: 1 1 140px;
+                width: auto !important;
+            }
+            #view-inventar .inv-toolbar-search,
+            #view-inventar #filter-liste {
+                flex: 1 1 100%;
+                width: 100% !important;
+                min-width: 0 !important;
+            }
+            #view-inventar .inv-journal-search {
+                max-width: 100% !important;
+                flex: 1 1 100%;
+            }
+            #view-inventar #inventory-table th.inv-col-sticky-id,
+            #view-inventar #inventory-table td.inv-col-sticky-id {
+                min-width: 58px;
+                max-width: 68px;
+            }
+            #view-inventar #inventory-table th.inv-col-sticky-action,
+            #view-inventar #inventory-table td.inv-col-sticky-action {
+                position: static !important;
+                box-shadow: none !important;
+            }
+        }
+
+        /* Touch-Standard (44x44 px) & iOS Auto-Zoom-Schutz (>= 16 px) */
+        @media (pointer: coarse) {
+            #view-inventar input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #view-inventar select,
+            #view-inventar textarea,
+            #modal-inventar-item input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #modal-inventar-item select,
+            #modal-inventar-item textarea,
+            #invModalExcelImport input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #invModalExcelImport select,
+            #invModalExcelImport textarea {
+                font-size: max(1rem, 1em) !important;
+                min-height: 44px;
+            }
+            #view-inventar .nav-btn,
+            #view-inventar .btn,
+            #modal-inventar-item .btn,
+            #invModalExcelImport .btn {
+                min-height: 44px;
+                display: inline-flex;
+                align-items: center;
+            }
+            #view-inventar .dropdown-item {
+                min-height: 44px;
+                display: flex;
+                align-items: center;
+            }
+            #view-inventar .inv-icon-btn,
+            #view-inventar .inv-cart-remove-btn {
+                min-width: 44px;
+                min-height: 44px;
+                justify-content: center;
+            }
+            #view-inventar #link-fibu-adjust-konto a {
+                min-height: 44px;
+                display: inline-flex;
+                align-items: center;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            #view-inventar .animate__animated {
+                animation: none !important;
+                transition: none !important;
+            }
+        }
+    `;
+    document.head.appendChild(style);
+}
+
 // =========================================================
 //  UI SHELL
 // =========================================================
 function renderInventarUI(container) {
+    ensureInventarStylesOnce();
     container.innerHTML = `
-        <style>
-            #inventar-container .sig-container {
-                border:1px solid #ccc; background:white;
-                height:150px; border-radius:8px; overflow:hidden;
-            }
-            #inventar-container canvas {
-                width:100% !important; height:100% !important; touch-action:none;
-            }
-            #inventar-container .nav-btn { font-weight:bold; border-radius:10px; padding:8px 16px; }
-            #inventar-container .table-sm { font-size:0.85rem; }
-            .warenkorb-card { border:2px dashed #0d6efd; border-radius:10px; background:#f8f9ff; overflow-x:auto; max-width:100%; }
-            #warenkorb-list { overflow-x:auto; max-width:100%; }
-
-            /* Sticky Spalten für Bestandsliste (ID links, Aktionen rechts) */
-            #inventory-table th.inv-col-sticky-id,
-            #inventory-table td.inv-col-sticky-id {
-                position: sticky !important;
-                left: 0 !important;
-                background-color: #ffffff !important;
-                z-index: 10 !important;
-            }
-            #inventory-table thead th.inv-col-sticky-id {
-                background-color: #f8fafc !important;
-                z-index: 22 !important;
-            }
-            #inventory-table tr:hover td.inv-col-sticky-id {
-                background-color: #f1f5f9 !important;
-            }
-            #inventory-table th.inv-col-sticky-action,
-            #inventory-table td.inv-col-sticky-action {
-                position: sticky !important;
-                right: 0 !important;
-                background-color: #ffffff !important;
-                box-shadow: -4px 0 8px rgba(0, 0, 0, 0.06);
-                z-index: 10 !important;
-            }
-            #inventory-table thead th.inv-col-sticky-action {
-                background-color: #f8fafc !important;
-                z-index: 22 !important;
-            }
-            #inventory-table tr:hover td.inv-col-sticky-action {
-                background-color: #f1f5f9 !important;
-            }
-
-            /* Toolbar-Ebene & Dropdown-Sicherheit gegen Header-Überlagerung */
-            .inv-toolbar-card {
-                position: relative !important;
-                z-index: 45 !important;
-                overflow: visible !important;
-            }
-            .inv-dropdown-menu {
-                z-index: 1070 !important;
-                min-width: 260px;
-                background-color: #ffffff !important;
-                border: 1px solid rgba(0,0,0,0.08) !important;
-                box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.2), 0 8px 10px -6px rgba(15, 23, 42, 0.2) !important;
-            }
-        </style>
-
-        <div class="d-flex flex-wrap gap-2 mb-4 align-items-center">
+        <div class="d-flex flex-wrap gap-2 mb-4 align-items-center inv-nav-tabs" role="tablist" aria-label="Inventar-Bereiche">
             ${canAdd() ? `
-            <button class="btn btn-primary nav-btn" id="inv-btn-ausgabe"
+            <button type="button" role="tab" aria-selected="false" class="btn btn-primary nav-btn" id="inv-btn-ausgabe"
                     onclick="localStorage.setItem('inventar-activeTab','ausgabe'); showInventarSection('ausgabe')">
                 📤 Buchung
             </button>` : ''}
-            <button class="btn ${!canAdd() ? 'btn-primary' : 'btn-outline-secondary'} nav-btn" id="inv-btn-liste"
+            <button type="button" role="tab" aria-selected="false" class="btn ${!canAdd() ? 'btn-primary' : 'btn-outline-secondary'} nav-btn" id="inv-btn-liste"
                     onclick="localStorage.setItem('inventar-activeTab','liste'); showInventarSection('liste')">
                 📦 Bestand
             </button>
-            <button class="btn btn-outline-secondary nav-btn" id="inv-btn-journal"
+            <button type="button" role="tab" aria-selected="false" class="btn btn-outline-secondary nav-btn" id="inv-btn-journal"
                     onclick="localStorage.setItem('inventar-activeTab','journal'); showInventarSection('journal')">
                 📖 Journal
             </button>
-            <button class="btn btn-outline-secondary nav-btn" id="inv-btn-finanzen"
+            <button type="button" role="tab" aria-selected="false" class="btn btn-outline-secondary nav-btn" id="inv-btn-finanzen"
                     onclick="localStorage.setItem('inventar-activeTab','finanzen'); showInventarSection('finanzen')">
                 💰 Finanzen
             </button>
         </div>
 
         <!-- SECTION: BUCHUNG -->
-        <div id="inv-section-ausgabe" class="inv-section">
-            <div class="card border-0 shadow-sm p-4">
+        <div id="inv-section-ausgabe" class="inv-section" role="tabpanel" aria-labelledby="inv-btn-ausgabe">
+            <div class="card border-0 shadow-sm p-3 p-md-4">
                 <form id="form-ausgabe" onsubmit="handleInventarSubmit(event)">
-                    <div class="row g-3">
+                    <div class="row g-3 inv-booking-grid">
 
                         <!-- Links: Artikel erfassen -->
-                        <div class="col-md-4 border-end">
+                        <div class="col-md-4 border-end inv-booking-col">
                             <h6 class="fw-bold text-muted mb-3 text-uppercase">Artikel erfassen</h6>
 
-                            <label class="form-label fw-bold">Aktion</label>
+                            <label for="select-action" class="form-label fw-bold">Aktion</label>
                             <select id="select-action" class="form-select mb-3"
                                     onchange="toggleBookingFields(); warenkorb=[]; renderWarenkorb();">
                                 <option value="verkauf" selected>💰 Verkauf</option>
@@ -105,13 +342,13 @@ function renderInventarUI(container) {
                                 <option value="checkin">📥 Rückgabe</option>
                             </select>
 
-                            <label class="form-label fw-bold">Mitglied</label>
+                            <label for="select-mitglied" class="form-label fw-bold">Mitglied</label>
                             <select id="select-mitglied" class="form-select mb-3"
                                     onchange="updateSubOptions()" required></select>
                             
                             <div id="container-mitglied-ausleihen" class="d-none mb-3"></div>
 
-                            <label class="form-label fw-bold">Kategorie</label>
+                            <label for="select-kategorie" class="form-label fw-bold">Kategorie</label>
                             <select id="select-kategorie" class="form-select mb-3"
                                     onchange="updateSubOptions()">
                                 <option value="gewehr">Gewehr</option>
@@ -120,27 +357,27 @@ function renderInventarUI(container) {
                                 <option value="schiessbekleidung">Schiessbekleidung</option>
                             </select>
 
-                            <label class="form-label fw-bold">Gegenstand</label>
+                            <label for="select-gegenstand" class="form-label fw-bold">Gegenstand</label>
                             <select id="select-gegenstand" class="form-select mb-3" onchange="onGegenstandSelect()"></select>
 
                             <div id="container-zustand-abgabe">
-                                <label class="form-label fw-bold text-primary">Zustand bei Abgabe</label>
+                                <label for="select-zustand-abgabe" class="form-label fw-bold text-primary">Zustand bei Abgabe</label>
                                 <select id="select-zustand-abgabe" class="form-select mb-3"></select>
                             </div>
                             <div id="container-zustand-rueckgabe" class="d-none">
-                                <label class="form-label fw-bold text-danger">Zustand bei Rückgabe</label>
+                                <label for="select-zustand-rueckgabe" class="form-label fw-bold text-danger">Zustand bei Rückgabe</label>
                                 <select id="select-zustand-rueckgabe" class="form-select mb-3"></select>
                             </div>
 
                             <div class="row g-2 mb-3">
-                                <div class="col-6">
-                                    <label class="form-label fw-bold small" id="label-betrag">Pfandbetrag CHF</label>
-                                    <input type="number" id="pfand-betrag" class="form-control"
+                                <div class="col-12 col-sm-6">
+                                    <label for="pfand-betrag" class="form-label fw-bold small" id="label-betrag">Pfandbetrag CHF</label>
+                                    <input type="number" inputmode="decimal" id="pfand-betrag" class="form-control"
                                            placeholder="0.00" step="0.01">
-                                    <div id="inv-verkauf-sponsoring-hint" class="d-none"></div>
+                                    <div id="inv-verkauf-sponsoring-hint" class="d-none" aria-live="polite"></div>
                                 </div>
-                                <div class="col-6" id="container-pfand-einnahme">
-                                    <label class="form-label fw-bold small">Pfand Einnahme</label>
+                                <div class="col-12 col-sm-6" id="container-pfand-einnahme">
+                                    <label for="pfand-einnahme" class="form-label fw-bold small">Pfand Einnahme</label>
                                     <select id="pfand-einnahme" class="form-select" onchange="onPfandEinnahmeChange(this.value)">
                                         <option value="Einzahlungsschein" selected>Ja – QR-Rechnung (Einzahlungsschein)</option>
                                         <option value="Bar">Ja – Bar (Pfand-Kasse)</option>
@@ -148,8 +385,8 @@ function renderInventarUI(container) {
                                         <option value="Nein">Nein (kein Pfand / nicht bezahlt)</option>
                                     </select>
                                 </div>
-                                <div class="col-6 d-none" id="container-pfand-retour">
-                                    <label class="form-label fw-bold small">Pfand Retour</label>
+                                <div class="col-12 col-sm-6 d-none" id="container-pfand-retour">
+                                    <label for="pfand-retour" class="form-label fw-bold small">Pfand Retour</label>
                                     <select id="pfand-retour" class="form-select">
                                         <option value="Bar" selected>Ja – Bar retour</option>
                                         <option value="Twint">Ja – Twint retour</option>
@@ -157,8 +394,8 @@ function renderInventarUI(container) {
                                         <option value="Nein">Nein (nicht ausbezahlt)</option>
                                     </select>
                                 </div>
-                                <div class="col-6 d-none" id="container-verkauf-methode">
-                                    <label class="form-label fw-bold small">Zahlungsart</label>
+                                <div class="col-12 col-sm-6 d-none" id="container-verkauf-methode">
+                                    <label for="verkauf-methode" class="form-label fw-bold small">Zahlungsart</label>
                                     <select id="verkauf-methode" class="form-select">
                                         <option value="Bar">Bar</option>
                                         <option value="Twint">Twint</option>
@@ -166,22 +403,22 @@ function renderInventarUI(container) {
                                     </select>
                                 </div>
                                 <div class="col-12 d-none mt-2" id="container-verkauf-konto">
-                                    <div class="d-flex align-items-center justify-content-between p-2 rounded-2 border bg-light-subtle">
+                                    <div class="d-flex align-items-center justify-content-between p-2 rounded-2 border bg-light-subtle flex-wrap gap-2">
                                         <div class="small text-muted d-flex align-items-center gap-1.5" id="label-verkauf-konto-wrap">
-                                            <i class="fas fa-book text-secondary"></i>
+                                            <i class="fas fa-book text-secondary" aria-hidden="true"></i>
                                             <span id="label-verkauf-konto-title">Buchungskonto:</span>
                                             <span class="badge bg-white text-dark border font-monospace" id="badge-verkauf-konto">8121</span>
                                         </div>
                                         <span id="link-fibu-adjust-konto" class="small d-none">
                                             <a href="#" onclick="event.preventDefault(); showInventarSection('finanzen'); setTimeout(() => document.getElementById('inv-fibu-settings-card')?.scrollIntoView({ behavior: 'smooth' }), 100);" class="text-decoration-none text-primary" style="font-size: 11px;">
-                                                <i class="fas fa-cog me-1"></i>Konti verwalten
+                                                <i class="fas fa-cog me-1" aria-hidden="true"></i>Konti verwalten
                                             </a>
                                         </span>
                                     </div>
                                 </div>
                                 <div class="col-12 d-none mt-2" id="container-verkauf-info-banner">
                                     <div class="alert alert-info py-2 px-3 mb-0 border-0 rounded-3 shadow-xs" style="font-size: 11px; background-color: #e0f2fe; color: #0369a1;">
-                                        <i class="fas fa-sync-alt me-1 fw-bold text-primary"></i>
+                                        <i class="fas fa-sync-alt me-1 fw-bold text-primary" aria-hidden="true"></i>
                                         <strong>Automatische Buchhaltung & Rechnungs-Erstellung:</strong><br>
                                         • <strong>Bar / Twint:</strong> Bucht automatisch im Kassabuch (Soll 1000/1020 an Haben <span id="label-verwendungs-konto" class="fw-bold">8121</span>).<br>
                                         • <strong>Einzahlungsschein:</strong> Erstellt eine QR-Rechnung im Modul Rechnungen (bereit für Prüfung, Einzel- oder Massenversand).
@@ -189,52 +426,54 @@ function renderInventarUI(container) {
                                 </div>
                             </div>
 
-                            <button type="button" class="btn btn-outline-primary w-100"
+                            <button type="button" class="btn btn-outline-primary w-100 justify-content-center"
                                     onclick="warenkorbAdd()">
                                 ＋ Zum Warenkorb hinzufügen
                             </button>
                         </div>
 
                         <!-- Mitte: Warenkorb + Bemerkungen -->
-                        <div class="col-md-4 border-end">
+                        <div class="col-md-4 border-end inv-booking-col">
                             <h6 class="fw-bold text-muted mb-3 text-uppercase">🛒 Warenkorb</h6>
                             <div class="warenkorb-card p-3 mb-3">
                                 <div id="warenkorb-list">
                                     <p class="text-muted small mb-0">Noch keine Gegenstände.</p>
                                 </div>
                             </div>
-                            <label class="form-label fw-bold">Bemerkungen</label>
+                            <label for="trans-bemerkungen" class="form-label fw-bold">Bemerkungen</label>
                             <textarea id="trans-bemerkungen" class="form-control" rows="4"></textarea>
                         </div>
 
                         <!-- Rechts: Unterschriften -->
-                        <div class="col-md-4">
+                        <div class="col-md-4 inv-booking-col">
                             <h6 class="fw-bold text-muted mb-3 text-uppercase">Unterschriften</h6>
 
-                            <label class="form-label fw-bold">Mitglied</label>
+                            <span class="form-label fw-bold d-block">Mitglied</span>
                             <div class="sig-container mb-1">
-                                <canvas id="sig-mitglied"></canvas>
+                                <canvas id="sig-mitglied" role="img" aria-label="Unterschriftsfeld Mitglied"></canvas>
                             </div>
-                            <button type="button" class="btn btn-sm btn-link text-danger p-0 mb-3"
+                            <button type="button" class="btn btn-sm btn-link text-danger p-0 mb-3 inv-sig-clear-btn"
+                                    aria-label="Unterschrift Mitglied löschen"
                                     onclick="sigPadMitglied.clear()">Löschen</button>
 
                             <div class="alert alert-light border py-2 mb-3 small">
-                                <i class="fas fa-user-check text-success"></i>
+                                <i class="fas fa-user-check text-success" aria-hidden="true"></i>
                                 Verantwortlich:<br>
                                 <strong id="inv-verantwortlicher-label"></strong>
                             </div>
 
-                            <label class="form-label fw-bold">Vorstand</label>
+                            <span class="form-label fw-bold d-block">Vorstand</span>
                             <div class="sig-container mb-1">
-                                <canvas id="sig-vorstand"></canvas>
+                                <canvas id="sig-vorstand" role="img" aria-label="Unterschriftsfeld Vorstand"></canvas>
                             </div>
-                            <button type="button" class="btn btn-sm btn-link text-danger p-0"
+                            <button type="button" class="btn btn-sm btn-link text-danger p-0 inv-sig-clear-btn"
+                                    aria-label="Unterschrift Vorstand löschen"
                                     onclick="sigPadVorstand.clear()">Löschen</button>
                         </div>
                     </div>
 
                     <button type="submit" id="btn-warenkorb-submit" disabled
-                            class="btn btn-success w-100 mt-4 py-3 fw-bold inv-submit">
+                            class="btn btn-success w-100 mt-4 py-3 fw-bold inv-submit justify-content-center">
                         ✅ Warenkorb buchen &amp; Quittung erstellen
                     </button>
                 </form>
@@ -242,11 +481,11 @@ function renderInventarUI(container) {
         </div>
 
         <!-- SECTION: BESTAND -->
-        <div id="inv-section-liste" class="inv-section d-none">
+        <div id="inv-section-liste" class="inv-section d-none" role="tabpanel" aria-labelledby="inv-btn-liste">
             <div class="card border-0 shadow-sm p-3 p-md-4 rounded-3">
                 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
                     <div>
-                        <h4 class="mb-0 fw-bold text-primary"><i class="fas fa-boxes-stacked me-2"></i>Bestandsliste</h4>
+                        <h4 class="mb-0 fw-bold text-primary"><i class="fas fa-boxes-stacked me-2" aria-hidden="true"></i>Bestandsliste</h4>
                         <small class="text-muted">Vereinsinventar, Sportgeräte & Bekleidung</small>
                     </div>
                 </div>
@@ -254,12 +493,14 @@ function renderInventarUI(container) {
                 <!-- Toolbar & Filter -->
                 <div class="card border p-2 mb-3 shadow-xs rounded-3 bg-light inv-toolbar-card">
                     <div class="d-flex gap-2 align-items-center flex-wrap">
-                        <div class="flex-grow-1 position-relative" style="min-width: 220px;">
-                            <i class="fas fa-search position-absolute" style="left:12px;top:50%;transform:translateY(-50%);color:#aaa;"></i>
+                        <div class="flex-grow-1 position-relative inv-toolbar-search" style="min-width: 220px;">
+                            <i class="fas fa-search position-absolute" aria-hidden="true" style="left:12px;top:50%;transform:translateY(-50%);color:#aaa;"></i>
                             <input type="text" class="form-control form-control-sm ps-4 rounded-2 bg-white" id="inv-search-input"
+                                   aria-label="Bestand durchsuchen" enterkeyhint="search"
                                    placeholder="Bestand durchsuchen (ID, Typ, Modell, Grösse, Besitzer...)" oninput="renderInventoryTable()">
                         </div>
                         <select id="filter-liste" class="form-select form-select-sm w-auto rounded-2 bg-white border"
+                                aria-label="Inventar-Kategorie auswählen"
                                 onchange="if(typeof onInventarCategoryChange==='function'){onInventarCategoryChange();}else{renderInventoryTable();}">
                             <option value="Inventar_Kleidung" selected>👕 Vereinskleidung</option>
                             <option value="Inventar_Schluessel">🔑 Schlüssel</option>
@@ -270,35 +511,35 @@ function renderInventarUI(container) {
                         <div id="inv-col-toggle-container"></div>
                         ${canAdd() ? `
                         <button type="button" class="btn btn-sm btn-primary fw-semibold rounded-2 shadow-xs d-inline-flex align-items-center" onclick="openInventarItemModal()" title="Neuen Gegenstand erfassen">
-                            <i class="fas fa-plus me-1.5"></i> Neuer Artikel
+                            <i class="fas fa-plus me-1.5" aria-hidden="true"></i> Neuer Artikel
                         </button>
                         <button type="button" class="btn btn-sm btn-outline-success fw-semibold rounded-2 shadow-xs d-inline-flex align-items-center" onclick="openInventarExcelImportModal()" title="Inventargegenstände aus Excel oder CSV importieren">
-                            <i class="fas fa-file-import me-1.5"></i> Excel-Import
+                            <i class="fas fa-file-import me-1.5" aria-hidden="true"></i> Excel-Import
                         </button>` : ''}
 
                         <!-- Excel-Export Dropdown (Gefiltert, Aktuelle Kategorie & Gesamtes Inventar) -->
                         <div class="dropdown d-inline-block">
                             <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle fw-semibold rounded-2 shadow-xs d-inline-flex align-items-center" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' data-bs-boundary="viewport" aria-expanded="false" title="Bestand in Excel (.xlsx) exportieren">
-                                <i class="fas fa-file-excel me-1.5 text-success"></i> Excel-Export
+                                <i class="fas fa-file-excel me-1.5 text-success" aria-hidden="true"></i> Excel-Export
                             </button>
                             <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-3 inv-dropdown-menu">
-                                <li><a class="dropdown-item py-2 fw-medium" href="#" onclick="exportInventarExcel('filtered'); return false;"><i class="fas fa-filter me-2 text-primary"></i>Aktuelle Filterung / Ansicht (.xlsx)</a></li>
-                                <li><a class="dropdown-item py-2 fw-medium" href="#" onclick="exportInventarExcel('current'); return false;"><i class="fas fa-layer-group me-2 text-secondary"></i>Ganze Kategorie (ohne Filter) (.xlsx)</a></li>
+                                <li><a class="dropdown-item py-2 fw-medium" href="#" onclick="exportInventarExcel('filtered'); return false;"><i class="fas fa-filter me-2 text-primary" aria-hidden="true"></i>Aktuelle Filterung / Ansicht (.xlsx)</a></li>
+                                <li><a class="dropdown-item py-2 fw-medium" href="#" onclick="exportInventarExcel('current'); return false;"><i class="fas fa-layer-group me-2 text-secondary" aria-hidden="true"></i>Ganze Kategorie (ohne Filter) (.xlsx)</a></li>
                                 <li><hr class="dropdown-divider my-1"></li>
-                                <li><a class="dropdown-item py-2 fw-medium" href="#" onclick="exportInventarExcel('all'); return false;"><i class="fas fa-boxes-stacked me-2 text-success"></i>Gesamtes Inventar (Alle 4 Kategorien) (.xlsx)</a></li>
+                                <li><a class="dropdown-item py-2 fw-medium" href="#" onclick="exportInventarExcel('all'); return false;"><i class="fas fa-boxes-stacked me-2 text-success" aria-hidden="true"></i>Gesamtes Inventar (Alle 4 Kategorien) (.xlsx)</a></li>
                             </ul>
                         </div>
 
                         <!-- Drucken / PDF Dropdown (Gefiltert, Aktuelle Kategorie & Gesamtes Inventar) -->
                         <div class="dropdown d-inline-block">
                             <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle fw-semibold rounded-2 shadow-xs d-inline-flex align-items-center" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' data-bs-boundary="viewport" aria-expanded="false" title="Bestand drucken oder als PDF speichern">
-                                <i class="fas fa-print me-1.5 text-dark"></i> Drucken
+                                <i class="fas fa-print me-1.5 text-dark" aria-hidden="true"></i> Drucken
                             </button>
                             <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-3 inv-dropdown-menu">
-                                <li><a class="dropdown-item py-2 fw-medium" href="#" onclick="printInventarBestand('filtered'); return false;"><i class="fas fa-filter me-2 text-primary"></i>Aktuelle Filterung drucken</a></li>
-                                <li><a class="dropdown-item py-2 fw-medium" href="#" onclick="printInventarBestand('current'); return false;"><i class="fas fa-layer-group me-2 text-secondary"></i>Ganze Kategorie drucken</a></li>
+                                <li><a class="dropdown-item py-2 fw-medium" href="#" onclick="printInventarBestand('filtered'); return false;"><i class="fas fa-filter me-2 text-primary" aria-hidden="true"></i>Aktuelle Filterung drucken</a></li>
+                                <li><a class="dropdown-item py-2 fw-medium" href="#" onclick="printInventarBestand('current'); return false;"><i class="fas fa-layer-group me-2 text-secondary" aria-hidden="true"></i>Ganze Kategorie drucken</a></li>
                                 <li><hr class="dropdown-divider my-1"></li>
-                                <li><a class="dropdown-item py-2 fw-medium" href="#" onclick="printInventarBestand('all'); return false;"><i class="fas fa-boxes-stacked me-2 text-dark"></i>Gesamtes Inventar drucken</a></li>
+                                <li><a class="dropdown-item py-2 fw-medium" href="#" onclick="printInventarBestand('all'); return false;"><i class="fas fa-boxes-stacked me-2 text-dark" aria-hidden="true"></i>Gesamtes Inventar drucken</a></li>
                             </ul>
                         </div>
                     </div>
@@ -306,79 +547,79 @@ function renderInventarUI(container) {
                     <!-- Zeile 2: Status-Pills & Treffer-Statistik -->
                     <div class="d-flex gap-2 align-items-center justify-content-between flex-wrap mt-2 pt-2 border-top">
                         <div class="btn-group btn-group-sm inv-status-pills flex-wrap" role="group" aria-label="Status Filter">
-                            <button type="button" class="btn btn-secondary active fw-semibold" data-status="all" onclick="setInventarStatusFilter('all')" title="Alle Gegenstände anzeigen">
+                            <button type="button" class="btn btn-secondary active fw-semibold" aria-pressed="true" data-status="all" onclick="setInventarStatusFilter('all')" title="Alle Gegenstände anzeigen">
                                 Alle <span class="badge bg-white text-dark ms-1" id="inv-count-all">0</span>
                             </button>
-                            <button type="button" class="btn btn-outline-success fw-semibold" data-status="Im Lager" onclick="setInventarStatusFilter('Im Lager')" title="Nur freie Gegenstände im Lager anzeigen">
-                                <i class="fas fa-box me-1"></i>Im Lager <span class="badge bg-success-subtle text-success ms-1" id="inv-count-lager">0</span>
+                            <button type="button" class="btn btn-outline-success fw-semibold" aria-pressed="false" data-status="Im Lager" onclick="setInventarStatusFilter('Im Lager')" title="Nur freie Gegenstände im Lager anzeigen">
+                                <i class="fas fa-box me-1" aria-hidden="true"></i>Im Lager <span class="badge bg-success-subtle text-success ms-1" id="inv-count-lager">0</span>
                             </button>
-                            <button type="button" class="btn btn-outline-warning fw-semibold" data-status="Ausgegeben" onclick="setInventarStatusFilter('Ausgegeben')" title="Nur ausgegebene / ausgeliehene Gegenstände anzeigen">
-                                <i class="fas fa-hand-holding me-1"></i>Ausgegeben <span class="badge bg-warning-subtle text-warning-emphasis ms-1" id="inv-count-ausgegeben">0</span>
+                            <button type="button" class="btn btn-outline-warning fw-semibold" aria-pressed="false" data-status="Ausgegeben" onclick="setInventarStatusFilter('Ausgegeben')" title="Nur ausgegebene / ausgeliehene Gegenstände anzeigen">
+                                <i class="fas fa-hand-holding me-1" aria-hidden="true"></i>Ausgegeben <span class="badge bg-warning-subtle text-warning-emphasis ms-1" id="inv-count-ausgegeben">0</span>
                             </button>
-                            <button type="button" class="btn btn-outline-primary fw-semibold" data-status="Verkauft" onclick="setInventarStatusFilter('Verkauft')" title="Nur verkaufte Gegenstände anzeigen">
-                                <i class="fas fa-shopping-bag me-1"></i>Verkauft <span class="badge bg-primary-subtle text-primary ms-1" id="inv-count-verkauft">0</span>
+                            <button type="button" class="btn btn-outline-primary fw-semibold" aria-pressed="false" data-status="Verkauft" onclick="setInventarStatusFilter('Verkauft')" title="Nur verkaufte Gegenstände anzeigen">
+                                <i class="fas fa-shopping-bag me-1" aria-hidden="true"></i>Verkauft <span class="badge bg-primary-subtle text-primary ms-1" id="inv-count-verkauft">0</span>
                             </button>
-                            <button type="button" class="btn btn-outline-danger fw-semibold d-none" data-status="Defekt" id="btn-status-defekt" onclick="setInventarStatusFilter('Defekt')" title="Nur defekte Gegenstände anzeigen">
-                                <i class="fas fa-triangle-exclamation me-1"></i>Defekt <span class="badge bg-danger-subtle text-danger ms-1" id="inv-count-defekt">0</span>
+                            <button type="button" class="btn btn-outline-danger fw-semibold d-none" aria-pressed="false" data-status="Defekt" id="btn-status-defekt" onclick="setInventarStatusFilter('Defekt')" title="Nur defekte Gegenstände anzeigen">
+                                <i class="fas fa-triangle-exclamation me-1" aria-hidden="true"></i>Defekt <span class="badge bg-danger-subtle text-danger ms-1" id="inv-count-defekt">0</span>
                             </button>
                         </div>
                         <div class="d-flex align-items-center gap-2 ms-auto">
                             <button type="button" id="btn-inv-reset-filters" class="btn btn-sm btn-outline-danger rounded-2 d-none fw-semibold" onclick="resetInventarFilters(true)" title="Alle gesetzten Filter zurücksetzen">
-                                <i class="fas fa-times me-1"></i>Filter zurücksetzen
+                                <i class="fas fa-times me-1" aria-hidden="true"></i>Filter zurücksetzen
                             </button>
-                            <span class="small text-muted fw-bold" id="inv-filter-stats">Lade Bestand...</span>
+                            <span class="small text-muted fw-bold" id="inv-filter-stats" role="status" aria-live="polite">Lade Bestand...</span>
                         </div>
                     </div>
 
                     <!-- Zeile 3: Detail-Filter Dropdowns (Typ, Modell, Hersteller, Grösse, Besitzer, Sponsor) -->
                     <div id="inv-filter-dropdowns-row" class="d-flex gap-2 align-items-center flex-wrap mt-2 pt-2 border-top">
                         <span class="small fw-bold text-muted d-flex align-items-center me-1">
-                            <i class="fas fa-sliders-h text-primary me-1"></i>Filter:
+                            <i class="fas fa-sliders-h text-primary me-1" aria-hidden="true"></i>Filter:
                         </span>
-                        <select id="inv-filter-typ" class="form-select form-select-sm w-auto rounded-2 bg-white" onchange="renderInventoryTable()" title="Nach Typ filtern">
+                        <select id="inv-filter-typ" class="form-select form-select-sm w-auto rounded-2 bg-white" onchange="renderInventoryTable()" title="Nach Typ filtern" aria-label="Nach Typ filtern">
                             <option value="">👕 Alle Typen</option>
                         </select>
-                        <select id="inv-filter-modell" class="form-select form-select-sm w-auto rounded-2 bg-white" onchange="renderInventoryTable()" title="Nach Modell filtern">
+                        <select id="inv-filter-modell" class="form-select form-select-sm w-auto rounded-2 bg-white" onchange="renderInventoryTable()" title="Nach Modell filtern" aria-label="Nach Modell filtern">
                             <option value="">🏷️ Alle Modelle</option>
                         </select>
-                        <select id="inv-filter-hersteller" class="form-select form-select-sm w-auto rounded-2 bg-white" onchange="renderInventoryTable()" title="Nach Hersteller filtern">
+                        <select id="inv-filter-hersteller" class="form-select form-select-sm w-auto rounded-2 bg-white" onchange="renderInventoryTable()" title="Nach Hersteller filtern" aria-label="Nach Hersteller filtern">
                             <option value="">🏭 Alle Hersteller</option>
                         </select>
-                        <select id="inv-filter-groesse" class="form-select form-select-sm w-auto rounded-2 bg-white" onchange="renderInventoryTable()" title="Nach Grösse filtern">
+                        <select id="inv-filter-groesse" class="form-select form-select-sm w-auto rounded-2 bg-white" onchange="renderInventoryTable()" title="Nach Grösse filtern" aria-label="Nach Grösse filtern">
                             <option value="">📏 Alle Grössen</option>
                         </select>
-                        <select id="inv-filter-besitzer" class="form-select form-select-sm w-auto rounded-2 bg-white" onchange="renderInventoryTable()" title="Nach aktuellem Besitzer filtern">
+                        <select id="inv-filter-besitzer" class="form-select form-select-sm w-auto rounded-2 bg-white" onchange="renderInventoryTable()" title="Nach aktuellem Besitzer filtern" aria-label="Nach aktuellem Besitzer filtern">
                             <option value="">👤 Alle Besitzer</option>
                         </select>
-                        <select id="inv-filter-distanz" class="form-select form-select-sm w-auto rounded-2 bg-white d-none" onchange="renderInventoryTable()" title="Nach Distanz filtern">
+                        <select id="inv-filter-distanz" class="form-select form-select-sm w-auto rounded-2 bg-white d-none" onchange="renderInventoryTable()" title="Nach Distanz filtern" aria-label="Nach Distanz filtern">
                             <option value="">🎯 Alle Distanzen</option>
                         </select>
-                        <select id="inv-filter-bezeichnung" class="form-select form-select-sm w-auto rounded-2 bg-white d-none" onchange="renderInventoryTable()" title="Nach Bezeichnung filtern">
+                        <select id="inv-filter-bezeichnung" class="form-select form-select-sm w-auto rounded-2 bg-white d-none" onchange="renderInventoryTable()" title="Nach Bezeichnung filtern" aria-label="Nach Bezeichnung filtern">
                             <option value="">🔑 Alle Bezeichnungen</option>
                         </select>
-                        <select id="inv-filter-sponsor" class="form-select form-select-sm w-auto rounded-2 bg-white d-none" onchange="renderInventoryTable()" title="Nach Sponsor-Firma filtern">
+                        <select id="inv-filter-sponsor" class="form-select form-select-sm w-auto rounded-2 bg-white d-none" onchange="renderInventoryTable()" title="Nach Sponsor-Firma filtern" aria-label="Nach Sponsor-Firma filtern">
                             <option value="">🤝 Alle Sponsoren</option>
                         </select>
                     </div>
                 </div>
 
-                <div class="table-responsive rounded-3 border" style="min-height: 380px;">
-                    <table class="table table-hover table-sm align-middle mb-0"
+                <div class="table-responsive rounded-3 border" tabindex="0" role="region" aria-label="Bestandsliste" style="min-height: 380px;">
+                    <table class="table table-hover table-sm align-middle mb-0 exclude-responsive"
                            id="inventory-table"></table>
                 </div>
             </div>
         </div>
 
         <!-- SECTION: FINANZEN -->
-        <div id="inv-section-finanzen" class="inv-section d-none">
+        <div id="inv-section-finanzen" class="inv-section d-none" role="tabpanel" aria-labelledby="inv-btn-finanzen">
             <!-- FIBU KONTEN KONFIGURATION (Nur für Kassier & Admin) -->
-            <div id="inv-fibu-settings-card" class="card border-0 shadow-sm p-4 mb-4 d-none">
-                <div class="d-flex justify-content-between align-items-center mb-3">
+            <div id="inv-fibu-settings-card" class="card border-0 shadow-sm p-3 p-md-4 mb-4 d-none">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
                     <h5 class="fw-bold mb-0 text-slate-800 d-inline-flex align-items-center">
-                        <i class="fas fa-cog me-2 text-primary"></i> Standard-Habenkonten für Buchhaltung & Rechnungen
+                        <i class="fas fa-cog me-2 text-primary" aria-hidden="true"></i> Standard-Habenkonten für Buchhaltung & Rechnungen
                     </h5>
                     <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2.5 py-1">
-                        <i class="fas fa-lock me-1"></i>Nur Kassier & Admin
+                        <i class="fas fa-lock me-1" aria-hidden="true"></i>Nur Kassier & Admin
                     </span>
                 </div>
                 <p class="text-muted small mb-3">
@@ -386,8 +627,8 @@ function renderInventarUI(container) {
                 </p>
                 <div class="row g-3">
                     <div class="col-md-6">
-                        <label class="form-label fw-bold small text-success mb-1">
-                            <i class="fas fa-tag me-1"></i>Materialverkauf (Erfolgsrechnung / Ertrag)
+                        <label for="cfg-inventar-konto-verkauf" class="form-label fw-bold small text-success mb-1">
+                            <i class="fas fa-tag me-1" aria-hidden="true"></i>Materialverkauf (Erfolgsrechnung / Ertrag)
                         </label>
                         <div class="input-group input-group-sm">
                             <input type="text" id="cfg-inventar-konto-verkauf" class="form-control font-monospace" list="inv-konten-datalist-verkauf" placeholder="z. B. 8121 | Kleiderverkauf">
@@ -398,8 +639,8 @@ function renderInventarUI(container) {
                         </div>
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label fw-bold small text-primary mb-1">
-                            <i class="fas fa-shield-alt me-1"></i>Kautionen & Depots bei Ausgabe (Bilanz / Passiven)
+                        <label for="cfg-inventar-konto-depot" class="form-label fw-bold small text-primary mb-1">
+                            <i class="fas fa-shield-alt me-1" aria-hidden="true"></i>Kautionen & Depots bei Ausgabe (Bilanz / Passiven)
                         </label>
                         <div class="input-group input-group-sm">
                             <input type="text" id="cfg-inventar-konto-depot" class="form-control font-monospace" list="inv-konten-datalist-depot" placeholder="z. B. 2030 | Kautionen und Depots">
@@ -411,22 +652,22 @@ function renderInventarUI(container) {
                     </div>
                     <div class="col-12 text-end pt-2">
                         <button type="button" class="btn btn-sm btn-primary px-3 shadow-xs" id="btn-save-inv-fibu-konten" onclick="saveInventarFibuKonten()">
-                            <i class="fas fa-save me-1"></i> Konten-Einstellung speichern
+                            <i class="fas fa-save me-1" aria-hidden="true"></i> Konten-Einstellung speichern
                         </button>
                     </div>
                 </div>
             </div>
 
             <div class="row g-3 mb-4" id="finanz-stats"></div>
-            <div class="card border-0 shadow-sm p-4">
-                <div class="d-flex justify-content-between align-items-center mb-3">
+            <div class="card border-0 shadow-sm p-3 p-md-4">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
                     <h4>Pfand-Journal (Offen)</h4>
-                    <button class="btn btn-sm btn-outline-secondary" onclick="renderFinanzen()">
-                        <i class="fas fa-sync"></i>
+                    <button type="button" class="btn btn-sm btn-outline-secondary inv-icon-btn" onclick="renderFinanzen()" aria-label="Pfand-Journal aktualisieren" title="Aktualisieren">
+                        <i class="fas fa-sync" aria-hidden="true"></i>
                     </button>
                 </div>
-                <div class="table-responsive rounded-3 border">
-                    <table class="table table-hover table-sm align-middle mb-0" id="pfand-table">
+                <div class="table-responsive rounded-3 border" tabindex="0" role="region" aria-label="Pfand-Journal">
+                    <table class="table table-hover table-sm align-middle mb-0 exclude-responsive" id="pfand-table">
                         <thead class="table-light border-bottom">
                             <tr>
                                 <th>Datum</th>
@@ -444,21 +685,21 @@ function renderInventarUI(container) {
         </div>
 
         <!-- SECTION: JOURNAL -->
-        <div id="inv-section-journal" class="inv-section d-none">
+        <div id="inv-section-journal" class="inv-section d-none" role="tabpanel" aria-labelledby="inv-btn-journal">
             <div class="card border-0 shadow-sm p-3 p-md-4 mb-4">
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                     <div>
                         <h4 class="fw-bold mb-0 text-slate-800 d-inline-flex align-items-center">
-                            <span class="me-2">📖</span> Material-Bewegungen
+                            <span class="me-2" aria-hidden="true">📖</span> Material-Bewegungen
                         </h4>
-                        <div class="small text-muted" id="journal-trans-stats">Lade Transaktionen...</div>
+                        <div class="small text-muted" id="journal-trans-stats" role="status" aria-live="polite">Lade Transaktionen...</div>
                     </div>
                     <div class="d-flex flex-wrap align-items-center gap-2">
-                        <div class="input-group input-group-sm" style="max-width: 250px;">
-                            <span class="input-group-text bg-white border-end-0 text-muted"><i class="fas fa-search"></i></span>
-                            <input type="text" id="inv-search-transaktionen" class="form-control border-start-0" placeholder="Bewegungen suchen..." oninput="renderTransaktionenTable()">
+                        <div class="input-group input-group-sm inv-journal-search" style="max-width: 250px;">
+                            <span class="input-group-text bg-white border-end-0 text-muted"><i class="fas fa-search" aria-hidden="true"></i></span>
+                            <input type="text" id="inv-search-transaktionen" class="form-control border-start-0" placeholder="Bewegungen suchen..." aria-label="Material-Bewegungen durchsuchen" enterkeyhint="search" oninput="renderTransaktionenTable()">
                         </div>
-                        <select id="inv-filter-trans-aktion" class="form-select form-select-sm w-auto rounded-2 bg-white" onchange="renderTransaktionenTable()">
+                        <select id="inv-filter-trans-aktion" class="form-select form-select-sm w-auto rounded-2 bg-white" aria-label="Nach Aktion filtern" onchange="renderTransaktionenTable()">
                             <option value="">Alle Aktionen</option>
                             <option value="AUSGABE">Ausgabe</option>
                             <option value="RÜCKGABE">Rückgabe</option>
@@ -468,8 +709,8 @@ function renderInventarUI(container) {
                         <div id="tk-toggle-transaktionen"></div>
                     </div>
                 </div>
-                <div class="table-responsive rounded-3 border">
-                    <table class="table table-hover table-sm align-middle mb-0" id="table-transaktionen"></table>
+                <div class="table-responsive rounded-3 border" tabindex="0" role="region" aria-label="Material-Bewegungen">
+                    <table class="table table-hover table-sm align-middle mb-0 exclude-responsive" id="table-transaktionen"></table>
                 </div>
             </div>
 
@@ -477,32 +718,32 @@ function renderInventarUI(container) {
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                     <div>
                         <h4 class="fw-bold mb-0 text-slate-800 d-inline-flex align-items-center">
-                            <span class="me-2">🛡️</span> Admin-Protokoll
+                            <span class="me-2" aria-hidden="true">🛡️</span> Admin-Protokoll
                         </h4>
-                        <div class="small text-muted" id="journal-protokoll-stats">Lade Protokoll...</div>
+                        <div class="small text-muted" id="journal-protokoll-stats" role="status" aria-live="polite">Lade Protokoll...</div>
                     </div>
                     <div class="d-flex flex-wrap align-items-center gap-2">
-                        <div class="input-group input-group-sm" style="max-width: 250px;">
-                            <span class="input-group-text bg-white border-end-0 text-muted"><i class="fas fa-search"></i></span>
-                            <input type="text" id="inv-search-protokoll" class="form-control border-start-0" placeholder="Protokoll durchsuchen..." oninput="renderProtokollTable()">
+                        <div class="input-group input-group-sm inv-journal-search" style="max-width: 250px;">
+                            <span class="input-group-text bg-white border-end-0 text-muted"><i class="fas fa-search" aria-hidden="true"></i></span>
+                            <input type="text" id="inv-search-protokoll" class="form-control border-start-0" placeholder="Protokoll durchsuchen..." aria-label="Admin-Protokoll durchsuchen" enterkeyhint="search" oninput="renderProtokollTable()">
                         </div>
                         <div id="tk-toggle-protokoll"></div>
                     </div>
                 </div>
-                <div class="table-responsive rounded-3 border">
-                    <table class="table table-hover table-sm align-middle mb-0" id="table-protokoll"></table>
+                <div class="table-responsive rounded-3 border" tabindex="0" role="region" aria-label="Admin-Protokoll">
+                    <table class="table table-hover table-sm align-middle mb-0 exclude-responsive" id="table-protokoll"></table>
                 </div>
             </div>
         </div>
 
         <!-- MODAL: NEUER ARTIKEL / ARTIKEL BEARBEITEN -->
-        <div class="modal fade" id="modal-inventar-item" tabindex="-1" aria-hidden="true">
-            <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal fade" id="modal-inventar-item" tabindex="-1" aria-labelledby="modal-inventar-item-title" aria-hidden="true">
+            <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
                 <div class="modal-content shadow-lg border-0 rounded-3 overflow-hidden">
                     <div class="modal-header bg-primary text-white py-2.5 px-3">
                         <div>
-                            <h5 class="modal-title fw-bold mb-0" id="modal-inventar-item-title"><i class="fas fa-box me-2"></i>Artikel erfassen</h5>
-                            <small class="text-white-50">Vereinsinventar & Sachwerte verwalten</small>
+                            <h5 class="modal-title fw-bold mb-0" id="modal-inventar-item-title"><i class="fas fa-box me-2" aria-hidden="true"></i>Artikel erfassen</h5>
+                            <small class="text-white opacity-90">Vereinsinventar & Sachwerte verwalten</small>
                         </div>
                         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
                     </div>
@@ -512,7 +753,7 @@ function renderInventarUI(container) {
                             
                             <!-- Du-Form Benutzer-Hinweis für Datalist / Freitexteingabe -->
                             <div class="alert alert-info border-0 rounded-3 py-2 px-3 small mb-3 shadow-xs d-flex align-items-center">
-                                <i class="fas fa-lightbulb text-warning fs-5 me-2.5"></i>
+                                <i class="fas fa-lightbulb text-warning fs-5 me-2.5" aria-hidden="true"></i>
                                 <div>
                                     <strong>Flexibles Erfassen:</strong> Bei Feldern wie <em>Typ</em> und <em>Grösse</em> kannst du bestehende Werte aus der Liste wählen <u>oder</u> direkt neue Begriffe / Grössen eintippen. Neue Werte werden beim Speichern automatisch dauerhaft in deine Auswahlliste übernommen.
                                 </div>
@@ -520,7 +761,7 @@ function renderInventarUI(container) {
 
                             <div class="row g-3 mb-3 bg-white p-3 rounded-3 border">
                                 <div class="col-md-6">
-                                    <label class="form-label fw-bold small text-muted text-uppercase mb-1">Kategorie</label>
+                                    <label for="item-modal-category" class="form-label fw-bold small text-muted text-uppercase mb-1">Kategorie</label>
                                     <select id="item-modal-category" class="form-select form-select-sm" onchange="renderItemModalFields(this.value)" required>
                                         <option value="Inventar_Kleidung">👕 Kleidung</option>
                                         <option value="Inventar_Schluessel">🔑 Schlüssel</option>
@@ -529,7 +770,7 @@ function renderInventarUI(container) {
                                     </select>
                                 </div>
                                 <div class="col-md-6" id="container-item-modal-status" style="display:none;">
-                                    <label class="form-label fw-bold small text-muted text-uppercase mb-1">Status</label>
+                                    <label for="item-modal-status" class="form-label fw-bold small text-muted text-uppercase mb-1">Status</label>
                                     <select id="item-modal-status" name="Status" class="form-select form-select-sm">
                                         <option value="Im Lager">Im Lager</option>
                                         <option value="Ausgegeben">Ausgegeben</option>
@@ -542,16 +783,16 @@ function renderInventarUI(container) {
 
                             <div id="item-modal-fields" class="row"></div>
                         </div>
-                        <div class="modal-footer bg-white border-top py-2.5 px-3 d-flex justify-content-between align-items-center">
+                        <div class="modal-footer bg-white border-top py-2.5 px-3 d-flex flex-wrap gap-2 justify-content-between align-items-center">
                             <div>
                                 <button type="button" class="btn btn-sm btn-outline-danger d-none rounded-2" id="btn-item-modal-delete" onclick="deleteItemFromModal()">
-                                    <i class="fas fa-trash me-1"></i> Löschen
+                                    <i class="fas fa-trash me-1" aria-hidden="true"></i> Löschen
                                 </button>
                             </div>
-                            <div class="d-flex gap-2">
+                            <div class="d-flex flex-wrap gap-2">
                                 <button type="button" class="btn btn-sm btn-secondary px-3 rounded-2" data-bs-dismiss="modal">Abbrechen</button>
                                 <button type="submit" class="btn btn-sm btn-primary px-3 rounded-2 fw-semibold shadow-sm" id="btn-item-modal-save">
-                                    <i class="fas fa-save me-1.5"></i> Speichern
+                                    <i class="fas fa-save me-1.5" aria-hidden="true"></i> Speichern
                                 </button>
                             </div>
                         </div>
@@ -574,11 +815,21 @@ function showInventarSection(id) {
     document.querySelectorAll('#inventar-container .nav-btn').forEach(b => {
         b.classList.remove('btn-primary');
         b.classList.add('btn-outline-secondary');
+        b.setAttribute('aria-selected', 'false');
     });
     const active = document.getElementById('inv-btn-' + id);
     if (active) {
         active.classList.remove('btn-outline-secondary');
         active.classList.add('btn-primary');
+        active.setAttribute('aria-selected', 'true');
+        const tablist = active.closest('.inv-nav-tabs');
+        if (tablist && tablist.scrollWidth > tablist.clientWidth) {
+            const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            tablist.scrollTo({
+                left: Math.max(0, active.offsetLeft - 12),
+                behavior: prefersReduced ? 'auto' : 'smooth'
+            });
+        }
     }
 
     // Render-Trigger beim Tab-Wechsel
@@ -828,19 +1079,11 @@ async function saveInventarFibuKonten() {
     const rawDp = (dInput.value || '').split('|')[0].trim();
 
     if (!rawVk) {
-        if (window.UIConfirmKit) {
-            await UIConfirmKit.alert({ title: 'Eingabe unvollständig', message: 'Bitte gib ein gültiges Ertragskonto für den Materialverkauf an (z. B. 8121 oder 3655).', type: 'warning' });
-        } else {
-            alert('Bitte gib ein gültiges Ertragskonto für den Materialverkauf an.');
-        }
+        await invAlert('Eingabe unvollständig', 'Bitte gib ein gültiges Ertragskonto für den Materialverkauf an (z. B. 8121 oder 3655).', 'warning');
         return;
     }
     if (!rawDp) {
-        if (window.UIConfirmKit) {
-            await UIConfirmKit.alert({ title: 'Eingabe unvollständig', message: 'Bitte gib ein gültiges Kautionskonto für Depots an (Standard: 2030).', type: 'warning' });
-        } else {
-            alert('Bitte gib ein gültiges Kautionskonto für Depots an.');
-        }
+        await invAlert('Eingabe unvollständig', 'Bitte gib ein gültiges Kautionskonto für Depots an (Standard: 2030).', 'warning');
         return;
     }
 
@@ -872,15 +1115,11 @@ async function saveInventarFibuKonten() {
             toggleBookingFields();
         }
 
-        if (window.UIConfirmKit) {
-            await UIConfirmKit.alert({
-                title: 'Konten gespeichert',
-                message: `Die Standardkonten wurden erfolgreich gespeichert:\n\n• Materialverkauf (Ertrag): ${rawVk} (${getKontoBezeichnung(rawVk)})\n• Kautionen & Depots (Passiven): ${rawDp} (${getKontoBezeichnung(rawDp)})`,
-                type: 'info'
-            });
-        } else {
-            alert('Die Standardkonten wurden erfolgreich gespeichert.');
-        }
+        await invAlert(
+            'Konten gespeichert',
+            `Die Standardkonten wurden erfolgreich gespeichert:\n\n• Materialverkauf (Ertrag): ${rawVk} (${getKontoBezeichnung(rawVk)})\n• Kautionen & Depots (Passiven): ${rawDp} (${getKontoBezeichnung(rawDp)})`,
+            'info'
+        );
     };
 
     if (window.UIButtonKit && typeof window.UIButtonKit.withLoading === 'function') {
@@ -930,9 +1169,9 @@ function updateSubOptions() {
                                 <i class="fas fa-box-open me-1"></i>Aktuell ausgeliehen (${memberItems.length}):
                             </span>
                             ${memberItems.length > 1 ? `
-                            <button type="button" class="btn btn-xs btn-outline-primary fw-bold py-0.5 px-2" 
+                            <button type="button" class="btn btn-xs btn-outline-primary fw-bold py-0.5 px-2 inv-quick-btn" 
                                     onclick="addAllMemberItemsToReturnCart('${mitgliedId}')" style="font-size: 11px;">
-                                <i class="fas fa-bolt me-1"></i>Alle retournieren
+                                <i class="fas fa-bolt me-1" aria-hidden="true"></i>Alle retournieren
                             </button>` : ''}
                         </div>
                         <div class="list-group list-group-flush">
@@ -951,7 +1190,7 @@ function updateSubOptions() {
                                         <strong>${m.label}</strong>
                                         <div class="text-muted" style="font-size: 10px;">Pfand: <span class="fw-semibold text-dark">${pfandInfo}</span></div>
                                     </div>
-                                    <button type="button" class="btn btn-sm ${isInCart ? 'btn-success disabled' : 'btn-outline-primary'} py-0 px-2" 
+                                    <button type="button" class="btn btn-sm ${isInCart ? 'btn-success disabled' : 'btn-outline-primary'} py-0 px-2 inv-quick-btn" 
                                             style="font-size: 11px;" 
                                             onclick="quickSelectMemberItem('${m.kat}', '${m.item.ID}')">
                                         ${isInCart ? '✓ Im Korb' : '📥 Wählen'}

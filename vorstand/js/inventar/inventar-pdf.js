@@ -49,7 +49,7 @@ async function regeneratePDF(groupJson) {
         if (typeof invAlert === 'function') {
             invAlert('PDF-Fehler', 'PDF konnte nicht wiederhergestellt werden: ' + invEscapeHtml(err.message), 'danger');
         } else {
-            alert("PDF konnte nicht wiederhergestellt werden: " + err.message);
+            console.error('[Inventar] PDF konnte nicht wiederhergestellt werden:', err);
         }
     }
 }
