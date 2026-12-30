@@ -4,7 +4,286 @@
 // Sportschützen Muhen - TableKit, Inline-Editing & Final-Elimination
 // ==============================================================================
 
+function ensureEndschiessenStylesOnce() {
+    if (document.getElementById('es-responsive-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'es-responsive-styles';
+    style.textContent = `
+        /* =========================================================
+           ENDSCHIESSEN KK 50m – RESPONSIVE, TOUCH & A11Y
+           Strikt gekapselt auf #view-endschiessen & ES-Modale.
+           Desktop (>= 1200px) bleibt optisch unverändert.
+           ========================================================= */
+        #view-endschiessen #endschiessen-container {
+            container: es-workspace / inline-size;
+        }
+        #view-endschiessen .es-view-header > :not(button, input, select, a, label) {
+            min-width: 0;
+        }
+        #view-endschiessen .es-view-header h2 {
+            text-wrap: balance;
+        }
+
+        /* Spin-Buttons bei Punkte-Inputs unterdrücken (gekapselt) */
+        #view-endschiessen .score-input::-webkit-outer-spin-button,
+        #view-endschiessen .score-input::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        #view-endschiessen .score-input[type=number] {
+            -moz-appearance: textfield;
+        }
+
+        /* Stiche-Tab-Leiste & Modal-Tabs (einzeilig, wischbar) */
+        #view-endschiessen .es-stiche-bar {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        #view-endschiessen #endschiessen-stiche-tabs,
+        #endschiessen-add-shooter-modal #addShooterTabs {
+            display: flex;
+            flex-wrap: nowrap;
+            overflow-x: auto;
+            overflow-y: hidden;
+            scroll-snap-type: inline proximity;
+            scrollbar-width: none;
+            gap: 4px;
+            max-width: 100%;
+            min-width: 0;
+            scroll-padding-inline: 1rem;
+        }
+        #view-endschiessen #endschiessen-stiche-tabs::-webkit-scrollbar,
+        #endschiessen-add-shooter-modal #addShooterTabs::-webkit-scrollbar {
+            display: none;
+        }
+        #view-endschiessen #endschiessen-stiche-tabs .nav-item,
+        #endschiessen-add-shooter-modal #addShooterTabs .nav-item {
+            flex: 0 0 auto;
+        }
+        #view-endschiessen #endschiessen-stiche-tabs .nav-link,
+        #endschiessen-add-shooter-modal #addShooterTabs .nav-link {
+            white-space: nowrap;
+            scroll-snap-align: start;
+            border: 1px solid transparent;
+        }
+        /* SC 1.4.1: Aktiven Tab nicht allein über Farbe kennzeichnen */
+        #view-endschiessen #endschiessen-stiche-tabs .nav-link.active,
+        #endschiessen-add-shooter-modal #addShooterTabs .nav-link.active {
+            border-color: var(--primary, #0f3a5d);
+            box-shadow: inset 0 -2px 0 rgba(255, 255, 255, 0.55);
+        }
+        @container es-workspace (inline-size < 680px) {
+            #view-endschiessen .es-stiche-bar {
+                flex-wrap: wrap;
+            }
+            #view-endschiessen .es-new-stich-btn {
+                width: 100%;
+            }
+        }
+
+        /* Suchfeld, Tabellen-Mindestbreiten & Input-Klassen (Desktop 1:1 unverändert) */
+        #view-endschiessen .es-search-group {
+            max-width: 220px;
+        }
+        #view-endschiessen #endschiessen-main-table.es-table-endstich {
+            min-width: 960px;
+        }
+        #view-endschiessen #endschiessen-main-table.es-table-standard {
+            min-width: 660px;
+        }
+        #view-endschiessen #endschiessen-final-table {
+            min-width: 1020px;
+        }
+        #view-endschiessen .es-passe-group {
+            max-width: 175px;
+            margin: auto;
+        }
+        #view-endschiessen .es-passe-pts {
+            min-width: 50px;
+            width: 50px;
+            padding: 2px 4px;
+        }
+        #view-endschiessen .es-passe-dec {
+            min-width: 72px;
+            width: 75px;
+            padding: 2px 4px;
+        }
+        #view-endschiessen .es-final-serie-input {
+            max-width: 75px;
+            margin: auto;
+        }
+        /* WCAG 2.2 AA SC 2.5.8 (>= 24x24px) auch auf Desktop */
+        #view-endschiessen .es-remove-btn {
+            min-width: 28px;
+            min-height: 28px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #view-endschiessen .es-table-wrap {
+            max-height: 65dvh;
+            scroll-padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+            overscroll-behavior-y: contain;
+        }
+        #endschiessen-add-shooter-modal .modal-body,
+        #endschiessen-jm-sync-modal .modal-body {
+            scroll-padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+            overscroll-behavior-y: contain;
+        }
+
+        /* Mobile / iPad (<= 1199.98px): kompakte Sticky-Spalten, Desktop >= 1200px unverändert */
+        @media (max-width: 1199.98px) {
+            #view-endschiessen .es-sticky-rank {
+                position: sticky;
+                left: 0;
+                z-index: 2;
+                width: 48px;
+                min-width: 48px;
+                max-width: 48px;
+                background-color: #ffffff;
+            }
+            #view-endschiessen .es-sticky-name {
+                position: sticky;
+                left: 48px;
+                z-index: 2;
+                width: 150px;
+                min-width: 150px;
+                max-width: 150px;
+                background-color: #ffffff;
+                border-right: 2px solid #dee2e6;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            #view-endschiessen thead .es-sticky-rank,
+            #view-endschiessen thead .es-sticky-name {
+                z-index: 6;
+                background-color: #f8f9fa;
+            }
+            #view-endschiessen tr.table-warning .es-sticky-rank,
+            #view-endschiessen tr.table-warning .es-sticky-name {
+                background-color: #fff3cd;
+            }
+            #view-endschiessen tr.table-light .es-sticky-rank,
+            #view-endschiessen tr.table-light .es-sticky-name {
+                background-color: #f8f9fa;
+            }
+            #view-endschiessen tr.table-danger-subtle .es-sticky-rank,
+            #view-endschiessen tr.table-danger-subtle .es-sticky-name {
+                background-color: #f8d7da;
+            }
+            #view-endschiessen tr.table-warning-subtle .es-sticky-rank,
+            #view-endschiessen tr.table-warning-subtle .es-sticky-name {
+                background-color: #fff9e6;
+            }
+        }
+
+        /* iPhone (<= 767.98px): max. ~39% Sticky-Breite (36 + 110 = 146px) */
+        @media (max-width: 767.98px) {
+            #view-endschiessen .es-sticky-rank {
+                width: 36px;
+                min-width: 36px;
+                max-width: 36px;
+            }
+            #view-endschiessen .es-sticky-name {
+                left: 36px;
+                width: 110px;
+                min-width: 110px;
+                max-width: 110px;
+            }
+            #view-endschiessen .es-search-group {
+                max-width: none;
+                width: 100%;
+                flex: 1 1 100%;
+            }
+            #view-endschiessen .es-header-actions {
+                width: 100%;
+            }
+        }
+
+        /* Projekt-Touch-Standard (44x44 CSS-px) & iOS 16px Auto-Zoom-Schutz */
+        @media (pointer: coarse) {
+            #view-endschiessen button:not(.btn-close),
+            #view-endschiessen .nav-link,
+            #view-endschiessen select,
+            #view-endschiessen input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #view-endschiessen .form-switch .form-check-label,
+            #endschiessen-add-shooter-modal button:not(.btn-close),
+            #endschiessen-add-shooter-modal .nav-link,
+            #endschiessen-add-shooter-modal select,
+            #endschiessen-add-shooter-modal input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #endschiessen-jm-sync-modal button:not(.btn-close) {
+                min-height: 44px;
+            }
+            #view-endschiessen .es-remove-btn {
+                min-width: 44px;
+                min-height: 44px;
+            }
+            #view-endschiessen .form-switch .form-check-label {
+                display: inline-flex;
+                align-items: center;
+            }
+            #view-endschiessen input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #view-endschiessen select,
+            #endschiessen-add-shooter-modal input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #endschiessen-add-shooter-modal select {
+                font-size: max(1rem, 1em) !important;
+            }
+            #view-endschiessen .es-passe-group {
+                max-width: none;
+            }
+            #view-endschiessen .es-passe-pts {
+                min-width: 62px;
+                width: 62px;
+            }
+            #view-endschiessen .es-passe-dec {
+                min-width: 86px;
+                width: 86px;
+            }
+            #view-endschiessen .es-final-serie-input {
+                min-width: 66px;
+                max-width: none;
+            }
+            #view-endschiessen #endschiessen-main-table.es-table-endstich {
+                min-width: 1060px;
+            }
+            #view-endschiessen #endschiessen-final-table {
+                min-width: 1100px;
+            }
+        }
+
+        /* Reduzierte Bewegung respektieren (WCAG 2.3.3 AAA / Projekt-SHOULD) */
+        @media (prefers-reduced-motion: reduce) {
+            #view-endschiessen *,
+            #endschiessen-add-shooter-modal *,
+            #endschiessen-jm-sync-modal * {
+                transition: none !important;
+                animation: none !important;
+                scroll-behavior: auto !important;
+            }
+        }
+    `;
+    document.head.appendChild(style);
+}
+window.ensureEndschiessenStylesOnce = ensureEndschiessenStylesOnce;
+
+function esScrollActiveTabHorizontally() {
+    const tablist = document.getElementById('endschiessen-stiche-tabs');
+    if (!tablist || tablist.scrollWidth <= tablist.clientWidth + 1) return;
+    const activeBtn = tablist.querySelector('.nav-link.active');
+    if (!activeBtn) return;
+    const listRect = tablist.getBoundingClientRect();
+    const btnRect = activeBtn.getBoundingClientRect();
+    if (btnRect.left < listRect.left || btnRect.right > listRect.right) {
+        const targetLeft = tablist.scrollLeft + (btnRect.left - listRect.left) - 16;
+        tablist.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
+    }
+}
+window.esScrollActiveTabHorizontally = esScrollActiveTabHorizontally;
+
 function renderEndschiessenUI() {
+    ensureEndschiessenStylesOnce();
     const container = document.getElementById('endschiessen-container');
     if (!container) return;
 
@@ -40,28 +319,18 @@ function renderEndschiessenUI() {
         : '';
 
     container.innerHTML = `
-        <style>
-            .score-input::-webkit-outer-spin-button,
-            .score-input::-webkit-inner-spin-button {
-                -webkit-appearance: none;
-                margin: 0;
-            }
-            .score-input[type=number] {
-                -moz-appearance: textfield;
-            }
-        </style>
         <!-- HEADER & TOOLBAR -->
-        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2 es-view-header">
             <div class="d-flex align-items-center gap-2">
                 <h2 class="mb-0 fw-bold text-primary" style="font-family: 'Outfit', sans-serif;">
                     🎯 Endschiessen <span class="text-secondary fw-normal">${escapeHtml(year)}</span>
                 </h2>
-                ${isArchived ? '<span class="badge bg-secondary ms-2"><i class="fas fa-lock me-1"></i>Archiviert (Schreibgeschützt)</span>' : ''}
+                ${isArchived ? '<span class="badge bg-secondary ms-2"><i class="fas fa-lock me-1" aria-hidden="true"></i>Archiviert (Schreibgeschützt)</span>' : ''}
             </div>
 
-            <div class="d-flex gap-2 align-items-center flex-wrap">
+            <div class="d-flex gap-2 align-items-center flex-wrap es-header-actions">
                 <!-- Jahresauswahl -->
-                <select id="endschiessen-year-select" class="form-select form-select-sm" style="width: auto;" onchange="loadEndschiessenData(this.value)">
+                <select id="endschiessen-year-select" class="form-select form-select-sm" style="width: auto;" aria-label="Saison auswählen" onchange="loadEndschiessenData(this.value)">
                     ${(state.seasons || []).map(s => `
                         <option value="${escapeHtml(s.jahr)}" ${s.jahr === year ? 'selected' : ''}>
                             ${escapeHtml(s.title || 'Endschiessen ' + s.jahr)} ${s.is_archived ? '(Archiv)' : ''}
@@ -82,31 +351,31 @@ function renderEndschiessenUI() {
 
                 <!-- Live-Display / Beamer Schützenstube -->
                 <button type="button" class="btn btn-sm btn-outline-info" onclick="openEndschiessenLiveScreen()" title="Festzelt- & Beamer-Modus für die Schützenstube öffnen">
-                    <i class="fas fa-tv me-1"></i>Live-Beamer
+                    <i class="fas fa-tv me-1" aria-hidden="true"></i>Live-Beamer
                 </button>
 
                 <!-- Jahresmeisterschaft Übertrag (bei archiviertem Endschiessen dauerhaft gesperrt!) -->
                 <button type="button" class="btn btn-sm btn-outline-primary write-protected" 
                         ${!canManage || isArchived ? 'disabled' : ''}
                         onclick="openEndschiessenJMSyncModal()" title="${isArchived ? 'Aus archiviertem Endschiessen dauerhaft gesperrt' : 'Überträgt die Endstich-Ganzpunkte in die aktive Jahresmeisterschaft (nur möglich, wenn Endschiessen-Jahr und aktive JM übereinstimmen).'}">
-                    <i class="fas fa-medal me-1"></i>In JM übertragen
+                    <i class="fas fa-medal me-1" aria-hidden="true"></i>In JM übertragen
                 </button>
 
                 ${canManage && (showArchiveAction || showInitAction) ? `
                     <!-- Aktionen Dropdown (Saisonwechsel & Archivierung) -->
                     <div class="dropdown">
                         <button class="btn btn-sm btn-primary dropdown-toggle fw-semibold" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-                            <i class="fas fa-bolt me-1"></i>Aktionen
+                            <i class="fas fa-bolt me-1" aria-hidden="true"></i>Aktionen
                         </button>
                         <ul class="dropdown-menu dropdown-menu-end shadow-sm">
                             ${showInitAction ? `
                                 <li title="Legt Endschiessen ${nextEndYear} intern (nicht öffentlich) an und übernimmt automatisch die Stiche vom Vorjahr (ohne Resultate)."><a class="dropdown-item text-primary" href="#" onclick="openInitEndschiessenSeasonModal(); return false;">
-                                    <i class="fas fa-calendar-plus me-2"></i>Neues Endschiessen-Jahr ${nextEndYear} vorbereiten…
+                                    <i class="fas fa-calendar-plus me-2" aria-hidden="true"></i>Neues Endschiessen-Jahr ${nextEndYear} vorbereiten…
                                 </a></li>
                             ` : ''}
                             ${showArchiveAction ? `
                                 <li title="Setzt Endschiessen ${escapeHtml(year)} auf schreibgeschützt. Der Website-Status (Öffentlich) bleibt erhalten; danach kannst du ${nextEndYear} anlegen."><a class="dropdown-item text-danger" href="#" onclick="archiveEndschiessenSeasonAction(); return false;">
-                                    <i class="fas fa-lock me-2"></i>Saison ${escapeHtml(year)} archivieren (schreibschützen)…
+                                    <i class="fas fa-lock me-2" aria-hidden="true"></i>Saison ${escapeHtml(year)} archivieren (schreibschützen)…
                                 </a></li>
                             ` : ''}
                         </ul>
@@ -115,7 +384,7 @@ function renderEndschiessenUI() {
 
                 <!-- PDF Drucken -->
                 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="printEndschiessenRangliste()" title="Druckfertige Rangliste generieren">
-                    <i class="fas fa-print me-1"></i>Drucken
+                    <i class="fas fa-print me-1" aria-hidden="true"></i>Drucken
                 </button>
 
                 <!-- Speichern Button (SaveButtonKit) -->
@@ -130,13 +399,13 @@ function renderEndschiessenUI() {
         <!-- SCHÜTZENMEISTER SCHNELL-ANLEITUNG (Einklappbar) -->
         <div class="card mb-3 border-0 shadow-sm rounded-3 bg-light">
             <div class="card-body p-3">
-                <div class="d-flex justify-content-between align-items-center" style="cursor: pointer;" data-bs-toggle="collapse" data-bs-target="#endschiessen-help-collapse">
-                    <div class="d-flex align-items-center gap-2">
-                        <i class="fas fa-info-circle text-primary"></i>
+                <button type="button" class="btn btn-link text-decoration-none p-0 w-100 d-flex justify-content-between align-items-center text-start" data-bs-toggle="collapse" data-bs-target="#endschiessen-help-collapse" aria-expanded="true" aria-controls="endschiessen-help-collapse">
+                    <span class="d-flex align-items-center gap-2">
+                        <i class="fas fa-info-circle text-primary" aria-hidden="true"></i>
                         <span class="fw-bold text-dark small">💡 Kurzanleitung für den Schützenmeister (Hier klicken zum Ein-/Ausblenden)</span>
-                    </div>
-                    <i class="fas fa-chevron-down text-muted small"></i>
-                </div>
+                    </span>
+                    <i class="fas fa-chevron-down text-muted small" aria-hidden="true"></i>
+                </button>
                 <div class="collapse show mt-2 pt-2 border-top" id="endschiessen-help-collapse">
                     <div class="row g-2 small text-muted">
                         <div class="col-md-3">
@@ -157,27 +426,28 @@ function renderEndschiessenUI() {
         </div>
 
         <!-- STICHE REITER (TABS) -->
-        <ul class="nav nav-pills mb-3 gap-1 bg-white p-2 rounded-3 shadow-sm border" id="endschiessen-stiche-tabs">
-            ${(state.stiche || []).map(stich => `
-                <li class="nav-item">
-                    <button class="nav-link py-1.5 px-3 rounded-pill fw-semibold ${stich.code === state.activeStichCode ? 'active' : ''}" 
-                            onclick="switchEndschiessenStich('${escapeHtml(stich.code)}')">
-                        ${getStichIcon(stich.code)} ${escapeHtml(stich.title)}
-                        <span class="badge bg-secondary-subtle text-dark ms-1" style="font-size: 0.72rem;">
-                            ${(state.scoresByStich[stich.id] || []).length}
-                        </span>
-                    </button>
-                </li>
-            `).join('')}
+        <div class="es-stiche-bar mb-3 bg-white p-2 rounded-3 shadow-sm border">
+            <ul class="nav nav-pills gap-1 mb-0 flex-grow-1" id="endschiessen-stiche-tabs" role="tablist" aria-label="Stiche">
+                ${(state.stiche || []).map(stich => `
+                    <li class="nav-item" role="presentation">
+                        <button type="button" role="tab" aria-selected="${stich.code === state.activeStichCode ? 'true' : 'false'}"
+                                class="nav-link py-1.5 px-3 rounded-pill fw-semibold ${stich.code === state.activeStichCode ? 'active' : ''}" 
+                                onclick="switchEndschiessenStich('${escapeHtml(stich.code)}')">
+                            ${getStichIcon(stich.code)} ${escapeHtml(stich.title)}
+                            <span class="badge bg-secondary-subtle text-dark ms-1" style="font-size: 0.72rem;">
+                                ${(state.scoresByStich[stich.id] || []).length}
+                            </span>
+                        </button>
+                    </li>
+                `).join('')}
+            </ul>
 
             ${canEdit ? `
-                <li class="nav-item ms-auto">
-                    <button class="btn btn-sm btn-outline-primary rounded-pill py-1 px-3" onclick="openNewStichModal()">
-                        <i class="fas fa-plus me-1"></i>Neuer Stich
-                    </button>
-                </li>
+                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill py-1 px-3 flex-shrink-0 es-new-stich-btn" onclick="openNewStichModal()">
+                    <i class="fas fa-plus me-1" aria-hidden="true"></i>Neuer Stich
+                </button>
             ` : ''}
-        </ul>
+        </div>
 
         <!-- INHALT DES AKTIVEN REITERS -->
         <div id="endschiessen-stich-content">
@@ -185,6 +455,7 @@ function renderEndschiessenUI() {
         </div>
     `;
 
+    esScrollActiveTabHorizontally();
     setupEndschiessenTableNavigation();
     initEndschiessenTableKit();
     updateEndschiessenSaveButton();
@@ -246,33 +517,33 @@ function renderStandardStichTableView(stich, canEdit) {
                     <h5 class="mb-0 fw-bold text-dark">${escapeHtml(stich.title)}</h5>
                     <small class="text-muted">${escapeHtml(stich.description || '')} (Scheibe: ${escapeHtml(stich.scheibe)}, ${stich.schusszahl} Schuss)</small>
                 </div>
-                <div class="d-flex gap-2 align-items-center">
-                    <div class="input-group input-group-sm" style="max-width: 220px;">
-                        <span class="input-group-text bg-light text-muted border-end-0"><i class="fas fa-search"></i></span>
-                        <input type="text" class="form-control border-start-0" id="endschiessen-search-input" placeholder="Schütze filtern..." 
+                <div class="d-flex gap-2 align-items-center flex-wrap">
+                    <div class="input-group input-group-sm es-search-group">
+                        <span class="input-group-text bg-light text-muted border-end-0"><i class="fas fa-search" aria-hidden="true"></i></span>
+                        <input type="text" class="form-control border-start-0" id="endschiessen-search-input" placeholder="Schütze filtern..." aria-label="Schütze filtern"
                                oninput="filterEndschiessenTable(this.value)">
                     </div>
-                    <span id="endschiessen-count-badge" class="badge bg-light text-dark border py-1.5 px-2">
+                    <span id="endschiessen-count-badge" class="badge bg-light text-dark border py-1.5 px-2" role="status" aria-live="polite">
                         ${scores.length} Schütze(n)
                     </span>
                     
                     ${canEdit ? `
                         <button type="button" class="btn btn-sm btn-outline-secondary" onclick="preloadAllKKMembers('${stich.id}')" title="Alle lizenzierten G50m Schützen zur Tabelle hinzufügen">
-                            <i class="fas fa-users me-1"></i>Alle KK-Schützen vorladen
+                            <i class="fas fa-users me-1" aria-hidden="true"></i>Alle KK-Schützen vorladen
                         </button>
                         <button type="button" class="btn btn-sm btn-primary" onclick="openAddShooterModal('${stich.id}')">
-                            <i class="fas fa-user-plus me-1"></i>+ Schütze hinzufügen
+                            <i class="fas fa-user-plus me-1" aria-hidden="true"></i>+ Schütze hinzufügen
                         </button>
                     ` : ''}
                 </div>
             </div>
 
-            <div class="table-responsive" style="max-height: 65vh;">
-                <table class="table table-hover align-middle mb-0" id="endschiessen-main-table">
+            <div class="table-responsive es-table-wrap" tabindex="0" role="region" aria-label="Resultate ${escapeHtml(stich.title)}">
+                <table class="table table-hover align-middle mb-0 exclude-responsive ${isEndstich ? 'es-table-endstich' : 'es-table-standard'}" id="endschiessen-main-table">
                     <thead class="table-light sticky-top small text-muted text-uppercase" style="z-index: 5;">
                         <tr>
-                            <th data-col-id="rang" data-col-name="Rang" data-sort-key="rang" style="width: 60px;" class="text-center tk-sortable">Rang</th>
-                            <th data-col-id="name" data-col-name="Schütze" data-sort-key="name" style="min-width: 180px;" class="tk-sortable">Schütze</th>
+                            <th data-col-id="rang" data-col-name="Rang" data-sort-key="rang" style="width: 60px;" class="text-center tk-sortable es-sticky-rank">Rang</th>
+                            <th data-col-id="name" data-col-name="Schütze" data-sort-key="name" style="min-width: 180px;" class="tk-sortable es-sticky-name">Schütze</th>
                             
                             ${isEndstich ? `
                                 <th data-col-id="p1" data-col-name="Passe 1" style="min-width: 175px; width: 180px;" class="text-center">Passe 1 (Pkt / Zehntel)</th>
@@ -308,8 +579,8 @@ function renderStandardStichTableView(stich, canEdit) {
                                     <i class="fas fa-bullseye fa-2x mb-2 text-secondary opacity-50"></i>
                                     <p class="mb-2">Noch keine Schützen für diesen Stich erfasst.</p>
                                     ${canEdit ? `
-                                        <button class="btn btn-sm btn-primary" onclick="preloadAllKKMembers('${stich.id}')">
-                                             <i class="fas fa-users me-1"></i>Jetzt alle lizenzierten KK-Schützen laden
+                                        <button type="button" class="btn btn-sm btn-primary" onclick="preloadAllKKMembers('${stich.id}')">
+                                             <i class="fas fa-users me-1" aria-hidden="true"></i>Jetzt alle lizenzierten KK-Schützen laden
                                         </button>
                                     ` : ''}
                                 </td>
@@ -321,10 +592,10 @@ function renderStandardStichTableView(stich, canEdit) {
 
                             return `
                                 <tr data-id="${s.id}" data-score-id="${s.id}" class="${isTop3 ? 'table-warning-subtle' : ''}">
-                                    <td class="text-center fw-bold" data-col-id="rang" data-cell="rang">
+                                    <td class="text-center fw-bold es-sticky-rank" data-col-id="rang" data-cell="rang">
                                         <span class="badge ${badgeColor} rounded-pill px-2 py-1">${s.rang_total || (idx + 1)}</span>
                                     </td>
-                                    <td data-col-id="name" data-cell="name">
+                                    <td class="es-sticky-name" data-col-id="name" data-cell="name">
                                         <div class="fw-semibold text-dark">${escapeHtml(name)}</div>
                                         ${s.member?.birth_date ? `<small class="text-muted" style="font-size: 0.75rem;">Jg. ${new Date(s.member.birth_date).getFullYear()}</small>` : ''}
                                     </td>
@@ -332,15 +603,15 @@ function renderStandardStichTableView(stich, canEdit) {
                                     ${isEndstich ? `
                                         <!-- Passe 1 (Ganzpunkte / Zehntel) -->
                                         <td class="text-center" data-col-id="p1" data-cell="p1">
-                                            <div class="input-group input-group-sm flex-nowrap" style="max-width: 175px; margin: auto;">
-                                                <input type="number" step="1" min="0" max="100" class="form-control text-center fw-semibold score-input" 
-                                                       style="min-width: 50px; width: 50px; padding: 2px 4px;"
+                                            <div class="input-group input-group-sm flex-nowrap es-passe-group">
+                                                <input type="number" step="1" min="0" max="100" inputmode="numeric" class="form-control text-center fw-semibold score-input es-passe-pts" 
+                                                       aria-label="${escapeHtml(name)}, Passe 1 Punkte"
                                                        value="${s.passe_1_score || ''}" placeholder="98"
                                                        ${!canEdit ? 'readonly disabled' : ''}
                                                        oninput="onScoreInputChange('${stich.id}', '${s.id}', 'passe_1_score', this.value)">
                                                 <span class="input-group-text px-1 text-muted" style="font-size: 0.8rem;">/</span>
-                                                <input type="number" step="0.1" min="0" max="109.0" class="form-control text-center text-primary fw-bold score-input" 
-                                                       style="min-width: 72px; width: 75px; padding: 2px 4px;"
+                                                <input type="number" step="0.1" min="0" max="109.0" inputmode="decimal" class="form-control text-center text-primary fw-bold score-input es-passe-dec" 
+                                                       aria-label="${escapeHtml(name)}, Passe 1 Zehntel"
                                                        value="${s.passe_1_decimal || ''}" placeholder="102.3"
                                                        ${!canEdit ? 'readonly disabled' : ''}
                                                        oninput="onScoreInputChange('${stich.id}', '${s.id}', 'passe_1_decimal', this.value)">
@@ -349,15 +620,15 @@ function renderStandardStichTableView(stich, canEdit) {
 
                                         <!-- Passe 2 (Ganzpunkte / Zehntel) -->
                                         <td class="text-center" data-col-id="p2" data-cell="p2">
-                                            <div class="input-group input-group-sm flex-nowrap" style="max-width: 175px; margin: auto;">
-                                                <input type="number" step="1" min="0" max="100" class="form-control text-center fw-semibold score-input" 
-                                                       style="min-width: 50px; width: 50px; padding: 2px 4px;"
+                                            <div class="input-group input-group-sm flex-nowrap es-passe-group">
+                                                <input type="number" step="1" min="0" max="100" inputmode="numeric" class="form-control text-center fw-semibold score-input es-passe-pts" 
+                                                       aria-label="${escapeHtml(name)}, Passe 2 Punkte"
                                                        value="${s.passe_2_score || ''}" placeholder="100"
                                                        ${!canEdit ? 'readonly disabled' : ''}
                                                        oninput="onScoreInputChange('${stich.id}', '${s.id}', 'passe_2_score', this.value)">
                                                 <span class="input-group-text px-1 text-muted" style="font-size: 0.8rem;">/</span>
-                                                <input type="number" step="0.1" min="0" max="109.0" class="form-control text-center text-primary fw-bold score-input" 
-                                                       style="min-width: 72px; width: 75px; padding: 2px 4px;"
+                                                <input type="number" step="0.1" min="0" max="109.0" inputmode="decimal" class="form-control text-center text-primary fw-bold score-input es-passe-dec" 
+                                                       aria-label="${escapeHtml(name)}, Passe 2 Zehntel"
                                                        value="${s.passe_2_decimal || ''}" placeholder="104.8"
                                                        ${!canEdit ? 'readonly disabled' : ''}
                                                        oninput="onScoreInputChange('${stich.id}', '${s.id}', 'passe_2_decimal', this.value)">
@@ -378,13 +649,15 @@ function renderStandardStichTableView(stich, canEdit) {
 
                                     ${isDifferenzler ? `
                                         <td class="text-center" data-col-id="target" data-cell="target">
-                                            <input type="number" class="form-control form-control-sm text-center fw-bold" 
+                                            <input type="number" inputmode="decimal" class="form-control form-control-sm text-center fw-bold" 
+                                                   aria-label="${escapeHtml(name)}, Zielwert"
                                                    value="${s.target_score || ''}" placeholder="85"
                                                    ${!canEdit ? 'readonly disabled' : ''}
                                                    oninput="onScoreInputChange('${stich.id}', '${s.id}', 'target_score', this.value)">
                                         </td>
                                         <td class="text-center" data-col-id="total" data-cell="total">
-                                            <input type="number" class="form-control form-control-sm text-center fw-bold" 
+                                            <input type="number" inputmode="decimal" class="form-control form-control-sm text-center fw-bold" 
+                                                   aria-label="${escapeHtml(name)}, Ist-Punkte"
                                                    value="${s.total_score || ''}" placeholder="83"
                                                    ${!canEdit ? 'readonly disabled' : ''}
                                                    oninput="onScoreInputChange('${stich.id}', '${s.id}', 'total_score', this.value)">
@@ -396,13 +669,15 @@ function renderStandardStichTableView(stich, canEdit) {
 
                                     ${isTiefschuss ? `
                                         <td class="text-center" data-col-id="total" data-cell="total">
-                                            <input type="number" class="form-control form-control-sm text-center fw-bold" 
+                                            <input type="number" inputmode="decimal" class="form-control form-control-sm text-center fw-bold" 
+                                                   aria-label="${escapeHtml(name)}, Punkte Total"
                                                    value="${s.total_score || ''}" placeholder="58"
                                                    ${!canEdit ? 'readonly disabled' : ''}
                                                    oninput="onScoreInputChange('${stich.id}', '${s.id}', 'total_score', this.value)">
                                         </td>
                                         <td class="text-center" data-col-id="tiefschuss" data-cell="tiefschuss">
-                                            <input type="number" class="form-control form-control-sm text-center fw-bold text-primary" 
+                                            <input type="number" inputmode="numeric" class="form-control form-control-sm text-center fw-bold text-primary" 
+                                                   aria-label="${escapeHtml(name)}, Bester Tiefschuss"
                                                    value="${s.tiefschuss || ''}" placeholder="982"
                                                    ${!canEdit ? 'readonly disabled' : ''}
                                                    oninput="onScoreInputChange('${stich.id}', '${s.id}', 'tiefschuss', this.value)">
@@ -411,7 +686,8 @@ function renderStandardStichTableView(stich, canEdit) {
 
                                     ${!isEndstich && !isDifferenzler && !isTiefschuss ? `
                                         <td class="text-center" data-col-id="total" data-cell="total">
-                                            <input type="number" class="form-control form-control-sm text-center fw-bold fs-6" 
+                                            <input type="number" inputmode="decimal" class="form-control form-control-sm text-center fw-bold fs-6" 
+                                                   aria-label="${escapeHtml(name)}, Total Punkte"
                                                    value="${s.total_score || ''}" placeholder="0"
                                                    ${!canEdit ? 'readonly disabled' : ''}
                                                    oninput="onScoreInputChange('${stich.id}', '${s.id}', 'total_score', this.value)">
@@ -420,6 +696,7 @@ function renderStandardStichTableView(stich, canEdit) {
 
                                     <td data-col-id="remark" data-cell="remark">
                                         <input type="text" class="form-control form-control-sm" 
+                                               aria-label="${escapeHtml(name)}, Bemerkung"
                                                value="${escapeHtml(s.remark || '')}" placeholder="Optional..."
                                                ${!canEdit ? 'readonly disabled' : ''}
                                                oninput="onScoreInputChange('${stich.id}', '${s.id}', 'remark', this.value)">
@@ -427,9 +704,10 @@ function renderStandardStichTableView(stich, canEdit) {
 
                                     ${canEdit ? `
                                         <td class="text-center" data-col-id="actions" data-cell="actions">
-                                            <button type="button" class="btn btn-link text-danger p-0 opacity-50 hover-opacity-100" 
+                                            <button type="button" class="btn btn-link text-danger opacity-75 hover-opacity-100 es-remove-btn p-1" 
+                                                    aria-label="Schütze ${escapeHtml(name)} entfernen"
                                                     onclick="removeShooterFromStich('${stich.id}', '${s.id}')" title="Schütze entfernen">
-                                                <i class="fas fa-trash-alt"></i>
+                                                <i class="fas fa-trash-alt" aria-hidden="true"></i>
                                             </button>
                                         </td>
                                     ` : ''}
@@ -464,12 +742,12 @@ function renderFinalEliminationView(stich, canEdit) {
                 ` : ''}
             </div>
 
-            <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0" id="endschiessen-final-table">
+            <div class="table-responsive es-table-wrap" tabindex="0" role="region" aria-label="Meister-Final Rangliste">
+                <table class="table table-hover align-middle mb-0 exclude-responsive" id="endschiessen-final-table">
                     <thead class="table-light sticky-top small text-muted text-uppercase" style="z-index: 5;">
                         <tr>
-                            <th data-col-id="rang" data-col-name="Rang" data-sort-key="rang" style="width: 60px;" class="text-center tk-sortable">Rang</th>
-                            <th data-col-id="name" data-col-name="Schütze" data-sort-key="name" style="min-width: 180px;" class="tk-sortable">Schütze</th>
+                            <th data-col-id="rang" data-col-name="Rang" data-sort-key="rang" style="width: 60px;" class="text-center tk-sortable es-sticky-rank">Rang</th>
+                            <th data-col-id="name" data-col-name="Schütze" data-sort-key="name" style="min-width: 180px;" class="tk-sortable es-sticky-name">Schütze</th>
                             <th data-col-id="s1" data-col-name="Serie 1" data-sort-key="s1" style="width: 80px;" class="text-center tk-sortable">Serie 1</th>
                             <th data-col-id="s2" data-col-name="Serie 2" data-sort-key="s2" style="width: 80px;" class="text-center tk-sortable">Serie 2</th>
                             <th data-col-id="s3" data-col-name="Serie 3" data-sort-key="s3" style="width: 80px;" class="text-center tk-sortable">Serie 3</th>
@@ -489,8 +767,8 @@ function renderFinalEliminationView(stich, canEdit) {
                                     <i class="fas fa-trophy fa-2x mb-2 text-warning opacity-50"></i>
                                     <p class="mb-2">Noch keine Finalisten geladen.</p>
                                     ${canEdit ? `
-                                        <button class="btn btn-sm btn-warning fw-bold" onclick="pullTop8FromEndstich()">
-                                            <i class="fas fa-magic me-1"></i>Jetzt die Top 8 aus dem Endstich übernehmen
+                                        <button type="button" class="btn btn-sm btn-warning fw-bold" onclick="pullTop8FromEndstich()">
+                                            <i class="fas fa-magic me-1" aria-hidden="true"></i>Jetzt die Top 8 aus dem Endstich übernehmen
                                         </button>
                                     ` : ''}
                                 </td>
@@ -509,20 +787,20 @@ function renderFinalEliminationView(stich, canEdit) {
 
                             return `
                                 <tr data-id="${f.id}" class="${rowClass}">
-                                    <td class="text-center" data-col-id="rang" data-cell="rang">
+                                    <td class="text-center es-sticky-rank" data-col-id="rang" data-cell="rang">
                                         <span class="badge ${isWinner ? 'bg-warning text-dark' : (isSilver ? 'bg-secondary' : (isBronze ? 'bg-danger-subtle text-danger' : 'bg-light text-muted'))} rounded-pill px-2 py-1">
                                             ${rang}
                                         </span>
                                     </td>
-                                    <td data-col-id="name" data-cell="name">
+                                    <td class="es-sticky-name" data-col-id="name" data-cell="name">
                                         <div class="fw-bold">${escapeHtml(name)}</div>
                                         <small class="text-muted" style="font-size: 0.72rem;">Start-Rang Endstich: ${f.start_rang}</small>
                                     </td>
 
                                     ${[1, 2, 3, 4, 5, 6, 7, 8].map(sNum => `
                                         <td class="text-center p-1" data-col-id="s${sNum}" data-cell="s${sNum}">
-                                            <input type="number" class="form-control form-control-sm text-center fw-semibold p-1" 
-                                                   style="max-width: 75px; margin: auto;"
+                                            <input type="number" inputmode="decimal" class="form-control form-control-sm text-center fw-semibold p-1 es-final-serie-input" 
+                                                   aria-label="${escapeHtml(name)}, Serie ${sNum}"
                                                    data-field="s${sNum}"
                                                    value="${f['serie_' + sNum] || ''}" placeholder="-"
                                                    ${!canEdit ? 'readonly disabled' : ''}
@@ -767,30 +1045,32 @@ function openAddShooterModal(stichId) {
         modal.id = 'endschiessen-add-shooter-modal';
         modal.className = 'modal fade';
         modal.setAttribute('tabindex', '-1');
+        modal.setAttribute('aria-labelledby', 'es-add-shooter-title');
+        modal.setAttribute('aria-hidden', 'true');
         document.body.appendChild(modal);
     }
 
     modal.innerHTML = `
-        <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
             <div class="modal-content rounded-4 border-0 shadow-lg">
-                <div class="modal-header bg-primary text-white py-3 px-4">
-                    <h5 class="modal-title fw-bold"><i class="fas fa-user-plus me-2"></i>Schütze hinzufügen</h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                <div class="modal-header bg-primary text-white py-3 px-3 px-md-4">
+                    <h5 class="modal-title fw-bold" id="es-add-shooter-title"><i class="fas fa-user-plus me-2" aria-hidden="true"></i>Schütze hinzufügen</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
                 </div>
-                <div class="modal-body p-4">
-                    <ul class="nav nav-pills mb-3" id="addShooterTabs">
-                        <li class="nav-item">
-                            <button class="nav-link active py-1 px-3" data-bs-toggle="pill" data-bs-target="#tab-kk-member">KK-Mitglied (Pool)</button>
+                <div class="modal-body p-3 p-md-4">
+                    <ul class="nav nav-pills mb-3" id="addShooterTabs" role="tablist" aria-label="Schützentyp">
+                        <li class="nav-item" role="presentation">
+                            <button type="button" role="tab" aria-selected="true" class="nav-link active py-1 px-3" data-bs-toggle="pill" data-bs-target="#tab-kk-member">KK-Mitglied (Pool)</button>
                         </li>
-                        <li class="nav-item">
-                            <button class="nav-link py-1 px-3" data-bs-toggle="pill" data-bs-target="#tab-guest-shooter">Gastschütze / Partner</button>
+                        <li class="nav-item" role="presentation">
+                            <button type="button" role="tab" aria-selected="false" class="nav-link py-1 px-3" data-bs-toggle="pill" data-bs-target="#tab-guest-shooter">Gastschütze / Partner</button>
                         </li>
                     </ul>
 
                     <div class="tab-content">
                         <!-- TAB KK MITGLIED -->
                         <div class="tab-pane fade show active" id="tab-kk-member">
-                            <label class="form-label small fw-bold">Mitglied aus KK-Lizenzpool auswählen:</label>
+                            <label for="modal-select-member" class="form-label small fw-bold">Mitglied aus KK-Lizenzpool auswählen:</label>
                             <select id="modal-select-member" class="form-select mb-3">
                                 <option value="">-- Schütze wählen --</option>
                                 ${pool.map(m => `
@@ -806,7 +1086,7 @@ function openAddShooterModal(stichId) {
 
                         <!-- TAB GASTSCHÜTZE -->
                         <div class="tab-pane fade" id="tab-guest-shooter">
-                            <label class="form-label small fw-bold">Name & Vorname des Gastschützen:</label>
+                            <label for="modal-guest-name" class="form-label small fw-bold">Name & Vorname des Gastschützen:</label>
                             <input type="text" id="modal-guest-name" class="form-control mb-3" placeholder="z. B. Hans Muster (Begleitung)">
                             <button type="button" class="btn btn-primary w-100 fw-bold" onclick="confirmAddGuestToStich('${stichId}')">
                                 Gast hinzufügen
@@ -818,7 +1098,7 @@ function openAddShooterModal(stichId) {
         </div>
     `;
 
-    const bsModal = new bootstrap.Modal(modal);
+    const bsModal = bootstrap.Modal.getOrCreateInstance(modal);
     bsModal.show();
 }
 window.openAddShooterModal = openAddShooterModal;
@@ -975,17 +1255,19 @@ async function openEndschiessenJMSyncModal() {
         modal.id = 'endschiessen-jm-sync-modal';
         modal.className = 'modal fade';
         modal.setAttribute('tabindex', '-1');
+        modal.setAttribute('aria-labelledby', 'es-jm-sync-title');
+        modal.setAttribute('aria-hidden', 'true');
         document.body.appendChild(modal);
     }
 
     modal.innerHTML = `
-        <div class="modal-dialog modal-dialog-centered" style="max-width: 520px;">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable" style="max-width: 520px;">
             <div class="modal-content rounded-4 border-0 shadow-lg">
-                <div class="modal-header bg-primary text-white py-3 px-4">
-                    <h5 class="modal-title fw-bold"><i class="fas fa-medal me-2"></i>In Jahresmeisterschaft übertragen</h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                <div class="modal-header bg-primary text-white py-3 px-3 px-md-4">
+                    <h5 class="modal-title fw-bold" id="es-jm-sync-title"><i class="fas fa-medal me-2" aria-hidden="true"></i>In Jahresmeisterschaft übertragen</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
                 </div>
-                <div class="modal-body p-4">
+                <div class="modal-body p-3 p-md-4">
                     ${blockReasonHtml}
                     ${unsavedWarnHtml}
                     <p class="text-muted small mb-3">
@@ -1011,7 +1293,7 @@ async function openEndschiessenJMSyncModal() {
                     </div>
                     <div class="d-grid gap-2">
                         <button type="button" id="btn-execute-endschiessen-jm-sync" class="btn btn-primary fw-bold py-2.5 rounded-3" ${isBlocked ? 'disabled' : ''} onclick="executeJMSync()">
-                            <i class="fas fa-check-circle me-1"></i>Jetzt in Jahresmeisterschaft übertragen
+                            <i class="fas fa-check-circle me-1" aria-hidden="true"></i>Jetzt in Jahresmeisterschaft übertragen
                         </button>
                         <button type="button" class="btn btn-light py-2 text-muted" data-bs-dismiss="modal">Abbrechen</button>
                     </div>
@@ -1020,7 +1302,7 @@ async function openEndschiessenJMSyncModal() {
         </div>
     `;
 
-    const bsModal = new bootstrap.Modal(modal);
+    const bsModal = bootstrap.Modal.getOrCreateInstance(modal);
     bsModal.show();
 }
 window.openEndschiessenJMSyncModal = openEndschiessenJMSyncModal;
@@ -1217,6 +1499,7 @@ function setupEndschiessenTableNavigation() {
     const inputs = document.querySelectorAll('.score-input');
     inputs.forEach((input, index) => {
         input.addEventListener('keydown', (e) => {
+            if (e.isComposing) return;
             if (e.key === 'ArrowDown') {
                 e.preventDefault();
                 // 2 inputs weiter runter springen (gleiche Spalte in der nächsten Zeile)

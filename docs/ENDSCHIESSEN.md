@@ -479,6 +479,10 @@ Das Frontend integriert sich nahtlos in das bestehende Design-System der Sportsc
 * Der Letztplatzierte wird visuell mit einem roten Badge als *«Ausgeschieden (Rang X)»* markiert und fixiert.
 * Für das Gold-/Silber-Duell in Serie 7 heben sich die beiden Finalisten mit goldenem und silbernem Glanz hervor.
 
+### 7.3 Responsive UI, Touch & Barrierefreiheit (iPad / iPhone, Stand 30.12.2026)
+* **Gekapseltes Responsive-Layout (`modern-web-guidance` v2.0.1):** Über `ensureEndschiessenStylesOnce()` (`endschiessen-ui.js`) sind sämtliche UI-Regeln strikt auf `#view-endschiessen`, `#endschiessen-add-shooter-modal` und `#endschiessen-jm-sync-modal` gekapselt (Desktop `>= 1200 px` unverändert; das frühere ungescopte Inline-`<style>` wurde entfernt). Stiche-Tabs (`#endschiessen-stiche-tabs`) und Modal-Tabs (`#addShooterTabs`) bleiben einzeilig wischbar mit `scroll-snap-type: inline proximity` und horizontalem `tablist.scrollTo(...)`; beide Tabellen tragen `.exclude-responsive`, `min-width`, `65dvh`, `tabindex="0" role="region"` sowie kompakte Sticky-Spalten (`Rang` + `Schütze`) ausschliesslich unter `<= 1199.98 px` (`iPhone`: `36 + 110 px`).
+* **Touch, Modale & WCAG-2.2-Grundlagen:** Unter `@media (pointer: coarse)` gelten `44 × 44 CSS-px` Touch-Ziele, `font-size: max(1rem, 1em)` und verbreiterte Passe-/Final-Eingabefelder (`62 px` / `86 px`); alle Zahlenfelder nutzen `inputmode="numeric"` bzw. `"decimal"` inkl. `aria-label`, und `setupEndschiessenTableNavigation()` prüft `e.isComposing`. Die Kurzanleitung nutzt einen nativen Collapse-`<button>` (`aria-expanded`, `aria-controls`), der Entfernen-Button erfüllt mindestens `28 × 28 px` (Desktop) / `44 × 44 px` (Touch), und beide Modale nutzen `aria-labelledby`, `modal-dialog-scrollable`, `label[for]` sowie `bootstrap.Modal.getOrCreateInstance(...)`.
+
 ---
 
 ## 8. Veröffentlichung: Website, Mitglieder-PWA & Live-Schützenstuben-Display
