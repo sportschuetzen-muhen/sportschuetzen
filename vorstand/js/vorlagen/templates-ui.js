@@ -138,8 +138,187 @@
     return t.code || 'Vorlage';
   };
 
+  // Injiziert modulbezogene Responsive-, Touch-, Modal- und A11y-Styles genau einmal
+  function ensureDocTemplatesStylesOnce() {
+    if (document.getElementById('doc-templates-responsive-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'doc-templates-responsive-styles';
+    style.textContent = `
+      #view-dokument-vorlagen #dokument-vorlagen-container {
+        container: doc-workspace / inline-size;
+      }
+
+      /* Tabular numerals fuer Zahlenfelder & Badges */
+      #view-dokument-vorlagen input[type="number"],
+      #view-dokument-vorlagen .badge,
+      #docClauseModal #cl-f-num {
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* Tastaturfokus (WCAG 2.2 AA) */
+      #doc-main-tabs button:focus-visible,
+      #doc-sub-tabs button:focus-visible,
+      #doc-live-mail-preview-container[tabindex="0"]:focus-visible,
+      #view-dokument-vorlagen button:focus-visible,
+      #docClauseModal button:focus-visible {
+        outline: 2px solid var(--primary, #0f3a5d);
+        outline-offset: 2px;
+      }
+
+      /* Horizontaler Scroll-Schutz fuer 600px MSO-E-Mail-Vorschau */
+      #doc-live-mail-preview-container {
+        max-width: 100%;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+      }
+
+      /* WCAG 2.2 AA Mindestgroesse fuer kompakte Icon-Buttons (alle Pointer) */
+      #view-dokument-vorlagen .btn-xs,
+      #docClauseModal .btn-xs {
+        min-width: 28px;
+        min-height: 28px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      /* Container-Query unterhalb 1200 px Desktop */
+      @container doc-workspace (inline-size < 840px) {
+        #doc-main-tabs,
+        #doc-sub-tabs {
+          flex-wrap: nowrap !important;
+          overflow-x: auto;
+          max-width: 100%;
+          scrollbar-width: thin;
+          scroll-padding-inline: 12px;
+        }
+        #doc-main-tabs > button,
+        #doc-sub-tabs > button,
+        #doc-sub-tabs > span {
+          flex: 0 0 auto;
+          white-space: nowrap;
+        }
+        #view-dokument-vorlagen .doc-clause-row-head {
+          flex-wrap: wrap;
+          gap: 8px;
+        }
+      }
+
+      @media (max-width: 767.98px) {
+        #docClauseModal .modal-dialog {
+          margin: 0.5rem;
+          max-height: calc(100dvh - 1rem);
+        }
+        #docClauseModal .modal-body {
+          scroll-padding-bottom: max(24px, env(safe-area-inset-bottom));
+          overscroll-behavior-y: contain;
+        }
+        #docClauseModal .modal-footer {
+          flex-wrap: wrap;
+          gap: 8px;
+          padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+        }
+      }
+
+      @media (max-width: 575.98px) {
+        #view-dokument-vorlagen .doc-workspace-card {
+          padding: 1rem !important;
+        }
+      }
+
+      /* Projekt-Touch-Standard (44x44 px & 16 px Auto-Zoom-Schutz) strikt unter pointer: coarse */
+      @media (pointer: coarse) {
+        #doc-main-tabs button,
+        #doc-sub-tabs button,
+        #view-dokument-vorlagen .btn-sm,
+        #docClauseModal .btn {
+          min-height: 44px;
+        }
+        #view-dokument-vorlagen .btn-xs,
+        #docClauseModal .btn-xs,
+        #docClauseModal .btn-close {
+          min-width: 44px;
+          min-height: 44px;
+        }
+        #view-dokument-vorlagen input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+        #view-dokument-vorlagen select,
+        #view-dokument-vorlagen textarea,
+        #docClauseModal input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+        #docClauseModal select,
+        #docClauseModal textarea {
+          font-size: max(16px, 1rem) !important;
+        }
+      }
+
+      @media (hover: hover) and (pointer: fine) {
+        #view-dokument-vorlagen .btn-white:hover,
+        #docClauseModal .btn-white:hover {
+          background-color: #eef6ff !important;
+          border-color: var(--primary, #0f3a5d) !important;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        #view-dokument-vorlagen,
+        #view-dokument-vorlagen *,
+        #docClauseModal,
+        #docClauseModal * {
+          transition-duration: 0.01ms !important;
+          animation-duration: 0.01ms !important;
+        }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  // Safari-17.4+-sicheres horizontales Scrollen des aktiven Tabs
+  function scrollActiveTabIntoHorizontalView(tablistId) {
+    const tablist = document.getElementById(tablistId);
+    const activeTab = tablist?.querySelector('[role="tab"][aria-selected="true"]');
+    if (tablist && activeTab && tablist.scrollWidth > tablist.clientWidth) {
+      const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const targetLeft = activeTab.offsetLeft - Math.max(0, (tablist.clientWidth - activeTab.offsetWidth) / 2);
+      tablist.scrollTo({ left: Math.max(0, targetLeft), behavior: reduced ? 'auto' : 'smooth' });
+    }
+  }
+
+  // Tastaturnavigation für Haupt- und Sub-Tablist
+  window.docHandleTablistKeydown = function(event, kind) {
+    const tablistId = kind === 'main' ? 'doc-main-tabs' : 'doc-sub-tabs';
+    const tablist = document.getElementById(tablistId);
+    if (!tablist) return;
+    const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
+    if (!tabs.length) return;
+    const idx = tabs.indexOf(document.activeElement);
+    if (idx === -1) return;
+
+    let nextIdx = -1;
+    if (event.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+    else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+    else if (event.key === 'Home') nextIdx = 0;
+    else if (event.key === 'End') nextIdx = tabs.length - 1;
+    if (nextIdx === -1) return;
+
+    event.preventDefault();
+    const target = tabs[nextIdx];
+    if (kind === 'main') {
+      const cat = target.getAttribute('data-doc-cat');
+      if (cat) {
+        window.docSelectCategory(cat);
+        setTimeout(() => document.querySelector(`#doc-main-tabs [data-doc-cat="${cat}"]`)?.focus(), 0);
+      }
+    } else {
+      const code = target.getAttribute('data-doc-code');
+      if (code) {
+        window.docSelectTemplate(code);
+        setTimeout(() => document.querySelector(`#doc-sub-tabs [data-doc-code="${code}"]`)?.focus(), 0);
+      }
+    }
+  };
+
   // 2. HAUPT-RENDERING DER MODUL-KACHEL
   window.renderDokumentVorlagen = async function(container) {
+    ensureDocTemplatesStylesOnce();
     if (!container) container = document.getElementById('dokument-vorlagen-container');
     if (!container) return;
 
@@ -168,7 +347,7 @@
 
     // HTML für die Haupt-Reiter
     const mainTabsHtml = mainCategories.map(c => `
-      <button class="btn ${currentCat === c.key ? 'btn-primary fw-bold shadow-sm' : 'btn-outline-secondary'} d-flex align-items-center gap-2 py-2 px-3 rounded-3" onclick="docSelectCategory('${c.key}')">
+      <button type="button" role="tab" data-doc-cat="${c.key}" aria-selected="${currentCat === c.key ? 'true' : 'false'}" tabindex="${currentCat === c.key ? '0' : '-1'}" class="btn ${currentCat === c.key ? 'btn-primary fw-bold shadow-sm' : 'btn-outline-secondary'} d-flex align-items-center gap-2 py-2 px-3 rounded-3" onclick="docSelectCategory('${c.key}')">
         <i class="fas ${c.icon}"></i>
         <span>${c.label}</span>
       </button>
@@ -224,7 +403,7 @@
 
     // Sub-Tabs / Pills für aktive Kategorie
     const subTabsHtml = `
-      <div class="d-flex gap-1.5 mb-3 flex-wrap bg-light p-2 rounded-3 border align-items-center">
+      <div id="doc-sub-tabs" role="tablist" aria-label="Dokumentenvorlagen" onkeydown="docHandleTablistKeydown(event, 'sub')" class="d-flex gap-1.5 mb-3 flex-wrap bg-light p-2 rounded-3 border align-items-center">
         <span class="text-muted small fw-bold me-2 align-self-center ps-1" style="font-size: 11px;">
           <i class="fas fa-list me-1"></i>Vorlagen:
         </span>
@@ -236,7 +415,7 @@
           const isExternTab = tCodeLow.startsWith('mahnung_ext_');
           const icon = isPdf ? 'fa-file-pdf text-danger' : (t.category === 'vermietung_mail' ? 'fa-envelope text-info' : (isExternTab ? 'fa-building text-warning' : (isMahnungTab ? 'fa-bell text-warning' : 'fa-file-lines text-primary')));
           return `
-            <button class="btn btn-xs ${isActive ? 'btn-dark fw-bold shadow-sm' : 'btn-light border text-dark'} d-flex align-items-center gap-1.5 py-1 px-2.5" onclick="docSelectTemplate('${t.code}')">
+            <button type="button" role="tab" data-doc-code="${escapeHtml(t.code)}" aria-selected="${isActive ? 'true' : 'false'}" tabindex="${isActive ? '0' : '-1'}" class="btn btn-xs ${isActive ? 'btn-dark fw-bold shadow-sm' : 'btn-light border text-dark'} d-flex align-items-center gap-1.5 py-1 px-2.5" onclick="docSelectTemplate('${t.code}')">
               <i class="fas ${icon}" style="font-size:11px;"></i>
               <span>${escapeHtml(window.getCleanDocTemplateTitle(t))}</span>
             </button>
@@ -297,7 +476,7 @@
     `).join('');
 
     container.innerHTML = `
-      <div class="card border border-light shadow-sm p-4 rounded-4 mb-4">
+      <div class="card border border-light shadow-sm p-4 rounded-4 mb-4 doc-workspace-card">
         <!-- Header & Toolbar -->
         <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
           <div>
@@ -306,24 +485,24 @@
               Zentraler Vorlagen-Pool für Rechnungen, Mahnwesen, Mietverträge und Vorstandsbriefe (Single Source of Truth).
             </p>
           </div>
-          <div class="d-flex gap-2">
-            <button class="btn btn-sm btn-outline-secondary" onclick="navTo('gv-dossier')" title="Zur Generalversammlung wechseln">
+          <div class="d-flex gap-2 flex-wrap">
+            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="navTo('gv-dossier')" title="Zur Generalversammlung wechseln">
               <i class="fas fa-landmark me-1.5 text-success"></i> Generalversammlung
             </button>
             ${(isVermietungMail || isMahnungTemplate) ? `
-              <button class="btn btn-sm btn-outline-primary" onclick="docSendTestMail('${currentTemplate.code}')" title="Test-E-Mail an meine Adresse senden">
+              <button type="button" class="btn btn-sm btn-outline-primary" onclick="docSendTestMail('${currentTemplate.code}')" title="Test-E-Mail an meine Adresse senden">
                 <i class="fas fa-paper-plane me-1.5 text-primary"></i> Test-Mail an mich
               </button>
             ` : `
-              <button class="btn btn-sm btn-outline-primary" onclick="docTestRenderPdf('${currentTemplate.id}')" title="Test-PDF via Edge Function erstellen">
+              <button type="button" class="btn btn-sm btn-outline-primary" onclick="docTestRenderPdf('${currentTemplate.id}')" title="Test-PDF via Edge Function erstellen">
                 <i class="fas fa-file-pdf me-1.5 text-danger"></i> PDF-Vorschau generieren
               </button>
             `}
           </div>
         </div>
 
-        <!-- DIE 4 HAUPT-REITER -->
-        <div class="d-flex gap-2 mb-2 flex-wrap pb-2 border-bottom">
+        <!-- DIE 3 HAUPT-REITER -->
+        <div id="doc-main-tabs" role="tablist" aria-label="Vorlagen-Kategorien" onkeydown="docHandleTablistKeydown(event, 'main')" class="d-flex gap-2 mb-2 flex-wrap pb-2 border-bottom">
           ${mainTabsHtml}
         </div>
 
@@ -362,7 +541,7 @@
                 <div class="mb-4">
                   <label class="form-label fw-bold small text-muted">E-Mail Nachrichtentext (WYSIWYG-Editor)</label>
                   <textarea class="form-control" id="doc-f-mail-body" rows="12" required oninput="docUpdateLiveMailPreview()">${escapeHtml(currentTemplate.mail_body || '')}</textarea>
-                  <small class="text-muted mt-1 d-block" style="font-size: 11px;">Formatieren Sie Fett, Kursiv, Listen, Banner und Aktions-Buttons über die Toolbar oben.</small>
+                  <small class="text-muted mt-1 d-block" style="font-size: 11px;">Formatiere Fett, Kursiv, Listen, Banner und Aktions-Buttons über die Toolbar oben.</small>
                 </div>
 
                 <div class="d-grid">
@@ -382,7 +561,7 @@
                   </h6>
                   <span class="badge bg-secondary" style="font-size: 10px;">Test-Datensatz aktiv</span>
                 </div>
-                <div id="doc-live-mail-preview-container" class="mt-2">
+                <div id="doc-live-mail-preview-container" tabindex="0" role="region" aria-label="E-Mail Live-Vorschau" class="mt-2">
                   <!-- Wird dynamisch befüllt -->
                 </div>
               </div>
@@ -494,7 +673,7 @@
                     ? `<span class="badge ${isExternMahnung ? 'bg-info text-dark' : 'bg-warning text-dark'}" style="font-size: 10px;">${isExternMahnung ? 'Mahnungsmuster (Externe · Sie)' : 'Mahnungsmuster (Mitglieder · Du)'}</span>`
                     : '<span class="badge bg-primary" style="font-size: 10px;">Rechnungsmuster aktiv</span>'}
                 </div>
-                <div id="doc-live-mail-preview-container" class="mt-2">
+                <div id="doc-live-mail-preview-container" tabindex="0" role="region" aria-label="E-Mail Live-Vorschau" class="mt-2">
                   <!-- Wird dynamisch befüllt -->
                 </div>
               </div>
@@ -586,7 +765,7 @@
                     </h6>
                     <small class="text-muted" style="font-size: 11px;">Fliessender Mehrseiten-Vertrag</small>
                   </div>
-                  <button class="btn btn-xs btn-success fw-bold write-protected" onclick="docOpenClauseModal('${currentTemplate.id}', null)">
+                  <button type="button" class="btn btn-xs btn-success fw-bold write-protected" onclick="docOpenClauseModal('${currentTemplate.id}', null)">
                     <i class="fas fa-plus me-1"></i> Klausel hinzufügen
                   </button>
                 </div>
@@ -600,19 +779,19 @@
                   <div class="list-group list-group-flush border rounded-3" style="max-height: 560px; overflow-y: auto;">
                     ${clausesForTemplate.map((c, idx) => `
                       <div class="list-group-item p-3 border-bottom">
-                        <div class="d-flex justify-content-between align-items-start mb-1">
+                        <div class="d-flex justify-content-between align-items-start mb-1 doc-clause-row-head">
                           <strong class="text-dark small">${escapeHtml(c.clause_number ? c.clause_number + '. ' : '')}${escapeHtml(c.clause_title)}</strong>
                           <div class="btn-group btn-group-xs">
-                            <button class="btn btn-outline-secondary btn-xs py-0 px-1" onclick="docMoveClause('${c.id}', -1)" title="Nach oben" ${idx === 0 ? 'disabled' : ''}>
+                            <button type="button" class="btn btn-outline-secondary btn-xs py-0 px-1" onclick="docMoveClause('${c.id}', -1)" title="Nach oben" aria-label="Klausel ${escapeHtml(c.clause_number || '')} nach oben verschieben" ${idx === 0 ? 'disabled' : ''}>
                               <i class="fas fa-chevron-up"></i>
                             </button>
-                            <button class="btn btn-outline-secondary btn-xs py-0 px-1" onclick="docMoveClause('${c.id}', 1)" title="Nach unten" ${idx === clausesForTemplate.length - 1 ? 'disabled' : ''}>
+                            <button type="button" class="btn btn-outline-secondary btn-xs py-0 px-1" onclick="docMoveClause('${c.id}', 1)" title="Nach unten" aria-label="Klausel ${escapeHtml(c.clause_number || '')} nach unten verschieben" ${idx === clausesForTemplate.length - 1 ? 'disabled' : ''}>
                               <i class="fas fa-chevron-down"></i>
                             </button>
-                            <button class="btn btn-outline-warning btn-xs py-0 px-1.5" onclick="docOpenClauseModal('${currentTemplate.id}', '${c.id}')" title="Bearbeiten">
+                            <button type="button" class="btn btn-outline-warning btn-xs py-0 px-1.5" onclick="docOpenClauseModal('${currentTemplate.id}', '${c.id}')" title="Bearbeiten" aria-label="Klausel ${escapeHtml(c.clause_number || '')} bearbeiten">
                               <i class="fas fa-edit"></i>
                             </button>
-                            <button class="btn btn-outline-danger btn-xs py-0 px-1.5" onclick="docDeleteClause('${c.id}')" title="Löschen">
+                            <button type="button" class="btn btn-outline-danger btn-xs py-0 px-1.5" onclick="docDeleteClause('${c.id}')" title="Löschen" aria-label="Klausel ${escapeHtml(c.clause_number || '')} löschen">
                               <i class="fas fa-trash-alt"></i>
                             </button>
                           </div>
@@ -652,6 +831,9 @@
     if (isVermietungMail || currentCat === 'rechnung') {
       window.docUpdateLiveMailPreview();
     }
+
+    scrollActiveTabIntoHorizontalView('doc-main-tabs');
+    scrollActiveTabIntoHorizontalView('doc-sub-tabs');
   };
 
   // 3. NAVIGATION & INTERAKTIONEN
@@ -833,7 +1015,7 @@
         <!-- Club Footer -->
         <div style="background-color: #f1f5f9; padding: 12px 18px; border-top: 1px solid #e2e8f0; text-align: center; font-size: 11px; color: #64748b; line-height: 1.5;">
           <strong>Sportschützen Muhen</strong> (gegründet 1919) · Schiessanlage Rüteli, 5037 Muhen<br>
-          Web: <a href="https://sportschuetzen-muhen.ch" target="_blank" style="color: #0284c7; text-decoration: none;">www.sportschuetzen-muhen.ch</a> · E-Mail: <a href="mailto:info@sportschuetzen-muhen.ch" style="color: #0284c7; text-decoration: none;">info@sportschuetzen-muhen.ch</a>
+          Web: <a href="https://sportschuetzen-muhen.ch" target="_blank" rel="noopener noreferrer" style="color: #0284c7; text-decoration: none;">www.sportschuetzen-muhen.ch</a> · E-Mail: <a href="mailto:info@sportschuetzen-muhen.ch" style="color: #0284c7; text-decoration: none;">info@sportschuetzen-muhen.ch</a>
         </div>
       </div>
     `;
@@ -1222,12 +1404,13 @@
       <button type="button" class="btn btn-xs btn-white border shadow-xs" onmousedown="event.preventDefault()" onclick="docInsertShortcode('${ph}')">${ph}</button>
     `).join('');
 
+    modalEl.setAttribute('aria-labelledby', 'docClauseModalTitle');
     modalEl.innerHTML = `
-      <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content border-0 rounded-4 shadow">
           <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4">
-            <h5 class="modal-title fw-bold"><i class="fas fa-list-ol me-2"></i>${isNew ? 'Klausel / Paragraph hinzufügen' : 'Klausel bearbeiten'}</h5>
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            <h5 class="modal-title fw-bold" id="docClauseModalTitle"><i class="fas fa-list-ol me-2"></i>${isNew ? 'Klausel / Paragraph hinzufügen' : 'Klausel bearbeiten'}</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
           </div>
           <div class="modal-body p-4">
             <form onsubmit="docSaveClause(event, '${templateId}', ${isNew ? 'null' : `'${clauseId}'`})">
@@ -1270,7 +1453,7 @@
       </div>
     `;
 
-    const bsModal = new bootstrap.Modal(modalEl);
+    const bsModal = bootstrap.Modal.getOrCreateInstance(modalEl);
     bsModal.show();
     setTimeout(() => {
       const textEl = document.getElementById('cl-f-text');
@@ -1320,7 +1503,18 @@
   };
 
   window.docDeleteClause = async function(clauseId) {
-    if (!confirm("⚠️ Möchtest du diese Klausel wirklich unwiderruflich löschen?")) return;
+    if (!window.UIConfirmKit || typeof window.UIConfirmKit.confirm !== 'function') {
+      showError("Bestätigungsdialog (UIConfirmKit) ist nicht verfügbar.");
+      return;
+    }
+    const confirmed = await window.UIConfirmKit.confirm({
+      title: 'Klausel löschen?',
+      message: 'Möchtest du diese Klausel wirklich unwiderruflich löschen?',
+      type: 'danger',
+      confirmText: 'Löschen',
+      cancelText: 'Abbrechen'
+    });
+    if (!confirmed) return;
     const sb = getDocSupabaseClient();
     if (!sb) return;
 
