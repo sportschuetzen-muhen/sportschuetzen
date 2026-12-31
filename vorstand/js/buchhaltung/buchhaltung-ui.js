@@ -287,6 +287,9 @@ window.renderBuchhaltung = function () {
         <button type="button" class="bh-tab-btn ${window._bhActiveTab === 'gvexport' ? 'active' : ''}" role="tab" data-bh-tab="gvexport" aria-selected="${window._bhActiveTab === 'gvexport' ? 'true' : 'false'}" tabindex="${window._bhActiveTab === 'gvexport' ? '0' : '-1'}" onclick="bhSwitchTab('gvexport')">
           <i class="fas fa-print me-1.5"></i> GV-Export
         </button>
+        <button type="button" class="bh-tab-btn ${window._bhActiveTab === 'steuern' ? 'active' : ''}" role="tab" data-bh-tab="steuern" aria-selected="${window._bhActiveTab === 'steuern' ? 'true' : 'false'}" tabindex="${window._bhActiveTab === 'steuern' ? '0' : '-1'}" onclick="bhSwitchTab('steuern')">
+          <i class="fas fa-landmark me-1.5"></i> Steuern
+        </button>
       </div>
       <div class="d-flex align-items-center mb-2 mb-md-0 flex-wrap bh-toolbar-actions" style="gap: 8px;">
         <select class="form-select form-select-sm" id="bh-year-select" aria-label="Geschäftsjahr wählen" onchange="bhChangeYear(this.value)" style="width: auto;">
@@ -433,6 +436,12 @@ window.renderActiveAccountingTab = function () {
       renderTabGVExport(content);
     } else {
       content.innerHTML = `<div class="alert alert-info py-4 text-center"><i class="fas fa-spinner fa-spin me-2"></i> Lade GV-Export...</div>`;
+    }
+  } else if (window._bhActiveTab === 'steuern') {
+    if (typeof renderTabSteuern === 'function') {
+      renderTabSteuern(content);
+    } else {
+      content.innerHTML = `<div class="alert alert-info py-4 text-center"><i class="fas fa-spinner fa-spin me-2"></i> Lade Steuern...</div>`;
     }
   }
 };

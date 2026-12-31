@@ -168,6 +168,11 @@ Die Finanzbuchhaltung verwaltet das Rechnungswesen, die doppelte Buchführung un
 * **Atomarer Abschluss-RPC & Sonderfall CHF 0.00:** `close_accounting_year(...)` (`SECURITY DEFINER`, `buchhaltung.manage` / `admin`) nutzt einen `pg_advisory_xact_lock` pro Jahr, berechnet Ertrag, Aufwand und Jahresergebnis serverseitig exakt nach KMU-Kontenklassen (`_calc_accounting_year_net_income`), erzwingt per `STALE_NET_INCOME` (`40001`) Übereinstimmung mit dem angezeigten UI-Wert und bucht atomar `9200 ↔ 2810` per `31.12.<Jahr>` (`Abschluss`, nach Wiederöffnung `Abschluss-2`, …). Bei exakt `CHF 0.00` erfolgt keine 0-CHF-Journalbuchung, sondern die Sperre rein über `accounting_year_closings` (`CHECK (betrag > 0)` bleibt unverändert).
 * **Fail-Closed Periodenschutz & Admin-Wiederöffnung:** `BEFORE`-Trigger (`42501`, `ACCOUNTING_YEAR_CLOSED`, ohne Bypass für `service_role` oder `season_unlock_windows`) sperren Mutationen in abgeschlossenen Jahren auf `accounting_journal` (ausser dem transaktionslokalen RPC-Token) und `accounting_budgets`; auf `accounting_payment_orders` bleiben gezielt Folgejahr-Abwicklungsübergänge (`pendent`/`exportiert` → `ausgefuehrt`/`storniert` bei unveränderten Stammdaten) für den CAMT-Import im Januar möglich. Nur `admin` kann protokollierte Abschlüsse via `reopen_accounting_year(p_year, p_reason)` mit Pflicht-Begründung (`>= 10` Zeichen) per revisionssicherer Storno-Gegenbuchung (`STO-YYYY-xxx`) wiedereröffnen; historische Legacy-Abschlüsse ohne Protokolleintrag (2025 `id = 215`) bleiben dauerhaft geschützt (`LEGACY_CLOSING_PROTECTED`).
 
+
+### 2.20 Tab «Steuern»: Veranlagungen, Scans & 7-Jahres-Verlustvortrag (Dezember 2026, Migration `20261231_tax_assessments.sql`)
+* **Datenmodell & Rechte:** `public.tax_assessments` (pro Steuerjahr: Status, Veranlagungsdatum, steuerbarer Gewinn/Kapital, `verlust_entstanden`, `verlust_verrechnet`, Steuer Bund/Kanton/Gemeinde, generierte `steuer_total`) und `public.tax_assessment_documents` (Scans je Veranlagung). RLS: `SELECT` für `buchhaltung.view|manage`, Schreiben nur `buchhaltung.manage` (`admin` Superuser). Die Scans liegen im **privaten** Bucket `accounting-documents` (Pfad `steuern/<Steuerjahr>/...`, PDF/JPG/PNG, max. 25 MB) und sind damit nur für Buchhaltungs-Berechtigte lesbar (nicht über das allgemeine Vorstandsarchiv).
+* **Verlustvortrag (FIFO, 7 Jahre):** `bhComputeTaxLossPools` (`buchhaltung-steuern.js`) verrechnet erfasste Verlustverrechnungen jeweils zuerst mit dem ältesten noch nutzbaren Verlust; ein Verlust aus dem Jahr Y ist bis zum Steuerjahr Y+7 verrechenbar und verfällt danach. Der Tab zeigt den verrechenbaren Vortrag für ein wählbares Steuerjahr, den nächsten Verfall, bereits verfallene Beträge und eine Plausibilitätswarnung, wenn mehr Verlust verrechnet wurde als verfügbar war. Paperless-ngx (CT 119) wird dafür nicht mehr verwendet.
+
 ---
 
 ## 3. Datenmodell (Kern-Tabellen)
@@ -180,6 +185,7 @@ Die Finanzbuchhaltung verwaltet das Rechnungswesen, die doppelte Buchführung un
 | `public.accounting_budgets` | `id` (UUID) | Jahresbudgets je Konto für den Soll/Ist-Vergleich im Controlling. |
 | `public.accounting_bank_rules` | `id` (UUID) | Automatische Kontierungsregeln für wiederkehrende Banktexte (z.B. Zinsen, Spesen). |
 | `public.accounting_cost_allocations` | `id` (UUID) | Konfigurierbare Zuteilungsquoten (%) für Vermietung, Wirtschaft und Sportbetrieb. |
+| `public.tax_assessments` / `tax_assessment_documents` | `id` (UUID) | Steuerveranlagungen pro Steuerjahr inkl. Verlustvortrag und Scans (privater Bucket `accounting-documents`). |
 
 ---
 

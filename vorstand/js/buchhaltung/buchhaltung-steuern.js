@@ -1,0 +1,562 @@
+// ==============================================================================
+// Buchhaltung – Tab «Steuern» (Veranlagungen, Scans & 7-Jahres-Verlustvortrag)
+// Tabellen: public.tax_assessments, public.tax_assessment_documents
+// Storage:  privater Bucket «accounting-documents» (Pfad: steuern/<Steuerjahr>/...)
+// Rechte:   Einsehen = buchhaltung.view, Schreiben = buchhaltung.manage (via RLS)
+// ==============================================================================
+(function () {
+  const BUCKET = 'accounting-documents';
+  const LOSS_YEARS = 7; // Verluste der 7 Vorjahre sind verrechenbar (juristische Personen)
+  const MODAL_ID = 'bh-tax-modal';
+  const DOC_TYPES = {
+    veranlagung: 'Veranlagungsverfügung',
+    rechnung: 'Steuerrechnung',
+    steuererklaerung: 'Steuererklärung',
+    sonstiges: 'Sonstiges'
+  };
+  const ALLOWED_MIME = ['application/pdf', 'image/png', 'image/jpeg'];
+  const MAX_FILE_BYTES = 25 * 1024 * 1024;
+
+  let _rows = [];
+  let _docs = [];
+  let _refYear = null;
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const num = v => (v === '' || v === null || v === undefined || isNaN(Number(v))) ? 0 : Number(v);
+  const chf = v => (window.UIFormatKit ? UIFormatKit.formatCurrency(Number(v) || 0) : 'CHF ' + (Number(v) || 0).toFixed(2));
+  const canWrite = () => (typeof window.bhCanWrite === 'function' ? window.bhCanWrite() : false);
+  const getSb = () => (window.getBuchhaltungSupabaseClient ? window.getBuchhaltungSupabaseClient() : null);
+
+  // ----------------------------------------------------------------------------
+  // Verlustvortrag: FIFO-Verrechnung über maximal 7 Vorjahre (reine Funktion)
+  // rows: [{ steuerjahr, verlust_entstanden, verlust_verrechnet }]
+  // ----------------------------------------------------------------------------
+  window.bhComputeTaxLossPools = function (rows, refYear) {
+    const sorted = [...rows].sort((a, b) => a.steuerjahr - b.steuerjahr);
+    const pools = sorted
+      .filter(r => num(r.verlust_entstanden) > 0)
+      .map(r => ({
+        year: r.steuerjahr,
+        entstanden: Math.round(num(r.verlust_entstanden) * 100) / 100,
+        verrechnet: 0,
+        rest: Math.round(num(r.verlust_entstanden) * 100) / 100,
+        lastUsableYear: r.steuerjahr + LOSS_YEARS
+      }));
+    const shortfalls = [];
+
+    sorted.forEach(r => {
+      let need = Math.round(num(r.verlust_verrechnet) * 100) / 100;
+      if (need <= 0) return;
+      pools
+        .filter(p => p.year < r.steuerjahr && r.steuerjahr <= p.lastUsableYear && p.rest > 0)
+        .forEach(p => {
+          if (need <= 0) return;
+          const take = Math.min(p.rest, need);
+          p.rest = Math.round((p.rest - take) * 100) / 100;
+          p.verrechnet = Math.round((p.verrechnet + take) * 100) / 100;
+          need = Math.round((need - take) * 100) / 100;
+        });
+      if (need > 0.005) shortfalls.push({ steuerjahr: r.steuerjahr, fehlbetrag: need });
+    });
+
+    pools.forEach(p => {
+      if (p.rest <= 0.005) p.status = 'aufgebraucht';
+      else if (refYear > p.lastUsableYear) p.status = 'verfallen';
+      else if (p.lastUsableYear - refYear <= 1) p.status = 'laeuft_ab';
+      else p.status = 'nutzbar';
+    });
+
+    const usable = pools.filter(p => p.status === 'nutzbar' || p.status === 'laeuft_ab');
+    return {
+      pools,
+      shortfalls,
+      usableTotal: Math.round(usable.reduce((s, p) => s + p.rest, 0) * 100) / 100,
+      expiredTotal: Math.round(pools.filter(p => p.status === 'verfallen').reduce((s, p) => s + p.rest, 0) * 100) / 100,
+      nextExpiry: usable.length ? usable.reduce((m, p) => (p.lastUsableYear < m.lastUsableYear ? p : m), usable[0]) : null
+    };
+  };
+
+  // ----------------------------------------------------------------------------
+  // Daten laden
+  // ----------------------------------------------------------------------------
+  async function loadTaxData() {
+    const sb = getSb();
+    if (!sb) throw new Error('Keine Datenbankverbindung verfügbar.');
+    const [a, d] = await Promise.all([
+      sb.from('tax_assessments').select('*').order('steuerjahr', { ascending: false }),
+      sb.from('tax_assessment_documents').select('*').order('created_at', { ascending: false })
+    ]);
+    if (a.error) throw new Error(a.error.message || 'Veranlagungen konnten nicht geladen werden.');
+    if (d.error) throw new Error(d.error.message || 'Steuer-Dokumente konnten nicht geladen werden.');
+    _rows = a.data || [];
+    _docs = d.data || [];
+  }
+
+  function defaultRefYear() {
+    const maxYear = _rows.reduce((m, r) => Math.max(m, r.steuerjahr), 0);
+    return maxYear ? maxYear + 1 : new Date().getFullYear();
+  }
+
+  // ----------------------------------------------------------------------------
+  // Tab-Rendering
+  // ----------------------------------------------------------------------------
+  window.renderTabSteuern = async function (container) {
+    if (!container) return;
+    container.innerHTML = '<div class="text-center text-muted py-5"><i class="fas fa-spinner fa-spin me-2" aria-hidden="true"></i>Lade Steuerdaten…</div>';
+    try {
+      await loadTaxData();
+    } catch (e) {
+      container.innerHTML = `<div class="alert alert-danger"><i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>${esc(e.message)}</div>`;
+      return;
+    }
+    if (_refYear === null) _refYear = defaultRefYear();
+    paintTab(container);
+  };
+
+  function statusBadge(p) {
+    switch (p.status) {
+      case 'aufgebraucht': return '<span class="badge bg-secondary-subtle text-secondary border">Aufgebraucht</span>';
+      case 'verfallen': return '<span class="badge bg-danger-subtle text-danger border border-danger-subtle">Verfallen</span>';
+      case 'laeuft_ab': return '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Läuft bald ab</span>';
+      default: return '<span class="badge bg-success-subtle text-success border border-success-subtle">Verrechenbar</span>';
+    }
+  }
+
+  function paintTab(container) {
+    const write = canWrite();
+    const calc = window.bhComputeTaxLossPools(_rows, _refYear);
+    const docCount = id => _docs.filter(d => d.assessment_id === id).length;
+    const years = [];
+    const maxY = Math.max(new Date().getFullYear() + 1, _refYear);
+    for (let y = maxY; y >= maxY - 12; y--) years.push(y);
+
+    const poolRows = calc.pools.slice().sort((a, b) => b.year - a.year).map(p => `
+      <tr>
+        <td class="fw-bold">${esc(p.year)}</td>
+        <td class="text-end font-monospace">${esc(chf(p.entstanden))}</td>
+        <td class="text-end font-monospace">${esc(chf(p.verrechnet))}</td>
+        <td class="text-end font-monospace fw-bold">${esc(chf(p.status === 'verfallen' ? 0 : p.rest))}</td>
+        <td class="text-end font-monospace text-muted">${p.status === 'verfallen' ? esc(chf(p.rest)) : '–'}</td>
+        <td>bis Steuerjahr ${esc(p.lastUsableYear)}</td>
+        <td>${statusBadge(p)}</td>
+      </tr>`).join('');
+
+    const shortfallHtml = calc.shortfalls.length ? `
+      <div class="alert alert-warning small py-2 mb-3" role="alert">
+        <i class="fas fa-exclamation-triangle me-1" aria-hidden="true"></i>
+        <strong>Plausibilität:</strong> ${calc.shortfalls.map(s => `Im Steuerjahr ${esc(s.steuerjahr)} wurden ${esc(chf(s.fehlbetrag))} mehr Verlust verrechnet, als aus den 7 Vorjahren verfügbar war.`).join(' ')}
+        Prüfe die erfassten Beträge.
+      </div>` : '';
+
+    const assessRows = _rows.map(r => `
+      <tr>
+        <td class="fw-bold">${esc(r.steuerjahr)}</td>
+        <td>${r.status === 'provisorisch' ? '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Provisorisch</span>' : '<span class="badge bg-success-subtle text-success border border-success-subtle">Definitiv</span>'}</td>
+        <td>${r.veranlagungsdatum ? esc(UIFormatKit.formatDate(r.veranlagungsdatum)) : '–'}</td>
+        <td class="text-end font-monospace">${esc(chf(r.steuerbarer_gewinn))}</td>
+        <td class="text-end font-monospace">${num(r.verlust_entstanden) > 0 ? esc(chf(r.verlust_entstanden)) : '–'}</td>
+        <td class="text-end font-monospace">${num(r.verlust_verrechnet) > 0 ? esc(chf(r.verlust_verrechnet)) : '–'}</td>
+        <td class="text-end font-monospace fw-bold">${esc(chf(r.steuer_total))}</td>
+        <td class="text-center"><span class="badge ${docCount(r.id) ? 'bg-primary-subtle text-primary border border-primary-subtle' : 'bg-light text-muted border'}"><i class="fas fa-paperclip me-1" aria-hidden="true"></i>${docCount(r.id)}</span></td>
+        <td class="text-end text-nowrap">
+          <button type="button" class="btn btn-sm btn-outline-primary" onclick="bhOpenTaxModal('${esc(r.id)}')" aria-label="${write ? 'Bearbeiten' : 'Ansehen'}"><i class="fas ${write ? 'fa-pen' : 'fa-eye'}" aria-hidden="true"></i></button>
+          ${write ? `<button type="button" class="btn btn-sm btn-outline-danger" onclick="bhDeleteTaxAssessment('${esc(r.id)}')" aria-label="Löschen"><i class="fas fa-trash" aria-hidden="true"></i></button>` : ''}
+        </td>
+      </tr>`).join('');
+
+    container.innerHTML = `
+      <div class="row g-3 mb-4">
+        <div class="col-md-4">
+          <div class="bh-metric-card success shadow-sm h-100">
+            <div class="small text-muted fw-semibold">Verrechenbarer Verlustvortrag für Steuerjahr ${esc(_refYear)}</div>
+            <h3 class="fw-bold mt-1 mb-0">${esc(chf(calc.usableTotal))}</h3>
+            <div class="small text-muted mt-1">FIFO, max. ${LOSS_YEARS} Vorjahre</div>
+          </div>
+        </div>
+        <div class="col-md-4">
+          <div class="bh-metric-card shadow-sm h-100">
+            <div class="small text-muted fw-semibold">Nächster Verfall</div>
+            <h3 class="fw-bold mt-1 mb-0">${calc.nextExpiry ? esc(chf(calc.nextExpiry.rest)) : '–'}</h3>
+            <div class="small text-muted mt-1">${calc.nextExpiry ? `Verlust ${esc(calc.nextExpiry.year)} ist verrechenbar bis Steuerjahr ${esc(calc.nextExpiry.lastUsableYear)}` : 'Kein offener Verlustvortrag'}</div>
+          </div>
+        </div>
+        <div class="col-md-4">
+          <div class="bh-metric-card shadow-sm h-100">
+            <div class="small text-muted fw-semibold">Bereits verfallene Verluste</div>
+            <h3 class="fw-bold mt-1 mb-0 ${calc.expiredTotal > 0 ? 'text-danger' : ''}">${esc(chf(calc.expiredTotal))}</h3>
+            <div class="small text-muted mt-1">Nicht mehr verrechenbar</div>
+          </div>
+        </div>
+      </div>
+
+      ${shortfallHtml}
+
+      <div class="card border-0 shadow-sm p-3 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+          <h5 class="fw-bold mb-0"><i class="fas fa-chart-line me-2 text-primary" aria-hidden="true"></i>Verlustvortrag (7-Jahres-Regel)</h5>
+          <div class="d-flex align-items-center gap-2">
+            <label for="bh-tax-refyear" class="small fw-semibold mb-0">Stichtag Steuerjahr</label>
+            <select id="bh-tax-refyear" class="form-select form-select-sm w-auto" onchange="bhTaxChangeRefYear(this.value)">
+              ${years.map(y => `<option value="${y}" ${y === _refYear ? 'selected' : ''}>${y}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div class="table-responsive rounded-3 border" tabindex="0" role="region" aria-label="Verlustvortrag">
+          <table class="table table-sm align-middle mb-0 exclude-responsive">
+            <thead class="table-light"><tr>
+              <th>Verlustjahr</th><th class="text-end">Entstanden</th><th class="text-end">Verrechnet</th>
+              <th class="text-end">Noch verrechenbar</th><th class="text-end">Verfallen</th><th>Nutzbar</th><th>Status</th>
+            </tr></thead>
+            <tbody>${poolRows || '<tr><td colspan="7" class="text-center text-muted py-4">Noch keine Verluste erfasst.</td></tr>'}</tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card border-0 shadow-sm p-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+          <h5 class="fw-bold mb-0"><i class="fas fa-file-invoice me-2 text-primary" aria-hidden="true"></i>Steuerveranlagungen</h5>
+          <div class="d-flex gap-2">
+            <button type="button" class="btn btn-sm btn-outline-success fw-bold" onclick="bhExportTaxAssessments()"><i class="fas fa-file-excel me-1" aria-hidden="true"></i> Excel</button>
+            ${write ? '<button type="button" class="btn btn-sm btn-primary fw-bold" onclick="bhOpenTaxModal(null)"><i class="fas fa-plus me-1" aria-hidden="true"></i> Steuerjahr erfassen</button>' : ''}
+          </div>
+        </div>
+        <div class="table-responsive rounded-3 border" tabindex="0" role="region" aria-label="Steuerveranlagungen">
+          <table class="table table-hover table-sm align-middle mb-0 exclude-responsive" id="bh-tax-table">
+            <thead class="table-light"><tr>
+              <th>Steuerjahr</th><th>Status</th><th>Veranlagung</th><th class="text-end">Steuerbarer Gewinn</th>
+              <th class="text-end">Verlust entstanden</th><th class="text-end">Verlust verrechnet</th>
+              <th class="text-end">Steuer total</th><th class="text-center">Scans</th><th class="text-end">Aktionen</th>
+            </tr></thead>
+            <tbody>${assessRows || '<tr><td colspan="9" class="text-center text-muted py-4">Noch keine Veranlagungen erfasst. Mit «Steuerjahr erfassen» legst du das erste Jahr an.</td></tr>'}</tbody>
+          </table>
+        </div>
+      </div>`;
+  }
+
+  window.bhTaxChangeRefYear = function (y) {
+    _refYear = Number(y);
+    const c = document.getElementById('bh-tab-content-container');
+    if (c && window._bhActiveTab === 'steuern') paintTab(c);
+  };
+
+  function refresh() {
+    const c = document.getElementById('bh-tab-content-container');
+    if (c && window._bhActiveTab === 'steuern') return window.renderTabSteuern(c);
+  }
+
+  // ----------------------------------------------------------------------------
+  // Modal: Erfassen / Bearbeiten + Dokumente
+  // ----------------------------------------------------------------------------
+  function ensureModal() {
+    let el = document.getElementById(MODAL_ID);
+    if (el) return el;
+    el = document.createElement('div');
+    el.className = 'modal fade';
+    el.id = MODAL_ID;
+    el.tabIndex = -1;
+    el.setAttribute('aria-labelledby', MODAL_ID + '-title');
+    el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = `
+      <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="${MODAL_ID}-title"></h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schliessen"></button>
+          </div>
+          <div class="modal-body" id="${MODAL_ID}-body"></div>
+        </div>
+      </div>`;
+    document.body.appendChild(el);
+    return el;
+  }
+
+  function field(id, label, value, opts = {}) {
+    const type = opts.type || 'number';
+    const step = type === 'number' ? ' step="0.01"' : '';
+    const ro = opts.disabled ? ' disabled' : '';
+    return `<div class="${opts.col || 'col-md-4'}">
+      <label for="${id}" class="form-label small fw-bold mb-1">${label}</label>
+      <input type="${type}" id="${id}" class="form-control form-control-sm" value="${esc(value)}"${step}${ro}>
+      ${opts.help ? `<div class="form-text small">${opts.help}</div>` : ''}
+    </div>`;
+  }
+
+  window.bhOpenTaxModal = function (id) {
+    const el = ensureModal();
+    const r = id ? _rows.find(x => x.id === id) : null;
+    const write = canWrite();
+    const dis = !write;
+    document.getElementById(MODAL_ID + '-title').innerHTML =
+      `<i class="fas fa-file-invoice me-2" aria-hidden="true"></i>${r ? `Steuerjahr ${esc(r.steuerjahr)}` : 'Steuerjahr erfassen'}`;
+
+    const docs = r ? _docs.filter(d => d.assessment_id === r.id) : [];
+    const docRows = docs.map(d => `
+      <tr>
+        <td>${esc(DOC_TYPES[d.doc_type] || d.doc_type)}</td>
+        <td>${esc(d.file_name)}</td>
+        <td class="text-end">${esc(d.file_size_kb)} KB</td>
+        <td class="text-end text-nowrap">
+          <button type="button" class="btn btn-sm btn-outline-primary" onclick="bhOpenTaxDocument('${esc(d.id)}')" aria-label="Dokument öffnen"><i class="fas fa-external-link-alt" aria-hidden="true"></i></button>
+          ${write ? `<button type="button" class="btn btn-sm btn-outline-danger" onclick="bhDeleteTaxDocument('${esc(d.id)}')" aria-label="Dokument löschen"><i class="fas fa-trash" aria-hidden="true"></i></button>` : ''}
+        </td>
+      </tr>`).join('');
+
+    const docSection = r ? `
+      <hr class="my-4">
+      <h6 class="fw-bold"><i class="fas fa-paperclip me-1" aria-hidden="true"></i>Scans &amp; Belege</h6>
+      <div class="table-responsive rounded-3 border mb-3" tabindex="0" role="region" aria-label="Dokumente">
+        <table class="table table-sm align-middle mb-0 exclude-responsive">
+          <thead class="table-light"><tr><th>Art</th><th>Datei</th><th class="text-end">Grösse</th><th class="text-end">Aktionen</th></tr></thead>
+          <tbody>${docRows || '<tr><td colspan="4" class="text-center text-muted py-3">Noch keine Dokumente hochgeladen.</td></tr>'}</tbody>
+        </table>
+      </div>
+      ${write ? `
+      <div class="d-flex flex-wrap align-items-end gap-2">
+        <div>
+          <label for="bh-tax-doc-type" class="form-label small fw-bold mb-1">Art des Dokuments</label>
+          <select id="bh-tax-doc-type" class="form-select form-select-sm">
+            ${Object.entries(DOC_TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label for="bh-tax-doc-file" class="form-label small fw-bold mb-1">Datei (PDF, JPG oder PNG, max. 25 MB)</label>
+          <input type="file" id="bh-tax-doc-file" class="form-control form-control-sm" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg">
+        </div>
+        <button type="button" id="bh-tax-doc-upload-btn" class="btn btn-sm btn-outline-primary fw-bold" onclick="bhUploadTaxDocument('${esc(r.id)}')"><i class="fas fa-upload me-1" aria-hidden="true"></i> Hochladen</button>
+      </div>` : ''}` : `
+      <div class="alert alert-info small mt-4 mb-0"><i class="fas fa-info-circle me-1" aria-hidden="true"></i>Speichere zuerst das Steuerjahr. Danach kannst du die Scans hochladen.</div>`;
+
+    document.getElementById(MODAL_ID + '-body').innerHTML = `
+      <div class="row g-3">
+        ${field('bh-tax-jahr', 'Steuerjahr', r ? r.steuerjahr : new Date().getFullYear() - 1, { disabled: dis || !!r, help: r ? 'Das Steuerjahr kann nicht geändert werden.' : '' }).replace('step="0.01"', 'step="1"')}
+        <div class="col-md-4">
+          <label for="bh-tax-status" class="form-label small fw-bold mb-1">Status der Veranlagung</label>
+          <select id="bh-tax-status" class="form-select form-select-sm" ${dis ? 'disabled' : ''}>
+            <option value="definitiv" ${!r || r.status === 'definitiv' ? 'selected' : ''}>Definitiv</option>
+            <option value="provisorisch" ${r && r.status === 'provisorisch' ? 'selected' : ''}>Provisorisch</option>
+          </select>
+        </div>
+        ${field('bh-tax-vdatum', 'Veranlagungsdatum', r && r.veranlagungsdatum ? r.veranlagungsdatum : '', { type: 'date', disabled: dis })}
+        ${field('bh-tax-gewinn', 'Steuerbarer Gewinn (nach Verlustverrechnung)', r ? r.steuerbarer_gewinn : 0, { disabled: dis })}
+        ${field('bh-tax-kapital', 'Steuerbares Kapital', r ? r.steuerbares_kapital : 0, { disabled: dis })}
+        <div class="col-md-4"></div>
+        ${field('bh-tax-v-entst', 'Verlust entstanden in diesem Jahr', r ? r.verlust_entstanden : 0, { disabled: dis, help: 'Positiver Betrag. Nur ausfüllen, wenn das Jahr mit Verlust abschliesst.' })}
+        ${field('bh-tax-v-verr', 'Verlust verrechnet in diesem Jahr', r ? r.verlust_verrechnet : 0, { disabled: dis, help: 'Betrag, den die Steuerverwaltung aus Vorjahren abgezogen hat.' })}
+        <div class="col-md-4"></div>
+        ${field('bh-tax-bund', 'Steuer Bund', r ? r.steuer_bund : 0, { disabled: dis })}
+        ${field('bh-tax-kanton', 'Steuer Kanton', r ? r.steuer_kanton : 0, { disabled: dis })}
+        ${field('bh-tax-gemeinde', 'Steuer Gemeinde', r ? r.steuer_gemeinde : 0, { disabled: dis })}
+        <div class="col-12">
+          <label for="bh-tax-bem" class="form-label small fw-bold mb-1">Bemerkung</label>
+          <textarea id="bh-tax-bem" class="form-control form-control-sm" rows="2" ${dis ? 'disabled' : ''}>${esc(r ? r.bemerkung || '' : '')}</textarea>
+        </div>
+      </div>
+      ${write ? `<div class="text-end mt-3"><button type="button" id="bh-tax-save-btn" class="btn btn-primary btn-sm fw-bold" onclick="bhSaveTaxAssessment('${r ? esc(r.id) : ''}')"><i class="fas fa-save me-1" aria-hidden="true"></i> Speichern</button></div>` : ''}
+      ${docSection}`;
+
+    bootstrap.Modal.getOrCreateInstance(el).show();
+  };
+
+  window.bhSaveTaxAssessment = async function (id) {
+    const jahr = parseInt(document.getElementById('bh-tax-jahr').value, 10);
+    if (!jahr || jahr < 1990 || jahr > 2100) {
+      await UIConfirmKit.alert({ title: 'Steuerjahr ungültig', message: 'Gib ein Steuerjahr zwischen 1990 und 2100 ein.', type: 'warning' });
+      return;
+    }
+    const entst = num(document.getElementById('bh-tax-v-entst').value);
+    const verr = num(document.getElementById('bh-tax-v-verr').value);
+    const bund = num(document.getElementById('bh-tax-bund').value);
+    const kanton = num(document.getElementById('bh-tax-kanton').value);
+    const gemeinde = num(document.getElementById('bh-tax-gemeinde').value);
+    if ([entst, verr, bund, kanton, gemeinde].some(v => v < 0)) {
+      await UIConfirmKit.alert({ title: 'Negative Beträge', message: 'Verluste und Steuerbeträge werden als positive Beträge erfasst.', type: 'warning' });
+      return;
+    }
+    if (entst > 0 && verr > 0) {
+      const ok = await UIConfirmKit.confirm({
+        title: 'Verlust entstanden und verrechnet?',
+        message: 'In einem Steuerjahr entsteht üblicherweise entweder ein Verlust oder es wird ein Verlust verrechnet. Stimmen deine Angaben so?',
+        type: 'warning', confirmText: 'Ja, speichern', cancelText: 'Prüfen'
+      });
+      if (!ok) return;
+    }
+    const payload = {
+      status: document.getElementById('bh-tax-status').value,
+      veranlagungsdatum: document.getElementById('bh-tax-vdatum').value || null,
+      steuerbarer_gewinn: num(document.getElementById('bh-tax-gewinn').value),
+      steuerbares_kapital: num(document.getElementById('bh-tax-kapital').value),
+      verlust_entstanden: entst,
+      verlust_verrechnet: verr,
+      steuer_bund: bund,
+      steuer_kanton: kanton,
+      steuer_gemeinde: gemeinde,
+      bemerkung: document.getElementById('bh-tax-bem').value.trim() || null
+    };
+
+    await UIButtonKit.withLoading('#bh-tax-save-btn', async () => {
+      try {
+        const sb = getSb();
+        if (!sb) throw new Error('Keine Datenbankverbindung verfügbar.');
+        const { data: u } = await sb.auth.getUser();
+        const uid = u && u.user ? u.user.id : null;
+        let res;
+        if (id) {
+          res = await sb.from('tax_assessments').update({ ...payload, updated_by: uid }).eq('id', id).select().single();
+        } else {
+          res = await sb.from('tax_assessments').insert({ ...payload, steuerjahr: jahr, created_by: uid, updated_by: uid }).select().single();
+        }
+        if (res.error) {
+          if (res.error.code === '23505') throw new Error(`Für das Steuerjahr ${jahr} existiert bereits eine Veranlagung. Bearbeite den bestehenden Eintrag.`);
+          throw new Error(res.error.message || 'Speichern fehlgeschlagen.');
+        }
+        await loadTaxData();
+        const c = document.getElementById('bh-tab-content-container');
+        if (c && window._bhActiveTab === 'steuern') paintTab(c);
+        if (id) {
+          bhOpenTaxModal(id);
+        } else {
+          bhOpenTaxModal(res.data.id); // direkt in den Bearbeitungsmodus für den Scan-Upload
+        }
+      } catch (e) {
+        await UIConfirmKit.alert({ title: 'Speichern fehlgeschlagen', message: e.message, type: 'danger' });
+      }
+    });
+  };
+
+  window.bhDeleteTaxAssessment = async function (id) {
+    const r = _rows.find(x => x.id === id);
+    if (!r) return;
+    const docs = _docs.filter(d => d.assessment_id === id);
+    const ok = await UIConfirmKit.confirm({
+      title: `Steuerjahr ${r.steuerjahr} löschen?`,
+      message: `Die Veranlagung${docs.length ? ` und ${docs.length} hochgeladene(s) Dokument(e)` : ''} werden unwiderruflich gelöscht. Bewahre die Originalbelege auf, bevor du das tust.`,
+      type: 'danger', confirmText: 'Endgültig löschen', cancelText: 'Abbrechen'
+    });
+    if (!ok) return;
+    try {
+      const sb = getSb();
+      if (docs.length) {
+        const { error: rmErr } = await sb.storage.from(BUCKET).remove(docs.map(d => d.storage_path));
+        if (rmErr) throw new Error(rmErr.message || 'Dokumente konnten nicht aus dem Speicher entfernt werden.');
+      }
+      const { error } = await sb.from('tax_assessments').delete().eq('id', id);
+      if (error) throw new Error(error.message || 'Löschen fehlgeschlagen.');
+      await refresh();
+    } catch (e) {
+      await UIConfirmKit.alert({ title: 'Löschen fehlgeschlagen', message: e.message, type: 'danger' });
+    }
+  };
+
+  // ----------------------------------------------------------------------------
+  // Dokumente: Upload, Öffnen (signierte URL), Löschen
+  // ----------------------------------------------------------------------------
+  window.bhUploadTaxDocument = async function (assessmentId) {
+    const r = _rows.find(x => x.id === assessmentId);
+    const input = document.getElementById('bh-tax-doc-file');
+    const file = input && input.files && input.files[0];
+    if (!r || !file) {
+      await UIConfirmKit.alert({ title: 'Keine Datei', message: 'Wähle zuerst eine Datei aus.', type: 'warning' });
+      return;
+    }
+    if (!ALLOWED_MIME.includes(file.type)) {
+      await UIConfirmKit.alert({ title: 'Dateityp nicht erlaubt', message: 'Erlaubt sind PDF, JPG und PNG.', type: 'warning' });
+      return;
+    }
+    if (file.size > MAX_FILE_BYTES) {
+      await UIConfirmKit.alert({ title: 'Datei zu gross', message: 'Die Datei darf maximal 25 MB gross sein.', type: 'warning' });
+      return;
+    }
+    const docType = document.getElementById('bh-tax-doc-type').value;
+    const safeName = file.name.replace(/[^A-Za-z0-9._-]+/g, '_');
+    const path = `steuern/${r.steuerjahr}/${Date.now()}_${safeName}`;
+
+    await UIButtonKit.withLoading('#bh-tax-doc-upload-btn', async () => {
+      let uploaded = false;
+      const sb = getSb();
+      try {
+        const up = await sb.storage.from(BUCKET).upload(path, file, { contentType: file.type, upsert: false });
+        if (up.error) throw new Error(up.error.message || 'Upload fehlgeschlagen.');
+        uploaded = true;
+        const { data: u } = await sb.auth.getUser();
+        const ins = await sb.from('tax_assessment_documents').insert({
+          assessment_id: assessmentId,
+          doc_type: docType,
+          file_name: file.name,
+          storage_path: path,
+          file_size_kb: Math.max(1, Math.round(file.size / 1024)),
+          uploaded_by: u && u.user ? u.user.id : null
+        });
+        if (ins.error) throw new Error(ins.error.message || 'Dokument konnte nicht registriert werden.');
+        await loadTaxData();
+        const c = document.getElementById('bh-tab-content-container');
+        if (c && window._bhActiveTab === 'steuern') paintTab(c);
+        bhOpenTaxModal(assessmentId);
+      } catch (e) {
+        if (uploaded) { try { await sb.storage.from(BUCKET).remove([path]); } catch (_) { /* Aufräumen best effort */ } }
+        await UIConfirmKit.alert({ title: 'Upload fehlgeschlagen', message: e.message, type: 'danger' });
+      }
+    });
+  };
+
+  window.bhOpenTaxDocument = async function (docId) {
+    const d = _docs.find(x => x.id === docId);
+    if (!d) return;
+    try {
+      const { data, error } = await getSb().storage.from(BUCKET).createSignedUrl(d.storage_path, 300);
+      if (error || !data) throw new Error((error && error.message) || 'Link konnte nicht erstellt werden.');
+      window.open(data.signedUrl, '_blank', 'noopener');
+    } catch (e) {
+      await UIConfirmKit.alert({ title: 'Dokument nicht verfügbar', message: e.message, type: 'danger' });
+    }
+  };
+
+  window.bhDeleteTaxDocument = async function (docId) {
+    const d = _docs.find(x => x.id === docId);
+    if (!d) return;
+    const ok = await UIConfirmKit.confirm({
+      title: 'Dokument löschen?',
+      message: `«${d.file_name}» wird unwiderruflich gelöscht.`,
+      type: 'danger', confirmText: 'Löschen', cancelText: 'Abbrechen'
+    });
+    if (!ok) return;
+    try {
+      const sb = getSb();
+      const rm = await sb.storage.from(BUCKET).remove([d.storage_path]);
+      if (rm.error) throw new Error(rm.error.message || 'Datei konnte nicht entfernt werden.');
+      const { error } = await sb.from('tax_assessment_documents').delete().eq('id', docId);
+      if (error) throw new Error(error.message || 'Löschen fehlgeschlagen.');
+      await loadTaxData();
+      const c = document.getElementById('bh-tab-content-container');
+      if (c && window._bhActiveTab === 'steuern') paintTab(c);
+      bhOpenTaxModal(d.assessment_id);
+    } catch (e) {
+      await UIConfirmKit.alert({ title: 'Löschen fehlgeschlagen', message: e.message, type: 'danger' });
+    }
+  };
+
+  // ----------------------------------------------------------------------------
+  // Excel-Export
+  // ----------------------------------------------------------------------------
+  window.bhExportTaxAssessments = function () {
+    const data = _rows.map(r => ({
+      steuerjahr: r.steuerjahr,
+      status: r.status,
+      veranlagung: r.veranlagungsdatum ? UIFormatKit.formatDate(r.veranlagungsdatum) : '',
+      gewinn: num(r.steuerbarer_gewinn),
+      kapital: num(r.steuerbares_kapital),
+      entstanden: num(r.verlust_entstanden),
+      verrechnet: num(r.verlust_verrechnet),
+      bund: num(r.steuer_bund),
+      kanton: num(r.steuer_kanton),
+      gemeinde: num(r.steuer_gemeinde),
+      total: num(r.steuer_total),
+      bemerkung: r.bemerkung || ''
+    }));
+    UIExportKit.dataToExcel(data, {
+      headers: { steuerjahr: 'Steuerjahr', status: 'Status', veranlagung: 'Veranlagung', gewinn: 'Steuerbarer Gewinn', kapital: 'Steuerbares Kapital', entstanden: 'Verlust entstanden', verrechnet: 'Verlust verrechnet', bund: 'Steuer Bund', kanton: 'Steuer Kanton', gemeinde: 'Steuer Gemeinde', total: 'Steuer total', bemerkung: 'Bemerkung' },
+      columnWidths: [11, 13, 13, 18, 18, 16, 16, 13, 13, 15, 13, 30],
+      sheetName: 'Steuern',
+      filename: 'Steuerveranlagungen'
+    });
+  };
+})();
