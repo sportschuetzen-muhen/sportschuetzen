@@ -141,6 +141,335 @@ let archivAiConfig = {
     endpoint: localStorage.getItem('archiv_ai_endpoint') || 'https://homeassistant-api.dan-hunziker73.workers.dev/groq/chat/completions'
 };
 
+// Injiziert modulbezogene Responsive-, Touch-, Modal- und A11y-Styles genau einmal
+window.ensureArchivStylesOnce = function () {
+    if (document.getElementById('archiv-responsive-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'archiv-responsive-styles';
+
+    style.textContent = `
+        #view-archiv .archiv-v2-wrapper {
+            container: archiv-workspace / inline-size;
+        }
+
+        /* Tabular numerals fuer KPIs, Badges, Jahreszahlen & Zaehler */
+        #view-archiv table td,
+        #view-archiv .badge,
+        #view-archiv .fs-4,
+        #archiv-doc-split-modal .badge,
+        #archiv-share-modal .small {
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Explorer-Tabelle, Chat & Pending-Zeilen */
+        #view-archiv .archiv-table-wrap {
+            overscroll-behavior-x: contain;
+        }
+        #view-archiv #archiv-documents-table {
+            min-width: 780px;
+        }
+        #view-archiv .archiv-doc-open-btn {
+            display: block;
+            width: 100%;
+            padding: 0;
+            border: 0;
+            background: transparent;
+            color: inherit;
+            text-align: left;
+            font: inherit;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        #view-archiv #chat-messages-container {
+            height: 470px;
+            background: rgba(248, 250, 252, 0.65);
+            overscroll-behavior-y: contain;
+        }
+        #view-archiv #archiv-pending-list {
+            max-height: 440px;
+            overscroll-behavior-y: contain;
+        }
+        #view-archiv .archiv-pending-row {
+            flex-wrap: wrap;
+            gap: 0.5rem;
+        }
+        #view-archiv .archiv-pending-meta {
+            min-width: 0;
+            flex: 1 1 200px;
+        }
+
+        /* Textareas & Split-Modal (dvh statt vh, kein Inline font-size < 16px) */
+        #archiv-doc-split-modal .archiv-mono-textarea,
+        #archiv-upload-modal .archiv-mono-textarea {
+            font-size: 0.78rem;
+            line-height: 1.5;
+        }
+        #archiv-doc-split-modal .archiv-mono-textarea {
+            min-height: 280px;
+        }
+        #archiv-doc-split-modal .archiv-split-dialog {
+            max-width: 94vw;
+        }
+        #archiv-doc-split-modal .archiv-split-content {
+            border-radius: 18px;
+            min-height: 84dvh;
+        }
+        #archiv-doc-split-modal .archiv-split-row,
+        #archiv-doc-split-modal .archiv-split-preview-col {
+            min-height: 74dvh;
+        }
+        #archiv-doc-split-modal .archiv-split-iframe {
+            width: 100%;
+            height: 75dvh;
+            border: 0;
+            flex-grow: 1;
+        }
+        #archiv-doc-split-modal .archiv-split-img-wrap {
+            max-height: 75dvh;
+        }
+        #archiv-doc-split-modal .archiv-split-img {
+            max-height: 70dvh;
+            object-fit: contain;
+        }
+
+        /* Aktiver Tab nicht nur ueber Farbe erkennbar (SC 1.4.1 / Forced Colors) */
+        #view-archiv #archiv-main-tabs .nav-link {
+            border: 1px solid transparent;
+        }
+        #view-archiv #archiv-main-tabs .nav-link[aria-selected="true"] {
+            border-color: currentColor;
+        }
+
+        /* Tastaturfokus (WCAG 2.2 AA SC 2.4.7) */
+        #view-archiv button:focus-visible,
+        #view-archiv a:focus-visible,
+        #view-archiv th[data-sort-key]:focus-visible,
+        #view-archiv .table-responsive[tabindex="0"]:focus-visible,
+        #archiv-doc-split-modal button:focus-visible,
+        #archiv-doc-split-modal a:focus-visible,
+        #archiv-upload-modal button:focus-visible,
+        #archiv-share-modal button:focus-visible,
+        #archiv-ai-settings-modal button:focus-visible {
+            outline: 2px solid var(--primary, #0f3a5d);
+            outline-offset: 2px;
+        }
+
+        /* WCAG 2.2 AA (SC 2.5.8) Mindestgroesse fuer kompakte Icon-Buttons */
+        #view-archiv .archiv-icon-btn,
+        #archiv-share-modal .archiv-icon-btn {
+            min-width: 28px;
+            min-height: 28px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* Einzeilige, horizontal wischbare Tab-Leiste unterhalb 1200 px Desktop */
+        @container archiv-workspace (inline-size < 840px) {
+            #view-archiv #archiv-main-tabs {
+                display: flex !important;
+                flex-wrap: nowrap !important;
+                overflow-x: auto;
+                max-width: 100%;
+                scroll-snap-type: inline proximity;
+                scroll-padding-inline: 12px;
+                scrollbar-width: thin;
+                border-radius: 14px !important;
+            }
+            #view-archiv #archiv-main-tabs .nav-item,
+            #view-archiv #archiv-main-tabs .nav-link {
+                flex: 0 0 auto;
+                white-space: nowrap;
+                scroll-snap-align: start;
+            }
+        }
+
+        @media (max-width: 767.98px) {
+            #view-archiv #chat-messages-container {
+                height: min(470px, 55dvh);
+                padding: 1rem !important;
+            }
+            #archiv-doc-split-modal .modal-dialog,
+            #archiv-upload-modal .modal-dialog,
+            #archiv-share-modal .modal-dialog,
+            #archiv-ai-settings-modal .modal-dialog {
+                margin: 0.5rem;
+                max-width: calc(100vw - 1rem);
+                max-height: calc(100dvh - 1rem);
+            }
+            #archiv-doc-split-modal .archiv-split-content,
+            #archiv-doc-split-modal .archiv-split-row,
+            #archiv-doc-split-modal .archiv-split-preview-col {
+                min-height: 0;
+            }
+            #archiv-doc-split-modal .archiv-split-iframe {
+                height: 42dvh;
+            }
+            #archiv-doc-split-modal .archiv-split-img-wrap {
+                max-height: 42dvh;
+            }
+            #archiv-doc-split-modal .archiv-split-img {
+                max-height: 38dvh;
+            }
+            #archiv-doc-split-modal .modal-body,
+            #archiv-upload-modal .modal-body,
+            #archiv-share-modal .modal-body,
+            #archiv-ai-settings-modal .modal-body {
+                scroll-padding-bottom: max(24px, env(safe-area-inset-bottom));
+                overscroll-behavior-y: contain;
+            }
+            #archiv-upload-modal .modal-footer,
+            #archiv-ai-settings-modal .modal-footer {
+                flex-wrap: wrap;
+                gap: 0.5rem;
+                padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+            }
+        }
+
+        @media (max-width: 575.98px) {
+            #archiv-upload-modal .modal-body,
+            #archiv-share-modal .modal-body,
+            #archiv-ai-settings-modal .modal-body {
+                padding: 1rem !important;
+            }
+        }
+
+        /* Projekt-Touch-Standard (44x44 px & 16 px Auto-Zoom-Schutz) strikt unter pointer: coarse */
+        @media (pointer: coarse) {
+            #view-archiv #archiv-main-tabs .nav-link,
+            #view-archiv .btn,
+            #archiv-doc-split-modal .btn,
+            #archiv-upload-modal .btn,
+            #archiv-share-modal .btn,
+            #archiv-ai-settings-modal .btn {
+                min-height: 44px;
+            }
+            #view-archiv .archiv-icon-btn,
+            #archiv-share-modal .archiv-icon-btn,
+            #archiv-doc-split-modal .btn-close,
+            #archiv-upload-modal .btn-close,
+            #archiv-share-modal .btn-close,
+            #archiv-ai-settings-modal .btn-close {
+                min-width: 44px;
+                min-height: 44px;
+            }
+            #view-archiv input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #view-archiv select,
+            #view-archiv textarea,
+            #archiv-doc-split-modal input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #archiv-doc-split-modal select,
+            #archiv-doc-split-modal textarea,
+            #archiv-upload-modal input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #archiv-upload-modal select,
+            #archiv-upload-modal textarea,
+            #archiv-share-modal input,
+            #archiv-share-modal select,
+            #archiv-ai-settings-modal input {
+                font-size: max(16px, 1rem) !important;
+                min-height: 44px;
+            }
+            #archiv-doc-split-modal textarea,
+            #archiv-upload-modal textarea {
+                min-height: 160px;
+            }
+        }
+
+        @media (hover: hover) and (pointer: fine) {
+            #view-archiv .archiv-doc-open-btn:hover {
+                color: var(--primary, #0f3a5d);
+                text-decoration: underline;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            #view-archiv,
+            #view-archiv *,
+            #archiv-doc-split-modal,
+            #archiv-doc-split-modal *,
+            #archiv-upload-modal,
+            #archiv-upload-modal *,
+            #archiv-share-modal,
+            #archiv-share-modal *,
+            #archiv-ai-settings-modal,
+            #archiv-ai-settings-modal * {
+                transition-duration: 0.01ms !important;
+                animation-duration: 0.01ms !important;
+                scroll-behavior: auto !important;
+            }
+        }
+    `;
+
+    document.head.appendChild(style);
+};
+
+function _archivScrollActiveTabIntoView(btn) {
+    const tablist = document.getElementById('archiv-main-tabs');
+    if (!tablist || !btn || tablist.scrollWidth <= tablist.clientWidth + 1) return;
+    const listRect = tablist.getBoundingClientRect();
+    const btnRect = btn.getBoundingClientRect();
+    let targetLeft = tablist.scrollLeft;
+    if (btnRect.left < listRect.left) {
+        targetLeft += btnRect.left - listRect.left - 12;
+    } else if (btnRect.right > listRect.right) {
+        targetLeft += btnRect.right - listRect.right + 12;
+    } else {
+        return;
+    }
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    tablist.scrollTo({
+        left: Math.max(0, targetLeft),
+        behavior: reduced ? 'auto' : 'smooth'
+    });
+}
+
+function _archivBindTabsKeyboard() {
+    const tablist = document.getElementById('archiv-main-tabs');
+    if (!tablist || tablist.dataset.archivTabsBound === '1') return;
+    tablist.dataset.archivTabsBound = '1';
+
+    tablist.addEventListener('keydown', (event) => {
+        const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
+        if (!tabs.length) return;
+        const idx = tabs.indexOf(document.activeElement);
+        if (idx === -1) return;
+
+        let nextIdx = -1;
+        if (event.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+        else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+        else if (event.key === 'Home') nextIdx = 0;
+        else if (event.key === 'End') nextIdx = tabs.length - 1;
+        if (nextIdx === -1) return;
+
+        event.preventDefault();
+        const nextBtn = tabs[nextIdx];
+        const nextTab = nextBtn.getAttribute('data-archiv-tab');
+        if (nextTab) {
+            switchArchivTab(nextTab);
+            nextBtn.focus();
+            _archivScrollActiveTabIntoView(nextBtn);
+        }
+    });
+}
+
+function _archivBindSortableHeaders() {
+    const table = document.getElementById('archiv-documents-table');
+    if (!table || !table.tHead) return;
+    table.tHead.querySelectorAll('th[data-sort-key]').forEach(th => {
+        if (!th.hasAttribute('tabindex')) th.setAttribute('tabindex', '0');
+    });
+    if (table.dataset.archivSortA11yBound === '1') return;
+    table.dataset.archivSortA11yBound = '1';
+
+    table.tHead.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        if (event.target.closest('input, button, a, .tk-resizer')) return;
+        const th = event.target.closest('th[data-sort-key]');
+        if (!th) return;
+        event.preventDefault();
+        th.click();
+    });
+}
+
 // ============================================================================
 // 1. INITIALISIERUNG & NAVIGATION HOOK
 // ============================================================================
@@ -233,6 +562,7 @@ async function openArchivDocOriginal(docOrUrl) {
 window.openArchivDocOriginal = openArchivDocOriginal;
 
 async function initArchiv() {
+    window.ensureArchivStylesOnce();
     const container = document.getElementById('view-archiv');
     if (!container) return;
 
@@ -253,6 +583,7 @@ async function initArchiv() {
 }
 
 function renderArchivShell(container) {
+    window.ensureArchivStylesOnce();
     const canManage = canManageArchiv();
 
     container.innerHTML = `
@@ -260,12 +591,12 @@ function renderArchivShell(container) {
             <!-- HEADER & KPI LEISTE -->
             <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
                 <div>
-                    <div class="d-flex align-items-center gap-2 mb-1">
+                    <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
                         <h2 class="fw-bold text-primary mb-0" style="letter-spacing: -0.5px;">
-                            <i class="fas fa-box-archive me-2 text-primary"></i>Vereins-Archiv &amp; Dokumenten-Management
+                            <i class="fas fa-box-archive me-2 text-primary" aria-hidden="true"></i>Vereins-Archiv &amp; Dokumenten-Management
                         </h2>
                         <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2.5 py-1 small fw-semibold">
-                            <i class="fas fa-database me-1"></i>Supabase Storage &amp; RAG
+                            <i class="fas fa-database me-1" aria-hidden="true"></i>Supabase Storage &amp; RAG
                         </span>
                     </div>
                     <p class="text-muted small mb-0">
@@ -273,18 +604,18 @@ function renderArchivShell(container) {
                     </p>
                 </div>
                 <div class="d-flex align-items-center flex-wrap gap-2">
-                    <button class="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-semibold" onclick="refreshArchivDocuments(this)" title="Dokumentenbestand neu laden">
-                        <i class="fas fa-sync-alt me-1"></i> Aktualisieren
+                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-semibold" onclick="refreshArchivDocuments(this)" title="Dokumentenbestand neu laden">
+                        <i class="fas fa-sync-alt me-1" aria-hidden="true"></i> Aktualisieren
                     </button>
-                    <button class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold" onclick="exportArchivToExcel()" title="Aktuelle Dokumentenliste nach Excel exportieren">
-                        <i class="fas fa-file-excel me-1 text-success"></i> Excel-Export
+                    <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold" onclick="exportArchivToExcel()" title="Aktuelle Dokumentenliste nach Excel exportieren">
+                        <i class="fas fa-file-excel me-1 text-success" aria-hidden="true"></i> Excel-Export
                     </button>
                     ${canManage ? `
-                    <button class="btn btn-sm btn-outline-dark rounded-pill px-3 fw-semibold" onclick="openArchivAiSettingsModal()" title="KI-Sprachmodell &amp; Proxy konfigurieren">
-                        <i class="fas fa-sliders-h me-1 text-primary"></i> <span id="archiv-top-model-label">KI-Modell</span>
+                    <button type="button" class="btn btn-sm btn-outline-dark rounded-pill px-3 fw-semibold" onclick="openArchivAiSettingsModal()" title="KI-Sprachmodell &amp; Proxy konfigurieren">
+                        <i class="fas fa-sliders-h me-1 text-primary" aria-hidden="true"></i> <span id="archiv-top-model-label">KI-Modell</span>
                     </button>
-                    <button class="btn btn-sm btn-primary rounded-pill px-3.5 fw-bold shadow-xs" onclick="openArchivUploadModal()">
-                        <i class="fas fa-cloud-upload-alt me-1"></i> Neues Dokument hochladen
+                    <button type="button" class="btn btn-sm btn-primary rounded-pill px-3.5 fw-bold shadow-xs" onclick="openArchivUploadModal()">
+                        <i class="fas fa-cloud-upload-alt me-1" aria-hidden="true"></i> Neues Dokument hochladen
                     </button>
                     ` : ''}
                 </div>
@@ -351,20 +682,20 @@ function renderArchivShell(container) {
             </div>
 
             <!-- HAUPT-TABS -->
-            <ul class="nav nav-pills custom-tabs mb-4 p-1.5 rounded-pill bg-white shadow-xs border d-inline-flex flex-wrap gap-1">
-                <li class="nav-item">
-                    <button class="nav-link active fw-bold px-4 py-2 rounded-pill bg-primary text-white" id="tab-btn-explorer" onclick="switchArchivTab('explorer')">
-                        <i class="fas fa-folder-open me-2"></i>1. Dokumenten-Explorer <span class="badge bg-white text-primary ms-1 rounded-pill" id="tab-badge-explorer">0</span>
+            <ul id="archiv-main-tabs" class="nav nav-pills custom-tabs mb-4 p-1.5 rounded-pill bg-white shadow-xs border d-inline-flex flex-wrap gap-1" role="tablist" aria-label="Bereiche im Vereins-Archiv">
+                <li class="nav-item" role="presentation">
+                    <button type="button" role="tab" data-archiv-tab="explorer" aria-selected="true" tabindex="0" class="nav-link active fw-bold px-4 py-2 rounded-pill bg-primary text-white" id="tab-btn-explorer" onclick="switchArchivTab('explorer')">
+                        <i class="fas fa-folder-open me-2" aria-hidden="true"></i>1. Dokumenten-Explorer <span class="badge bg-white text-primary ms-1 rounded-pill" id="tab-badge-explorer">0</span>
                     </button>
                 </li>
-                <li class="nav-item">
-                    <button class="nav-link fw-bold px-4 py-2 rounded-pill text-secondary" id="tab-btn-ki" onclick="switchArchivTab('ki')">
-                        <i class="fas fa-robot me-2"></i>2. KI-Archivar &amp; RAG-Suche
+                <li class="nav-item" role="presentation">
+                    <button type="button" role="tab" data-archiv-tab="ki" aria-selected="false" tabindex="-1" class="nav-link fw-bold px-4 py-2 rounded-pill text-secondary" id="tab-btn-ki" onclick="switchArchivTab('ki')">
+                        <i class="fas fa-robot me-2" aria-hidden="true"></i>2. KI-Archivar &amp; RAG-Suche
                     </button>
                 </li>
-                <li class="nav-item">
-                    <button class="nav-link fw-bold px-4 py-2 rounded-pill text-secondary" id="tab-btn-werkstatt" onclick="switchArchivTab('werkstatt')">
-                        <i class="fas fa-wand-magic-sparkles me-2"></i>3. Transkriptions-Werkstatt <span class="badge bg-warning-subtle text-warning border border-warning-subtle ms-1 rounded-pill" id="tab-badge-pending">0</span>
+                <li class="nav-item" role="presentation">
+                    <button type="button" role="tab" data-archiv-tab="werkstatt" aria-selected="false" tabindex="-1" class="nav-link fw-bold px-4 py-2 rounded-pill text-secondary" id="tab-btn-werkstatt" onclick="switchArchivTab('werkstatt')">
+                        <i class="fas fa-wand-magic-sparkles me-2" aria-hidden="true"></i>3. Transkriptions-Werkstatt <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-1 rounded-pill" id="tab-badge-pending">0</span>
                     </button>
                 </li>
             </ul>
@@ -372,7 +703,7 @@ function renderArchivShell(container) {
             <!-- ============================================================ -->
             <!-- TAB 1: SUPABASE DOKUMENTEN-EXPLORER                          -->
             <!-- ============================================================ -->
-            <div id="archiv-tab-explorer" class="tab-pane-content">
+            <div id="archiv-tab-explorer" class="tab-pane-content" role="tabpanel" aria-labelledby="tab-btn-explorer">
                 <!-- ORDNER-BEREICHE (VORSTAND vs. MITGLIEDER) -->
                 <div class="card border-0 shadow-xs p-3 mb-3" style="border-radius: 16px;">
                     <div class="row g-3">
@@ -380,9 +711,9 @@ function renderArchivShell(container) {
                         <div class="col-lg-7">
                             <div class="d-flex align-items-center justify-content-between mb-2">
                                 <span class="small fw-bold text-danger text-uppercase" style="letter-spacing: 0.04em;">
-                                    <i class="fas fa-lock me-1"></i> Vorstands-Akten (Vertraulich)
+                                    <i class="fas fa-lock me-1" aria-hidden="true"></i> Vorstands-Akten (Vertraulich)
                                 </span>
-                                <button class="btn btn-xs btn-link text-decoration-none p-0 small" onclick="selectArchivCategory('all')">Alle anzeigen</button>
+                                <button type="button" class="btn btn-xs btn-link text-decoration-none p-0 small" onclick="selectArchivCategory('all')">Alle anzeigen</button>
                             </div>
                             <div class="d-flex flex-wrap gap-1.5" id="archiv-cat-pills-vorstand"></div>
                         </div>
@@ -390,7 +721,7 @@ function renderArchivShell(container) {
                         <div class="col-lg-5 border-start-lg ps-lg-3">
                             <div class="d-flex align-items-center justify-content-between mb-2">
                                 <span class="small fw-bold text-primary text-uppercase" style="letter-spacing: 0.04em;">
-                                    <i class="fas fa-users me-1"></i> Vereins- &amp; GV-Archiv (Mitglieder)
+                                    <i class="fas fa-users me-1" aria-hidden="true"></i> Vereins- &amp; GV-Archiv (Mitglieder)
                                 </span>
                             </div>
                             <div class="d-flex flex-wrap gap-1.5" id="archiv-cat-pills-members"></div>
@@ -402,20 +733,20 @@ function renderArchivShell(container) {
                     <div class="row g-2 align-items-center">
                         <div class="col-12 col-md-5">
                             <div class="input-group input-group-sm">
-                                <span class="input-group-text bg-white border-end-0 text-muted"><i class="fas fa-search"></i></span>
-                                <input type="text" id="archiv-explorer-search" class="form-control border-start-0" placeholder="Suche in Titel, Dateiname, Jahr oder Volltext (z.B. Pachtvertrag, Wasserschaden, 1919)..." oninput="handleArchivSearchInput(this.value)">
-                                <button class="btn btn-outline-secondary d-none" id="archiv-search-clear-btn" type="button" onclick="clearArchivExplorerSearch()" title="Suche leeren">
-                                    <i class="fas fa-times"></i>
+                                <span class="input-group-text bg-white border-end-0 text-muted"><i class="fas fa-search" aria-hidden="true"></i></span>
+                                <input type="search" id="archiv-explorer-search" class="form-control border-start-0" aria-label="Archiv durchsuchen" enterkeyhint="search" placeholder="Suche in Titel, Dateiname, Jahr oder Volltext (z.B. Pachtvertrag, Wasserschaden, 1919)..." oninput="handleArchivSearchInput(this.value)">
+                                <button class="btn btn-outline-secondary d-none archiv-icon-btn" id="archiv-search-clear-btn" type="button" onclick="clearArchivExplorerSearch()" title="Suche leeren" aria-label="Suche leeren">
+                                    <i class="fas fa-times" aria-hidden="true"></i>
                                 </button>
                             </div>
                         </div>
                         <div class="col-6 col-md-3">
-                            <select id="archiv-filter-subcat" class="form-select form-select-sm" onchange="handleArchivSubcatChange(this.value)">
+                            <select id="archiv-filter-subcat" class="form-select form-select-sm" aria-label="Nach Unterordner filtern" onchange="handleArchivSubcatChange(this.value)">
                                 <option value="all">📁 Alle Unterordner</option>
                             </select>
                         </div>
                         <div class="col-6 col-md-2">
-                            <select id="archiv-filter-decade" class="form-select form-select-sm" onchange="handleArchivDecadeChange(this.value)">
+                            <select id="archiv-filter-decade" class="form-select form-select-sm" aria-label="Nach Jahrzehnt filtern" onchange="handleArchivDecadeChange(this.value)">
                                 <option value="all">📅 Alle Jahrzehnte</option>
                                 <option value="2020">2020–heute</option>
                                 <option value="2010">2010–2019</option>
@@ -427,7 +758,7 @@ function renderArchivShell(container) {
                             </select>
                         </div>
                         <div class="col-12 col-md-2">
-                            <select id="archiv-filter-status" class="form-select form-select-sm" onchange="handleArchivStatusChange(this.value)">
+                            <select id="archiv-filter-status" class="form-select form-select-sm" aria-label="Nach Volltext-Status filtern" onchange="handleArchivStatusChange(this.value)">
                                 <option value="all">🔍 Alle Status</option>
                                 <option value="completed">✅ Mit Volltext</option>
                                 <option value="pending">⏳ Nur Bild-Scans (ohne Text)</option>
@@ -439,28 +770,28 @@ function renderArchivShell(container) {
                 <!-- ERGEBNIS-TABELLE -->
                 <div class="card border-0 shadow-xs overflow-hidden" style="border-radius: 16px;">
                     <div class="px-3 py-2.5 bg-light border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
-                        <div class="small fw-semibold text-muted" id="archiv-results-summary">Lade Dokumente aus Supabase...</div>
+                        <div class="small fw-semibold text-muted" id="archiv-results-summary" role="status" aria-live="polite">Lade Dokumente aus Supabase...</div>
                         <div class="d-flex align-items-center flex-wrap gap-2">
                             <div id="archiv-column-toggle"></div>
                             <div class="d-flex align-items-center gap-2" id="archiv-pagination-controls"></div>
                         </div>
                     </div>
-                    <div class="table-responsive">
-                        <table class="table table-hover align-middle mb-0" id="archiv-documents-table">
+                    <div class="table-responsive archiv-table-wrap" tabindex="0" role="region" aria-label="Dokumentenliste Vereins-Archiv">
+                        <table class="table table-hover align-middle mb-0 exclude-responsive" id="archiv-documents-table">
                             <thead class="table-light sticky-top small text-uppercase text-muted" style="font-size: 11px; z-index: 10;">
                                 <tr>
-                                    <th data-col-id="year" data-col-name="Jahr / Datum" data-sort-key="year" class="tk-col-year py-2" style="width: 115px;">Jahr / Datum</th>
-                                    <th data-col-id="document" data-col-name="Dokument &amp; Volltext-Treffer" data-sort-key="title" class="tk-col-document py-2">Dokument &amp; Volltext-Treffer</th>
-                                    <th data-col-id="category" data-col-name="Bereich &amp; Unterordner" data-sort-key="category" class="tk-col-category py-2" style="width: 220px;">Bereich &amp; Unterordner</th>
-                                    <th data-col-id="visibility" data-col-name="Sichtbarkeit" data-sort-key="visibility" class="tk-col-visibility py-2" style="width: 120px;">Sichtbarkeit</th>
-                                    <th data-col-id="format" data-col-name="Format &amp; Index" data-sort-key="file_type" class="tk-col-format py-2" style="width: 130px;">Format &amp; Index</th>
-                                    <th data-col-id="actions" data-col-name="Aktion" class="tk-col-actions text-end py-2" style="width: 130px;">Aktion</th>
+                                    <th scope="col" data-col-id="year" data-col-name="Jahr / Datum" data-sort-key="year" class="tk-col-year py-2" style="width: 115px;">Jahr / Datum</th>
+                                    <th scope="col" data-col-id="document" data-col-name="Dokument &amp; Volltext-Treffer" data-sort-key="title" class="tk-col-document py-2">Dokument &amp; Volltext-Treffer</th>
+                                    <th scope="col" data-col-id="category" data-col-name="Bereich &amp; Unterordner" data-sort-key="category" class="tk-col-category py-2" style="width: 220px;">Bereich &amp; Unterordner</th>
+                                    <th scope="col" data-col-id="visibility" data-col-name="Sichtbarkeit" data-sort-key="visibility" class="tk-col-visibility py-2" style="width: 120px;">Sichtbarkeit</th>
+                                    <th scope="col" data-col-id="format" data-col-name="Format &amp; Index" data-sort-key="file_type" class="tk-col-format py-2" style="width: 130px;">Format &amp; Index</th>
+                                    <th scope="col" data-col-id="actions" data-col-name="Aktion" class="tk-col-actions text-end py-2" style="width: 130px;">Aktion</th>
                                 </tr>
                             </thead>
                             <tbody id="archiv-documents-tbody">
                                 <tr>
                                     <td colspan="6" class="text-center py-5 text-muted">
-                                        <div class="spinner-border spinner-border-sm text-primary me-2"></div>
+                                        <div class="spinner-border spinner-border-sm text-primary me-2" aria-hidden="true"></div>
                                         Lade Vereins- und Vorstandsarchiv aus Supabase...
                                     </td>
                                 </tr>
@@ -473,50 +804,50 @@ function renderArchivShell(container) {
             <!-- ============================================================ -->
             <!-- TAB 2: KI-ARCHIVAR & RAG-SUCHE                               -->
             <!-- ============================================================ -->
-            <div id="archiv-tab-ki" class="tab-pane-content d-none">
+            <div id="archiv-tab-ki" class="tab-pane-content d-none" role="tabpanel" aria-labelledby="tab-btn-ki">
                 <div class="card border-0 shadow-lg p-0 overflow-hidden" style="border-radius: 20px;">
                     <!-- Chat Header -->
                     <div class="p-3 border-bottom d-flex align-items-center justify-content-between flex-wrap gap-2" style="background: linear-gradient(135deg, var(--primary), var(--primary-hover)); color: white;">
                         <div class="d-flex align-items-center">
                             <div class="position-relative me-3">
                                 <div class="bg-white text-primary rounded-circle d-flex align-items-center justify-content-center" style="width: 44px; height: 44px; box-shadow: 0 4px 10px rgba(0,0,0,0.15);">
-                                    <i class="fas fa-robot fa-lg text-primary"></i>
+                                    <i class="fas fa-robot fa-lg text-primary" aria-hidden="true"></i>
                                 </div>
-                                <span class="position-absolute bottom-0 end-0 bg-success border border-white border-2 rounded-circle" style="width: 12px; height: 12px;"></span>
+                                <span class="position-absolute bottom-0 end-0 bg-success border border-white border-2 rounded-circle" aria-hidden="true" style="width: 12px; height: 12px;"></span>
                             </div>
                             <div>
                                 <h6 class="mb-0 fw-bold" id="archiv-ai-header-title">Vereins-Archivar (Groq &amp; Supabase Hybrid-RAG)</h6>
                                 <small class="opacity-75" id="archiv-ai-header-subtitle">Durchsucht <span id="archiv-ai-subtitle-count">alle indexierten</span> Dokumente aus GV-, Vorstands-, Gebäude- &amp; Vereinsakten</small>
                             </div>
                         </div>
-                        <div class="d-flex align-items-center gap-2">
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
                             ${canManage ? `
-                            <button class="btn btn-sm btn-outline-light rounded-pill px-3 py-1 fs-8 text-white border-white-50" onclick="openArchivAiSettingsModal()">
-                                <i class="fas fa-cog me-1"></i> <span id="archiv-model-badge">qwen3.8-27b</span>
+                            <button type="button" class="btn btn-sm btn-outline-light rounded-pill px-3 py-1 fs-8 text-white border-white-50" onclick="openArchivAiSettingsModal()">
+                                <i class="fas fa-cog me-1" aria-hidden="true"></i> <span id="archiv-model-badge">qwen3.8-27b</span>
                             </button>
                             ` : `<span class="badge bg-light text-dark rounded-pill px-2.5 py-1 fs-8" id="archiv-model-badge">qwen3.8-27b</span>`}
-                            <button class="btn btn-sm btn-link text-white opacity-75 hover-opacity-100 text-decoration-none" onclick="clearChat()">
-                                <i class="fas fa-trash-alt me-1"></i> Verlauf leeren
+                            <button type="button" class="btn btn-sm btn-link text-white opacity-75 hover-opacity-100 text-decoration-none" onclick="clearChat()">
+                                <i class="fas fa-trash-alt me-1" aria-hidden="true"></i> Verlauf leeren
                             </button>
                         </div>
                     </div>
 
                     <!-- SUCHBEREICH-FILTER FÜR KI -->
                     <div class="px-4 py-2 bg-light border-bottom d-flex align-items-center flex-wrap gap-1.5">
-                        <span class="small fw-bold text-muted me-1"><i class="fas fa-filter me-1 text-primary"></i>Suchbereich:</span>
-                        <button class="btn btn-xs btn-primary rounded-pill px-2.5 py-1 archiv-ai-scope-btn" data-scope="all" onclick="setArchivAiScope('all', this)">Alle Bereiche</button>
-                        <button class="btn btn-xs btn-outline-secondary rounded-pill px-2.5 py-1 archiv-ai-scope-btn" data-scope="vorstand" onclick="setArchivAiScope('vorstand', this)">📝 Nur Vorstandsprotokolle</button>
-                        <button class="btn btn-xs btn-outline-secondary rounded-pill px-2.5 py-1 archiv-ai-scope-btn" data-scope="gv" onclick="setArchivAiScope('gv', this)">🗳️ Nur GV-Protokolle</button>
-                        <button class="btn btn-xs btn-outline-secondary rounded-pill px-2.5 py-1 archiv-ai-scope-btn" data-scope="gebaeude" onclick="setArchivAiScope('gebaeude', this)">🏠 Nur Gebäude &amp; Anlagen</button>
-                        <button class="btn btn-xs btn-outline-secondary rounded-pill px-2.5 py-1 archiv-ai-scope-btn" data-scope="versicherungen" onclick="setArchivAiScope('versicherungen', this)">🛡️ Nur Versicherungen</button>
-                        <button class="btn btn-xs btn-outline-secondary rounded-pill px-2.5 py-1 archiv-ai-scope-btn" data-scope="chronik" onclick="setArchivAiScope('chronik', this)">📖 Nur Chronik &amp; Presse</button>
+                        <span class="small fw-bold text-muted me-1"><i class="fas fa-filter me-1 text-primary" aria-hidden="true"></i>Suchbereich:</span>
+                        <button type="button" aria-pressed="true" class="btn btn-xs btn-primary rounded-pill px-2.5 py-1 archiv-ai-scope-btn" data-scope="all" onclick="setArchivAiScope('all', this)">Alle Bereiche</button>
+                        <button type="button" aria-pressed="false" class="btn btn-xs btn-outline-secondary rounded-pill px-2.5 py-1 archiv-ai-scope-btn" data-scope="vorstand" onclick="setArchivAiScope('vorstand', this)">📝 Nur Vorstandsprotokolle</button>
+                        <button type="button" aria-pressed="false" class="btn btn-xs btn-outline-secondary rounded-pill px-2.5 py-1 archiv-ai-scope-btn" data-scope="gv" onclick="setArchivAiScope('gv', this)">🗳️ Nur GV-Protokolle</button>
+                        <button type="button" aria-pressed="false" class="btn btn-xs btn-outline-secondary rounded-pill px-2.5 py-1 archiv-ai-scope-btn" data-scope="gebaeude" onclick="setArchivAiScope('gebaeude', this)">🏠 Nur Gebäude &amp; Anlagen</button>
+                        <button type="button" aria-pressed="false" class="btn btn-xs btn-outline-secondary rounded-pill px-2.5 py-1 archiv-ai-scope-btn" data-scope="versicherungen" onclick="setArchivAiScope('versicherungen', this)">🛡️ Nur Versicherungen</button>
+                        <button type="button" aria-pressed="false" class="btn btn-xs btn-outline-secondary rounded-pill px-2.5 py-1 archiv-ai-scope-btn" data-scope="chronik" onclick="setArchivAiScope('chronik', this)">📖 Nur Chronik &amp; Presse</button>
                     </div>
 
                     <!-- Chat Messages Area -->
-                    <div id="chat-messages-container" class="p-4 overflow-y-auto" style="height: 470px; background: rgba(248, 250, 252, 0.65);">
+                    <div id="chat-messages-container" class="p-4 overflow-y-auto">
                         <div class="chat-message bot-msg d-flex mb-3">
                             <div class="avatar-small me-2 bg-primary text-white rounded-circle d-flex align-items-center justify-content-center" style="width: 32px; height: 32px; flex-shrink: 0;">
-                                <i class="fas fa-robot fa-xs"></i>
+                                <i class="fas fa-robot fa-xs" aria-hidden="true"></i>
                             </div>
                             <div class="msg-bubble p-3 rounded-4 shadow-xs" style="background: white; border: 1px solid var(--border); max-width: 85%; border-top-left-radius: 4px;">
                                 <p class="mb-1 small fw-medium">Grüezi! Ich bin dein KI-Archivar für die Sportschützen Muhen. Ich durchsuche in Echtzeit <strong id="archiv-ai-welcome-count">alle Dokumente und Textabschnitte</strong> in Supabase (GV-Protokolle seit 1919, Vorstandsprotokolle seit 1973, Gebäudedossiers, Pachtverträge, Versicherungen und Reglemente).</p>
@@ -527,20 +858,20 @@ function renderArchivShell(container) {
 
                     <!-- Schnellwahltasten / Echte Beispiele aus dem Archiv -->
                     <div class="px-4 py-2 border-top bg-light d-flex flex-wrap gap-1.5 align-items-center">
-                        <span class="small text-muted fw-bold me-1"><i class="fas fa-lightbulb text-warning me-1"></i>Beispiele:</span>
-                        <button class="btn btn-xs btn-outline-secondary rounded-pill py-1 px-2.5 fs-8" onclick="askPreset('Wer war bei der Gründung am 4. Dezember 1919 dabei?')">Gründung 1919</button>
-                        <button class="btn btn-xs btn-outline-secondary rounded-pill py-1 px-2.5 fs-8" onclick="askPreset('Was wurde 2012 bezüglich des Wasserschadens in der Schützenstube protokolliert?')">Wasserschaden 2012</button>
-                        <button class="btn btn-xs btn-outline-secondary rounded-pill py-1 px-2.5 fs-8" onclick="askPreset('Was wurde 2016 zum Einbau der elektronischen Scheiben beschlossen?')">Elektronische Scheiben 2016</button>
-                        <button class="btn btn-xs btn-outline-secondary rounded-pill py-1 px-2.5 fs-8" onclick="askPreset('Welche Versicherungspolicen und Gebäudeschatzungen liegen im Archiv vor?')">Versicherungen &amp; Schatzung</button>
-                        <button class="btn btn-xs btn-outline-secondary rounded-pill py-1 px-2.5 fs-8" onclick="askPreset('Was ist über den Neubau oder Pachtvertrag Schützenhaus Rüteli dokumentiert?')">Schützenhaus Rüteli &amp; Pachtvertrag</button>
+                        <span class="small text-muted fw-bold me-1"><i class="fas fa-lightbulb text-warning-emphasis me-1" aria-hidden="true"></i>Beispiele:</span>
+                        <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill py-1 px-2.5 fs-8" onclick="askPreset('Wer war bei der Gründung am 4. Dezember 1919 dabei?')">Gründung 1919</button>
+                        <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill py-1 px-2.5 fs-8" onclick="askPreset('Was wurde 2012 bezüglich des Wasserschadens in der Schützenstube protokolliert?')">Wasserschaden 2012</button>
+                        <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill py-1 px-2.5 fs-8" onclick="askPreset('Was wurde 2016 zum Einbau der elektronischen Scheiben beschlossen?')">Elektronische Scheiben 2016</button>
+                        <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill py-1 px-2.5 fs-8" onclick="askPreset('Welche Versicherungspolicen und Gebäudeschatzungen liegen im Archiv vor?')">Versicherungen &amp; Schatzung</button>
+                        <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill py-1 px-2.5 fs-8" onclick="askPreset('Was ist über den Neubau oder Pachtvertrag Schützenhaus Rüteli dokumentiert?')">Schützenhaus Rüteli &amp; Pachtvertrag</button>
                     </div>
 
                     <!-- Chat Input Area -->
                     <div class="p-3 border-top bg-white">
                         <div class="input-group">
-                            <input type="text" id="archiv-chat-input" class="form-control border-end-0 py-2.5 px-3 rounded-start-pill" placeholder="Stelle eine Frage an das Vereins- und Vorstandsarchiv..." style="border: 1px solid var(--border);" onkeydown="handleChatKey(event)">
-                            <button class="btn btn-primary px-4 rounded-end-pill d-flex align-items-center fw-bold" onclick="sendUserMessage()" id="archiv-send-btn">
-                                <span>Fragen</span> <i class="fas fa-paper-plane ms-2"></i>
+                            <input type="text" id="archiv-chat-input" class="form-control border-end-0 py-2.5 px-3 rounded-start-pill" aria-label="Frage an das Vereins- und Vorstandsarchiv" enterkeyhint="send" placeholder="Stelle eine Frage an das Vereins- und Vorstandsarchiv..." style="border: 1px solid var(--border);" onkeydown="handleChatKey(event)">
+                            <button type="button" class="btn btn-primary px-4 rounded-end-pill d-flex align-items-center fw-bold" onclick="sendUserMessage()" id="archiv-send-btn">
+                                <span>Fragen</span> <i class="fas fa-paper-plane ms-2" aria-hidden="true"></i>
                             </button>
                         </div>
                     </div>
@@ -550,12 +881,12 @@ function renderArchivShell(container) {
             <!-- ============================================================ -->
             <!-- TAB 3: TRANSKRIPTIONS-WERKSTATT & INDEX-STATUS               -->
             <!-- ============================================================ -->
-            <div id="archiv-tab-werkstatt" class="tab-pane-content d-none">
+            <div id="archiv-tab-werkstatt" class="tab-pane-content d-none" role="tabpanel" aria-labelledby="tab-btn-werkstatt">
                 <div class="row g-4">
                     <div class="col-lg-5">
                         <div class="card border-0 shadow-xs p-4 h-100" style="border-radius: 16px;">
                             <h5 class="fw-bold text-primary mb-2">
-                                <i class="fas fa-chart-pie me-2"></i>Volltext-Abdeckung nach Bereich
+                                <i class="fas fa-chart-pie me-2" aria-hidden="true"></i>Volltext-Abdeckung nach Bereich
                             </h5>
                             <p class="small text-muted mb-3">
                                 Digitale PDFs, Word- (<code>.doc</code>/<code>.docx</code>), Excel- (<code>.xls</code>/<code>.xlsx</code>) und Mail-Dateien (<code>.msg</code>) sind bereits automatisch indexiert. Reine Bild-Scans (z. B. alte Handschriften 1920–1960) können rechts bei Bedarf transkribiert werden.
@@ -568,7 +899,7 @@ function renderArchivShell(container) {
                             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
                                 <div>
                                     <h5 class="fw-bold text-primary mb-0">
-                                        <i class="fas fa-file-signature me-2 text-warning"></i>Bild-Scans ohne Volltext (<span id="werkstatt-pending-count">0</span>)
+                                        <i class="fas fa-file-signature me-2 text-warning-emphasis" aria-hidden="true"></i>Bild-Scans ohne Volltext (<span id="werkstatt-pending-count">0</span>)
                                     </h5>
                                     <small class="text-muted">Klicke auf «Öffnen &amp; Transkribieren», um einen Scan im Split-View anzusehen und Text zu hinterlegen.</small>
                                 </div>
@@ -579,7 +910,7 @@ function renderArchivShell(container) {
                                 <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
                                     <div>
                                         <div class="fw-bold small text-dark">
-                                            <i class="fas fa-wand-magic-sparkles text-warning me-1.5"></i>Batch-Transkription (KI Vision-OCR)
+                                            <i class="fas fa-wand-magic-sparkles text-warning-emphasis me-1.5" aria-hidden="true"></i>Batch-Transkription (KI Vision-OCR)
                                         </div>
                                         <div class="text-muted" style="font-size: 0.76rem;">
                                             Jedes Dokument wird sofort nach der Erkennung in Supabase gespeichert. Du kannst jederzeit stoppen und später nahtlos fortsetzen.
@@ -595,12 +926,12 @@ function renderArchivShell(container) {
                                             <option value="all">Alle offenen Scans inkl. Vorstand (PDF &amp; Bild)</option>
                                         </select>
                                     </div>
-                                    <div class="col-md-5 d-flex gap-2 justify-content-md-end">
+                                    <div class="col-md-5 d-flex gap-2 justify-content-md-end flex-wrap">
                                         <button type="button" id="archiv-batch-start-btn" class="btn btn-sm btn-warning text-dark fw-bold rounded-pill px-3" onclick="startArchivBatchOcr()">
-                                            <i class="fas fa-play me-1"></i> Batch starten
+                                            <i class="fas fa-play me-1" aria-hidden="true"></i> Batch starten
                                         </button>
                                         <button type="button" id="archiv-batch-stop-btn" class="btn btn-sm btn-outline-danger fw-semibold rounded-pill px-3 d-none" onclick="stopArchivBatchOcr()">
-                                            <i class="fas fa-stop me-1"></i> Stoppen
+                                            <i class="fas fa-stop me-1" aria-hidden="true"></i> Stoppen
                                         </button>
                                     </div>
                                 </div>
@@ -612,18 +943,18 @@ function renderArchivShell(container) {
                                 </div>
                                 <div id="archiv-batch-progress-wrap" class="mt-3 pt-2 border-top d-none">
                                     <div class="d-flex justify-content-between align-items-center small mb-1 gap-2">
-                                        <span id="archiv-batch-status-text" class="fw-semibold text-dark text-truncate">Bereit…</span>
+                                        <span id="archiv-batch-status-text" class="fw-semibold text-dark text-truncate" role="status" aria-live="polite">Bereit…</span>
                                         <span id="archiv-batch-counter" class="badge bg-primary rounded-pill flex-shrink-0">0 / 0</span>
                                     </div>
                                     <div class="progress mb-2" style="height: 8px; border-radius: 4px;">
-                                        <div id="archiv-batch-progress-bar" class="progress-bar progress-bar-striped progress-bar-animated bg-warning" role="progressbar" style="width: 0%;"></div>
+                                        <div id="archiv-batch-progress-bar" class="progress-bar progress-bar-striped progress-bar-animated bg-warning" role="progressbar" aria-label="Fortschritt Batch-Transkription" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" style="width: 0%;"></div>
                                     </div>
                                     <div id="archiv-batch-stats" class="d-flex flex-wrap gap-2 mb-2" style="font-size: 0.74rem;"></div>
                                     <div id="archiv-batch-log" class="bg-white border rounded-2 p-2 font-monospace" style="max-height: 140px; overflow-y: auto; font-size: 0.74rem; line-height: 1.4;"></div>
                                 </div>
                             </div>
 
-                            <div id="archiv-pending-list" class="overflow-y-auto pe-1" style="max-height: 440px;"></div>
+                            <div id="archiv-pending-list" class="overflow-y-auto pe-1"></div>
                         </div>
                     </div>
                 </div>
@@ -631,6 +962,7 @@ function renderArchivShell(container) {
         </div>
     `;
 
+    _archivBindTabsKeyboard();
     initArchivDocumentsTable();
 }
 
@@ -640,6 +972,7 @@ function updateArchivSortHeaderIndicator(sortKey, sortDir) {
     const headers = table.querySelectorAll('thead th[data-sort-key]');
     headers.forEach(h => {
         h.classList.remove('tk-sort-asc', 'tk-sort-desc');
+        h.setAttribute('aria-sort', 'none');
         const ic = h.querySelector('.tk-sort-icon');
         if (ic) ic.innerHTML = '↕';
     });
@@ -647,6 +980,7 @@ function updateArchivSortHeaderIndicator(sortKey, sortDir) {
         const activeTh = table.querySelector(`thead th[data-sort-key="${sortKey}"]`);
         if (activeTh) {
             activeTh.classList.add(sortDir === 'asc' ? 'tk-sort-asc' : 'tk-sort-desc');
+            activeTh.setAttribute('aria-sort', sortDir === 'asc' ? 'ascending' : 'descending');
             const activeIcon = activeTh.querySelector('.tk-sort-icon');
             if (activeIcon) activeIcon.innerHTML = sortDir === 'asc' ? '▲' : '▼';
         }
@@ -695,6 +1029,7 @@ function initArchivDocumentsTable() {
         }
     });
     updateArchivSortHeaderIndicator(archivState.sortKey, archivState.sortDir);
+    _archivBindSortableHeaders();
 }
 
 // ============================================================================
@@ -820,9 +1155,9 @@ function renderCategoryPills() {
             ? `btn-${cfg.color} text-white fw-bold shadow-xs`
             : `btn-outline-${cfg.color} bg-white text-dark fw-semibold`;
         return `
-            <button type="button" class="btn btn-xs rounded-pill px-2.5 py-1.5 d-inline-flex align-items-center gap-1.5 ${activeCls}"
+            <button type="button" aria-pressed="${isActive ? 'true' : 'false'}" class="btn btn-xs rounded-pill px-2.5 py-1.5 d-inline-flex align-items-center gap-1.5 ${activeCls}"
                     onclick="selectArchivCategory('${catKey}')">
-                <i class="fas ${cfg.icon} ${isActive ? 'text-white' : `text-${cfg.color}`}"></i>
+                <i class="fas ${cfg.icon} ${isActive ? 'text-white' : `text-${cfg.color}`}" aria-hidden="true"></i>
                 <span>${escapeHtml(cfg.label)}</span>
                 <span class="badge rounded-pill ${isActive ? 'bg-white text-dark' : 'bg-light text-muted border'}" style="font-size: 0.68rem;">${cnt}</span>
             </button>
@@ -1118,8 +1453,8 @@ function getFileTypeBadge(ft) {
         xlsx: { icon: 'fa-file-excel', cls: 'bg-success-subtle text-success border-success-subtle', label: 'XLSX' },
         xlsm: { icon: 'fa-file-excel', cls: 'bg-success-subtle text-success border-success-subtle', label: 'XLSM' },
         csv: { icon: 'fa-file-csv', cls: 'bg-success-subtle text-success border-success-subtle', label: 'CSV' },
-        pptx: { icon: 'fa-file-powerpoint', cls: 'bg-warning-subtle text-warning border-warning-subtle', label: 'PPTX' },
-        msg: { icon: 'fa-envelope', cls: 'bg-info-subtle text-info border-info-subtle', label: 'MAIL' },
+        pptx: { icon: 'fa-file-powerpoint', cls: 'bg-warning-subtle text-warning-emphasis border-warning-subtle', label: 'PPTX' },
+        msg: { icon: 'fa-envelope', cls: 'bg-info-subtle text-info-emphasis border-info-subtle', label: 'MAIL' },
         jpg: { icon: 'fa-file-image', cls: 'bg-secondary-subtle text-secondary border-secondary-subtle', label: 'SCAN' },
         jpeg: { icon: 'fa-file-image', cls: 'bg-secondary-subtle text-secondary border-secondary-subtle', label: 'SCAN' },
         png: { icon: 'fa-file-image', cls: 'bg-secondary-subtle text-secondary border-secondary-subtle', label: 'PNG' }
@@ -1157,12 +1492,12 @@ function renderArchivExplorer() {
             pagEl.innerHTML = '';
         } else {
             pagEl.innerHTML = `
-                <button class="btn btn-xs btn-outline-secondary" ${archivState.page <= 1 ? 'disabled' : ''} onclick="changeArchivPage(${archivState.page - 1})">
-                    <i class="fas fa-chevron-left"></i>
+                <button type="button" class="btn btn-xs btn-outline-secondary archiv-icon-btn" aria-label="Vorherige Seite" ${archivState.page <= 1 ? 'disabled' : ''} onclick="changeArchivPage(${archivState.page - 1})">
+                    <i class="fas fa-chevron-left" aria-hidden="true"></i>
                 </button>
                 <span class="small fw-semibold text-muted px-1">Seite ${archivState.page} / ${totalPages}</span>
-                <button class="btn btn-xs btn-outline-secondary" ${archivState.page >= totalPages ? 'disabled' : ''} onclick="changeArchivPage(${archivState.page + 1})">
-                    <i class="fas fa-chevron-right"></i>
+                <button type="button" class="btn btn-xs btn-outline-secondary archiv-icon-btn" aria-label="Nächste Seite" ${archivState.page >= totalPages ? 'disabled' : ''} onclick="changeArchivPage(${archivState.page + 1})">
+                    <i class="fas fa-chevron-right" aria-hidden="true"></i>
                 </button>
             `;
         }
@@ -1203,8 +1538,10 @@ function renderArchivExplorer() {
                     : `<span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill" style="font-size: 0.7rem;"><i class="fas fa-users me-1"></i>Mitglieder</span>`;
 
             const indexBadge = hasFulltext
-                ? `<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.65rem;" title="Volltext indexiert und durchsuchbar"><i class="fas fa-check me-1"></i>Volltext</span>`
-                : `<span class="badge bg-warning-subtle text-warning border border-warning-subtle" style="font-size: 0.65rem;" title="Bild-Scan ohne extrahierten Text"><i class="fas fa-eye me-1"></i>Scan</span>`;
+                ? `<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.65rem;" title="Volltext indexiert und durchsuchbar"><i class="fas fa-check me-1" aria-hidden="true"></i>Volltext</span>`
+                : `<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size: 0.65rem;" title="Bild-Scan ohne extrahierten Text"><i class="fas fa-eye me-1" aria-hidden="true"></i>Scan</span>`;
+
+            const safeDocTitle = escapeHtml(doc.title || 'Dokument');
 
             return `
                 <tr style="cursor: pointer;" onclick="openArchivDocModal('${doc.id}')">
@@ -1213,13 +1550,13 @@ function renderArchivExplorer() {
                         ${dateFormatted ? `<div class="small text-muted" style="font-size: 0.72rem;">${escapeHtml(dateFormatted)}</div>` : ''}
                     </td>
                     <td data-col-id="document" class="tk-col-document">
-                        <div class="fw-bold text-dark">${escapeHtml(doc.title || '')}</div>
+                        <button type="button" class="archiv-doc-open-btn text-dark" onclick="event.stopPropagation(); openArchivDocModal('${doc.id}')">${safeDocTitle}</button>
                         ${doc.description && doc.description !== doc.title ? `<div class="small text-muted text-truncate" style="font-size: 0.76rem;">${escapeHtml(doc.description)}</div>` : ''}
                         ${snippetHtml}
                     </td>
                     <td data-col-id="category" class="tk-col-category">
                         <span class="badge bg-${catCfg.color}-subtle text-${catCfg.color} border border-${catCfg.color}-subtle mb-1" style="font-size: 0.7rem;">
-                            <i class="fas ${catCfg.icon} me-1"></i>${escapeHtml(catCfg.label)}
+                            <i class="fas ${catCfg.icon} me-1" aria-hidden="true"></i>${escapeHtml(catCfg.label)}
                         </span>
                         ${subLabel ? `<div class="small text-muted text-truncate" style="font-size: 0.72rem;">${escapeHtml(subLabel)}</div>` : ''}
                     </td>
@@ -1233,15 +1570,15 @@ function renderArchivExplorer() {
                     </td>
                     <td data-col-id="actions" class="tk-col-actions text-end" onclick="event.stopPropagation();">
                         <div class="btn-group btn-group-sm">
-                            <button type="button" class="btn btn-outline-primary" onclick="openArchivDocModal('${doc.id}')" title="Im Split-View öffnen (Vorschau &amp; Volltext)">
-                                <i class="fas fa-book-open-reader"></i>
+                            <button type="button" class="btn btn-outline-primary archiv-icon-btn" onclick="openArchivDocModal('${doc.id}')" title="Im Split-View öffnen (Vorschau &amp; Volltext)" aria-label="Dokument ${safeDocTitle} im Split-View öffnen">
+                                <i class="fas fa-book-open-reader" aria-hidden="true"></i>
                             </button>
-                            <button type="button" onclick="openArchivDocOriginal('${doc.id}')" class="btn btn-outline-secondary" title="Originaldatei in neuem Tab öffnen / herunterladen">
-                                <i class="fas fa-up-right-from-square"></i>
+                            <button type="button" onclick="openArchivDocOriginal('${doc.id}')" class="btn btn-outline-secondary archiv-icon-btn" title="Originaldatei in neuem Tab öffnen / herunterladen" aria-label="Originaldatei ${safeDocTitle} öffnen">
+                                <i class="fas fa-up-right-from-square" aria-hidden="true"></i>
                             </button>
                             ${canManage ? `
-                            <button type="button" class="btn btn-outline-danger" onclick="deleteArchivDocument('${doc.id}')" title="Dokument löschen">
-                                <i class="fas fa-trash-alt"></i>
+                            <button type="button" class="btn btn-outline-danger archiv-icon-btn" onclick="deleteArchivDocument('${doc.id}')" title="Dokument löschen" aria-label="Dokument ${safeDocTitle} löschen">
+                                <i class="fas fa-trash-alt" aria-hidden="true"></i>
                             </button>
                             ` : ''}
                         </div>
@@ -1319,6 +1656,7 @@ async function fetchArchivDocContent(docId) {
 }
 
 async function openArchivDocModal(docId) {
+    window.ensureArchivStylesOnce();
     const doc = archivState.documents.find(d => d.id === docId);
     if (!doc) return;
     archivState.currentModalDocId = docId;
@@ -1326,28 +1664,28 @@ async function openArchivDocModal(docId) {
     let modalEl = document.getElementById('archiv-doc-split-modal');
     if (!modalEl) {
         const modalHtml = `
-            <div class="modal fade" id="archiv-doc-split-modal" tabindex="-1" aria-hidden="true">
-                <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable" style="max-width: 94vw;">
-                    <div class="modal-content border-0 shadow-lg" style="border-radius: 18px; min-height: 84vh;">
+            <div class="modal fade" id="archiv-doc-split-modal" tabindex="-1" aria-labelledby="archiv-modal-title" aria-hidden="true">
+                <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable archiv-split-dialog">
+                    <div class="modal-content border-0 shadow-lg archiv-split-content">
                         <div class="modal-header bg-light border-bottom py-2.5 px-4">
                             <div class="d-flex align-items-center gap-2 flex-wrap">
                                 <span id="archiv-modal-cat-badge"></span>
                                 <h5 class="modal-title fw-bold text-primary mb-0" id="archiv-modal-title">Dokument</h5>
                             </div>
-                            <div class="d-flex align-items-center gap-2 ms-auto me-2">
+                            <div class="d-flex align-items-center gap-2 ms-auto me-2 flex-wrap">
                                 <button type="button" id="archiv-modal-share-btn" class="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-semibold d-none" onclick="openArchivShareModal(archivState.currentModalDocId)" title="Befristeten Freigabelink erstellen oder widerrufen">
-                                    <i class="fas fa-share-nodes me-1"></i> Teilen
+                                    <i class="fas fa-share-nodes me-1" aria-hidden="true"></i> Teilen
                                 </button>
                                 <a id="archiv-modal-external-btn" href="#" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold">
-                                    <i class="fas fa-external-link-alt me-1"></i> Original öffnen
+                                    <i class="fas fa-external-link-alt me-1" aria-hidden="true"></i> Original öffnen
                                 </a>
                             </div>
                             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schliessen"></button>
                         </div>
                         <div class="modal-body p-0">
-                            <div class="row g-0" style="min-height: 74vh;">
+                            <div class="row g-0 archiv-split-row">
                                 <!-- LINKE SPALTE: VORSCHAU (PDF / SCAN / OFFICE-INFO) -->
-                                <div class="col-lg-7 border-end bg-dark bg-opacity-10 d-flex flex-column" id="archiv-modal-preview-col" style="min-height: 74vh;"></div>
+                                <div class="col-lg-7 border-end bg-dark bg-opacity-10 d-flex flex-column archiv-split-preview-col" id="archiv-modal-preview-col"></div>
                                 <!-- RECHTE SPALTE: METADATEN & DURCHSUCHBARER VOLLTEXT -->
                                 <div class="col-lg-5 p-3 d-flex flex-column bg-white" id="archiv-modal-meta-col"></div>
                             </div>
@@ -1389,12 +1727,12 @@ async function openArchivDocModal(docId) {
     const ft = (doc.file_type || 'pdf').toLowerCase();
     if (ft === 'pdf') {
         previewCol.innerHTML = `
-            <iframe src="${escapeHtml(cacheBustedUrl)}" style="width: 100%; height: 75vh; border: 0; flex-grow: 1;"></iframe>
+            <iframe src="${escapeHtml(cacheBustedUrl)}" title="Dokumentvorschau ${escapeHtml(doc.title || '')}" class="archiv-split-iframe"></iframe>
         `;
     } else if (['jpg', 'jpeg', 'png', 'bmp', 'webp', 'gif'].includes(ft)) {
         previewCol.innerHTML = `
-            <div class="p-3 d-flex align-items-center justify-content-center flex-grow-1 overflow-auto" style="max-height: 75vh;">
-                <img src="${escapeHtml(cacheBustedUrl)}" alt="${escapeHtml(doc.title)}" class="img-fluid rounded shadow-sm" style="max-height: 70vh; object-fit: contain;">
+            <div class="p-3 d-flex align-items-center justify-content-center flex-grow-1 overflow-auto archiv-split-img-wrap">
+                <img src="${escapeHtml(cacheBustedUrl)}" alt="${escapeHtml(doc.title)}" class="img-fluid rounded shadow-sm archiv-split-img">
             </div>
         `;
     } else {
@@ -1432,32 +1770,32 @@ async function openArchivDocModal(docId) {
             </div>
             <div class="row g-2">
                 <div class="col-12">
-                    <label class="form-label small fw-semibold mb-0.5">Dokument-Titel</label>
+                    <label for="archiv-edit-title" class="form-label small fw-semibold mb-0.5">Dokument-Titel</label>
                     <input type="text" id="archiv-edit-title" class="form-control form-control-sm fw-bold" value="${escapeHtml(doc.title || '')}" ${canManage ? '' : 'readonly'}>
                 </div>
                 <div class="col-6">
-                    <label class="form-label small fw-semibold mb-0.5">Hauptbereich</label>
+                    <label for="archiv-edit-category" class="form-label small fw-semibold mb-0.5">Hauptbereich</label>
                     <select id="archiv-edit-category" class="form-select form-select-sm" ${canManage ? '' : 'disabled'}>
                         ${catOptionsHtml}
                     </select>
                 </div>
                 <div class="col-6">
-                    <label class="form-label small fw-semibold mb-0.5">Unterordner</label>
+                    <label for="archiv-edit-subcategory" class="form-label small fw-semibold mb-0.5">Unterordner</label>
                     <select id="archiv-edit-subcategory" class="form-select form-select-sm" ${canManage ? '' : 'disabled'}>
                         <option value="">– Standard –</option>
                         ${subOptionsHtml}
                     </select>
                 </div>
                 <div class="col-4">
-                    <label class="form-label small fw-semibold mb-0.5">Jahr</label>
-                    <input type="number" id="archiv-edit-year" class="form-control form-control-sm" value="${doc.year || ''}" ${canManage ? '' : 'readonly'}>
+                    <label for="archiv-edit-year" class="form-label small fw-semibold mb-0.5">Jahr</label>
+                    <input type="number" inputmode="numeric" id="archiv-edit-year" class="form-control form-control-sm" value="${doc.year || ''}" ${canManage ? '' : 'readonly'}>
                 </div>
                 <div class="col-4">
-                    <label class="form-label small fw-semibold mb-0.5">Datum</label>
+                    <label for="archiv-edit-date" class="form-label small fw-semibold mb-0.5">Datum</label>
                     <input type="date" id="archiv-edit-date" class="form-control form-control-sm" value="${doc.document_date || ''}" ${canManage ? '' : 'readonly'}>
                 </div>
                 <div class="col-4">
-                    <label class="form-label small fw-semibold mb-0.5">Sichtbarkeit</label>
+                    <label for="archiv-edit-visibility" class="form-label small fw-semibold mb-0.5">Sichtbarkeit</label>
                     <select id="archiv-edit-visibility" class="form-select form-select-sm" ${canManage ? '' : 'disabled'}>
                         <option value="vorstand" ${doc.visibility === 'vorstand' ? 'selected' : ''}>🔒 Nur Vorstand</option>
                         <option value="members" ${doc.visibility === 'members' ? 'selected' : ''}>👥 Mitglieder</option>
@@ -1469,21 +1807,21 @@ async function openArchivDocModal(docId) {
 
         <!-- VOLLTEXT & TRANSKRIPTION -->
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-1.5 mb-1.5">
-            <label class="form-label small fw-bold text-uppercase text-muted mb-0">
-                <i class="fas fa-align-left me-1 text-primary"></i>Extrahierter Volltext / Transkription
+            <label for="archiv-edit-content" class="form-label small fw-bold text-uppercase text-muted mb-0">
+                <i class="fas fa-align-left me-1 text-primary" aria-hidden="true"></i>Extrahierter Volltext / Transkription
             </label>
-            <div class="d-flex align-items-center gap-1.5">
+            <div class="d-flex align-items-center gap-1.5 flex-wrap">
                 ${(canManage && ['pdf', 'jpg', 'jpeg', 'png', 'webp'].includes(ft)) ? `
                 <button type="button" class="btn btn-xs btn-outline-warning text-dark rounded-pill px-2.5 py-0.5 fw-semibold" id="archiv-vision-ocr-btn" onclick="runArchivVisionOcr('${doc.id}', this)" title="Scan oder Handschrift per KI automatisch transkribieren">
-                    <i class="fas fa-wand-magic-sparkles me-1 text-warning"></i> Per KI transkribieren
+                    <i class="fas fa-wand-magic-sparkles me-1 text-warning-emphasis" aria-hidden="true"></i> Per KI transkribieren
                 </button>
                 ` : ''}
-                <span id="archiv-edit-charcount" class="badge ${doc.content_text ? 'bg-success-subtle text-success' : 'bg-warning-subtle text-warning'} border" style="font-size: 0.68rem;">
+                <span id="archiv-edit-charcount" role="status" aria-live="polite" class="badge ${doc.content_text ? 'bg-success-subtle text-success' : 'bg-warning-subtle text-warning-emphasis'} border" style="font-size: 0.68rem;">
                     ${doc.content_text ? `${doc.content_text.length.toLocaleString('de-CH')} Zeichen indexiert` : 'Noch kein Volltext'}
                 </span>
             </div>
         </div>
-        <textarea id="archiv-edit-content" data-ocr-method="" class="form-control font-monospace flex-grow-1 mb-3" style="font-size: 0.78rem; line-height: 1.5; min-height: 280px;"
+        <textarea id="archiv-edit-content" data-ocr-method="" class="form-control font-monospace flex-grow-1 mb-3 archiv-mono-textarea"
                   placeholder="Hier steht der durchsuchbare Volltext des Dokuments. Du kannst bei historischen Handschriften oder Scans jederzeit Text ergänzen oder korrigieren..."
                   ${canManage ? '' : 'readonly'}>${escapeHtml(doc.content_text || '')}</textarea>
 
@@ -1706,6 +2044,7 @@ async function deleteArchivDocument(docId) {
 // 5. DIREKT-UPLOAD MODAL (SUPABASE STORAGE + SOFORT-INDEXIERUNG)
 // ============================================================================
 function openArchivUploadModal() {
+    window.ensureArchivStylesOnce();
     let modalEl = document.getElementById('archiv-upload-modal');
     if (!modalEl) {
         const catOptionsHtml = Object.entries(ARCHIV_CATEGORIES)
@@ -1718,30 +2057,30 @@ function openArchivUploadModal() {
             .join('');
 
         const modalHtml = `
-            <div class="modal fade" id="archiv-upload-modal" tabindex="-1" aria-hidden="true">
-                <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal fade" id="archiv-upload-modal" tabindex="-1" aria-labelledby="archiv-upload-modal-title" aria-hidden="true">
+                <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
                     <div class="modal-content border-0 shadow-lg" style="border-radius: 18px;">
                         <div class="modal-header bg-primary text-white">
-                            <h5 class="modal-title fw-bold">
-                                <i class="fas fa-cloud-upload-alt me-2"></i>Neues Dokument ins Supabase-Archiv hochladen
+                            <h5 class="modal-title fw-bold" id="archiv-upload-modal-title">
+                                <i class="fas fa-cloud-upload-alt me-2" aria-hidden="true"></i>Neues Dokument ins Supabase-Archiv hochladen
                             </h5>
                             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
                         </div>
                         <div class="modal-body p-4">
                             <div class="mb-3">
-                                <label class="form-label fw-bold small">1. Datei auswählen (PDF, Word .docx, Excel .xlsx, Bild-Scan, Text)</label>
+                                <label for="archiv-upload-file" class="form-label fw-bold small">1. Datei auswählen (PDF, Word .docx, Excel .xlsx, Bild-Scan, Text)</label>
                                 <input type="file" id="archiv-upload-file" class="form-control" accept=".pdf,.doc,.dot,.docx,.docm,.dotx,.dotm,.rtf,.xls,.xlsx,.xlsm,.xltm,.ppt,.pptx,.msg,.odt,.ods,.txt,.csv,.jpg,.jpeg,.png,.webp,.gif" onchange="handleArchivUploadFileSelect(this)">
-                                <div class="form-text small" id="archiv-upload-extract-status">
+                                <div class="form-text small" id="archiv-upload-extract-status" role="status" aria-live="polite">
                                     Beim Auswählen einer Datei werden Titel, Datum und (bei PDF/DOCX/TXT/CSV) der Volltext direkt im Browser erkannt.
                                 </div>
                             </div>
                             <div class="row g-3 mb-3">
                                 <div class="col-md-8">
-                                    <label class="form-label fw-semibold small">Dokument-Titel *</label>
+                                    <label for="archiv-upload-title" class="form-label fw-semibold small">Dokument-Titel *</label>
                                     <input type="text" id="archiv-upload-title" class="form-control" placeholder="z. B. Protokoll Vorstandssitzung vom 29.10.2026">
                                 </div>
                                 <div class="col-md-4">
-                                    <label class="form-label fw-semibold small">Sichtbarkeit *</label>
+                                    <label for="archiv-upload-visibility" class="form-label fw-semibold small">Sichtbarkeit *</label>
                                     <select id="archiv-upload-visibility" class="form-select">
                                         <option value="vorstand">🔒 Nur Vorstand (Vertraulich)</option>
                                         <option value="members">👥 Vereinsmitglieder</option>
@@ -1749,31 +2088,31 @@ function openArchivUploadModal() {
                                     </select>
                                 </div>
                                 <div class="col-md-5">
-                                    <label class="form-label fw-semibold small">Hauptbereich *</label>
+                                    <label for="archiv-upload-category" class="form-label fw-semibold small">Hauptbereich *</label>
                                     <select id="archiv-upload-category" class="form-select" onchange="syncUploadCategoryDefaults(this.value)">
                                         ${catOptionsHtml}
                                     </select>
                                 </div>
                                 <div class="col-md-4">
-                                    <label class="form-label fw-semibold small">Unterordner</label>
+                                    <label for="archiv-upload-subcategory" class="form-label fw-semibold small">Unterordner</label>
                                     <select id="archiv-upload-subcategory" class="form-select">
                                         ${subOptionsHtml}
                                     </select>
                                 </div>
                                 <div class="col-md-3">
-                                    <label class="form-label fw-semibold small">Dokument-Datum</label>
+                                    <label for="archiv-upload-date" class="form-label fw-semibold small">Dokument-Datum</label>
                                     <input type="date" id="archiv-upload-date" class="form-control">
                                 </div>
                             </div>
                             <div class="mb-2">
-                                <label class="form-label fw-semibold small">Volltext für die Suche (wird automatisch befüllt oder kann ergänzt werden)</label>
-                                <textarea id="archiv-upload-text" class="form-control font-monospace" rows="6" style="font-size: 0.78rem;" placeholder="Der ausgelesene Text erscheint hier automatisch..."></textarea>
+                                <label for="archiv-upload-text" class="form-label fw-semibold small">Volltext für die Suche (wird automatisch befüllt oder kann ergänzt werden)</label>
+                                <textarea id="archiv-upload-text" class="form-control font-monospace archiv-mono-textarea" rows="6" placeholder="Der ausgelesene Text erscheint hier automatisch..."></textarea>
                             </div>
                         </div>
                         <div class="modal-footer bg-light">
                             <button type="button" class="btn btn-outline-secondary rounded-pill px-3" data-bs-dismiss="modal">Abbrechen</button>
                             <button type="button" class="btn btn-primary rounded-pill px-4 fw-bold" id="archiv-upload-submit-btn" onclick="submitArchivUpload(this)">
-                                <i class="fas fa-check me-1"></i> Hochladen &amp; Indexieren
+                                <i class="fas fa-check me-1" aria-hidden="true"></i> Hochladen &amp; Indexieren
                             </button>
                         </div>
                     </div>
@@ -2020,7 +2359,7 @@ function renderArchivWerkstatt() {
                     <span class="text-muted">${withText} / ${catDocs.length} (${pct}%)</span>
                 </div>
                 <div class="progress" style="height: 7px; border-radius: 4px;">
-                    <div class="progress-bar bg-${cfg.color}" style="width: ${pct}%;"></div>
+                    <div class="progress-bar bg-${cfg.color}" role="progressbar" aria-label="Volltext-Abdeckung ${escapeHtml(cfg.label)}" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" style="width: ${pct}%;"></div>
                 </div>
             </div>
         `;
@@ -2040,16 +2379,16 @@ function renderArchivWerkstatt() {
     pendingListEl.innerHTML = pendingDocs.slice(0, 80).map(doc => {
         const catCfg = ARCHIV_CATEGORIES[doc.category] || { label: doc.category, color: 'secondary' };
         return `
-            <div class="d-flex justify-content-between align-items-center p-2.5 mb-1.5 rounded-3 border bg-light bg-opacity-50">
-                <div class="text-truncate me-2">
+            <div class="d-flex justify-content-between align-items-center p-2.5 mb-1.5 rounded-3 border bg-light bg-opacity-50 archiv-pending-row">
+                <div class="text-truncate me-2 archiv-pending-meta">
                     <div class="fw-bold small text-dark text-truncate">${escapeHtml(doc.title)}</div>
                     <div class="text-muted" style="font-size: 0.72rem;">
                         <span class="badge bg-${catCfg.color}-subtle text-${catCfg.color} border me-1">${escapeHtml(catCfg.label)}</span>
                         Jahr: <strong>${doc.year || '–'}</strong> • Format: ${(doc.file_type || 'PDF').toUpperCase()}
                     </div>
                 </div>
-                <button class="btn btn-xs btn-outline-primary rounded-pill px-3 fw-semibold flex-shrink-0" onclick="openArchivDocModal('${doc.id}')">
-                    <i class="fas fa-book-open me-1"></i> Öffnen &amp; Text erfassen
+                <button type="button" class="btn btn-xs btn-outline-primary rounded-pill px-3 fw-semibold flex-shrink-0" onclick="openArchivDocModal('${doc.id}')">
+                    <i class="fas fa-book-open me-1" aria-hidden="true"></i> Öffnen &amp; Text erfassen
                 </button>
             </div>
         `;
@@ -2105,9 +2444,13 @@ function switchArchivTab(tabName) {
         const btn = document.getElementById(`tab-btn-${t}`);
         if (pane) pane.classList.toggle('d-none', t !== tabName);
         if (btn) {
-            if (t === tabName) {
+            const isActive = t === tabName;
+            btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+            btn.setAttribute('tabindex', isActive ? '0' : '-1');
+            if (isActive) {
                 btn.classList.add('active', 'bg-primary', 'text-white');
                 btn.classList.remove('text-secondary');
+                _archivScrollActiveTabIntoView(btn);
             } else {
                 btn.classList.remove('active', 'bg-primary', 'text-white');
                 btn.classList.add('text-secondary');
@@ -2124,10 +2467,12 @@ function setArchivAiScope(scope, btnEl) {
     document.querySelectorAll('.archiv-ai-scope-btn').forEach(b => {
         b.classList.remove('btn-primary');
         b.classList.add('btn-outline-secondary');
+        b.setAttribute('aria-pressed', 'false');
     });
     if (btnEl) {
         btnEl.classList.remove('btn-outline-secondary');
         btnEl.classList.add('btn-primary');
+        btnEl.setAttribute('aria-pressed', 'true');
     }
 }
 
@@ -2156,7 +2501,7 @@ function clearChat() {
 }
 
 function handleChatKey(event) {
-    if (event.key === 'Enter') {
+    if (event.key === 'Enter' && !event.isComposing) {
         event.preventDefault();
         sendUserMessage();
     }
@@ -2550,7 +2895,14 @@ async function extractArchivDocVisionText(doc, options = {}) {
 }
 
 function appendArchivBatchLog(type, message) {
-    const timeStr = new Date().toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const now = new Date();
+    let timeStr = '';
+    if (window.UIFormatKit && typeof window.UIFormatKit.formatTime === 'function') {
+        timeStr = window.UIFormatKit.formatTime(now, { seconds: true }) || '';
+    }
+    if (!timeStr) {
+        timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+    }
     archivBatchState.logs.unshift({ time: timeStr, type, message });
     if (archivBatchState.logs.length > 40) {
         archivBatchState.logs.length = 40;
@@ -2589,6 +2941,7 @@ function renderArchivBatchProgress() {
     if (counterEl) counterEl.textContent = `${archivBatchState.done} / ${archivBatchState.total} (${pct}%)`;
     if (barEl) {
         barEl.style.width = `${pct}%`;
+        barEl.setAttribute('aria-valuenow', String(pct));
         barEl.classList.toggle('progress-bar-animated', archivBatchState.running);
         barEl.classList.toggle('bg-success', !archivBatchState.running && archivBatchState.errors === 0 && archivBatchState.done > 0);
         barEl.classList.toggle('bg-warning', archivBatchState.running || archivBatchState.errors > 0 || archivBatchState.done === 0);
@@ -2832,6 +3185,7 @@ const ARCHIV_SHARE_BASE_URL = 'https://rangliste.sportschuetzen-muhen.ch/d';
 let archivShareCurrentDocId = null;
 
 async function openArchivShareModal(docId) {
+    window.ensureArchivStylesOnce();
     if (!canManageArchiv()) return;
     const doc = archivState.documents.find(d => d.id === docId);
     if (!doc) return;
@@ -2849,12 +3203,12 @@ async function openArchivShareModal(docId) {
     let modalEl = document.getElementById('archiv-share-modal');
     if (!modalEl) {
         const modalHtml = `
-            <div class="modal fade" id="archiv-share-modal" tabindex="-1" aria-hidden="true">
-                <div class="modal-dialog modal-dialog-centered">
+            <div class="modal fade" id="archiv-share-modal" tabindex="-1" aria-labelledby="archiv-share-modal-title" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
                     <div class="modal-content border-0 shadow-lg" style="border-radius: 16px;">
                         <div class="modal-header bg-light border-bottom">
-                            <h5 class="modal-title fw-bold">
-                                <i class="fas fa-share-nodes text-primary me-2"></i>Dokument befristet teilen
+                            <h5 class="modal-title fw-bold" id="archiv-share-modal-title">
+                                <i class="fas fa-share-nodes text-primary me-2" aria-hidden="true"></i>Dokument befristet teilen
                             </h5>
                             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schliessen"></button>
                         </div>
@@ -2873,23 +3227,23 @@ async function openArchivShareModal(docId) {
                                 </div>
                                 <div class="col-6">
                                     <button type="button" id="archiv-share-create-btn" class="btn btn-sm btn-primary w-100 rounded-pill fw-bold" onclick="createArchivShareLink(this)">
-                                        <i class="fas fa-link me-1"></i> Kurzlink erstellen
+                                        <i class="fas fa-link me-1" aria-hidden="true"></i> Kurzlink erstellen
                                     </button>
                                 </div>
                             </div>
                             <div id="archiv-share-result-box" class="d-none p-2.5 rounded-3 bg-success-subtle border border-success-subtle mb-3">
-                                <label class="form-label small fw-bold text-success mb-1">Aktiver Freigabelink:</label>
+                                <label for="archiv-share-result-url" class="form-label small fw-bold text-success mb-1">Aktiver Freigabelink:</label>
                                 <div class="input-group input-group-sm">
                                     <input type="text" id="archiv-share-result-url" class="form-control font-monospace bg-white" readonly>
                                     <button type="button" class="btn btn-success fw-semibold" onclick="copyArchivShareUrl()">
-                                        <i class="fas fa-copy me-1"></i> Kopieren
+                                        <i class="fas fa-copy me-1" aria-hidden="true"></i> Kopieren
                                     </button>
                                 </div>
                                 <div class="small text-success mt-1" id="archiv-share-result-expiry"></div>
                             </div>
                             <div class="border-top pt-3">
                                 <div class="small fw-bold text-uppercase text-muted mb-2">Aktive Freigaben für dieses Dokument</div>
-                                <div id="archiv-share-links-list" class="small text-muted">Lade...</div>
+                                <div id="archiv-share-links-list" class="small text-muted" role="status" aria-live="polite">Lade...</div>
                             </div>
                         </div>
                     </div>
@@ -2939,11 +3293,11 @@ async function loadArchivShareLinks(storagePath) {
                         <div class="text-muted" style="font-size: 0.72rem;">Gültig bis ${escapeHtml(expStr)} • ${hits} Abruf${hits === 1 ? '' : 'e'}</div>
                     </div>
                     <div class="btn-group btn-group-sm flex-shrink-0">
-                        <button type="button" class="btn btn-outline-primary" onclick="copyArchivShareUrl('${escapeHtml(escapeJs(shareUrl))}')" title="Link kopieren">
-                            <i class="fas fa-copy"></i>
+                        <button type="button" class="btn btn-outline-primary archiv-icon-btn" onclick="copyArchivShareUrl('${escapeHtml(escapeJs(shareUrl))}')" title="Link kopieren" aria-label="Freigabelink ${escapeHtml(r.code)} kopieren">
+                            <i class="fas fa-copy" aria-hidden="true"></i>
                         </button>
-                        <button type="button" class="btn btn-outline-danger" onclick="revokeArchivShareLink('${escapeHtml(escapeJs(r.code))}')" title="Link sofort widerrufen">
-                            <i class="fas fa-ban"></i>
+                        <button type="button" class="btn btn-outline-danger archiv-icon-btn" onclick="revokeArchivShareLink('${escapeHtml(escapeJs(r.code))}')" title="Link sofort widerrufen" aria-label="Freigabelink ${escapeHtml(r.code)} widerrufen">
+                            <i class="fas fa-ban" aria-hidden="true"></i>
                         </button>
                     </div>
                 </div>
@@ -3136,6 +3490,7 @@ function updateArchivAiHeaderBadge() {
 }
 
 function openArchivAiSettingsModal() {
+    window.ensureArchivStylesOnce();
     if (!canManageArchiv()) {
         if (typeof showError === 'function') showError('Du hast keine Berechtigung zum Ändern der KI-Einstellungen (archiv.manage erforderlich).');
         return;
@@ -3143,12 +3498,12 @@ function openArchivAiSettingsModal() {
     let modalEl = document.getElementById('archiv-ai-settings-modal');
     if (!modalEl) {
         const modalHtml = `
-            <div class="modal fade" id="archiv-ai-settings-modal" tabindex="-1" aria-hidden="true">
-                <div class="modal-dialog modal-dialog-centered">
+            <div class="modal fade" id="archiv-ai-settings-modal" tabindex="-1" aria-labelledby="archiv-ai-settings-title" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
                     <div class="modal-content border-0 shadow-lg" style="border-radius: 16px;">
                         <div class="modal-header bg-light border-bottom">
-                            <h5 class="modal-title fw-bold">
-                                <i class="fas fa-sliders-h text-primary me-2"></i>KI-Archiv-Konfiguration
+                            <h5 class="modal-title fw-bold" id="archiv-ai-settings-title">
+                                <i class="fas fa-sliders-h text-primary me-2" aria-hidden="true"></i>KI-Archiv-Konfiguration
                             </h5>
                             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schliessen"></button>
                         </div>
