@@ -885,3 +885,251 @@ window.renderTransaktionenTable = renderTransaktionenTable;
 window.sortProtokoll = sortProtokoll;
 window.renderProtokollTable = renderProtokollTable;
 window.renderJournalTables = renderJournalTables;
+
+// ==============================================================================
+// Depot-Stichtagslisten (Pfand-Kasse / Konto 2030)
+// Quelle: public.inventory_deposit_snapshots (automatisch am 31.12. via pg_cron,
+// manuell via RPC create_deposit_snapshot). Enthält Namens-Snapshot & Abgleich Konto 2030.
+// ==============================================================================
+(function () {
+    const MODAL_ID = 'inv-deposit-snapshots-modal';
+    let _snapshots = [];
+
+    function getSupa() {
+        return (typeof getInventarSupabaseClient === 'function') ? getInventarSupabaseClient() : (window.supabaseClient || null);
+    }
+
+    function canCreateSnapshot() {
+        const p = window.Perms;
+        return !!(p && (p.has('inventar.manage') || p.has('buchhaltung.manage') || p.has('*')))
+            || (typeof userHasRole === 'function' && userHasRole('admin'));
+    }
+
+    function money(v) { return UIFormatKit.formatCurrency(Number(v) || 0); }
+    function esc(s) { return invEscapeHtml(String(s ?? '')); }
+    function diffBadge(d) {
+        const diff = Number(d) || 0;
+        return Math.abs(diff) < 0.01
+            ? '<span class="badge bg-success-subtle text-success border border-success-subtle">Abgestimmt</span>'
+            : `<span class="badge bg-danger-subtle text-danger border border-danger-subtle">Differenz ${esc(money(diff))}</span>`;
+    }
+
+    function ensureModal() {
+        let el = document.getElementById(MODAL_ID);
+        if (el) return el;
+        el = document.createElement('div');
+        el.className = 'modal fade';
+        el.id = MODAL_ID;
+        el.tabIndex = -1;
+        el.setAttribute('aria-labelledby', MODAL_ID + '-title');
+        el.setAttribute('aria-hidden', 'true');
+        el.innerHTML = `
+            <div class="modal-dialog modal-xl modal-dialog-scrollable">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="${MODAL_ID}-title"><i class="fas fa-clipboard-list me-2" aria-hidden="true"></i>Depot-Stichtagslisten (Pfand-Kasse)</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schliessen"></button>
+                    </div>
+                    <div class="modal-body" id="${MODAL_ID}-body"></div>
+                </div>
+            </div>`;
+        document.body.appendChild(el);
+        return el;
+    }
+
+    async function loadSnapshots() {
+        const supa = getSupa();
+        if (!supa) throw new Error('Keine Datenbankverbindung verfügbar.');
+        const { data, error } = await supa.from('inventory_deposit_snapshots')
+            .select('id, stichtag, source, entry_count, total_open, total_unpaid, total_received, balance_2030, diff_2030, created_at')
+            .order('stichtag', { ascending: false });
+        if (error) throw new Error(error.message || 'Stichtagslisten konnten nicht geladen werden.');
+        _snapshots = data || [];
+    }
+
+    function renderList() {
+        const body = document.getElementById(MODAL_ID + '-body');
+        if (!body) return;
+        const today = new Date().toISOString().slice(0, 10);
+        const createBox = canCreateSnapshot() ? `
+            <div class="d-flex flex-wrap align-items-end gap-2 mb-3 p-3 border rounded-3 bg-light">
+                <div>
+                    <label for="inv-snap-date" class="form-label small fw-bold mb-1">Neue Stichtagsliste erstellen</label>
+                    <input type="date" id="inv-snap-date" class="form-control form-control-sm" value="${today}" max="${today}">
+                </div>
+                <button type="button" id="inv-snap-create-btn" class="btn btn-sm btn-primary fw-bold" onclick="invCreateDepositSnapshot()">
+                    <i class="fas fa-plus me-1" aria-hidden="true"></i> Erstellen
+                </button>
+                <div class="form-text small ms-md-2">Am 31.12. wird die Liste automatisch erstellt. Eine bestehende Liste desselben Datums wird ersetzt.</div>
+            </div>` : '';
+        const rows = _snapshots.map(s => `
+            <tr>
+                <td class="fw-bold">${esc(UIFormatKit.formatDate(s.stichtag))}</td>
+                <td>${s.source === 'auto' ? '<span class="badge bg-secondary-subtle text-secondary border">Automatisch</span>' : '<span class="badge bg-primary-subtle text-primary border border-primary-subtle">Manuell</span>'}</td>
+                <td class="text-end">${esc(s.entry_count)}</td>
+                <td class="text-end font-monospace">${esc(money(s.total_open))}</td>
+                <td class="text-end font-monospace">${esc(money(s.total_received))}</td>
+                <td class="text-end font-monospace">${esc(money(s.balance_2030))}</td>
+                <td>${diffBadge(s.diff_2030)}</td>
+                <td class="text-end text-nowrap">
+                    <button type="button" class="btn btn-sm btn-outline-primary" onclick="invShowDepositSnapshot('${esc(s.id)}')" aria-label="Details anzeigen"><i class="fas fa-eye" aria-hidden="true"></i></button>
+                    <button type="button" class="btn btn-sm btn-outline-success" onclick="invExportDepositSnapshot('${esc(s.id)}')" aria-label="Excel-Export"><i class="fas fa-file-excel" aria-hidden="true"></i></button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="invPrintDepositSnapshot('${esc(s.id)}')" aria-label="Drucken oder als PDF speichern"><i class="fas fa-print" aria-hidden="true"></i></button>
+                </td>
+            </tr>`).join('');
+        body.innerHTML = `
+            ${createBox}
+            <div class="alert alert-info small py-2">
+                <i class="fas fa-info-circle me-1" aria-hidden="true"></i>
+                <strong>Abgleich:</strong> Erhaltene Depots (bezahlt oder bar/Twint) müssen dem Saldo von Konto <code>2030</code> entsprechen. Noch nicht bezahlte Pfandrechnungen sind in der Liste enthalten, aber noch nicht im Konto gebucht.
+            </div>
+            <div class="table-responsive rounded-3 border" tabindex="0" role="region" aria-label="Stichtagslisten">
+                <table class="table table-hover table-sm align-middle mb-0 exclude-responsive">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Stichtag</th><th>Quelle</th><th class="text-end">Anzahl</th>
+                            <th class="text-end">Offen total</th><th class="text-end">Davon erhalten</th>
+                            <th class="text-end">Saldo 2030</th><th>Abgleich</th><th class="text-end">Aktionen</th>
+                        </tr>
+                    </thead>
+                    <tbody>${rows || '<tr><td colspan="8" class="text-center text-muted py-4">Noch keine Stichtagslisten vorhanden.</td></tr>'}</tbody>
+                </table>
+            </div>`;
+    }
+
+    async function fetchFull(id) {
+        const supa = getSupa();
+        const { data, error } = await supa.from('inventory_deposit_snapshots').select('*').eq('id', id).single();
+        if (error) throw new Error(error.message || 'Stichtagsliste konnte nicht geladen werden.');
+        return data;
+    }
+
+    function entriesToRows(snap) {
+        return (snap.entries || []).map(e => ({
+            name: e.name || 'Unbekannt',
+            category: e.category || '',
+            item_id: e.item_id || '',
+            date_out: e.date_out ? UIFormatKit.formatDate(String(e.date_out).slice(0, 10)) : '',
+            payment: e.invoice_id ? `${e.invoice_id} (${e.invoice_status || 'offen'})` : (e.payment_method || ''),
+            paid: e.paid ? 'Erhalten' : 'Ausstehend',
+            amount: Number(e.amount) || 0
+        }));
+    }
+
+    window.invOpenDepositSnapshotsModal = async function () {
+        const el = ensureModal();
+        const body = document.getElementById(MODAL_ID + '-body');
+        body.innerHTML = '<div class="text-center text-muted py-4"><i class="fas fa-spinner fa-spin me-2" aria-hidden="true"></i>Lade Stichtagslisten…</div>';
+        bootstrap.Modal.getOrCreateInstance(el).show();
+        try {
+            await loadSnapshots();
+            renderList();
+        } catch (e) {
+            body.innerHTML = `<div class="alert alert-danger">${esc(e.message)}</div>`;
+        }
+    };
+
+    window.invCreateDepositSnapshot = async function () {
+        const dateEl = document.getElementById('inv-snap-date');
+        const stichtag = dateEl && dateEl.value;
+        if (!stichtag) {
+            await UIConfirmKit.alert({ title: 'Stichtag fehlt', message: 'Wähle zuerst einen Stichtag aus.', type: 'warning' });
+            return;
+        }
+        const exists = _snapshots.some(s => String(s.stichtag).slice(0, 10) === stichtag);
+        if (exists) {
+            const ok = await UIConfirmKit.confirm({
+                title: 'Stichtagsliste ersetzen?',
+                message: `Für den ${UIFormatKit.formatDate(stichtag)} existiert bereits eine Liste. Soll sie mit dem aktuellen Stand neu erstellt werden?`,
+                type: 'warning', confirmText: 'Ersetzen', cancelText: 'Abbrechen'
+            });
+            if (!ok) return;
+        }
+        await UIButtonKit.withLoading('#inv-snap-create-btn', async () => {
+            try {
+                const supa = getSupa();
+                const { error } = await supa.rpc('create_deposit_snapshot', { p_stichtag: stichtag, p_source: 'manual' });
+                if (error) throw new Error(error.message || 'Stichtagsliste konnte nicht erstellt werden.');
+                await loadSnapshots();
+                renderList();
+            } catch (e) {
+                await UIConfirmKit.alert({ title: 'Fehler', message: e.message, type: 'danger' });
+            }
+        });
+    };
+
+    window.invShowDepositSnapshot = async function (id) {
+        const body = document.getElementById(MODAL_ID + '-body');
+        try {
+            const snap = await fetchFull(id);
+            const rows = entriesToRows(snap).map(r => `
+                <tr>
+                    <td>${esc(r.name)}</td><td>${esc(r.category)}</td><td>${esc(r.item_id)}</td>
+                    <td>${esc(r.date_out)}</td><td>${esc(r.payment)}</td>
+                    <td>${r.paid === 'Erhalten' ? '<span class="badge bg-success-subtle text-success border border-success-subtle">Erhalten</span>' : '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Ausstehend</span>'}</td>
+                    <td class="text-end font-monospace">${esc(money(r.amount))}</td>
+                </tr>`).join('');
+            body.innerHTML = `
+                <button type="button" class="btn btn-sm btn-outline-secondary mb-3" onclick="invOpenDepositSnapshotsModal()"><i class="fas fa-arrow-left me-1" aria-hidden="true"></i> Zurück zur Übersicht</button>
+                <h6 class="fw-bold">Offene Depots per ${esc(UIFormatKit.formatDate(snap.stichtag))} ${diffBadge(snap.diff_2030)}</h6>
+                <div class="small text-muted mb-3">
+                    Offen total: <strong>${esc(money(snap.total_open))}</strong> ·
+                    erhalten: <strong>${esc(money(snap.total_received))}</strong> ·
+                    ausstehend: <strong>${esc(money(snap.total_unpaid))}</strong> ·
+                    Saldo Konto 2030: <strong>${esc(money(snap.balance_2030))}</strong>
+                </div>
+                <div class="table-responsive rounded-3 border" tabindex="0" role="region" aria-label="Depots per Stichtag">
+                    <table class="table table-sm align-middle mb-0 exclude-responsive">
+                        <thead class="table-light"><tr><th>Mitglied</th><th>Kategorie</th><th>Gegenstand</th><th>Ausgabe</th><th>Zahlung / Rechnung</th><th>Status</th><th class="text-end">Betrag</th></tr></thead>
+                        <tbody>${rows || '<tr><td colspan="7" class="text-center text-muted py-4">Keine offenen Depots.</td></tr>'}</tbody>
+                    </table>
+                </div>`;
+        } catch (e) {
+            await UIConfirmKit.alert({ title: 'Fehler', message: e.message, type: 'danger' });
+        }
+    };
+
+    window.invExportDepositSnapshot = async function (id) {
+        try {
+            const snap = await fetchFull(id);
+            const data = entriesToRows(snap);
+            if (!data.length) {
+                await UIConfirmKit.alert({ title: 'Keine Daten', message: 'Zu diesem Stichtag gab es keine offenen Depots.', type: 'info' });
+                return;
+            }
+            UIExportKit.dataToExcel(data, {
+                headers: { name: 'Mitglied', category: 'Kategorie', item_id: 'Gegenstand', date_out: 'Ausgabe', payment: 'Zahlung / Rechnung', paid: 'Status', amount: 'Betrag CHF' },
+                columnWidths: [28, 14, 14, 12, 30, 12, 12],
+                sheetName: 'Depots',
+                filename: `Depot-Stichtag_${String(snap.stichtag).slice(0, 10)}`,
+                dateSuffix: false
+            });
+        } catch (e) {
+            await UIConfirmKit.alert({ title: 'Export-Fehler', message: e.message, type: 'danger' });
+        }
+    };
+
+    window.invPrintDepositSnapshot = async function (id) {
+        try {
+            const snap = await fetchFull(id);
+            const rows = entriesToRows(snap).map(r => `<tr><td>${esc(r.name)}</td><td>${esc(r.category)}</td><td>${esc(r.item_id)}</td><td>${esc(r.date_out)}</td><td>${esc(r.payment)}</td><td>${esc(r.paid)}</td><td style="text-align:right">${esc(money(r.amount))}</td></tr>`).join('');
+            const w = window.open('', '_blank');
+            if (!w) {
+                await UIConfirmKit.alert({ title: 'Pop-up blockiert', message: 'Erlaube Pop-ups für dieses Portal, damit die Liste gedruckt werden kann.', type: 'warning' });
+                return;
+            }
+            w.document.write(`<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Depot-Stichtagsliste ${esc(UIFormatKit.formatDate(snap.stichtag))}</title>
+                <style>body{font-family:Arial,sans-serif;font-size:12px;margin:20mm}h1{font-size:18px}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid #bbb;padding:4px 6px}th{background:#eee;text-align:left}thead{display:table-header-group}tr{break-inside:avoid}.sum td{font-weight:bold;background:#f6f6f6}</style></head><body>
+                <h1>Sportschützen Muhen – Offene Depots (Pfand-Kasse) per ${esc(UIFormatKit.formatDate(snap.stichtag))}</h1>
+                <p>Offen total: <strong>${esc(money(snap.total_open))}</strong> · erhalten: <strong>${esc(money(snap.total_received))}</strong> · ausstehend: <strong>${esc(money(snap.total_unpaid))}</strong><br>
+                Saldo Konto 2030: <strong>${esc(money(snap.balance_2030))}</strong> · Differenz (erhalten − Saldo): <strong>${esc(money(snap.diff_2030))}</strong></p>
+                <table><thead><tr><th>Mitglied</th><th>Kategorie</th><th>Gegenstand</th><th>Ausgabe</th><th>Zahlung / Rechnung</th><th>Status</th><th style="text-align:right">Betrag</th></tr></thead>
+                <tbody>${rows}<tr class="sum"><td colspan="6">Total offene Depots</td><td style="text-align:right">${esc(money(snap.total_open))}</td></tr></tbody></table>
+                <p style="margin-top:16px;color:#666">Erstellt am ${esc(UIFormatKit.formatDate(String(snap.created_at).slice(0, 10)))} (${snap.source === 'auto' ? 'automatisch' : 'manuell'}).</p>
+                <script>window.onload=function(){window.print();}<\/script></body></html>`);
+            w.document.close();
+        } catch (e) {
+            await UIConfirmKit.alert({ title: 'Druck-Fehler', message: e.message, type: 'danger' });
+        }
+    };
+})();

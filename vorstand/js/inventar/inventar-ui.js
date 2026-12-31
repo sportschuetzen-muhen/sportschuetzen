@@ -674,9 +674,14 @@ function renderInventarUI(container) {
             <div class="card border-0 shadow-sm p-3 p-md-4">
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
                     <h4>Pfand-Journal (Offen)</h4>
-                    <button type="button" class="btn btn-sm btn-outline-secondary inv-icon-btn" onclick="renderFinanzen()" aria-label="Pfand-Journal aktualisieren" title="Aktualisieren">
-                        <i class="fas fa-sync" aria-hidden="true"></i>
-                    </button>
+                    <div class="d-flex align-items-center gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-primary fw-bold" onclick="invOpenDepositSnapshotsModal()" title="Stichtagslisten der offenen Depots (inkl. Abgleich Konto 2030)">
+                            <i class="fas fa-clipboard-list me-1" aria-hidden="true"></i> Stichtagslisten
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary inv-icon-btn" onclick="renderFinanzen()" aria-label="Pfand-Journal aktualisieren" title="Aktualisieren">
+                            <i class="fas fa-sync" aria-hidden="true"></i>
+                        </button>
+                    </div>
                 </div>
                 <div class="table-responsive rounded-3 border" tabindex="0" role="region" aria-label="Pfand-Journal">
                     <table class="table table-hover table-sm align-middle mb-0 exclude-responsive" id="pfand-table">
