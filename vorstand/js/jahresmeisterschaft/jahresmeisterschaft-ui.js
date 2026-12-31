@@ -355,9 +355,11 @@ function ensureJMResponsiveStylesOnce() {
             #jm-import-modal .jm-icon-btn,
             #jm-standblatt-inbox-modal .jm-icon-btn,
             #jm-schuetzenfeste-modal .jm-icon-btn,
+            #jm-schuetzenfeste-modal button:not(.btn-close),
+            #jm-schuetzenfeste-modal #jm-catalog-table .btn,
             #jmGruppengewinneModal .jm-icon-btn,
             #jmGruppengewinnEditModal .jm-icon-btn {
-                min-width: 44px;
+                min-width: 44px !important;
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;

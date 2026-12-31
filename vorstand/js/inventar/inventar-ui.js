@@ -138,9 +138,21 @@ function ensureInventarStylesOnce() {
         #modal-inventar-item .modal-dialog-scrollable,
         #invModalExcelImport .modal-dialog-scrollable {
             max-height: calc(100dvh - 1rem);
+            margin-top: 0.5rem;
+            margin-bottom: 0.5rem;
+        }
+        #modal-inventar-item #form-inventar-item {
+            display: flex;
+            flex-direction: column;
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow: hidden;
         }
         #modal-inventar-item .modal-body,
         #invModalExcelImport .modal-body {
+            overflow-y: auto;
+            flex: 1 1 auto;
+            min-height: 0;
             overscroll-behavior-y: contain;
             scroll-padding-bottom: 5rem;
         }

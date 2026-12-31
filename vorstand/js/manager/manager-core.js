@@ -265,12 +265,14 @@ window.appState = appState;
             flex-direction: column;
             gap: 12px;
             opacity: 0;
+            visibility: hidden;
             transform: translateY(20px) scale(0.8);
             pointer-events: none;
             transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
         }
         #view-manager .fab-container.open .fab-menu {
             opacity: 1;
+            visibility: visible;
             transform: translateY(0) scale(1);
             pointer-events: auto;
         }
@@ -310,6 +312,7 @@ window.appState = appState;
         @media (hover: hover) and (pointer: fine) {
             #view-manager .fab-container:hover .fab-menu {
                 opacity: 1;
+                visibility: visible;
                 transform: translateY(0) scale(1);
                 pointer-events: auto;
             }
@@ -593,9 +596,12 @@ window.appState = appState;
             #mailWizardModal .form-check-label {
                 min-height: 44px;
             }
+            #view-manager button:not(.btn-close),
+            #view-manager .tm-remove-team-btn,
             #tap-sheet .tap-sheet-close,
             #view-manager .tm-icon-btn {
                 min-width: 44px;
+                min-height: 44px;
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;

@@ -399,7 +399,7 @@ function renderEndschiessenUI() {
         <!-- SCHÜTZENMEISTER SCHNELL-ANLEITUNG (Einklappbar) -->
         <div class="card mb-3 border-0 shadow-sm rounded-3 bg-light">
             <div class="card-body p-3">
-                <button type="button" class="btn btn-link text-decoration-none p-0 w-100 d-flex justify-content-between align-items-center text-start" data-bs-toggle="collapse" data-bs-target="#endschiessen-help-collapse" aria-expanded="true" aria-controls="endschiessen-help-collapse">
+                <button type="button" class="btn btn-link text-decoration-none px-0 py-1 w-100 d-flex justify-content-between align-items-center text-start" style="min-height: 24px;" data-bs-toggle="collapse" data-bs-target="#endschiessen-help-collapse" aria-expanded="true" aria-controls="endschiessen-help-collapse">
                     <span class="d-flex align-items-center gap-2">
                         <i class="fas fa-info-circle text-primary" aria-hidden="true"></i>
                         <span class="fw-bold text-dark small">💡 Kurzanleitung für den Schützenmeister (Hier klicken zum Ein-/Ausblenden)</span>

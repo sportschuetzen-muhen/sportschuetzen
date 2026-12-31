@@ -161,8 +161,10 @@ function ensureTermineStylesOnce() {
       #view-termine .btn,
       #view-termine .tk-pill-btn {
         min-height: 44px;
+        min-width: 44px;
         display: inline-flex;
         align-items: center;
+        justify-content: center;
       }
       #view-termine .termine-icon-btn,
       #view-termine .termine-map-btn {
