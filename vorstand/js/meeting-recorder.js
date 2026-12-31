@@ -955,15 +955,21 @@ function stopAudioMeter() {
 }
 
 // =========================================================================
-// STYLES (GPU-composited transform + prefers-reduced-motion)
+// STYLES (gekapselt auf #view-meeting-recorder, Compositor-only transform)
 // =========================================================================
-function injectMeetingRecorderStyles() {
+function ensureMeetingRecorderStylesOnce() {
     if (document.getElementById('meeting-recorder-styles')) return;
     const style = document.createElement('style');
     style.id = 'meeting-recorder-styles';
     style.textContent = `
+        /* Named Container Query root & Safe-Area scroll padding */
+        #view-meeting-recorder .meeting-recorder-wrapper {
+            container: mr-workspace / inline-size;
+            scroll-padding-bottom: max(1rem, env(safe-area-inset-bottom));
+        }
+
         /* Live Audio Wave Bars (Compositor-only transform: scaleY) */
-        .mr-wave-container {
+        #view-meeting-recorder .mr-wave-container {
             display: flex;
             align-items: center;
             justify-content: center;
@@ -971,7 +977,7 @@ function injectMeetingRecorderStyles() {
             height: 60px;
             margin: 14px 0 6px;
         }
-        .mr-wave-bar {
+        #view-meeting-recorder .mr-wave-bar {
             width: 6px;
             height: 50px;
             background-color: var(--primary);
@@ -981,12 +987,12 @@ function injectMeetingRecorderStyles() {
             transition: transform 0.1s linear, background-color 0.2s ease;
             will-change: transform;
         }
-        .mr-wave-container.recording .mr-wave-bar {
+        #view-meeting-recorder .mr-wave-container.recording .mr-wave-bar {
             background-color: var(--danger);
         }
 
         /* Pulsing Recording Dot (Respects prefers-reduced-motion) */
-        .mr-pulse-dot {
+        #view-meeting-recorder .mr-pulse-dot {
             width: 14px;
             height: 14px;
             background-color: var(--danger);
@@ -996,7 +1002,7 @@ function injectMeetingRecorderStyles() {
             vertical-align: middle;
         }
         @media (prefers-reduced-motion: no-preference) {
-            .recording-active .mr-pulse-dot {
+            #view-meeting-recorder .recording-active .mr-pulse-dot {
                 animation: mr-pulse-red 1.5s infinite;
             }
         }
@@ -1007,33 +1013,232 @@ function injectMeetingRecorderStyles() {
         }
 
         /* Glassmorphic boxes */
-        .mr-panel-card {
+        #view-meeting-recorder .mr-panel-card {
             background: rgba(255, 255, 255, 0.9);
             backdrop-filter: blur(12px);
             border: 1px solid rgba(255, 255, 255, 0.5);
             border-radius: 20px;
         }
 
-        /* Custom scrollbar for dark console */
-        #mr-log-console::-webkit-scrollbar { width: 6px; }
-        #mr-log-console::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.2); border-radius: 4px; }
-        #mr-log-console::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.15); border-radius: 4px; }
-        #mr-log-console::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.3); }
+        /* Semantischer Status-Chip als nativer Button (überlebt ai-health.js className-Updates) */
+        #view-meeting-recorder #mr-ai-status-chip {
+            appearance: none;
+            -webkit-appearance: none;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.25rem;
+            line-height: 1.2;
+        }
+
+        /* Timer mit stabiler Ziffernbreite (tabular-nums) */
+        #view-meeting-recorder .mr-timer-display {
+            font-family: monospace;
+            font-size: 3rem;
+            line-height: 1.2;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Prompt-Textfeld & Sprecher-Auswahl (statt inline font-size/max-width) */
+        #view-meeting-recorder #mr-prompt-field {
+            font-size: 0.82rem;
+        }
+        #view-meeting-recorder .mr-assign-select {
+            max-width: 190px;
+        }
+
+        /* Aktiver Tab nicht allein durch Farbe (SC 1.4.1) */
+        #view-meeting-recorder #mr-tabs .nav-link {
+            position: relative;
+        }
+        #view-meeting-recorder #mr-tabs .nav-link[aria-selected="true"]::after {
+            content: "";
+            position: absolute;
+            inset: auto 0 0;
+            border-bottom: 3px solid currentColor;
+            pointer-events: none;
+        }
+
+        /* Custom scrollbar & High-Contrast-Farben für Dark Console (SC 1.4.3 >= 4.5:1 auf #212529) */
+        #view-meeting-recorder #mr-log-console {
+            overscroll-behavior-y: contain;
+        }
+        #view-meeting-recorder #mr-log-console .text-muted { color: #adb5bd !important; }
+        #view-meeting-recorder #mr-log-console .text-success { color: #75b798 !important; }
+        #view-meeting-recorder #mr-log-console .text-warning { color: #ffda6a !important; }
+        #view-meeting-recorder #mr-log-console .text-danger { color: #ea868f !important; }
+        #view-meeting-recorder #mr-log-console .text-info { color: #6edff6 !important; }
+        #view-meeting-recorder #mr-log-console::-webkit-scrollbar { width: 6px; }
+        #view-meeting-recorder #mr-log-console::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.2); border-radius: 4px; }
+        #view-meeting-recorder #mr-log-console::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.15); border-radius: 4px; }
+        #view-meeting-recorder #mr-log-console::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.3); }
+
+        /* Overscroll-Isolierung auf inneren Scroll-Listen */
+        #view-meeting-recorder #mr-speakers-list,
+        #view-meeting-recorder #mr-speaker-assign-list {
+            overscroll-behavior-y: contain;
+        }
 
         /* Speaker Items */
-        .mr-speaker-item {
+        #view-meeting-recorder .mr-speaker-item {
             transition: background-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
             background: rgba(248, 249, 250, 0.85);
             border: 1px solid rgba(0, 0, 0, 0.06);
             border-radius: 10px;
         }
-        .mr-speaker-item:hover {
-            background: #ffffff;
-            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+        @media (hover: hover) and (pointer: fine) {
+            #view-meeting-recorder .mr-speaker-item:hover {
+                background: #ffffff;
+                box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+            }
         }
-        .mr-speaker-item.absent {
-            opacity: 0.55;
+        #view-meeting-recorder .mr-speaker-item.absent {
+            opacity: 0.78;
             background: rgba(240, 242, 245, 0.5);
+        }
+
+        /* Desktop WCAG 2.2 AA SC 2.5.8 Mindestgrösse (28×28 px) für kompakte Buttons */
+        #view-meeting-recorder #mr-sync-speakers-btn,
+        #view-meeting-recorder #mr-add-guest-btn,
+        #view-meeting-recorder #mr-reset-speakers-btn,
+        #view-meeting-recorder #mr-clear-log-btn,
+        #view-meeting-recorder #mr-speaker-undo-btn,
+        #view-meeting-recorder .mr-remove-guest-btn,
+        #view-meeting-recorder .mr-pending-retry-btn,
+        #view-meeting-recorder .mr-pending-download-btn,
+        #view-meeting-recorder .mr-pending-delete-btn {
+            min-height: 28px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #view-meeting-recorder #mr-reset-speakers-btn,
+        #view-meeting-recorder .mr-remove-guest-btn {
+            min-width: 28px;
+        }
+
+        /* Deutlicher Tastatur-Fokusindikator (SC 2.4.7) */
+        #view-meeting-recorder :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+            outline: 2px solid var(--bs-primary, #0d6efd);
+            outline-offset: 2px;
+        }
+
+        /* Reduzierte Bewegung respektieren */
+        @media (prefers-reduced-motion: reduce) {
+            #view-meeting-recorder .mr-wave-bar,
+            #view-meeting-recorder .mr-pulse-dot,
+            #view-meeting-recorder .mr-speaker-item {
+                transition: none !important;
+                animation: none !important;
+            }
+        }
+
+        /* Container Query: iPad / schmale Container (Desktop >= 1200 px bleibt unberührt) */
+        @container mr-workspace (inline-size < 840px) {
+            #view-meeting-recorder .mr-header-bar > :not(button, input, select, a, label) {
+                min-width: 0;
+            }
+            #view-meeting-recorder #mr-tabs {
+                flex-wrap: nowrap;
+                overflow-x: auto;
+                scroll-snap-type: inline proximity;
+                scrollbar-width: none;
+                gap: 0.25rem;
+                padding-inline-end: 1.25rem;
+                -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 16px), transparent 100%);
+                mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 16px), transparent 100%);
+            }
+            #view-meeting-recorder #mr-tabs::-webkit-scrollbar {
+                display: none;
+            }
+            #view-meeting-recorder #mr-tabs .nav-item {
+                flex: 0 0 auto;
+                scroll-snap-align: start;
+            }
+            #view-meeting-recorder #mr-tabs .nav-link {
+                white-space: nowrap;
+            }
+            #view-meeting-recorder .mr-right-panel-card {
+                min-height: min(500px, 70dvh) !important;
+            }
+        }
+
+        /* Container Query: iPhone / schmaler Modus */
+        @container mr-workspace (inline-size < 575.98px) {
+            #view-meeting-recorder .mr-panel-card {
+                padding: 1rem !important;
+            }
+            #view-meeting-recorder .mr-timer-display {
+                font-size: clamp(2rem, 9cqi, 3rem);
+            }
+            #view-meeting-recorder .mr-rec-controls {
+                flex-direction: column;
+                gap: 0.75rem !important;
+            }
+            #view-meeting-recorder .mr-rec-controls > button {
+                width: 100%;
+            }
+            #view-meeting-recorder .mr-upload-row {
+                flex-direction: column;
+            }
+            #view-meeting-recorder .mr-upload-row input[type="file"] {
+                min-width: 0;
+                width: 100%;
+            }
+            #view-meeting-recorder .mr-upload-row button {
+                width: 100%;
+            }
+            #view-meeting-recorder #mr-ai-status-chip {
+                max-width: 100%;
+                white-space: normal;
+                text-align: left;
+            }
+            #view-meeting-recorder .mr-assign-controls {
+                width: 100%;
+                flex-wrap: wrap;
+            }
+            #view-meeting-recorder .mr-assign-select {
+                max-width: none;
+                flex: 1 1 160px;
+                min-width: 0;
+            }
+            #view-meeting-recorder #mr-prompt-field,
+            #view-meeting-recorder #mr-protocol-field,
+            #view-meeting-recorder #mr-transcript-field {
+                min-height: 240px !important;
+            }
+        }
+
+        /* Touch-Standard (44×44 px) & iOS-Auto-Zoom-Schutz (max(16px, 1rem)) */
+        @media (pointer: coarse) {
+            #view-meeting-recorder input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #view-meeting-recorder select,
+            #view-meeting-recorder textarea,
+            #view-meeting-recorder .form-control,
+            #view-meeting-recorder .form-select {
+                font-size: max(16px, 1rem) !important;
+            }
+            #view-meeting-recorder button,
+            #view-meeting-recorder #mr-tabs .nav-link,
+            #view-meeting-recorder select,
+            #view-meeting-recorder input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]) {
+                min-height: 44px;
+            }
+            #view-meeting-recorder #mr-refresh-mics-btn,
+            #view-meeting-recorder #mr-reset-speakers-btn,
+            #view-meeting-recorder .mr-remove-guest-btn {
+                min-width: 44px;
+                min-height: 44px;
+            }
+            #view-meeting-recorder .mr-speaker-item {
+                min-height: 44px;
+            }
+            #view-meeting-recorder .mr-speaker-item .form-check-label,
+            #view-meeting-recorder #mr-fallback-toggle-wrap .form-check-label {
+                min-height: 44px;
+                display: inline-flex;
+                align-items: center;
+            }
         }
     `;
     document.head.appendChild(style);
@@ -1053,7 +1258,7 @@ async function initMeetingRecorder() {
         return;
     }
 
-    injectMeetingRecorderStyles();
+    ensureMeetingRecorderStylesOnce();
 
     // Geladene Transkripte wiederherstellen & normalisieren
     mrTranscripts = loadTranscriptsFromStorage();
@@ -1079,29 +1284,29 @@ async function initMeetingRecorder() {
 
     container.innerHTML = `
         <div class="meeting-recorder-wrapper">
-            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+            <div class="mr-header-bar d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
                 <h2 class="fw-bold text-primary mb-0" style="letter-spacing: -0.5px;">
-                    <i class="fas fa-microphone me-2 text-primary"></i>Meeting-Recorder &amp; Protokoll-Assistent
+                    <i class="fas fa-microphone me-2 text-primary" aria-hidden="true"></i>Meeting-Recorder &amp; Protokoll-Assistent
                 </h2>
                 <div class="d-flex align-items-center gap-2 flex-wrap">
-                    <span id="mr-ai-status-chip" class="badge rounded-pill bg-secondary-subtle text-secondary border border-secondary-subtle px-3 py-2" style="cursor: pointer;" title="Klicke, um die KI-Modell-Diagnose zu öffnen">
-                        <i class="fas fa-circle fa-2xs me-1"></i>Prüfe KI-Status...
-                    </span>
+                    <button type="button" id="mr-ai-status-chip" class="badge rounded-pill bg-secondary-subtle text-secondary border border-secondary-subtle px-3 py-2" title="Klicke, um die KI-Modell-Diagnose zu öffnen" aria-haspopup="dialog">
+                        <i class="fas fa-circle fa-2xs me-1" aria-hidden="true"></i>Prüfe KI-Status...
+                    </button>
                     <button id="mr-test-audio-model-btn" type="button" class="btn btn-outline-primary btn-sm rounded-pill fw-semibold px-3">
-                        <i class="fas fa-stethoscope me-1"></i>Audio-Modell testen
+                        <i class="fas fa-stethoscope me-1" aria-hidden="true"></i>Audio-Modell testen
                     </button>
                 </div>
             </div>
 
             <div id="mr-readonly-banner" class="alert alert-info d-none mb-4 py-2 px-3 small" role="alert">
-                <i class="fas fa-eye me-2"></i>Du hast Leserechte für den Meeting-Recorder (<code>meeting.view</code>). Für Aufnahmen, Datei-Uploads und die KI-Protokollgenerierung benötigst du <code>meeting.manage</code>.
+                <i class="fas fa-eye me-2" aria-hidden="true"></i>Du hast Leserechte für den Meeting-Recorder (<code>meeting.view</code>). Für Aufnahmen, Datei-Uploads und die KI-Protokollgenerierung benötigst du <code>meeting.manage</code>.
             </div>
 
             <div class="row g-4">
                 <!-- LINKE SPALTE: RECORDER & STEUERUNG -->
                 <div class="col-lg-5">
                     <div class="card border-0 shadow-lg p-4 mr-panel-card text-center mb-4">
-                        <h5 class="fw-bold text-primary mb-3">🎙️ Sprachaufnahme</h5>
+                        <h3 class="h5 fw-bold text-primary mb-3">🎙️ Sprachaufnahme</h3>
 
                         <!-- Mikrofon-Auswahl -->
                         <div class="text-start mb-2">
@@ -1111,7 +1316,7 @@ async function initMeetingRecorder() {
                                     <option value="">Standard-Mikrofon</option>
                                 </select>
                                 <button id="mr-refresh-mics-btn" class="btn btn-outline-secondary" type="button" title="Mikrofonliste aktualisieren" aria-label="Mikrofonliste aktualisieren">
-                                    <i class="fas fa-sync-alt"></i>
+                                    <i class="fas fa-sync-alt" aria-hidden="true"></i>
                                 </button>
                             </div>
                         </div>
@@ -1133,36 +1338,36 @@ async function initMeetingRecorder() {
 
                         <!-- Timer & Status -->
                         <div class="my-3">
-                            <h1 id="mr-timer" class="fw-bold text-dark mb-1" style="font-family: monospace; font-size: 3rem;">00:00:00</h1>
-                            <div id="mr-status" class="text-muted fw-semibold">
-                                <span class="mr-pulse-dot me-1 bg-secondary"></span> Status: Bereit
+                            <div id="mr-timer" class="mr-timer-display fw-bold text-dark mb-1" role="timer" aria-live="off" aria-label="Aufnahmedauer">00:00:00</div>
+                            <div id="mr-status" class="text-muted fw-semibold" role="status" aria-live="polite" aria-atomic="true">
+                                <span class="mr-pulse-dot me-1 bg-secondary" aria-hidden="true"></span> Status: Bereit
                             </div>
                         </div>
 
                         <!-- Controls -->
                         <div class="d-flex flex-column align-items-center gap-3 my-3">
-                            <div class="d-flex justify-content-center gap-3 w-100">
-                                <button id="mr-start-btn" class="btn btn-success btn-lg px-4 py-3 fw-bold rounded-pill shadow flex-grow-1">
-                                    <i class="fas fa-play me-2"></i>Aufnahme starten
+                            <div class="mr-rec-controls d-flex justify-content-center gap-3 w-100">
+                                <button type="button" id="mr-start-btn" class="btn btn-success btn-lg px-4 py-3 fw-bold rounded-pill shadow flex-grow-1">
+                                    <i class="fas fa-play me-2" aria-hidden="true"></i>Aufnahme starten
                                 </button>
-                                <button id="mr-stop-btn" class="btn btn-danger btn-lg px-4 py-3 fw-bold rounded-pill shadow flex-grow-1" disabled>
-                                    <i class="fas fa-stop me-2"></i>Beenden
+                                <button type="button" id="mr-stop-btn" class="btn btn-danger btn-lg px-4 py-3 fw-bold rounded-pill shadow flex-grow-1" disabled>
+                                    <i class="fas fa-stop me-2" aria-hidden="true"></i>Beenden
                                 </button>
                             </div>
-                            <button id="mr-reset-btn" class="btn btn-outline-danger btn-sm px-3 py-2 fw-semibold rounded-pill w-100">
-                                <i class="fas fa-trash-alt me-1"></i>Sitzung &amp; Transkript zurücksetzen
+                            <button type="button" id="mr-reset-btn" class="btn btn-outline-danger btn-sm px-3 py-2 fw-semibold rounded-pill w-100">
+                                <i class="fas fa-trash-alt me-1" aria-hidden="true"></i>Sitzung &amp; Transkript zurücksetzen
                             </button>
                         </div>
 
                         <!-- Audio-Datei-Upload als Backup -->
                         <div class="border-top pt-3 mt-2 text-start">
                             <label for="mr-audio-upload-input" class="form-label fw-bold small text-muted mb-1">
-                                <i class="fas fa-file-audio me-1"></i>Audio-Datei hochladen (Backup, max. 24 MB)
+                                <i class="fas fa-file-audio me-1" aria-hidden="true"></i>Audio-Datei hochladen (Backup, max. 24 MB)
                             </label>
-                            <div class="d-flex gap-2">
+                            <div class="mr-upload-row d-flex gap-2">
                                 <input type="file" id="mr-audio-upload-input" class="form-control form-control-sm" accept="audio/*,.m4a,.mp3,.wav,.webm,.ogg">
                                 <button id="mr-upload-audio-btn" type="button" class="btn btn-outline-primary btn-sm fw-bold flex-shrink-0">
-                                    <i class="fas fa-upload me-1"></i>Transkribieren
+                                    <i class="fas fa-upload me-1" aria-hidden="true"></i>Transkribieren
                                 </button>
                             </div>
                             <div class="form-text small text-muted">
@@ -1173,10 +1378,10 @@ async function initMeetingRecorder() {
 
                     <!-- AUSSTEHENDE / FEHLGESCHLAGENE SEGMENTE (INDEXEDDB BACKUP) -->
                     <div id="mr-pending-segments-box" class="card border-warning shadow-sm p-3 mb-4 d-none" style="border-radius: 16px; background: #fffbeb;">
-                        <div class="d-flex justify-content-between align-items-center mb-2">
-                            <h6 class="fw-bold text-warning-emphasis mb-0">
-                                <i class="fas fa-shield-alt me-1"></i>Gesicherte Audio-Segmente
-                            </h6>
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                            <h4 class="h6 fw-bold text-warning-emphasis mb-0">
+                                <i class="fas fa-shield-alt me-1" aria-hidden="true"></i>Gesicherte Audio-Segmente
+                            </h4>
                             <span id="mr-pending-count-badge" class="badge bg-warning text-dark">0</span>
                         </div>
                         <p class="small text-muted mb-2" style="font-size: 0.78rem;">
@@ -1187,19 +1392,19 @@ async function initMeetingRecorder() {
 
                     <!-- TEILNEHMER & SPRECHER CARD -->
                     <div class="card border-0 shadow-lg p-4 mr-panel-card mb-4" id="mr-speakers-card">
-                        <div class="d-flex justify-content-between align-items-center mb-2">
-                            <h5 class="fw-bold text-primary mb-0">
-                                <i class="fas fa-users me-2"></i>Teilnehmer &amp; Sprecher
-                            </h5>
-                            <div class="d-flex gap-1">
-                                <button id="mr-sync-speakers-btn" class="btn btn-outline-success btn-sm fw-bold py-1 px-2" style="font-size: 0.75rem;" title="Aktive Vorstandsmitglieder aus der Datenbank synchronisieren">
-                                    <i class="fas fa-sync-alt me-1"></i>DB-Sync
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                            <h3 class="h5 fw-bold text-primary mb-0">
+                                <i class="fas fa-users me-2" aria-hidden="true"></i>Teilnehmer &amp; Sprecher
+                            </h3>
+                            <div class="d-flex gap-1 flex-wrap">
+                                <button type="button" id="mr-sync-speakers-btn" class="btn btn-outline-success btn-sm fw-bold py-1 px-2" style="font-size: 0.75rem;" title="Aktive Vorstandsmitglieder aus der Datenbank synchronisieren">
+                                    <i class="fas fa-sync-alt me-1" aria-hidden="true"></i>DB-Sync
                                 </button>
-                                <button id="mr-add-guest-btn" class="btn btn-outline-primary btn-sm fw-bold py-1 px-2" style="font-size: 0.75rem;" title="Gast oder Referent hinzufügen">
-                                    <i class="fas fa-user-plus me-1"></i>Gast
+                                <button type="button" id="mr-add-guest-btn" class="btn btn-outline-primary btn-sm fw-bold py-1 px-2" style="font-size: 0.75rem;" title="Gast oder Referent hinzufügen">
+                                    <i class="fas fa-user-plus me-1" aria-hidden="true"></i>Gast
                                 </button>
-                                <button id="mr-reset-speakers-btn" class="btn btn-outline-secondary btn-sm fw-bold py-1 px-2" style="font-size: 0.75rem;" title="Auf Standard zurücksetzen">
-                                    <i class="fas fa-undo"></i>
+                                <button type="button" id="mr-reset-speakers-btn" class="btn btn-outline-secondary btn-sm fw-bold py-1 px-2" style="font-size: 0.75rem;" title="Auf Standard zurücksetzen" aria-label="Teilnehmerliste auf Standard zurücksetzen">
+                                    <i class="fas fa-undo" aria-hidden="true"></i>
                                 </button>
                             </div>
                         </div>
@@ -1211,20 +1416,20 @@ async function initMeetingRecorder() {
 
                     <!-- ACTIVITY LOG CARD -->
                     <div class="card border-0 shadow-lg p-4 mr-panel-card mb-4">
-                        <div class="d-flex justify-content-between align-items-center mb-3">
-                            <h5 class="fw-bold text-primary mb-0"><i class="fas fa-terminal me-2"></i>Aktivitäts-Log</h5>
-                            <button id="mr-clear-log-btn" class="btn btn-outline-secondary btn-sm fw-bold py-1 px-2" style="font-size: 0.75rem;">
-                                <i class="fas fa-trash me-1"></i>Löschen
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                            <h3 class="h5 fw-bold text-primary mb-0"><i class="fas fa-terminal me-2" aria-hidden="true"></i>Aktivitäts-Log</h3>
+                            <button type="button" id="mr-clear-log-btn" class="btn btn-outline-secondary btn-sm fw-bold py-1 px-2" style="font-size: 0.75rem;">
+                                <i class="fas fa-trash me-1" aria-hidden="true"></i>Löschen
                             </button>
                         </div>
-                        <div id="mr-log-console" class="font-monospace p-3 bg-dark text-light rounded small" style="height: 180px; overflow-y: auto; font-size: 0.78rem; line-height: 1.45; border: 1px solid rgba(255,255,255,0.1); text-align: left;">
+                        <div id="mr-log-console" tabindex="0" role="region" aria-label="Aktivitäts-Log" class="font-monospace p-3 bg-dark text-light rounded small" style="height: 180px; overflow-y: auto; font-size: 0.78rem; line-height: 1.45; border: 1px solid rgba(255,255,255,0.1); text-align: left;">
                             <div class="text-muted">[Bereit für Sprachaufnahme]</div>
                         </div>
                     </div>
 
                     <!-- SETTINGS CARD -->
                     <div class="card border-0 shadow-lg p-4 mr-panel-card">
-                        <h5 class="fw-bold text-primary mb-3"><i class="fas fa-cog me-2"></i>Konfiguration</h5>
+                        <h3 class="h5 fw-bold text-primary mb-3"><i class="fas fa-cog me-2" aria-hidden="true"></i>Konfiguration</h3>
 
                         <div class="mb-3">
                             <label for="mr-engine-select" class="form-label fw-bold small text-muted">Transkriptions-Engine</label>
@@ -1239,7 +1444,7 @@ async function initMeetingRecorder() {
                                 </label>
                             </div>
                             <div id="mr-gemini-privacy-note" class="alert alert-light border small text-muted py-2 px-2 mt-2 mb-0 ${mrSelectedEngine === 'gemini' ? '' : 'd-none'}" style="font-size: 0.74rem;">
-                                <i class="fas fa-info-circle text-primary me-1"></i><strong>Datenschutz-Hinweis:</strong> Im Google Free Tier können Audiodaten durch Google zur Produktverbesserung verarbeitet werden. Bei besonders vertraulichen Punkten kannst du oben jederzeit auf <em>Cloudflare Whisper</em> umschalten.
+                                <i class="fas fa-info-circle text-primary me-1" aria-hidden="true"></i><strong>Datenschutz-Hinweis:</strong> Im Google Free Tier können Audiodaten durch Google zur Produktverbesserung verarbeitet werden. Bei besonders vertraulichen Punkten kannst du oben jederzeit auf <em>Cloudflare Whisper</em> umschalten.
                             </div>
                         </div>
 
@@ -1266,31 +1471,31 @@ async function initMeetingRecorder() {
                             </div>
                         </div>
 
-                        <button id="mr-save-settings-btn" class="btn btn-outline-primary btn-sm w-100 fw-bold">
-                            <i class="fas fa-save me-1"></i>Einstellungen speichern
+                        <button type="button" id="mr-save-settings-btn" class="btn btn-outline-primary btn-sm w-100 fw-bold">
+                            <i class="fas fa-save me-1" aria-hidden="true"></i>Einstellungen speichern
                         </button>
                     </div>
                 </div>
 
                 <!-- RECHTE SPALTE: TRANSKRIPT & PROMPT -->
                 <div class="col-lg-7">
-                    <div class="card border-0 shadow-lg p-4 mr-panel-card h-100 d-flex flex-column" style="min-height: 500px;">
+                    <div class="card border-0 shadow-lg p-4 mr-panel-card mr-right-panel-card h-100 d-flex flex-column" style="min-height: 500px;">
 
                         <!-- Tabs -->
-                        <ul class="nav nav-tabs nav-fill mb-3" id="mr-tabs" role="tablist">
+                        <ul class="nav nav-tabs nav-fill mb-3" id="mr-tabs" role="tablist" aria-label="Protokoll- und Transkript-Ansichten">
                             <li class="nav-item" role="presentation">
                                 <button class="nav-link active fw-bold border-0 text-primary" id="mr-prompt-tab" data-bs-toggle="tab" data-bs-target="#mr-prompt-panel" type="button" role="tab" aria-controls="mr-prompt-panel" aria-selected="true">
-                                    <i class="fas fa-magic me-2"></i>Gemini Advanced Prompt
+                                    <i class="fas fa-magic me-2" aria-hidden="true"></i>Gemini Advanced Prompt
                                 </button>
                             </li>
                             <li class="nav-item" role="presentation">
                                 <button class="nav-link fw-bold border-0 text-muted" id="mr-protocol-tab" data-bs-toggle="tab" data-bs-target="#mr-protocol-panel" type="button" role="tab" aria-controls="mr-protocol-panel" aria-selected="false">
-                                    <i class="fas fa-robot me-2"></i>Ergebnisprotokoll (KI)
+                                    <i class="fas fa-robot me-2" aria-hidden="true"></i>Ergebnisprotokoll (KI)
                                 </button>
                             </li>
                             <li class="nav-item" role="presentation">
                                 <button class="nav-link fw-bold border-0 text-muted" id="mr-transcript-tab" data-bs-toggle="tab" data-bs-target="#mr-transcript-panel" type="button" role="tab" aria-controls="mr-transcript-panel" aria-selected="false">
-                                    <i class="fas fa-file-alt me-2"></i>Roh-Transkript
+                                    <i class="fas fa-file-alt me-2" aria-hidden="true"></i>Roh-Transkript
                                 </button>
                             </li>
                         </ul>
@@ -1298,59 +1503,59 @@ async function initMeetingRecorder() {
                         <div class="tab-content flex-grow-1 d-flex flex-column">
                             <!-- TAB 1: GEMINI PROMPT -->
                             <div class="tab-pane fade show active flex-grow-1 d-flex flex-column" id="mr-prompt-panel" role="tabpanel" aria-labelledby="mr-prompt-tab">
-                                <p class="text-muted small mb-2">
+                                <p id="mr-prompt-hint" class="text-muted small mb-2">
                                     Dieser Prompt enthält das <strong>Januar 2026 Musterprotokoll</strong> (nur als Stilvorlage) und dein Transkript. Kopiere den gesamten Prompt und füge ihn in Gemini ein.
                                 </p>
-                                <textarea id="mr-prompt-field" class="form-control flex-grow-1 font-monospace p-3 text-muted small" style="min-height: 320px; font-size: 0.82rem;" readonly>${escapeHtml(generatePromptText(''))}</textarea>
+                                <textarea id="mr-prompt-field" aria-label="Generierter Gemini Advanced Prompt" aria-describedby="mr-prompt-hint" class="form-control flex-grow-1 font-monospace p-3 text-muted small" style="min-height: 320px;" readonly>${escapeHtml(generatePromptText(''))}</textarea>
 
                                 <div class="mt-3">
-                                    <button id="mr-copy-prompt-btn" class="btn btn-primary w-100 fw-bold py-2.5">
-                                        <i class="fas fa-copy me-1"></i>Gemini Prompt kopieren
+                                    <button type="button" id="mr-copy-prompt-btn" class="btn btn-primary w-100 fw-bold py-2.5">
+                                        <i class="fas fa-copy me-1" aria-hidden="true"></i>Gemini Prompt kopieren
                                     </button>
                                 </div>
                             </div>
 
                             <!-- TAB 2: ERGEBNISPROTOKOLL (KI) -->
                             <div class="tab-pane fade flex-grow-1 d-flex flex-column" id="mr-protocol-panel" role="tabpanel" aria-labelledby="mr-protocol-tab">
-                                <p class="text-muted small mb-2">
+                                <p id="mr-protocol-hint" class="text-muted small mb-2">
                                     Generiere das fertige Ergebnisprotokoll (im Schweizer Hochdeutsch ohne 'ß' und nach dem Vereins-Muster) direkt im Portal.
                                 </p>
 
                                 <div class="mb-3 d-flex gap-2 align-items-center">
-                                    <button id="mr-generate-protocol-btn" class="btn btn-primary fw-bold flex-grow-1">
-                                        <i class="fas fa-cogs me-1"></i>Protokoll automatisch generieren
+                                    <button type="button" id="mr-generate-protocol-btn" class="btn btn-primary fw-bold flex-grow-1">
+                                        <i class="fas fa-cogs me-1" aria-hidden="true"></i>Protokoll automatisch generieren
                                     </button>
                                     <div id="mr-protocol-spinner" class="spinner-border text-primary d-none" role="status" style="width: 1.5rem; height: 1.5rem;">
                                         <span class="visually-hidden">Generiere...</span>
                                     </div>
                                 </div>
 
-                                <textarea id="mr-protocol-field" class="form-control flex-grow-1 font-monospace p-3 small" style="min-height: 320px;" placeholder="Klicke auf den Button oben, um das Protokoll aus dem bisherigen Transkript zu generieren..."></textarea>
+                                <textarea id="mr-protocol-field" aria-label="Generiertes Ergebnisprotokoll" aria-describedby="mr-protocol-hint" class="form-control flex-grow-1 font-monospace p-3 small" style="min-height: 320px;" placeholder="Klicke auf den Button oben, um das Protokoll aus dem bisherigen Transkript zu generieren..."></textarea>
 
-                                <div class="mt-3 d-flex gap-2">
-                                    <button id="mr-copy-protocol-btn" class="btn btn-outline-secondary flex-grow-1 fw-bold">
-                                        <i class="fas fa-copy me-1"></i>Kopieren
+                                <div class="mt-3 d-flex gap-2 flex-wrap">
+                                    <button type="button" id="mr-copy-protocol-btn" class="btn btn-outline-secondary flex-grow-1 fw-bold">
+                                        <i class="fas fa-copy me-1" aria-hidden="true"></i>Kopieren
                                     </button>
-                                    <button id="mr-download-protocol-btn" class="btn btn-outline-secondary flex-grow-1 fw-bold">
-                                        <i class="fas fa-download me-1"></i>Herunterladen
+                                    <button type="button" id="mr-download-protocol-btn" class="btn btn-outline-secondary flex-grow-1 fw-bold">
+                                        <i class="fas fa-download me-1" aria-hidden="true"></i>Herunterladen
                                     </button>
                                 </div>
                             </div>
 
                             <!-- TAB 3: ROH-TRANSKRIPT -->
                             <div class="tab-pane fade flex-grow-1 d-flex flex-column" id="mr-transcript-panel" role="tabpanel" aria-labelledby="mr-transcript-tab">
-                                <p class="text-muted small mb-2">
+                                <p id="mr-transcript-hint" class="text-muted small mb-2">
                                     Hier erscheinen die fortlaufend transkribierten Sprachsegmente (nach Segmentnummer sortiert). Unbekannte Stimmen kannst du unten mit einem Klick zuweisen.
                                 </p>
 
                                 <!-- HUMAN-IN-THE-LOOP SPRECHER-ZUWEISUNG -->
                                 <div id="mr-speaker-assign-box" class="border rounded-3 p-3 mb-3 d-none" style="background: #f8fafc;">
                                     <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-                                        <h6 class="fw-bold text-primary mb-0 small text-uppercase">
-                                            <i class="fas fa-user-check me-1"></i>Sprecher-Zuweisung (Human-in-the-Loop)
-                                        </h6>
+                                        <h4 class="h6 fw-bold text-primary mb-0 small text-uppercase">
+                                            <i class="fas fa-user-check me-1" aria-hidden="true"></i>Sprecher-Zuweisung (Human-in-the-Loop)
+                                        </h4>
                                         <button id="mr-speaker-undo-btn" type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 d-none" style="font-size: 0.74rem;">
-                                            <i class="fas fa-undo me-1"></i>Rückgängig
+                                            <i class="fas fa-undo me-1" aria-hidden="true"></i>Rückgängig
                                         </button>
                                     </div>
                                     <p class="text-muted mb-2" style="font-size: 0.76rem;">
@@ -1359,14 +1564,14 @@ async function initMeetingRecorder() {
                                     <div id="mr-speaker-assign-list" class="d-flex flex-column gap-2" style="max-height: 220px; overflow-y: auto;"></div>
                                 </div>
 
-                                <textarea id="mr-transcript-field" class="form-control flex-grow-1 font-monospace p-3 small" style="min-height: 320px;" placeholder="Noch keine Audiodaten empfangen. Starte die Aufnahme oder lade eine Audiodatei hoch..." readonly></textarea>
+                                <textarea id="mr-transcript-field" aria-label="Roh-Transkript der Sitzung" aria-describedby="mr-transcript-hint" class="form-control flex-grow-1 font-monospace p-3 small" style="min-height: 320px;" placeholder="Noch keine Audiodaten empfangen. Starte die Aufnahme oder lade eine Audiodatei hoch..." readonly></textarea>
 
-                                <div class="mt-3 d-flex gap-2">
-                                    <button id="mr-copy-transcript-btn" class="btn btn-outline-secondary flex-grow-1 fw-bold">
-                                        <i class="fas fa-copy me-1"></i>Text kopieren
+                                <div class="mt-3 d-flex gap-2 flex-wrap">
+                                    <button type="button" id="mr-copy-transcript-btn" class="btn btn-outline-secondary flex-grow-1 fw-bold">
+                                        <i class="fas fa-copy me-1" aria-hidden="true"></i>Text kopieren
                                     </button>
-                                    <button id="mr-download-transcript-btn" class="btn btn-outline-secondary flex-grow-1 fw-bold">
-                                        <i class="fas fa-download me-1"></i>Herunterladen
+                                    <button type="button" id="mr-download-transcript-btn" class="btn btn-outline-secondary flex-grow-1 fw-bold">
+                                        <i class="fas fa-download me-1" aria-hidden="true"></i>Herunterladen
                                     </button>
                                 </div>
                             </div>
@@ -1485,6 +1690,7 @@ async function initMeetingRecorder() {
     });
 
     // Natives Bootstrap-Tab-Event für sauberes Styling (vermeidet getInstance() === null)
+    const tablistEl = document.getElementById('mr-tabs');
     const tabButtons = document.querySelectorAll('#mr-tabs button[data-bs-toggle="tab"]');
     tabButtons.forEach(btn => {
         btn.addEventListener('shown.bs.tab', () => {
@@ -1494,6 +1700,22 @@ async function initMeetingRecorder() {
             });
             btn.classList.remove('text-muted');
             btn.classList.add('text-primary');
+
+            // Safari-17.4+-sicheres horizontales Nachführen (ohne scrollIntoView)
+            if (tablistEl && tablistEl.scrollWidth > tablistEl.clientWidth) {
+                const prefersReducedMotion = typeof window.matchMedia === 'function'
+                    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                const listRect = tablistEl.getBoundingClientRect();
+                const btnRect = btn.getBoundingClientRect();
+                const targetLeft = Math.max(
+                    0,
+                    tablistEl.scrollLeft + (btnRect.left - listRect.left) - (tablistEl.clientWidth - btnRect.width) / 2
+                );
+                tablistEl.scrollTo({
+                    left: targetLeft,
+                    behavior: prefersReducedMotion ? 'auto' : 'smooth'
+                });
+            }
         });
     });
 
@@ -1614,14 +1836,14 @@ async function refreshPendingSegmentsUi() {
                 </div>
                 ${errText}
                 <div class="d-flex gap-1 mt-2 flex-wrap">
-                    <button type="button" class="btn btn-primary btn-sm py-0 px-2 mr-pending-retry-btn" id="mr-retry-seg-${seg.segmentNumber}" data-seg="${seg.segmentNumber}" ${isUploading || readOnly ? 'disabled' : ''}>
-                        <i class="fas fa-redo me-1"></i>Erneut senden
+                    <button type="button" class="btn btn-primary btn-sm py-0 px-2 mr-pending-retry-btn" id="mr-retry-seg-${seg.segmentNumber}" data-seg="${seg.segmentNumber}" aria-label="Erneut senden – Segment ${seg.segmentNumber}" ${isUploading || readOnly ? 'disabled' : ''}>
+                        <i class="fas fa-redo me-1" aria-hidden="true"></i>Erneut senden
                     </button>
-                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 mr-pending-download-btn" data-seg="${seg.segmentNumber}">
-                        <i class="fas fa-download me-1"></i>Audio sichern
+                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 mr-pending-download-btn" data-seg="${seg.segmentNumber}" aria-label="Audio sichern – Segment ${seg.segmentNumber}">
+                        <i class="fas fa-download me-1" aria-hidden="true"></i>Audio sichern
                     </button>
-                    <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2 mr-pending-delete-btn" data-seg="${seg.segmentNumber}" ${readOnly ? 'disabled' : ''}>
-                        <i class="fas fa-trash me-1"></i>Verwerfen
+                    <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2 mr-pending-delete-btn" data-seg="${seg.segmentNumber}" aria-label="Verwerfen – Segment ${seg.segmentNumber}" ${readOnly ? 'disabled' : ''}>
+                        <i class="fas fa-trash me-1" aria-hidden="true"></i>Verwerfen
                     </button>
                 </div>
             </div>
@@ -1696,10 +1918,10 @@ function renderSpeakersList() {
             <div class="form-check d-flex align-items-center gap-2 mb-0 flex-grow-1" style="min-width: 0;">
                 <input class="form-check-input mr-speaker-check" type="checkbox" id="speaker-${escapeHtml(s.id)}" data-id="${escapeHtml(s.id)}" ${s.present ? 'checked' : ''} style="cursor: pointer;">
                 ${s.avatar_url ? `
-                    <img src="${escapeHtml(s.avatar_url)}" alt="${escapeHtml(s.name)}" class="rounded-circle border flex-shrink-0" style="width: 28px; height: 28px; object-fit: cover;">
+                    <img src="${escapeHtml(s.avatar_url)}" alt="${escapeHtml(s.name)}" width="28" height="28" loading="lazy" decoding="async" class="rounded-circle border flex-shrink-0" style="width: 28px; height: 28px; object-fit: cover;">
                 ` : `
-                    <div class="rounded-circle ${s.isGuest ? 'bg-info-subtle text-info-emphasis' : 'bg-primary-subtle text-primary'} d-flex align-items-center justify-content-center flex-shrink-0" style="width: 28px; height: 28px; font-size: 0.72rem;">
-                        <i class="fas ${s.isGuest ? 'fa-user-tag' : 'fa-user-tie'}"></i>
+                    <div class="rounded-circle ${s.isGuest ? 'bg-info-subtle text-info-emphasis' : 'bg-primary-subtle text-primary'} d-flex align-items-center justify-content-center flex-shrink-0" style="width: 28px; height: 28px; font-size: 0.72rem;" aria-hidden="true">
+                        <i class="fas ${s.isGuest ? 'fa-user-tag' : 'fa-user-tie'}" aria-hidden="true"></i>
                     </div>
                 `}
                 <label class="form-check-label d-flex flex-column" for="speaker-${escapeHtml(s.id)}" style="cursor: pointer; line-height: 1.25; min-width: 0;">
@@ -1711,8 +1933,8 @@ function renderSpeakersList() {
                 </label>
             </div>
             ${s.isGuest ? `
-                <button class="btn btn-outline-danger btn-sm py-0 px-1 border-0 mr-remove-guest-btn ms-2" data-id="${escapeHtml(s.id)}" title="Gast entfernen" aria-label="Gast entfernen">
-                    <i class="fas fa-times"></i>
+                <button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 border-0 mr-remove-guest-btn ms-2" data-id="${escapeHtml(s.id)}" title="Gast entfernen" aria-label="Gast ${escapeHtml(s.name)} entfernen">
+                    <i class="fas fa-times" aria-hidden="true"></i>
                 </button>
             ` : ''}
         </div>
@@ -1878,7 +2100,7 @@ async function testAudioModelReachability() {
                 const text = `Gemini Audio OK (${data.modelUsed} · ${data.latencyMs} ms)`;
                 if (chip) {
                     chip.className = 'badge rounded-pill bg-success-subtle text-success border border-success-subtle px-3 py-2';
-                    chip.innerHTML = `<i class="fas fa-check-circle me-1"></i>${escapeHtml(text)}`;
+                    chip.innerHTML = `<i class="fas fa-check-circle me-1" aria-hidden="true"></i>${escapeHtml(text)}`;
                 }
                 logToConsole(`Audio-Test erfolgreich: ${text}. Fallback-Kette: ${(data.recommendedChain || []).join(' → ') || 'Standard'}. Whisper-Fallback: ${data.whisperFallbackAvailable ? 'bereit' : 'nicht verfügbar'}.`, 'success');
                 showToast(`Gemini Audio erreichbar (${data.modelUsed}, ${data.latencyMs} ms)!`, 'success');
@@ -1886,7 +2108,7 @@ async function testAudioModelReachability() {
                 const fbHint = data.whisperFallbackAvailable ? 'Whisper-Fallback bereit' : 'kein Fallback';
                 if (chip) {
                     chip.className = 'badge rounded-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle px-3 py-2';
-                    chip.innerHTML = `<i class="fas fa-triangle-exclamation me-1"></i>Gemini nicht erreichbar (${escapeHtml(fbHint)})`;
+                    chip.innerHTML = `<i class="fas fa-triangle-exclamation me-1" aria-hidden="true"></i>Gemini nicht erreichbar (${escapeHtml(fbHint)})`;
                 }
                 logToConsole(`Gemini Audio Test fehlgeschlagen: ${data.error || 'Unbekannter Fehler'}. ${fbHint}.`, 'warning');
                 showToast(`Gemini Audio aktuell nicht erreichbar – ${fbHint}.`, 'warning');
@@ -1894,7 +2116,7 @@ async function testAudioModelReachability() {
         } catch (err) {
             if (chip) {
                 chip.className = 'badge rounded-pill bg-danger-subtle text-danger border border-danger-subtle px-3 py-2';
-                chip.innerHTML = '<i class="fas fa-exclamation-triangle me-1"></i>Audio-Test fehlgeschlagen';
+                chip.innerHTML = '<i class="fas fa-exclamation-triangle me-1" aria-hidden="true"></i>Audio-Test fehlgeschlagen';
             }
             logToConsole(`Audio-Modell-Test fehlgeschlagen: ${err.message}`, 'error');
             showToast(err.message, 'danger');
@@ -2658,13 +2880,13 @@ function renderSpeakerAssignmentBox() {
                         </div>
                         ${item.sample ? `<div class="small text-muted fst-italic mt-1 text-truncate" title="${escapeHtml(item.sample)}">«${escapeHtml(item.sample)}»</div>` : ''}
                     </div>
-                    <div class="d-flex gap-1 align-items-center flex-shrink-0">
-                        <select class="form-select form-select-sm mr-assign-select" data-old-label="${escapeHtml(item.label)}" style="max-width: 190px;" ${readOnly ? 'disabled' : ''}>
+                    <div class="mr-assign-controls d-flex gap-1 align-items-center flex-shrink-0">
+                        <select class="form-select form-select-sm mr-assign-select" data-old-label="${escapeHtml(item.label)}" aria-label="Mitglied für ${escapeHtml(item.label)} auswählen" ${readOnly ? 'disabled' : ''}>
                             <option value="">Mitglied wählen…</option>
                             ${optionsHtml}
                             <option value="__custom__">Anderer Name…</option>
                         </select>
-                        <button type="button" class="btn btn-primary btn-sm mr-assign-apply-btn" data-old-label="${escapeHtml(item.label)}" ${readOnly ? 'disabled' : ''}>
+                        <button type="button" class="btn btn-primary btn-sm mr-assign-apply-btn" data-old-label="${escapeHtml(item.label)}" aria-label="Zuweisen für ${escapeHtml(item.label)}" ${readOnly ? 'disabled' : ''}>
                             Zuweisen
                         </button>
                     </div>
@@ -2829,14 +3051,16 @@ function showToast(message, type = 'success', position = 'top-end', duration = 3
 
     const toast = document.createElement('div');
     toast.className = `custom-toast bg-${type === 'success' ? 'success' : type === 'warning' ? 'warning' : (type === 'info' ? 'info' : 'danger')}`;
+    toast.setAttribute('role', 'status');
+    toast.setAttribute('aria-live', 'polite');
     toast.style.position = 'fixed';
     toast.style.bottom = '20px';
     toast.style.right = '20px';
     toast.style.zIndex = '9999';
-    toast.style.color = type === 'warning' ? '#212529' : 'white';
+    toast.style.color = (type === 'warning' || type === 'info') ? '#212529' : 'white';
     toast.style.padding = '12px 24px';
     toast.style.borderRadius = '8px';
-    toast.innerHTML = `<i class="fas fa-${type === 'success' ? 'check-circle' : 'exclamation-circle'} me-2"></i>${escapeHtml(message)}`;
+    toast.innerHTML = `<i class="fas fa-${type === 'success' ? 'check-circle' : 'exclamation-circle'} me-2" aria-hidden="true"></i>${escapeHtml(message)}`;
     document.body.appendChild(toast);
     setTimeout(() => toast.remove(), duration || 3000);
     return toast;
