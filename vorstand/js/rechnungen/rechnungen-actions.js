@@ -3151,8 +3151,8 @@ function rncAddPositionRow(desc = "", unitPrice = "", qty = 1, konto = "") {
       <input type="text" class="form-control form-control-sm font-monospace rnc-pos-konto" list="rnc-konten-datalist" value="${escapeHtml(konto || '')}" placeholder="Konto...">
     </td>
     <td class="text-center tk-col-action">
-      <button type="button" class="btn btn-xs btn-outline-danger" onclick="rncRemovePositionRow('${tr.id}')">
-        <i class="fas fa-trash-alt"></i>
+      <button type="button" class="btn btn-xs btn-outline-danger" aria-label="Position entfernen" title="Position entfernen" onclick="rncRemovePositionRow('${tr.id}')">
+        <i class="fas fa-trash-alt" aria-hidden="true"></i>
       </button>
     </td>
   `;
@@ -3819,8 +3819,8 @@ window.rnOpenEditModal = async function(invoiceId) {
         <input type="text" class="form-control form-control-sm font-monospace rne-pos-konto" list="rne-konten-datalist" value="${escapeHtml(konto || '')}" placeholder="Konto...">
       </td>
       <td class="text-center tk-col-action">
-        <button type="button" class="btn btn-xs btn-outline-danger" onclick="rneRemovePositionRow('${tr.id}')">
-          <i class="fas fa-trash-alt"></i>
+        <button type="button" class="btn btn-xs btn-outline-danger" aria-label="Position entfernen" title="Position entfernen" onclick="rneRemovePositionRow('${tr.id}')">
+          <i class="fas fa-trash-alt" aria-hidden="true"></i>
         </button>
       </td>
     `;

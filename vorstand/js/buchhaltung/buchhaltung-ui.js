@@ -163,8 +163,10 @@ window.ensureBuchhaltungStylesOnce = function () {
         border-radius: 6px !important;
       }
       ${modalDialogs} {
-        margin: 0.5rem;
+        margin: 0.5rem auto;
         max-height: calc(100dvh - 1rem);
+        min-height: 0;
+        align-items: flex-start;
       }
       ${modalBodies} {
         scroll-padding-bottom: max(24px, env(safe-area-inset-bottom));
@@ -186,13 +188,21 @@ window.ensureBuchhaltungStylesOnce = function () {
     /* Projekt-Touch-Standard (44x44 px & 16 px Auto-Zoom-Schutz) strikt unter pointer: coarse */
     @media (pointer: coarse) {
       #view-buchhaltung .bh-tab-btn,
+      #view-buchhaltung .btn,
+      #view-buchhaltung .btn-sm,
+      #view-buchhaltung .btn-xs,
       #view-buchhaltung .bh-toolbar-actions .btn,
       #view-buchhaltung .bh-toolbar-actions .form-select,
       #view-buchhaltung .bh-export-view-group .btn,
+      #bhModalNewEntry .btn,
+      #bhModalNewEntry .form-control,
+      #bhModalNewEntry .form-select,
+      #bhModalPaymentOrders .btn,
       ${modalBtns} {
         min-height: 44px;
       }
       #view-buchhaltung .bh-edit-btn,
+      #bhModalPaymentOrders .btn-group .btn,
       ${modalCloseBtns} {
         min-width: 44px;
         min-height: 44px;

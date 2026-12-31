@@ -230,11 +230,15 @@
       @media (pointer: coarse) {
         #doc-main-tabs button,
         #doc-sub-tabs button,
+        #view-dokument-vorlagen .btn,
         #view-dokument-vorlagen .btn-sm,
+        #view-dokument-vorlagen .form-control,
+        #view-dokument-vorlagen .form-select,
         #docClauseModal .btn {
           min-height: 44px;
         }
         #view-dokument-vorlagen .btn-xs,
+        #view-dokument-vorlagen .btn-group .btn,
         #docClauseModal .btn-xs,
         #docClauseModal .btn-close {
           min-width: 44px;

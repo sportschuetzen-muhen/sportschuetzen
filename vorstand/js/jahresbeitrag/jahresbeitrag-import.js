@@ -14,10 +14,10 @@ function renderExcelImportTab() {
 
       <div class="row g-4 mt-2">
         <div class="col-md-4">
-          <input type="file" id="importFileVerein" class="d-none" accept=".xlsx,.xlsm,.xls,.csv" 
+          <input type="file" id="jbImportFileVerein" class="d-none" accept=".xlsx,.xlsm,.xls,.csv" 
                  onchange="jbHandleExcelUpload(this.files[0], 'verein'); this.value='';">
           <button type="button" class="card p-3 jb-upload-card text-center h-100 bg-light w-100"
-                  onclick="document.getElementById('importFileVerein').click()">
+                  onclick="document.getElementById('jbImportFileVerein').click()">
             <i class="fas fa-trophy fa-2x mb-2 text-success mx-auto" aria-hidden="true"></i>
             <span class="h6 d-block mb-1">1. Vereinswettschiessen</span>
             <span class="text-muted small" style="font-size: 11px;">(Vereinswettschiessen.xlsx / .csv)</span>
@@ -26,10 +26,10 @@ function renderExcelImportTab() {
         </div>
 
         <div class="col-md-4">
-          <input type="file" id="importFileVerband" class="d-none" accept=".xlsx,.xlsm,.xls,.csv" 
+          <input type="file" id="jbImportFileVerband" class="d-none" accept=".xlsx,.xlsm,.xls,.csv" 
                  onchange="jbHandleExcelUpload(this.files[0], 'verband'); this.value='';">
           <button type="button" class="card p-3 jb-upload-card text-center h-100 bg-light w-100"
-                  onclick="document.getElementById('importFileVerband').click()">
+                  onclick="document.getElementById('jbImportFileVerband').click()">
             <i class="fas fa-medal fa-2x mb-2 text-primary mx-auto" aria-hidden="true"></i>
             <span class="h6 d-block mb-1">2. Verbandsschiessen</span>
             <span class="text-muted small" style="font-size: 11px;">(Verband.xlsx / .csv)</span>

@@ -184,7 +184,10 @@
             /* Projekt-Touch-Standard (44x44 px & 16 px Auto-Zoom-Schutz) strikt unter pointer: coarse */
             @media (pointer: coarse) {
                 #gvLeftTabs .nav-link,
+                #view-gv-dossier .btn,
                 #view-gv-dossier .btn-sm,
+                #view-gv-dossier .form-control,
+                #view-gv-dossier .form-select,
                 #view-gv-dossier .gv-right-mode-group .btn,
                 #view-gv-dossier .gv-part-filter-group .btn,
                 #view-gv-dossier .gv-rsvp-status-group .btn,
@@ -192,6 +195,7 @@
                     min-height: 44px;
                 }
                 #view-gv-dossier .btn-xs,
+                #view-gv-dossier .btn-group .btn,
                 #gvTraktandumModal .btn-close,
                 #gvRSVPModal .btn-close,
                 #gv-mail-modal .btn-close {
@@ -883,12 +887,12 @@
             <!-- WORKSPACE HEADER -->
             <div class="card border-0 shadow-sm rounded-4 p-3 mb-3 bg-white">
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
-                    <div class="d-flex align-items-center gap-3">
-                        <div class="rounded-3 bg-primary text-white d-flex align-items-center justify-content-center" style="width: 44px; height: 44px; font-size: 1.25rem;">
+                    <div class="d-flex align-items-center gap-3 flex-wrap" style="min-width: 0;">
+                        <div class="rounded-3 bg-primary text-white d-flex align-items-center justify-content-center flex-shrink-0" style="width: 44px; height: 44px; font-size: 1.25rem;">
                             <i class="fas fa-landmark"></i>
                         </div>
-                        <div>
-                            <div class="d-flex align-items-center gap-2">
+                        <div style="min-width: 0;">
+                            <div class="d-flex align-items-center gap-2 flex-wrap">
                                 <h4 class="mb-0 fw-bold text-dark">Generalversammlung</h4>
                                 <select class="form-select form-select-sm fw-bold border-primary text-primary" aria-label="GV-Jahr wählen" style="width: auto;" onchange="gvDossierSetYear(this.value)">
                                     <option value="${curYear - 1}">${curYear - 1}</option>
@@ -896,14 +900,14 @@
                                     <option value="${curYear + 1}">${curYear + 1}</option>
                                 </select>
                             </div>
-                            <div class="d-flex align-items-center gap-2 mt-1">
+                            <div class="d-flex align-items-center gap-2 flex-wrap mt-1">
                                 <span class="small text-muted"><i class="fas fa-bullhorn me-1"></i> ${escapeHtml(camp.title || `Generalversammlung ${curYear}`)}</span>
                                 <span class="text-muted">·</span>
                                 ${activeStatusBadge}
                             </div>
                         </div>
                     </div>
-                    <div class="d-flex align-items-center gap-2">
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
                         <button type="button" id="btn-save-gv-global" class="btn btn-sm btn-outline-secondary write-protected" disabled onclick="gvDossierSaveStammdaten()">
                             💾 Gespeichert
                         </button>
@@ -1121,10 +1125,10 @@
                                 <div class="list-group-item p-2.5 border mb-2 rounded-2 shadow-xs bg-white gv-traktandum-main-row" data-tr-id="${main.id}">
                                     <!-- HAUPTTRAKTANDUM ZEILE -->
                                     <div class="d-flex align-items-center justify-content-between gv-traktandum-row-head">
-                                        <div class="d-flex align-items-center gap-2">
+                                        <div class="d-flex align-items-center gap-2" style="min-width: 0;">
                                             <i class="fas fa-grip-vertical text-muted cursor-grab me-1 gv-main-drag-handle" style="cursor: grab;" title="Ziehen zum Verschieben"></i>
                                             <span class="badge bg-primary text-white rounded-pill px-2.5 py-1 fs-7 fw-bold" title="Fortlaufende Nummer">${dynamicNum}</span>
-                                            <div>
+                                            <div style="min-width: 0;">
                                                 <div class="fw-bold small text-dark d-flex align-items-center flex-wrap gap-1">
                                                     <span>${escapeHtml(gvDossierResolveTraktandumText(main.titel))}</span>
                                                     ${main.is_election ? `<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle py-0.5 px-1.5" style="font-size:0.68rem;"><i class="fas fa-vote-yea me-1"></i>Wahl</span>` : ''}
@@ -1133,7 +1137,7 @@
                                                 ${main.candidate_names ? `<div class="text-primary mt-0.5" style="font-size:0.73rem;"><i class="fas fa-user-check me-1"></i>Kandidierende: <strong>${escapeHtml(main.candidate_names)}</strong></div>` : ''}
                                             </div>
                                         </div>
-                                        <div class="d-flex align-items-center gap-1">
+                                        <div class="d-flex align-items-center gap-1 flex-wrap">
                                             ${main.referent ? `<span class="badge bg-light text-secondary border me-1 py-1 px-1.5" style="font-size:0.7rem;"><i class="fas fa-user-tie me-1"></i>${escapeHtml(main.referent)}</span>` : ''}
                                             <!-- REIHENFOLGE PFEILE (ACCESSIBILITY FALLBACK) -->
                                             <button type="button" class="btn btn-xs btn-outline-secondary p-1" title="Nach oben verschieben" aria-label="Traktandum ${dynamicNum} nach oben verschieben" onclick="gvDossierMoveTraktandum('${main.id}', 'up')" ${mIdx === 0 ? 'disabled' : ''}>
@@ -1165,10 +1169,10 @@
                                         <div class="ms-4 mt-2 ps-3 border-start border-3 border-primary-subtle gv-subtraktanden-list" data-parent-id="${main.id}">
                                             ${subItems.map((sub, sIdx) => `
                                                 <div class="d-flex align-items-center justify-content-between py-1.5 px-2.5 mb-1.5 bg-light-subtle rounded-3 border border-secondary-subtle shadow-xs gv-sub-row" data-tr-id="${sub.id}">
-                                                    <div class="d-flex align-items-center gap-2">
+                                                    <div class="d-flex align-items-center gap-2" style="min-width: 0;">
                                                         <i class="fas fa-grip-vertical text-muted cursor-grab gv-sub-drag-handle" style="cursor: grab; font-size: 0.8rem;" title="Ziehen zum Verschieben"></i>
                                                         <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-2 py-0.5 fw-bold font-monospace" style="font-size:0.75rem;">${dynamicNum}.${sIdx + 1}</span>
-                                                        <div>
+                                                        <div style="min-width: 0;">
                                                             <div class="d-flex align-items-center flex-wrap gap-1">
                                                                 <span class="small fw-semibold text-dark">${escapeHtml(gvDossierResolveTraktandumText(sub.titel))}</span>
                                                                 ${sub.is_election ? `<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle py-0 px-1" style="font-size:0.62rem;">Wahl</span>` : ''}
@@ -1177,7 +1181,7 @@
                                                             ${sub.candidate_names ? `<div class="text-primary" style="font-size:0.72rem;"><i class="fas fa-user-check me-1"></i>Kandidierende: <strong>${escapeHtml(sub.candidate_names)}</strong></div>` : ''}
                                                         </div>
                                                     </div>
-                                                    <div class="d-flex align-items-center gap-1">
+                                                    <div class="d-flex align-items-center gap-1 flex-wrap">
                                                         ${sub.referent ? `<span class="badge bg-white text-secondary border py-0.5 px-2 me-1 shadow-xs" style="font-size:0.7rem;"><i class="fas fa-user-tie me-1 text-primary"></i>${escapeHtml(sub.referent)}</span>` : ''}
                                                         <button type="button" class="btn btn-xs btn-outline-secondary py-0.5 px-1.5" title="Nach oben" aria-label="Unterpunkt ${dynamicNum}.${sIdx + 1} nach oben verschieben" onclick="gvDossierMoveTraktandum('${sub.id}', 'up')" ${sIdx === 0 ? 'disabled' : ''}>
                                                             <i class="fas fa-arrow-up" style="font-size:0.7rem;"></i>
@@ -1240,10 +1244,10 @@
                                 return `
                                     <div class="list-group-item p-2.5 border mb-2 rounded-2 shadow-xs bg-white gv-traktandum-pool-row" data-tr-id="${pItem.id}">
                                         <div class="d-flex align-items-center justify-content-between gv-pool-row-head">
-                                            <div class="d-flex align-items-center gap-2">
+                                            <div class="d-flex align-items-center gap-2" style="min-width: 0;">
                                                 <i class="fas fa-grip-vertical text-muted cursor-grab me-1 gv-pool-drag-handle" style="cursor: grab;" title="Nach oben in die aktive Traktandenliste ziehen"></i>
                                                 <span class="badge bg-secondary-subtle text-secondary rounded-pill px-2 py-0.5" style="font-size:0.7rem;"><i class="fas fa-box me-1"></i>Pool</span>
-                                                <div>
+                                                <div style="min-width: 0;">
                                                     <div class="fw-bold small text-dark d-flex align-items-center flex-wrap gap-1">
                                                         <span>${escapeHtml(gvDossierResolveTraktandumText(pItem.titel))}</span>
                                                         ${pItem.is_election ? `<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle py-0.5 px-1.5" style="font-size:0.65rem;"><i class="fas fa-vote-yea me-1"></i>Wahl</span>` : ''}
@@ -1253,7 +1257,7 @@
                                                     ${pItem.candidate_names ? `<div class="text-primary mt-0.5" style="font-size:0.72rem;"><i class="fas fa-user-check me-1"></i>Kandidierende: <strong>${escapeHtml(pItem.candidate_names)}</strong></div>` : ''}
                                                 </div>
                                             </div>
-                                            <div class="d-flex align-items-center gap-1.5">
+                                            <div class="d-flex align-items-center gap-1.5 flex-wrap">
                                                 ${pItem.referent ? `<span class="badge bg-light text-secondary border me-1 py-1 px-1.5" style="font-size:0.7rem;"><i class="fas fa-user-tie me-1"></i>${escapeHtml(pItem.referent)}</span>` : ''}
                                                 <button type="button" class="btn btn-xs btn-primary py-1 px-2.5 fw-semibold shadow-xs" title="In die aktive Traktandenliste übernehmen" onclick="gvDossierMoveFromPool('${pItem.id}')">
                                                     <i class="fas fa-arrow-up me-1"></i> Zur GV übernehmen
