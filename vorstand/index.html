@@ -2988,13 +2988,13 @@
 
 <!-- GV Einladungs-Mail Assistent Modal -->
 <div class="modal fade" id="gv-mail-modal" tabindex="-1" aria-labelledby="gvMailModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content border-0 rounded-4 shadow">
             <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4">
                 <h5 class="modal-title fw-bold" id="gvMailModalLabel">
                     <i class="fas fa-envelope-open-text me-2"></i>GV-Einladungs-Mails versenden
                 </h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
             </div>
             <div class="modal-body p-4">
                 <!-- Status & Übersicht Card -->
@@ -3012,10 +3012,10 @@
 
                 <!-- Text-Vorlagen & Assistent -->
                 <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-                    <label class="form-label fw-bold mb-0">
+                    <label class="form-label fw-bold mb-0" for="gv-custom-mailtext">
                         <i class="fas fa-edit me-1 text-primary"></i> Begleittext der Einladungs-Mail
                     </label>
-                    <div class="btn-group btn-group-sm">
+                    <div class="btn-group btn-group-sm gv-mail-tpl-group" role="group" aria-label="Text-Vorlagen">
                         <button type="button" class="btn btn-outline-secondary" onclick="applyGVMailTemplate('standard')" title="Standard Vorlage">📋 Standard</button>
                         <button type="button" class="btn btn-outline-secondary" onclick="applyGVMailTemplate('festlich')" title="Herzlich & Feierlich">✨ Festlich</button>
                         <button type="button" class="btn btn-outline-secondary" onclick="applyGVMailTemplate('wahljahr')" title="Fokus auf Wahlen">🗳️ Wahljahr</button>
@@ -3052,9 +3052,9 @@
                     </div>
                 </div>
             </div>
-            <div class="modal-footer bg-light border-0 d-flex justify-content-between rounded-bottom-4">
+            <div class="modal-footer bg-light border-0 d-flex justify-content-between flex-wrap gap-2 rounded-bottom-4">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Abbrechen</button>
-                <div class="d-flex gap-2">
+                <div class="d-flex gap-2 flex-wrap">
                     <button type="button" class="btn btn-outline-success" onclick="saveGVMailTextOnly()">
                         💾 Text speichern
                     </button>
@@ -3718,7 +3718,7 @@
 <!-- Zentraler Vorlagen- & Klausel-Pool -->
 <script src="js/vorlagen/templates-ui.js?v=20261212_1"></script>
 <!-- GV-Schaltzentrale & Dossier-Compiler -->
-<script src="js/gv-dossier.js?v=20261212_1"></script>
+<script src="js/gv-dossier.js?v=20261230_1"></script>
 
     
 <!-- NEU: Skript für Jahresmeisterschaft (falls benötigt) -->

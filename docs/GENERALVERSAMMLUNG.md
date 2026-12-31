@@ -261,5 +261,12 @@ Historisch war das GV-Cockpit teilweise als Tab 1 in `vorstand/js/vorlagen/templ
 * **Atomare Platzhalter, Wochentage & Word-Wrap im PDF:** Doppelte (`{{...}}`) und einfache (`{...}`) Platzhalter werden atomar in einem Regex ersetzt (verhindert `{2026}`-Artefakte), und Schweizer Datumsangaben (`gv_datum`, `datum_vorjahr`, `abmelde_datum`, `mahn_datum`) enthalten zeitzonensicher den Wochentag. `drawFormattedLines` bewahrt Leerzeichen an Formatierungsgrenzen (`**fett**`), während lange Traktandentitel (z. B. Art. 15.2) sowie Schlusstext und Grussformel sauber per Word-Wrap innerhalb der 170 mm Seitenbreite umbrochen werden.
 * **Einheitliches Corporate-Layout auf Folgeseiten:** `drawClubLetterhead` und `drawPageHeader` rendern auf **Jahresprogramm** und **Schiesstermine** (inkl. Fortsetzungsseiten) denselben Briefkopf wie auf Seite 1, gefolgt von einem dunkelblauen Sektionstitel, einer hellblauen Spaltenkopf-Leiste (`Anlass & Datum` / `Zeit` bzw. `Wettkampf / Anlass` / `Schiesstag`) und feinen Trennlinien zwischen den Einträgen.
 
+---
+
+## 13. Responsive-, Touch-, Modal-, `UIConfirmKit`- & Accessibility-Optimierung (Dezember 2026)
+
+* **Mobil-, Tablet- & Desktop-A11y-Standard (`modern-web-guidance` v2.0.1):** `#view-gv-dossier` (`gv-dossier.js`) und `#gv-mail-modal` (`vorstand/index.html`) nutzen gekapselte Styles (`ensureGvDossierStylesOnce()`) mit Named Container Query (`@container gv-workspace (inline-size < 840px)`), `.98px`-Breakpoints, `100dvh`, Safe Areas sowie strikt getrenntem Projekt-Touch-Standard (`44×44 px` und `max(16px, 1rem)` unter `@media (pointer: coarse)`). Die Tab-Leiste `#gvLeftTabs` unterstützt horizontales Scrollen per `tablist.scrollTo()` (Safari-17.4+-sicher) sowie Pfeiltasten-/Home-/End-Navigation, alle 4 Modale nutzen `modal-dialog-scrollable` (`Escape`/Backdrop-Schliessen auf den dynamischen Modalen) und beide DOM-Tabellen tragen `.exclude-responsive` samt Scroll-Region-Attributen.
+* **`UIConfirmKit`-Migration & WCAG-2.2-AA-Alternativen:** Alle 39 nativen `alert()`/`confirm()`/`prompt()`-Aufrufe in `gv-dossier.js` wurden vollständig durch asynchrone `UIConfirmKit`-Wrapper (`gvAlert`, `gvConfirm`, `gvPrompt`) ersetzt. Für die sortierbaren Dossier-Beilagen ergänzt `gvDossierMoveAttachment` eine Einzelklick-Alternative (`↑`/`↓`-Buttons, WCAG 2.2 SC 2.5.7) inklusive `touch-action: none` auf den Drag-Handles, während Dropzone, Platzhalter-Pills, PDF-`<iframe>` und Icon-Buttons vollständig per Tastatur und Screenreader bedienbar sind (`>= 1200 px` Desktop unverändert).
+
 
 

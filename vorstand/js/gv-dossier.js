@@ -60,6 +60,242 @@
     }
 
     /**
+     * Injiziert modulbezogene Responsive-, Touch-, Modal- und A11y-Styles genau einmal
+     */
+    function ensureGvDossierStylesOnce() {
+        if (document.getElementById('gv-dossier-responsive-styles')) return;
+        const style = document.createElement('style');
+        style.id = 'gv-dossier-responsive-styles';
+        style.textContent = `
+            #view-gv-dossier #gv-dossier-container {
+                container: gv-workspace / inline-size;
+            }
+
+            /* Tabular numerals fuer Kennzahlen, Stimmen und Menuezahlen */
+            #view-gv-dossier .fs-4,
+            #view-gv-dossier .badge,
+            #view-gv-dossier table td,
+            #view-gv-dossier .font-monospace {
+                font-variant-numeric: tabular-nums;
+            }
+
+            /* Tastaturfokus (WCAG 2.2 AA) */
+            #gvLeftTabs .nav-link:focus-visible,
+            #view-gv-dossier .gv-placeholder-pill:focus-visible,
+            #gvDossierDropzone:focus-visible,
+            #view-gv-dossier .table-responsive[tabindex="0"]:focus-visible,
+            #view-gv-dossier button:focus-visible,
+            #gv-mail-modal button:focus-visible,
+            #gvTraktandumModal button:focus-visible,
+            #gvRSVPModal button:focus-visible {
+                outline: 2px solid var(--primary, #0f3a5d);
+                outline-offset: 2px;
+            }
+
+            /* Touch-Action auf Drag-Handles */
+            #view-gv-dossier .gv-main-drag-handle,
+            #view-gv-dossier .gv-sub-drag-handle,
+            #view-gv-dossier .gv-pool-drag-handle,
+            #view-gv-dossier .gv-att-drag-handle {
+                touch-action: none;
+            }
+
+            #view-gv-dossier .table-responsive {
+                overscroll-behavior-x: contain;
+            }
+
+            /* WCAG 2.2 AA Mindestgroesse fuer kompakte Icon-Buttons (alle Pointer) */
+            #view-gv-dossier .btn-xs {
+                min-width: 28px;
+                min-height: 28px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+            }
+
+            /* Container-Query unterhalb 1200 px Desktop */
+            @container gv-workspace (inline-size < 840px) {
+                #gvLeftTabs {
+                    display: flex;
+                    flex-wrap: nowrap;
+                    overflow-x: auto;
+                    max-width: 100%;
+                    scrollbar-width: thin;
+                    scroll-padding-inline: 12px;
+                    padding-bottom: 2px;
+                }
+                #gvLeftTabs .nav-item,
+                #gvLeftTabs .nav-link {
+                    flex: 0 0 auto;
+                    white-space: nowrap;
+                }
+                #view-gv-dossier .gv-traktandum-row-head,
+                #view-gv-dossier .gv-sub-row,
+                #view-gv-dossier .gv-pool-row-head,
+                #view-gv-dossier .gv-att-row {
+                    flex-wrap: wrap;
+                    gap: 8px;
+                }
+            }
+
+            @media (max-width: 767.98px) {
+                #view-gv-dossier .gv-right-mode-group,
+                #view-gv-dossier .gv-part-filter-group,
+                #view-gv-dossier .gv-rsvp-status-group,
+                #gv-mail-modal .gv-mail-tpl-group {
+                    display: flex;
+                    flex-wrap: wrap;
+                    gap: 4px;
+                }
+                #view-gv-dossier .gv-right-mode-group > .btn,
+                #view-gv-dossier .gv-part-filter-group > .btn,
+                #view-gv-dossier .gv-rsvp-status-group > .btn,
+                #gv-mail-modal .gv-mail-tpl-group > .btn {
+                    border-radius: 6px !important;
+                    flex: 1 1 auto;
+                }
+                #view-gv-dossier #gvRightTabContent {
+                    min-height: 400px !important;
+                }
+                #view-gv-dossier iframe.gv-pdf-iframe {
+                    min-height: 360px !important;
+                }
+                #gvTraktandumModal .modal-dialog,
+                #gvRSVPModal .modal-dialog,
+                #gv-mail-modal .modal-dialog {
+                    margin: 0.5rem;
+                    max-height: calc(100dvh - 1rem);
+                }
+                #gvTraktandumModal .modal-body,
+                #gvRSVPModal .modal-body,
+                #gv-mail-modal .modal-body {
+                    scroll-padding-bottom: max(24px, env(safe-area-inset-bottom));
+                    overscroll-behavior-y: contain;
+                }
+                #gvTraktandumModal .modal-footer,
+                #gvRSVPModal .modal-footer,
+                #gv-mail-modal .modal-footer {
+                    flex-wrap: wrap;
+                    gap: 8px;
+                    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+                }
+            }
+
+            /* Projekt-Touch-Standard (44x44 px & 16 px Auto-Zoom-Schutz) strikt unter pointer: coarse */
+            @media (pointer: coarse) {
+                #gvLeftTabs .nav-link,
+                #view-gv-dossier .btn-sm,
+                #view-gv-dossier .gv-right-mode-group .btn,
+                #view-gv-dossier .gv-part-filter-group .btn,
+                #view-gv-dossier .gv-rsvp-status-group .btn,
+                #gv-mail-modal .btn {
+                    min-height: 44px;
+                }
+                #view-gv-dossier .btn-xs,
+                #gvTraktandumModal .btn-close,
+                #gvRSVPModal .btn-close,
+                #gv-mail-modal .btn-close {
+                    min-width: 44px;
+                    min-height: 44px;
+                }
+                #view-gv-dossier input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+                #view-gv-dossier select,
+                #view-gv-dossier textarea,
+                #gv-mail-modal input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+                #gv-mail-modal select,
+                #gv-mail-modal textarea {
+                    font-size: max(16px, 1rem) !important;
+                }
+            }
+
+            @media (hover: hover) and (pointer: fine) {
+                #view-gv-dossier .gv-placeholder-pill:hover {
+                    border-color: var(--primary, #0f3a5d) !important;
+                    background-color: #eef6ff !important;
+                }
+                #gvDossierDropzone:hover {
+                    border-color: var(--primary, #0f3a5d) !important;
+                    background-color: #f1f5f9 !important;
+                }
+            }
+
+            @media (prefers-reduced-motion: reduce) {
+                #view-gv-dossier,
+                #view-gv-dossier *,
+                #gv-mail-modal,
+                #gv-mail-modal * {
+                    transition-duration: 0.01ms !important;
+                    animation-duration: 0.01ms !important;
+                }
+            }
+        `;
+        document.head.appendChild(style);
+    }
+
+    /**
+     * Sichere UIConfirmKit-Wrapper (ohne native alert/confirm/prompt Fallbacks)
+     */
+    async function gvAlert(title, message, type = 'info') {
+        const htmlMsg = escapeHtml(String(message || '')).replace(/\n/g, '<br>');
+        if (window.UIConfirmKit && typeof window.UIConfirmKit.alert === 'function') {
+            await window.UIConfirmKit.alert({ title, message: htmlMsg, type });
+            return;
+        }
+        if (typeof window.showToast === 'function') {
+            window.showToast(`${title}: ${String(message || '')}`, type === 'danger' ? 'error' : type);
+        } else {
+            console.warn(`[GV-Dossier] ${title}:`, message);
+        }
+    }
+
+    async function gvConfirm(title, message, opts = {}) {
+        const htmlMsg = escapeHtml(String(message || '')).replace(/\n/g, '<br>');
+        if (window.UIConfirmKit && typeof window.UIConfirmKit.confirm === 'function') {
+            return Boolean(await window.UIConfirmKit.confirm({
+                title,
+                message: htmlMsg,
+                type: opts.type || 'primary',
+                confirmText: opts.confirmText || 'Bestätigen',
+                cancelText: opts.cancelText || 'Abbrechen'
+            }));
+        }
+        console.warn('[GV-Dossier] UIConfirmKit.confirm nicht verfügbar.');
+        return false;
+    }
+
+    async function gvPrompt(title, message, defaultValue = '', opts = {}) {
+        const htmlMsg = escapeHtml(String(message || '')).replace(/\n/g, '<br>');
+        if (window.UIConfirmKit && typeof window.UIConfirmKit.prompt === 'function') {
+            return await window.UIConfirmKit.prompt({
+                title,
+                message: htmlMsg,
+                defaultValue,
+                inputType: opts.inputType || 'text',
+                placeholder: opts.placeholder || '',
+                confirmText: opts.confirmText || 'OK',
+                cancelText: opts.cancelText || 'Abbrechen'
+            });
+        }
+        console.warn('[GV-Dossier] UIConfirmKit.prompt nicht verfügbar.');
+        return null;
+    }
+
+    // Einmaliger Escape-Listener zum Schliessen dynamischer GV-Modale
+    if (!window._gvDossierEscListenerAttached) {
+        window._gvDossierEscListenerAttached = true;
+        document.addEventListener('keydown', function (event) {
+            if (event.key !== 'Escape') return;
+            if (document.querySelector('#ui-confirm-modal.show')) return;
+            const trModal = document.getElementById('gvTraktandumModal');
+            const rsvpModal = document.getElementById('gvRSVPModal');
+            if ((trModal || rsvpModal) && typeof window.gvDossierCloseModal === 'function') {
+                event.preventDefault();
+                window.gvDossierCloseModal();
+            }
+        });
+    }
+
+    /**
      * Formatiert ISO-Datum YYYY-MM-DD (oder DD.MM.YYYY) zeitzonensicher ins Schweizer Format
      * Optional mit Wochentag (z. B. "Donnerstag, 13. März 2025")
      */
@@ -620,6 +856,7 @@
      * Baut den 2-Spalten-Arbeitsbereich im DOM auf
      */
     function renderGVDossierWorkspace(targetContainer) {
+        ensureGvDossierStylesOnce();
         const container = (typeof targetContainer === 'string' ? document.querySelector(targetContainer) : targetContainer)
             || document.getElementById('gv-dossier-workspace-inner')
             || document.getElementById('gv-dossier-container');
@@ -653,7 +890,7 @@
                         <div>
                             <div class="d-flex align-items-center gap-2">
                                 <h4 class="mb-0 fw-bold text-dark">Generalversammlung</h4>
-                                <select class="form-select form-select-sm fw-bold border-primary text-primary" style="width: auto;" onchange="gvDossierSetYear(this.value)">
+                                <select class="form-select form-select-sm fw-bold border-primary text-primary" aria-label="GV-Jahr wählen" style="width: auto;" onchange="gvDossierSetYear(this.value)">
                                     <option value="${curYear - 1}">${curYear - 1}</option>
                                     <option value="${curYear}" selected>${curYear}</option>
                                     <option value="${curYear + 1}">${curYear + 1}</option>
@@ -667,10 +904,10 @@
                         </div>
                     </div>
                     <div class="d-flex align-items-center gap-2">
-                        <button id="btn-save-gv-global" class="btn btn-sm btn-outline-secondary write-protected" disabled onclick="gvDossierSaveStammdaten()">
+                        <button type="button" id="btn-save-gv-global" class="btn btn-sm btn-outline-secondary write-protected" disabled onclick="gvDossierSaveStammdaten()">
                             💾 Gespeichert
                         </button>
-                        <button class="btn btn-sm btn-outline-secondary rounded-3" onclick="gvDossierReload()" title="Alle GV-Daten neu laden">
+                        <button type="button" class="btn btn-sm btn-outline-secondary rounded-3" onclick="gvDossierReload()" title="Alle GV-Daten neu laden">
                             <i class="fas fa-sync-alt me-1"></i> Daten neu laden
                         </button>
                     </div>
@@ -684,39 +921,39 @@
                     <div class="card border-0 shadow-sm rounded-4 h-100 bg-white">
                         <!-- TAB-NAVIGATION LINKS -->
                         <div class="card-header bg-white border-bottom pt-3 pb-0 px-3">
-                            <ul class="nav nav-tabs border-0" id="gvLeftTabs" role="tablist">
-                                <li class="nav-item">
-                                    <button class="nav-link ${state.activeLeftTab === 'stammdaten' ? 'active fw-bold text-primary border-bottom border-primary border-2' : 'text-muted'} pb-2.5" 
+                            <ul class="nav nav-tabs border-0" id="gvLeftTabs" role="tablist" aria-label="GV-Arbeitsbereiche" onkeydown="gvDossierHandleTabsKeydown(event)">
+                                <li class="nav-item" role="presentation">
+                                    <button type="button" class="nav-link ${state.activeLeftTab === 'stammdaten' ? 'active fw-bold text-primary border-bottom border-primary border-2' : 'text-muted'} pb-2.5" role="tab" data-gv-tab="stammdaten" aria-selected="${state.activeLeftTab === 'stammdaten' ? 'true' : 'false'}" tabindex="${state.activeLeftTab === 'stammdaten' ? '0' : '-1'}"
                                             onclick="gvDossierSetLeftTab('stammdaten')">
                                         <i class="fas fa-calendar-alt me-1.5"></i> Stammdaten
                                     </button>
                                 </li>
-                                <li class="nav-item">
-                                    <button class="nav-link ${state.activeLeftTab === 'traktanden' ? 'active fw-bold text-primary border-bottom border-primary border-2' : 'text-muted'} pb-2.5" 
+                                <li class="nav-item" role="presentation">
+                                    <button type="button" class="nav-link ${state.activeLeftTab === 'traktanden' ? 'active fw-bold text-primary border-bottom border-primary border-2' : 'text-muted'} pb-2.5" role="tab" data-gv-tab="traktanden" aria-selected="${state.activeLeftTab === 'traktanden' ? 'true' : 'false'}" tabindex="${state.activeLeftTab === 'traktanden' ? '0' : '-1'}"
                                             onclick="gvDossierSetLeftTab('traktanden')">
                                         <i class="fas fa-list-ol me-1.5"></i> Traktanden (${state.traktanden.filter(t => !t.parent_id).length})
                                     </button>
                                 </li>
-                                <li class="nav-item">
-                                    <button class="nav-link ${state.activeLeftTab === 'einladung_pdf' ? 'active fw-bold text-primary border-bottom border-primary border-2' : 'text-muted'} pb-2.5" 
+                                <li class="nav-item" role="presentation">
+                                    <button type="button" class="nav-link ${state.activeLeftTab === 'einladung_pdf' ? 'active fw-bold text-primary border-bottom border-primary border-2' : 'text-muted'} pb-2.5" role="tab" data-gv-tab="einladung_pdf" aria-selected="${state.activeLeftTab === 'einladung_pdf' ? 'true' : 'false'}" tabindex="${state.activeLeftTab === 'einladung_pdf' ? '0' : '-1'}"
                                             onclick="gvDossierSetLeftTab('einladung_pdf')">
                                         <i class="fas fa-file-pdf me-1.5 text-danger"></i> Einladung (PDF)
                                     </button>
                                 </li>
-                                <li class="nav-item">
-                                    <button class="nav-link ${state.activeLeftTab === 'beilagen' ? 'active fw-bold text-primary border-bottom border-primary border-2' : 'text-muted'} pb-2.5" 
+                                <li class="nav-item" role="presentation">
+                                    <button type="button" class="nav-link ${state.activeLeftTab === 'beilagen' ? 'active fw-bold text-primary border-bottom border-primary border-2' : 'text-muted'} pb-2.5" role="tab" data-gv-tab="beilagen" aria-selected="${state.activeLeftTab === 'beilagen' ? 'true' : 'false'}" tabindex="${state.activeLeftTab === 'beilagen' ? '0' : '-1'}"
                                             onclick="gvDossierSetLeftTab('beilagen')">
                                         <i class="fas fa-layer-group me-1.5"></i> Beilagen (${state.attachments.length})
                                     </button>
                                 </li>
-                                <li class="nav-item">
-                                    <button class="nav-link ${state.activeLeftTab === 'mail' ? 'active fw-bold text-primary border-bottom border-primary border-2' : 'text-muted'} pb-2.5" 
+                                <li class="nav-item" role="presentation">
+                                    <button type="button" class="nav-link ${state.activeLeftTab === 'mail' ? 'active fw-bold text-primary border-bottom border-primary border-2' : 'text-muted'} pb-2.5" role="tab" data-gv-tab="mail" aria-selected="${state.activeLeftTab === 'mail' ? 'true' : 'false'}" tabindex="${state.activeLeftTab === 'mail' ? '0' : '-1'}"
                                             onclick="gvDossierSetLeftTab('mail')">
                                         <i class="fas fa-envelope me-1.5 text-info"></i> E-Mail
                                     </button>
                                 </li>
-                                <li class="nav-item">
-                                    <button class="nav-link ${state.activeLeftTab === 'anmeldungen' ? 'active fw-bold text-primary border-bottom border-primary border-2' : 'text-muted'} pb-2.5" 
+                                <li class="nav-item" role="presentation">
+                                    <button type="button" class="nav-link ${state.activeLeftTab === 'anmeldungen' ? 'active fw-bold text-primary border-bottom border-primary border-2' : 'text-muted'} pb-2.5" role="tab" data-gv-tab="anmeldungen" aria-selected="${state.activeLeftTab === 'anmeldungen' ? 'true' : 'false'}" tabindex="${state.activeLeftTab === 'anmeldungen' ? '0' : '-1'}"
                                             onclick="gvDossierSetLeftTab('anmeldungen')">
                                         <i class="fas fa-users me-1.5 text-success"></i> Anmeldungen &amp; Präsenz (${(state.participantsData || []).filter(p => p.status === 'ja').length})
                                     </button>
@@ -737,7 +974,7 @@
                         <!-- HEADER RECHTE SPALTE: LIVE-MONITOR -->
                         <div class="card-header bg-white border-bottom p-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
                             <div class="d-flex align-items-center gap-2">
-                                <div class="btn-group btn-group-sm" role="group">
+                                <div class="btn-group btn-group-sm gv-right-mode-group" role="group" aria-label="Vorschau-Modus">
                                     <button type="button" class="btn ${state.activeRightTab === 'preview-pdf' ? 'btn-primary fw-bold shadow-sm' : 'btn-outline-secondary'}" onclick="gvDossierSetRightTab('preview-pdf')">
                                         <i class="fas fa-file-pdf me-1"></i> PDF-Vorschau
                                     </button>
@@ -752,7 +989,7 @@
                             <!-- LIVE EMPFÄNGERAUSWAHL -->
                             <div class="d-flex align-items-center gap-1.5">
                                 <label class="small text-muted fw-semibold mb-0" style="white-space:nowrap;">Vorschau für:</label>
-                                <select class="form-select form-select-sm" style="max-width: 220px;" onchange="gvDossierSelectMember(this.value)">
+                                <select class="form-select form-select-sm" aria-label="Mitglied für Vorschau wählen" style="max-width: 220px;" onchange="gvDossierSelectMember(this.value)">
                                     ${state.members.map(m => `
                                         <option value="${m.id}" ${m.id === state.selectedMemberId ? 'selected' : ''}>
                                             ${escapeHtml(m.last_name)} ${escapeHtml(m.first_name)}
@@ -769,11 +1006,11 @@
 
                         <!-- FOOTER RECHTE SPALTE: SICHERHEITS- & VERSAND-CONTROLS -->
                         <div class="card-footer bg-light border-top p-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
-                            <button class="btn btn-sm btn-outline-primary fw-semibold rounded-3" onclick="gvDossierSendTestMail()">
+                            <button type="button" class="btn btn-sm btn-outline-primary fw-semibold rounded-3" onclick="gvDossierSendTestMail()">
                                 <i class="fas fa-paper-plane me-1.5"></i> Test-Mail an mich senden
                             </button>
                             <div class="d-flex align-items-center gap-2">
-                                <button class="btn btn-sm btn-success fw-bold px-3 py-1.5 rounded-3 shadow-sm" onclick="gvDossierStartCampaignDispatch()" ${state.isSending ? 'disabled' : ''}>
+                                <button type="button" class="btn btn-sm btn-success fw-bold px-3 py-1.5 rounded-3 shadow-sm" onclick="gvDossierStartCampaignDispatch()" ${state.isSending ? 'disabled' : ''}>
                                     <i class="fas fa-mail-bulk me-1.5"></i> Freigabe & Massenversand
                                 </button>
                             </div>
@@ -786,6 +1023,15 @@
         renderLeftPanel();
         renderRightPanel();
         gvDossierUpdateStammdatenDirtyState();
+
+        // Safari-17.4+-sicheres horizontales Scrollen des aktiven Tabs
+        const tablist = document.getElementById('gvLeftTabs');
+        const activeTabBtn = tablist?.querySelector('.nav-link.active');
+        if (tablist && activeTabBtn && tablist.scrollWidth > tablist.clientWidth) {
+            const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            const targetLeft = activeTabBtn.offsetLeft - Math.max(0, (tablist.clientWidth - activeTabBtn.offsetWidth) / 2);
+            tablist.scrollTo({ left: Math.max(0, targetLeft), behavior: reduced ? 'auto' : 'smooth' });
+        }
     }
 
     /**
@@ -874,7 +1120,7 @@
                             return `
                                 <div class="list-group-item p-2.5 border mb-2 rounded-2 shadow-xs bg-white gv-traktandum-main-row" data-tr-id="${main.id}">
                                     <!-- HAUPTTRAKTANDUM ZEILE -->
-                                    <div class="d-flex align-items-center justify-content-between">
+                                    <div class="d-flex align-items-center justify-content-between gv-traktandum-row-head">
                                         <div class="d-flex align-items-center gap-2">
                                             <i class="fas fa-grip-vertical text-muted cursor-grab me-1 gv-main-drag-handle" style="cursor: grab;" title="Ziehen zum Verschieben"></i>
                                             <span class="badge bg-primary text-white rounded-pill px-2.5 py-1 fs-7 fw-bold" title="Fortlaufende Nummer">${dynamicNum}</span>
@@ -890,25 +1136,25 @@
                                         <div class="d-flex align-items-center gap-1">
                                             ${main.referent ? `<span class="badge bg-light text-secondary border me-1 py-1 px-1.5" style="font-size:0.7rem;"><i class="fas fa-user-tie me-1"></i>${escapeHtml(main.referent)}</span>` : ''}
                                             <!-- REIHENFOLGE PFEILE (ACCESSIBILITY FALLBACK) -->
-                                            <button class="btn btn-xs btn-outline-secondary p-1" title="Nach oben verschieben" onclick="gvDossierMoveTraktandum('${main.id}', 'up')" ${mIdx === 0 ? 'disabled' : ''}>
+                                            <button type="button" class="btn btn-xs btn-outline-secondary p-1" title="Nach oben verschieben" aria-label="Traktandum ${dynamicNum} nach oben verschieben" onclick="gvDossierMoveTraktandum('${main.id}', 'up')" ${mIdx === 0 ? 'disabled' : ''}>
                                                 <i class="fas fa-arrow-up"></i>
                                             </button>
-                                            <button class="btn btn-xs btn-outline-secondary p-1" title="Nach unten verschieben" onclick="gvDossierMoveTraktandum('${main.id}', 'down')" ${mIdx === mainItems.length - 1 ? 'disabled' : ''}>
+                                            <button type="button" class="btn btn-xs btn-outline-secondary p-1" title="Nach unten verschieben" aria-label="Traktandum ${dynamicNum} nach unten verschieben" onclick="gvDossierMoveTraktandum('${main.id}', 'down')" ${mIdx === mainItems.length - 1 ? 'disabled' : ''}>
                                                 <i class="fas fa-arrow-down"></i>
                                             </button>
                                             <!-- UNTERTRAKTANDUM HINZUFÜGEN -->
-                                            <button class="btn btn-xs btn-outline-primary py-0.5 px-1.5 ms-1" title="Untertraktandum hinzufügen" onclick="gvDossierAddTraktandumModal('${main.id}')">
+                                            <button type="button" class="btn btn-xs btn-outline-primary py-0.5 px-1.5 ms-1" title="Untertraktandum hinzufügen" onclick="gvDossierAddTraktandumModal('${main.id}')">
                                                 <i class="fas fa-plus"></i> <span style="font-size:0.7rem;">Unterpunkt</span>
                                             </button>
                                             <!-- IN DEN POOL VERSCHIEBEN -->
-                                            <button class="btn btn-xs btn-outline-info p-1 ms-1" title="In den Traktanden-Pool verschieben" onclick="gvDossierMoveToPool('${main.id}')">
+                                            <button type="button" class="btn btn-xs btn-outline-info p-1 ms-1" title="In den Traktanden-Pool verschieben" aria-label="Traktandum ${dynamicNum} in den Pool verschieben" onclick="gvDossierMoveToPool('${main.id}')">
                                                 <i class="fas fa-box-archive"></i>
                                             </button>
                                             <!-- BEARBEITEN & LÖSCHEN -->
-                                            <button class="btn btn-xs btn-outline-secondary p-1" title="Bearbeiten" onclick="gvDossierEditTraktandumModal('${main.id}')">
+                                            <button type="button" class="btn btn-xs btn-outline-secondary p-1" title="Bearbeiten" aria-label="Traktandum ${dynamicNum} bearbeiten" onclick="gvDossierEditTraktandumModal('${main.id}')">
                                                 <i class="fas fa-pencil-alt"></i>
                                             </button>
-                                            <button class="btn btn-xs btn-outline-danger p-1" title="Endgültig löschen" onclick="gvDossierDeleteTraktandum('${main.id}')">
+                                            <button type="button" class="btn btn-xs btn-outline-danger p-1" title="Endgültig löschen" aria-label="Traktandum ${dynamicNum} löschen" onclick="gvDossierDeleteTraktandum('${main.id}')">
                                                 <i class="fas fa-trash-alt"></i>
                                             </button>
                                         </div>
@@ -933,19 +1179,19 @@
                                                     </div>
                                                     <div class="d-flex align-items-center gap-1">
                                                         ${sub.referent ? `<span class="badge bg-white text-secondary border py-0.5 px-2 me-1 shadow-xs" style="font-size:0.7rem;"><i class="fas fa-user-tie me-1 text-primary"></i>${escapeHtml(sub.referent)}</span>` : ''}
-                                                        <button class="btn btn-xs btn-outline-secondary py-0.5 px-1.5" title="Nach oben" onclick="gvDossierMoveTraktandum('${sub.id}', 'up')" ${sIdx === 0 ? 'disabled' : ''}>
+                                                        <button type="button" class="btn btn-xs btn-outline-secondary py-0.5 px-1.5" title="Nach oben" aria-label="Unterpunkt ${dynamicNum}.${sIdx + 1} nach oben verschieben" onclick="gvDossierMoveTraktandum('${sub.id}', 'up')" ${sIdx === 0 ? 'disabled' : ''}>
                                                             <i class="fas fa-arrow-up" style="font-size:0.7rem;"></i>
                                                         </button>
-                                                        <button class="btn btn-xs btn-outline-secondary py-0.5 px-1.5" title="Nach unten" onclick="gvDossierMoveTraktandum('${sub.id}', 'down')" ${sIdx === subItems.length - 1 ? 'disabled' : ''}>
+                                                        <button type="button" class="btn btn-xs btn-outline-secondary py-0.5 px-1.5" title="Nach unten" aria-label="Unterpunkt ${dynamicNum}.${sIdx + 1} nach unten verschieben" onclick="gvDossierMoveTraktandum('${sub.id}', 'down')" ${sIdx === subItems.length - 1 ? 'disabled' : ''}>
                                                             <i class="fas fa-arrow-down" style="font-size:0.7rem;"></i>
                                                         </button>
-                                                        <button class="btn btn-xs btn-outline-info py-0.5 px-1.5" title="In den Traktanden-Pool verschieben" onclick="gvDossierMoveToPool('${sub.id}')">
+                                                        <button type="button" class="btn btn-xs btn-outline-info py-0.5 px-1.5" title="In den Traktanden-Pool verschieben" aria-label="Unterpunkt ${dynamicNum}.${sIdx + 1} in den Pool verschieben" onclick="gvDossierMoveToPool('${sub.id}')">
                                                             <i class="fas fa-box-archive" style="font-size:0.7rem;"></i>
                                                         </button>
-                                                        <button class="btn btn-xs btn-outline-primary py-0.5 px-1.5" title="Bearbeiten" onclick="gvDossierEditTraktandumModal('${sub.id}')">
+                                                        <button type="button" class="btn btn-xs btn-outline-primary py-0.5 px-1.5" title="Bearbeiten" aria-label="Unterpunkt ${dynamicNum}.${sIdx + 1} bearbeiten" onclick="gvDossierEditTraktandumModal('${sub.id}')">
                                                             <i class="fas fa-pencil-alt" style="font-size:0.7rem;"></i>
                                                         </button>
-                                                        <button class="btn btn-xs btn-outline-danger py-0.5 px-1.5" title="Löschen" onclick="gvDossierDeleteTraktandum('${sub.id}')">
+                                                        <button type="button" class="btn btn-xs btn-outline-danger py-0.5 px-1.5" title="Löschen" aria-label="Unterpunkt ${dynamicNum}.${sIdx + 1} löschen" onclick="gvDossierDeleteTraktandum('${sub.id}')">
                                                             <i class="fas fa-trash-alt" style="font-size:0.7rem;"></i>
                                                         </button>
                                                     </div>
@@ -993,7 +1239,7 @@
                                 const subPool = (state.traktandenPool || []).filter(s => s.parent_id === pItem.id);
                                 return `
                                     <div class="list-group-item p-2.5 border mb-2 rounded-2 shadow-xs bg-white gv-traktandum-pool-row" data-tr-id="${pItem.id}">
-                                        <div class="d-flex align-items-center justify-content-between">
+                                        <div class="d-flex align-items-center justify-content-between gv-pool-row-head">
                                             <div class="d-flex align-items-center gap-2">
                                                 <i class="fas fa-grip-vertical text-muted cursor-grab me-1 gv-pool-drag-handle" style="cursor: grab;" title="Nach oben in die aktive Traktandenliste ziehen"></i>
                                                 <span class="badge bg-secondary-subtle text-secondary rounded-pill px-2 py-0.5" style="font-size:0.7rem;"><i class="fas fa-box me-1"></i>Pool</span>
@@ -1009,13 +1255,13 @@
                                             </div>
                                             <div class="d-flex align-items-center gap-1.5">
                                                 ${pItem.referent ? `<span class="badge bg-light text-secondary border me-1 py-1 px-1.5" style="font-size:0.7rem;"><i class="fas fa-user-tie me-1"></i>${escapeHtml(pItem.referent)}</span>` : ''}
-                                                <button class="btn btn-xs btn-primary py-1 px-2.5 fw-semibold shadow-xs" title="In die aktive Traktandenliste übernehmen" onclick="gvDossierMoveFromPool('${pItem.id}')">
+                                                <button type="button" class="btn btn-xs btn-primary py-1 px-2.5 fw-semibold shadow-xs" title="In die aktive Traktandenliste übernehmen" onclick="gvDossierMoveFromPool('${pItem.id}')">
                                                     <i class="fas fa-arrow-up me-1"></i> Zur GV übernehmen
                                                 </button>
-                                                <button class="btn btn-xs btn-outline-secondary p-1" title="Bearbeiten" onclick="gvDossierEditTraktandumModal('${pItem.id}')">
+                                                <button type="button" class="btn btn-xs btn-outline-secondary p-1" title="Bearbeiten" aria-label="Pool-Traktandum bearbeiten" onclick="gvDossierEditTraktandumModal('${pItem.id}')">
                                                     <i class="fas fa-pencil-alt"></i>
                                                 </button>
-                                                <button class="btn btn-xs btn-outline-danger p-1" title="Endgültig löschen" onclick="gvDossierDeleteTraktandum('${pItem.id}')">
+                                                <button type="button" class="btn btn-xs btn-outline-danger p-1" title="Endgültig löschen" aria-label="Pool-Traktandum löschen" onclick="gvDossierDeleteTraktandum('${pItem.id}')">
                                                     <i class="fas fa-trash-alt"></i>
                                                 </button>
                                             </div>
@@ -1168,19 +1414,19 @@
                 <div class="p-2.5 bg-light rounded-3 border mb-3">
                     <div class="small fw-bold text-muted mb-1.5"><i class="fas fa-code me-1 text-primary"></i> Verfügbare Platzhalter &amp; Formatierung (klicken zum Einfügen):</div>
                     <div class="d-flex gap-1.5 flex-wrap align-items-center">
-                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{gv_nummer}')" title="Nummer der GV">{gv_nummer}</span>
-                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{jahr}')" title="Jahr">{jahr}</span>
-                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{gv_datum}')" title="GV-Datum mit Wochentag">{gv_datum}</span>
-                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{gv_zeit}')" title="Uhrzeit">{gv_zeit}</span>
-                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{gv_ort}')" title="Variabler Austragungsort">{gv_ort}</span>
-                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{datum_vorjahr}')" title="Datum der Vorjahres-GV mit Wochentag">{datum_vorjahr}</span>
-                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{abmelde_datum}')" title="Abmeldefrist mit Wochentag">{abmelde_datum}</span>
-                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{praesident_name}')" title="Aktiver Präsident (aus Mitglieder/Vorstand)">{praesident_name}</span>
-                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{praesident_vorname}')" title="Vorname des aktiven Präsidenten">{praesident_vorname}</span>
-                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{praesident_nachname}')" title="Nachname des aktiven Präsidenten">{praesident_nachname}</span>
-                        <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{vorname}')" title="Vorname des Empfängers (aus Mitgliedstabelle)">{vorname}</span>
-                        <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2 py-1 cursor-pointer shadow-xs" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{nachname}')" title="Nachname des Empfängers (aus Mitgliedstabelle)">{nachname}</span>
-                        <span class="badge bg-secondary-subtle text-secondary-emphasis border px-2 py-1 cursor-pointer shadow-xs ms-1" style="cursor:pointer;" onclick="gvDossierInsertFormatting('**', '**')" title="Fettgedruckter Text in der PDF-Einleitung"><strong>**Fett**</strong></span>
+                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs gv-placeholder-pill" role="button" tabindex="0" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{gv_nummer}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();gvDossierInsertPlaceholder('{gv_nummer}');}" title="Nummer der GV">{gv_nummer}</span>
+                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs gv-placeholder-pill" role="button" tabindex="0" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{jahr}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();gvDossierInsertPlaceholder('{jahr}');}" title="Jahr">{jahr}</span>
+                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs gv-placeholder-pill" role="button" tabindex="0" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{gv_datum}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();gvDossierInsertPlaceholder('{gv_datum}');}" title="GV-Datum mit Wochentag">{gv_datum}</span>
+                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs gv-placeholder-pill" role="button" tabindex="0" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{gv_zeit}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();gvDossierInsertPlaceholder('{gv_zeit}');}" title="Uhrzeit">{gv_zeit}</span>
+                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs gv-placeholder-pill" role="button" tabindex="0" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{gv_ort}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();gvDossierInsertPlaceholder('{gv_ort}');}" title="Variabler Austragungsort">{gv_ort}</span>
+                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs gv-placeholder-pill" role="button" tabindex="0" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{datum_vorjahr}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();gvDossierInsertPlaceholder('{datum_vorjahr}');}" title="Datum der Vorjahres-GV mit Wochentag">{datum_vorjahr}</span>
+                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs gv-placeholder-pill" role="button" tabindex="0" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{abmelde_datum}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();gvDossierInsertPlaceholder('{abmelde_datum}');}" title="Abmeldefrist mit Wochentag">{abmelde_datum}</span>
+                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs gv-placeholder-pill" role="button" tabindex="0" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{praesident_name}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();gvDossierInsertPlaceholder('{praesident_name}');}" title="Aktiver Präsident (aus Mitglieder/Vorstand)">{praesident_name}</span>
+                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs gv-placeholder-pill" role="button" tabindex="0" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{praesident_vorname}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();gvDossierInsertPlaceholder('{praesident_vorname}');}" title="Vorname des aktiven Präsidenten">{praesident_vorname}</span>
+                        <span class="badge bg-white text-dark border px-2 py-1 cursor-pointer shadow-xs gv-placeholder-pill" role="button" tabindex="0" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{praesident_nachname}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();gvDossierInsertPlaceholder('{praesident_nachname}');}" title="Nachname des aktiven Präsidenten">{praesident_nachname}</span>
+                        <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2 py-1 cursor-pointer shadow-xs gv-placeholder-pill" role="button" tabindex="0" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{vorname}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();gvDossierInsertPlaceholder('{vorname}');}" title="Vorname des Empfängers (aus Mitgliedstabelle)">{vorname}</span>
+                        <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2 py-1 cursor-pointer shadow-xs gv-placeholder-pill" role="button" tabindex="0" style="cursor:pointer;" onclick="gvDossierInsertPlaceholder('{nachname}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();gvDossierInsertPlaceholder('{nachname}');}" title="Nachname des Empfängers (aus Mitgliedstabelle)">{nachname}</span>
+                        <span class="badge bg-secondary-subtle text-secondary-emphasis border px-2 py-1 cursor-pointer shadow-xs ms-1 gv-placeholder-pill" role="button" tabindex="0" style="cursor:pointer;" onclick="gvDossierInsertFormatting('**', '**')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();gvDossierInsertFormatting('**', '**');}" title="Fettgedruckter Text in der PDF-Einleitung"><strong>**Fett**</strong></span>
                     </div>
                 </div>
 
@@ -1253,8 +1499,12 @@
                 <!-- DRAG & DROP UPLOAD BOX -->
                 <div class="border border-2 border-dashed rounded-3 p-3 text-center mb-3 bg-light" 
                      id="gvDossierDropzone"
+                     role="button"
+                     tabindex="0"
+                     aria-label="PDF-Berichte auswählen"
                      style="cursor: pointer; transition: all 0.2s;"
-                     onclick="document.getElementById('gvAttachmentFileInput').click()">
+                     onclick="document.getElementById('gvAttachmentFileInput').click()"
+                     onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();document.getElementById('gvAttachmentFileInput').click();}">
                     <i class="fas fa-cloud-upload-alt text-primary fs-3 mb-1"></i>
                     <div class="fw-bold small text-dark">PDF-Berichte hier ablegen oder klicken zum Auswählen</div>
                     <div class="text-muted" style="font-size:0.75rem;">(z. B. Jahresbericht Präsident, Protokoll, Revisorenbericht – max. 50 MB)</div>
@@ -1316,11 +1566,13 @@
                         }
 
                         return allSortable.map((item, idx) => {
+                            const isFirst = idx === 0;
+                            const isLast = idx === allSortable.length - 1;
                             if (item.isCalendar) {
                                 return `
-                                    <div class="list-group-item p-2.5 d-flex align-items-center justify-content-between border mb-1.5 rounded-2 gv-sortable-item bg-white" data-att-id="system_jahresprogramm">
+                                    <div class="list-group-item p-2.5 d-flex align-items-center justify-content-between border mb-1.5 rounded-2 gv-sortable-item gv-att-row bg-white" data-att-id="system_jahresprogramm">
                                         <div class="d-flex align-items-center gap-2.5">
-                                            <i class="fas fa-grip-vertical text-muted cursor-grab" title="Ziehen zum Sortieren" style="cursor: grab;"></i>
+                                            <i class="fas fa-grip-vertical text-muted cursor-grab gv-att-drag-handle" title="Ziehen zum Sortieren" style="cursor: grab;"></i>
                                             <span class="badge bg-primary text-white rounded-pill px-2 py-1 gv-order-badge">${idx + 2}</span>
                                             <div>
                                                 <div class="fw-bold small mb-0"><i class="fas fa-calendar-alt text-primary me-1"></i>${escapeHtml(item.title)}</div>
@@ -1329,18 +1581,26 @@
                                                 </div>
                                             </div>
                                         </div>
-                                        <div class="form-check form-switch mb-0">
-                                            <input class="form-check-input" type="checkbox" id="gvIncludeProgSwitch" 
-                                                   ${state.campaign?.custom_settings?.include_calendar !== false ? 'checked' : ''}
-                                                   onchange="gvDossierToggleCalendar(this.checked)" title="Im Gesamtdossier einbinden">
+                                        <div class="d-flex align-items-center gap-1">
+                                            <button type="button" class="btn btn-xs btn-outline-secondary p-1" title="Beilage nach oben verschieben" aria-label="Jahresprogramm nach oben verschieben" onclick="gvDossierMoveAttachment('system_jahresprogramm', 'up')" ${isFirst ? 'disabled' : ''}>
+                                                <i class="fas fa-arrow-up"></i>
+                                            </button>
+                                            <button type="button" class="btn btn-xs btn-outline-secondary p-1" title="Beilage nach unten verschieben" aria-label="Jahresprogramm nach unten verschieben" onclick="gvDossierMoveAttachment('system_jahresprogramm', 'down')" ${isLast ? 'disabled' : ''}>
+                                                <i class="fas fa-arrow-down"></i>
+                                            </button>
+                                            <div class="form-check form-switch mb-0 ms-1">
+                                                <input class="form-check-input" type="checkbox" id="gvIncludeProgSwitch" aria-label="Jahresprogramm im Gesamtdossier einbinden"
+                                                       ${state.campaign?.custom_settings?.include_calendar !== false ? 'checked' : ''}
+                                                       onchange="gvDossierToggleCalendar(this.checked)" title="Im Gesamtdossier einbinden">
+                                            </div>
                                         </div>
                                     </div>
                                 `;
                             }
                             return `
-                                <div class="list-group-item p-2.5 d-flex align-items-center justify-content-between border mb-1.5 rounded-2 gv-sortable-item bg-white" data-att-id="${item.id}">
+                                <div class="list-group-item p-2.5 d-flex align-items-center justify-content-between border mb-1.5 rounded-2 gv-sortable-item gv-att-row bg-white" data-att-id="${item.id}">
                                     <div class="d-flex align-items-center gap-2.5">
-                                        <i class="fas fa-grip-vertical text-muted cursor-grab" title="Ziehen zum Sortieren" style="cursor: grab;"></i>
+                                        <i class="fas fa-grip-vertical text-muted cursor-grab gv-att-drag-handle" title="Ziehen zum Sortieren" style="cursor: grab;"></i>
                                         <span class="badge bg-secondary text-white rounded-pill px-2 py-1 gv-order-badge">${idx + 2}</span>
                                         <div>
                                             <div class="fw-bold small mb-0">${escapeHtml(item.title)}</div>
@@ -1351,12 +1611,18 @@
                                         </div>
                                     </div>
                                     <div class="d-flex align-items-center gap-1">
+                                        <button type="button" class="btn btn-xs btn-outline-secondary p-1" title="Beilage nach oben verschieben" aria-label="Beilage ${escapeHtml(item.title)} nach oben verschieben" onclick="gvDossierMoveAttachment('${item.id}', 'up')" ${isFirst ? 'disabled' : ''}>
+                                            <i class="fas fa-arrow-up"></i>
+                                        </button>
+                                        <button type="button" class="btn btn-xs btn-outline-secondary p-1" title="Beilage nach unten verschieben" aria-label="Beilage ${escapeHtml(item.title)} nach unten verschieben" onclick="gvDossierMoveAttachment('${item.id}', 'down')" ${isLast ? 'disabled' : ''}>
+                                            <i class="fas fa-arrow-down"></i>
+                                        </button>
                                         ${item.file_url ? `
-                                            <a href="${item.file_url}" target="_blank" class="btn btn-xs btn-outline-secondary p-1" title="Öffnen">
+                                            <a href="${item.file_url}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline-secondary p-1" title="Öffnen" aria-label="Beilage ${escapeHtml(item.title)} in neuem Tab öffnen">
                                                 <i class="fas fa-external-link-alt"></i>
                                             </a>
                                         ` : ''}
-                                        <button class="btn btn-xs btn-outline-danger p-1" onclick="gvDossierDeleteAttachment('${item.id}')" title="Entfernen">
+                                        <button type="button" class="btn btn-xs btn-outline-danger p-1" onclick="gvDossierDeleteAttachment('${item.id}')" title="Entfernen" aria-label="Beilage ${escapeHtml(item.title)} entfernen">
                                             <i class="fas fa-trash-alt"></i>
                                         </button>
                                     </div>
@@ -1379,7 +1645,7 @@
                     ${hasCompiled ? `
                         <div class="text-center small mt-1">
                             <span class="text-success fw-semibold"><i class="fas fa-check-circle me-1"></i> Aktuelles Master-Dossier verfügbar:</span>
-                            <a href="${state.compiledPdfUrl}" target="_blank" class="fw-bold text-decoration-none ms-1">
+                            <a href="${state.compiledPdfUrl}" target="_blank" rel="noopener noreferrer" class="fw-bold text-decoration-none ms-1" aria-label="Master-Dossier PDF in neuem Tab öffnen">
                                 <i class="fas fa-file-download me-0.5"></i> PDF herunterladen
                             </a>
                         </div>
@@ -1609,7 +1875,7 @@
                     <span class="input-group-text bg-white border-end-0"><i class="fas fa-search text-muted"></i></span>
                     <input type="text" class="form-control border-start-0 ps-0" placeholder="Mitglied suchen..." value="${escapeHtml(state.participantsSearchQuery || '')}" oninput="gvDossierSearchParticipants(this.value)">
                 </div>
-                <div class="btn-group btn-group-sm" role="group">
+                <div class="btn-group btn-group-sm gv-part-filter-group" role="group" aria-label="Teilnehmer filtern">
                     <button type="button" class="btn ${f === 'alle' ? 'btn-primary fw-bold' : 'btn-outline-secondary'}" onclick="gvDossierFilterParticipants('alle')">Alle (${participants.length})</button>
                     <button type="button" class="btn ${f === 'ja' ? 'btn-success fw-bold text-white' : 'btn-outline-success'}" onclick="gvDossierFilterParticipants('ja')">Ja (${countJa})</button>
                     <button type="button" class="btn ${f === 'nein' ? 'btn-danger fw-bold text-white' : 'btn-outline-danger'}" onclick="gvDossierFilterParticipants('nein')">Nein (${countNein})</button>
@@ -1619,8 +1885,8 @@
             </div>
 
             <!-- TABELLE -->
-            <div class="table-responsive border rounded-3 bg-white" style="max-height: 410px;">
-                <table class="table table-sm table-hover align-middle mb-0">
+            <div class="table-responsive border rounded-3 bg-white" tabindex="0" role="region" aria-label="Anmeldungen und Präsenzkontrolle" style="max-height: 410px;">
+                <table class="table table-sm table-hover align-middle mb-0 exclude-responsive">
                     <thead class="table-light sticky-top">
                         <tr>
                             <th>Name</th>
@@ -1662,17 +1928,17 @@
                                 <td>${essenBadge}</td>
                                 <td class="text-center">
                                     <div class="form-check form-switch d-inline-block mb-0">
-                                        <input class="form-check-input" type="checkbox" role="switch" ${p.anwesend ? 'checked' : ''} onchange="gvDossierToggleAnwesend('${p.person_number}', this.checked)" title="Vor Ort anwesend">
+                                        <input class="form-check-input" type="checkbox" role="switch" aria-label="Vor Ort anwesend: ${escapeHtml(p.name)}" ${p.anwesend ? 'checked' : ''} onchange="gvDossierToggleAnwesend('${p.person_number}', this.checked)" title="Vor Ort anwesend">
                                     </div>
                                 </td>
                                 <td class="text-end">
                                     <div class="btn-group btn-group-sm">
                                         ${!isNein ? `
-                                            <button type="button" class="btn btn-xs btn-outline-danger p-1" title="Schnell als Abgemeldet eintragen" onclick="gvDossierOpenRSVPModal('${p.person_number}', 'nein', 'Abmeldung via E-Mail')">
+                                            <button type="button" class="btn btn-xs btn-outline-danger p-1" title="Schnell als Abgemeldet eintragen" aria-label="${escapeHtml(p.name)} schnell als abgemeldet eintragen" onclick="gvDossierOpenRSVPModal('${p.person_number}', 'nein', 'Abmeldung via E-Mail')">
                                                 <i class="fas fa-envelope-open-text"></i>
                                             </button>
                                         ` : ''}
-                                        <button type="button" class="btn btn-xs btn-outline-secondary p-1" title="Teilnahme manuell bearbeiten" onclick="gvDossierOpenRSVPModal('${p.person_number}')">
+                                        <button type="button" class="btn btn-xs btn-outline-secondary p-1" title="Teilnahme manuell bearbeiten" aria-label="Teilnahme von ${escapeHtml(p.name)} bearbeiten" onclick="gvDossierOpenRSVPModal('${p.person_number}')">
                                             <i class="fas fa-edit"></i>
                                         </button>
                                     </div>
@@ -1719,7 +1985,7 @@
                             <h6 class="fw-bold text-dark mb-0"><i class="fas fa-utensils text-primary me-2"></i>Menübestellung für den Schützenstuben-Wirt</h6>
                             <span class="small text-muted">Aus den Anmeldungen der Generalversammlung ${state.year}</span>
                         </div>
-                        <button class="btn btn-sm btn-outline-primary" onclick="navigator.clipboard.writeText(${JSON.stringify(clipboardText)}); if(typeof showToast==='function') showToast('📋 In Zwischenablage kopiert!', 'success');">
+                        <button type="button" class="btn btn-sm btn-outline-primary" onclick="navigator.clipboard.writeText(${JSON.stringify(clipboardText)}); if(typeof showToast==='function') showToast('📋 In Zwischenablage kopiert!', 'success');">
                             <i class="fas fa-copy me-1"></i> Kopieren
                         </button>
                     </div>
@@ -1745,8 +2011,8 @@
                         </div>
                     </div>
 
-                    <div class="table-responsive border rounded-3 bg-white">
-                        <table class="table table-sm table-striped align-middle mb-0">
+                    <div class="table-responsive border rounded-3 bg-white" tabindex="0" role="region" aria-label="Menübestellung für den Wirt">
+                        <table class="table table-sm table-striped align-middle mb-0 exclude-responsive">
                             <thead class="table-light">
                                 <tr>
                                     <th>#</th>
@@ -1782,15 +2048,15 @@
                     <div class="d-flex justify-content-between align-items-center p-2 bg-light border-bottom">
                         <span class="small text-muted"><i class="fas fa-file-pdf text-danger me-1"></i> Aktuelle PDF-Vorschau</span>
                         <div class="d-flex gap-1">
-                            <button class="btn btn-xs btn-outline-primary" onclick="gvDossierRefreshPreview(this)" title="Vorschau neu kompilieren">
+                            <button type="button" class="btn btn-xs btn-outline-primary" onclick="gvDossierRefreshPreview(this)" title="Vorschau neu kompilieren">
                                 <i class="fas fa-sync-alt me-1"></i> Vorschau neu generieren
                             </button>
-                            <a href="${pdfUrl}" target="_blank" class="btn btn-xs btn-outline-secondary" title="In neuem Tab öffnen">
+                            <a href="${pdfUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline-secondary" title="In neuem Tab öffnen" aria-label="PDF in neuem Tab öffnen">
                                 <i class="fas fa-external-link-alt"></i>
                             </a>
                         </div>
                     </div>
-                    <iframe src="${busterUrl}#toolbar=0&navpanes=0" class="w-100 h-100 border-0 rounded-bottom-4" style="min-height: 540px;"></iframe>
+                    <iframe src="${busterUrl}#toolbar=0&navpanes=0" class="w-100 h-100 border-0 rounded-bottom-4 gv-pdf-iframe" title="GV-Dossier PDF-Vorschau" style="min-height: 540px;"></iframe>
                 `;
             } else {
                 panel.innerHTML = `
@@ -2065,7 +2331,7 @@
             renderLeftPanel();
         } catch (err) {
             console.error("Fehler beim Ablegen in den Pool:", err);
-            alert("Fehler: " + err.message);
+            await gvAlert("Fehler", err.message, "danger");
         }
     };
 
@@ -2087,7 +2353,7 @@
             renderLeftPanel();
         } catch (err) {
             console.error("Fehler beim Übernehmen aus dem Pool:", err);
-            alert("Fehler: " + err.message);
+            await gvAlert("Fehler", err.message, "danger");
         }
     };
 
@@ -2153,7 +2419,7 @@
             renderLeftPanel();
         } catch (err) {
             console.error("Fehler beim Hinzufügen von Pool-Vorlagen:", err);
-            alert("Fehler: " + err.message);
+            await gvAlert("Fehler", err.message, "danger");
         }
     };
 
@@ -2178,15 +2444,15 @@
         }
 
         const modalHtml = `
-            <div class="modal fade show" id="gvTraktandumModal" tabindex="-1" style="display:block; background:rgba(0,0,0,0.5);" aria-modal="true" role="dialog">
-                <div class="modal-dialog modal-dialog-centered">
+            <div class="modal fade show" id="gvTraktandumModal" tabindex="-1" style="display:block; background:rgba(0,0,0,0.5);" aria-modal="true" role="dialog" aria-labelledby="gvTraktandumModalTitle" onclick="if(event.target===this) gvDossierCloseModal();">
+                <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
                     <div class="modal-content border-0 rounded-4 shadow-lg">
                         <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4">
-                            <h5 class="modal-title fw-bold">
+                            <h5 class="modal-title fw-bold" id="gvTraktandumModalTitle">
                                 <i class="fas fa-${isSub ? 'indent' : (isElectionDefault ? 'vote-yea' : 'plus-circle')} me-2"></i>
                                 ${isSub ? `Untertraktandum zu "${escapeHtml(parentItem?.titel || '')}"` : (isElectionDefault ? 'Neues Wahltraktandum' : 'Neues Haupttraktandum')}
                             </h5>
-                            <button type="button" class="btn-close btn-close-white" onclick="gvDossierCloseModal()"></button>
+                            <button type="button" class="btn-close btn-close-white" aria-label="Schliessen" onclick="gvDossierCloseModal()"></button>
                         </div>
                         <div class="modal-body p-4">
                             <form id="gvTraktandumForm" onsubmit="event.preventDefault(); gvDossierSaveNewTraktandum('${parentId || ''}');">
@@ -2289,7 +2555,7 @@
         const candidates = document.getElementById('trModalCandidates')?.value.trim();
 
         if (!titel) {
-            alert("Bitte einen Titel angeben.");
+            await gvAlert("Eingabe fehlt", "Bitte gib einen Titel an.", "warning");
             return;
         }
 
@@ -2322,7 +2588,7 @@
             renderLeftPanel();
         } catch (err) {
             console.error("Fehler beim Speichern des Traktandums:", err);
-            alert("Fehler beim Speichern: " + err.message);
+            await gvAlert("Fehler beim Speichern", err.message, "danger");
         }
     };
 
@@ -2336,14 +2602,14 @@
         if (!item) return;
 
         const modalHtml = `
-            <div class="modal fade show" id="gvTraktandumModal" tabindex="-1" style="display:block; background:rgba(0,0,0,0.5);" aria-modal="true" role="dialog">
-                <div class="modal-dialog modal-dialog-centered">
+            <div class="modal fade show" id="gvTraktandumModal" tabindex="-1" style="display:block; background:rgba(0,0,0,0.5);" aria-modal="true" role="dialog" aria-labelledby="gvTraktandumModalTitle" onclick="if(event.target===this) gvDossierCloseModal();">
+                <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
                     <div class="modal-content border-0 rounded-4 shadow-lg">
                         <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4">
-                            <h5 class="modal-title fw-bold">
+                            <h5 class="modal-title fw-bold" id="gvTraktandumModalTitle">
                                 <i class="fas fa-pencil-alt me-2"></i> Traktandum bearbeiten
                             </h5>
-                            <button type="button" class="btn-close btn-close-white" onclick="gvDossierCloseModal()"></button>
+                            <button type="button" class="btn-close btn-close-white" aria-label="Schliessen" onclick="gvDossierCloseModal()"></button>
                         </div>
                         <div class="modal-body p-4">
                             <form id="gvTraktandumEditForm" onsubmit="event.preventDefault(); gvDossierUpdateTraktandum('${trId}');">
@@ -2436,7 +2702,7 @@
         const candidates = document.getElementById('trModalCandidates')?.value.trim();
 
         if (!titel) {
-            alert("Bitte einen Titel angeben.");
+            await gvAlert("Eingabe fehlt", "Bitte gib einen Titel an.", "warning");
             return;
         }
 
@@ -2459,7 +2725,7 @@
             renderLeftPanel();
         } catch (err) {
             console.error("Fehler beim Aktualisieren des Traktandums:", err);
-            alert("Fehler beim Aktualisieren: " + err.message);
+            await gvAlert("Fehler beim Aktualisieren", err.message, "danger");
         }
     };
 
@@ -2500,7 +2766,7 @@
             renderLeftPanel();
         } catch (err) {
             console.error("Fehler beim Verschieben:", err);
-            alert("Verschieben fehlgeschlagen: " + err.message);
+            await gvAlert("Verschieben fehlgeschlagen", err.message, "danger");
         }
     };
 
@@ -2518,7 +2784,7 @@
             ? `Möchtest du das Traktandum "${item.titel}" und ALLE dazugehörigen Untertraktanden wirklich löschen?`
             : `Möchtest du das Traktandum "${item.titel}" wirklich löschen?`;
 
-        if (!confirm(msg)) return;
+        if (!(await gvConfirm("Traktandum löschen?", msg, { type: "danger", confirmText: "Löschen" }))) return;
 
         const supa = getSupabase();
         if (!supa) return;
@@ -2533,7 +2799,7 @@
             renderLeftPanel();
         } catch (err) {
             console.error("Löschfehler:", err);
-            alert("Löschen fehlgeschlagen: " + err.message);
+            await gvAlert("Löschen fehlgeschlagen", err.message, "danger");
         }
     };
 
@@ -2558,7 +2824,7 @@
 
             if (error) throw error;
             if (!prevItems || prevItems.length === 0) {
-                alert(`Keine Traktanden aus dem Vorjahr ${prevYear} gefunden.`);
+                await gvAlert("Keine Daten", `Keine Traktanden aus dem Vorjahr ${prevYear} gefunden.`, "warning");
                 return;
             }
 
@@ -2621,7 +2887,7 @@
             renderLeftPanel();
         } catch (err) {
             console.error("Fehler bei Vorjahresübernahme:", err);
-            alert("Vorjahresübernahme fehlgeschlagen: " + err.message);
+            await gvAlert("Vorjahresübernahme fehlgeschlagen", err.message, "danger");
         }
     };
 
@@ -2736,7 +3002,7 @@
             }
         } catch (err) {
             console.error("Fehler beim Laden der Standard-Traktanden:", err);
-            alert("Fehler: " + err.message);
+            await gvAlert("Fehler", err.message, "danger");
         }
     };
 
@@ -3128,7 +3394,7 @@
             renderRightPanel();
         } catch (err) {
             console.error("Fehler beim Speichern der Stammdaten:", err);
-            alert("Speichern fehlgeschlagen: " + err.message);
+            await gvAlert("Speichern fehlgeschlagen", err.message, "danger");
             gvDossierUpdateStammdatenDirtyState();
         }
     };
@@ -3189,6 +3455,76 @@
         });
     }
 
+    /**
+     * Einzelklick-Alternative für die Beilagen-Sortierung (WCAG 2.2 SC 2.5.7)
+     */
+    window.gvDossierMoveAttachment = async function (attId, direction) {
+        const supa = getSupabase();
+        const state = window._gvDossierState;
+        if (!supa || !state) return;
+
+        const customOrder = state.campaign?.custom_settings?.attachment_order || [];
+        const attsById = {};
+        (state.attachments || []).forEach(a => { attsById[String(a.id)] = a; });
+
+        let order = [];
+        if (customOrder.length > 0) {
+            customOrder.forEach(id => {
+                const key = String(id);
+                if (key === 'system_jahresprogramm') {
+                    order.push('system_jahresprogramm');
+                } else if (attsById[key]) {
+                    order.push(key);
+                    delete attsById[key];
+                }
+            });
+            Object.keys(attsById).forEach(k => order.push(k));
+            if (!order.includes('system_jahresprogramm')) {
+                order.unshift('system_jahresprogramm');
+            }
+        } else {
+            order = ['system_jahresprogramm', ...(state.attachments || []).map(a => String(a.id))];
+        }
+
+        const idx = order.indexOf(String(attId));
+        if (idx === -1) return;
+        const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+        if (targetIdx < 0 || targetIdx >= order.length) return;
+
+        const tmp = order[idx];
+        order[idx] = order[targetIdx];
+        order[targetIdx] = tmp;
+
+        const updates = [];
+        order.forEach((id, i) => {
+            if (id !== 'system_jahresprogramm') {
+                updates.push(supa.from('campaign_attachments').update({ sort_order: i + 2 }).eq('id', id));
+                const localAtt = (state.attachments || []).find(a => String(a.id) === id);
+                if (localAtt) localAtt.sort_order = i + 2;
+            }
+        });
+
+        const campId = state.campaign?.id;
+        if (campId) {
+            const customSettings = state.campaign.custom_settings || {};
+            customSettings.attachment_order = order;
+            state.campaign.custom_settings = customSettings;
+            updates.push(supa.from('communication_campaigns').update({
+                custom_settings: customSettings,
+                updated_at: new Date().toISOString()
+            }).eq('id', campId));
+        }
+
+        try {
+            await Promise.all(updates);
+            renderLeftPanel();
+            if (typeof showToast === 'function') showToast("Beilagen-Reihenfolge aktualisiert!", 'success');
+        } catch (err) {
+            console.error("Sortier-Fehler:", err);
+            await gvAlert("Verschieben fehlgeschlagen", err.message, "danger");
+        }
+    };
+
     window.gvDossierHandleFileUpload = async function (files) {
         if (!files || !files.length) return;
         const supa = getSupabase();
@@ -3197,7 +3533,7 @@
         const state = window._gvDossierState;
         const campId = state.campaign?.id;
         if (!campId) {
-            alert("Fehler: Keine aktive Kampagne gefunden.");
+            await gvAlert("Fehler", "Keine aktive Kampagne gefunden.", "danger");
             return;
         }
 
@@ -3209,7 +3545,7 @@
             for (let i = 0; i < files.length; i++) {
                 const file = files[i];
                 if (!file.name.toLowerCase().endsWith('.pdf')) {
-                    alert(`Datei ${file.name} übersprungen: Nur PDF-Dateien sind als Beilage zulässig.`);
+                    await gvAlert("Datei übersprungen", `Datei ${file.name} übersprungen: Nur PDF-Dateien sind als Beilage zulässig.`, "warning");
                     continue;
                 }
 
@@ -3243,14 +3579,14 @@
             renderGVDossierWorkspace();
         } catch (err) {
             console.error("Upload-Fehler:", err);
-            alert("Upload fehlgeschlagen: " + err.message);
+            await gvAlert("Upload fehlgeschlagen", err.message, "danger");
         } finally {
             if (typeof hideLoadingOverlay === 'function') hideLoadingOverlay();
         }
     };
 
     window.gvDossierDeleteAttachment = async function (attId) {
-        if (!confirm("Möchtest du diese Beilage wirklich aus dem Dossier entfernen?")) return;
+        if (!(await gvConfirm("Beilage entfernen?", "Möchtest du diese Beilage wirklich aus dem Dossier entfernen?", { type: "danger", confirmText: "Entfernen" }))) return;
         const supa = getSupabase();
         if (!supa) return;
 
@@ -3260,7 +3596,7 @@
             await loadGVDossierData();
             renderGVDossierWorkspace();
         } catch (e) {
-            alert("Löschen fehlgeschlagen: " + e.message);
+            await gvAlert("Löschen fehlgeschlagen", e.message, "danger");
         }
     };
 
@@ -3306,7 +3642,7 @@
             else if (typeof showToast === 'function') showToast("E-Mail-Konfiguration gespeichert!", 'success');
             if (state.activeRightTab === 'preview-mail') renderRightPanel();
         } catch (e) {
-            alert("Speichern fehlgeschlagen: " + e.message);
+            await gvAlert("Speichern fehlgeschlagen", e.message, "danger");
         }
     };
 
@@ -3388,7 +3724,7 @@
             }
         } catch (err) {
             console.error("Dossier-Compiler Fehler:", err);
-            alert("Fehler beim Kompilieren des Dossiers: " + err.message);
+            await gvAlert("Kompilierungsfehler", "Fehler beim Kompilieren des Dossiers: " + err.message, "danger");
         } finally {
             state.isCompiling = false;
             renderLeftPanel();
@@ -3406,7 +3742,7 @@
         const year = state.year;
 
         if (typeof window.gvGenerateInvitationPdf !== 'function') {
-            alert("PDF-Engine für GV-Einladung nicht geladen.");
+            await gvAlert("Nicht verfügbar", "PDF-Engine für GV-Einladung nicht geladen.", "warning");
             return;
         }
 
@@ -3464,8 +3800,13 @@
         const loggedUser = window.currentUser || localStorage.getItem('portal_user') || 'Vorstand';
         const curMember = state.members.find(m => m.id === state.selectedMemberId) || state.members[0] || {};
 
-        const emailTarget = prompt(`Test-Mail an folgende E-Mail-Adresse senden:`, curMember.primary_email || 'info@sportschuetzen-muhen.ch');
-        if (!emailTarget) return;
+        const emailTarget = await gvPrompt(
+            "Test-Mail senden",
+            "Test-Mail an folgende E-Mail-Adresse senden:",
+            curMember.primary_email || 'info@sportschuetzen-muhen.ch',
+            { inputType: 'email', confirmText: 'Test-Mail senden' }
+        );
+        if (!emailTarget || !String(emailTarget).trim()) return;
 
         if (typeof showLoadingOverlay === 'function') {
             showLoadingOverlay(`Sende Test-Mail an ${emailTarget}...`);
@@ -3523,12 +3864,12 @@
             });
 
             if (res && res.success) {
-                alert(`✅ Test-Mail erfolgreich an ${emailTarget} gesendet!`);
+                await gvAlert("Test-Mail gesendet", `Test-Mail erfolgreich an ${emailTarget} gesendet!`, "success");
             } else {
                 throw new Error(res?.error || "Senden fehlgeschlagen.");
             }
         } catch (e) {
-            alert("Fehler beim Senden der Test-Mail: " + e.message);
+            await gvAlert("Versandfehler", "Fehler beim Senden der Test-Mail: " + e.message, "danger");
         } finally {
             if (typeof hideLoadingOverlay === 'function') hideLoadingOverlay();
         }
@@ -3539,19 +3880,25 @@
         const validMembers = state.members.filter(m => m.primary_email && m.primary_email.includes('@'));
 
         if (!validMembers.length) {
-            alert("Keine aktiven Mitglieder mit gültiger E-Mail-Adresse gefunden.");
+            await gvAlert("Keine Empfänger", "Keine aktiven Mitglieder mit gültiger E-Mail-Adresse gefunden.", "warning");
             return;
         }
 
         if (!state.compiledPdfUrl) {
-            if (!confirm("⚠️ Achtung: Es wurde noch kein Master-Dossier kompiliert!\n\nMöchtest du den Massenversand trotzdem starten?")) {
-                return;
-            }
+            const proceedNoPdf = await gvConfirm(
+                "Kein Master-Dossier kompiliert",
+                "Achtung: Es wurde noch kein Master-Dossier kompiliert!\n\nMöchtest du den Massenversand trotzdem starten?",
+                { type: "warning", confirmText: "Trotzdem starten" }
+            );
+            if (!proceedNoPdf) return;
         }
 
-        if (!confirm(`🚀 Massenversand freigeben:\n\nEs werden ${validMembers.length} E-Mails via zentrale Mail-Engine versendet.\n\nMöchtest du den Versand jetzt definitiv starten?`)) {
-            return;
-        }
+        const confirmedDispatch = await gvConfirm(
+            "Massenversand freigeben",
+            `Es werden ${validMembers.length} E-Mails über die zentrale Mail-Engine versendet.\n\nMöchtest du den Versand jetzt definitiv starten?`,
+            { type: "primary", confirmText: "Versand starten" }
+        );
+        if (!confirmedDispatch) return;
 
         const supa = getSupabase();
         const campId = state.campaign?.id;
@@ -3626,14 +3973,39 @@
                 }).eq('id', campId);
             }
 
-            alert(`✅ Massenversand abgeschlossen!\n\nErfolgreich gesendet: ${sentCount}\nFehlgeschlagen: ${failCount}`);
+            await gvAlert("Massenversand abgeschlossen", `Erfolgreich gesendet: ${sentCount}\nFehlgeschlagen: ${failCount}`, failCount > 0 ? "warning" : "success");
             await loadGVDossierData();
             renderGVDossierWorkspace();
         } catch (err) {
-            alert("Massenversand abgebrochen: " + err.message);
+            await gvAlert("Massenversand abgebrochen", err.message, "danger");
         } finally {
             state.isSending = false;
             renderGVDossierWorkspace();
+        }
+    };
+
+    // Tastaturnavigation für Tablist (#gvLeftTabs)
+    window.gvDossierHandleTabsKeydown = function (event) {
+        const tablist = document.getElementById('gvLeftTabs');
+        if (!tablist) return;
+        const tabs = Array.from(tablist.querySelectorAll('.nav-link[role="tab"]'));
+        if (!tabs.length) return;
+        const idx = tabs.indexOf(document.activeElement);
+        if (idx === -1) return;
+
+        let nextIdx = -1;
+        if (event.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+        else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+        else if (event.key === 'Home') nextIdx = 0;
+        else if (event.key === 'End') nextIdx = tabs.length - 1;
+        if (nextIdx === -1) return;
+
+        event.preventDefault();
+        const nextKey = tabs[nextIdx].getAttribute('data-gv-tab');
+        if (nextKey) {
+            window.gvDossierSetLeftTab(nextKey);
+            const focusedTab = document.querySelector(`#gvLeftTabs .nav-link[data-gv-tab="${nextKey}"]`);
+            if (focusedTab) focusedTab.focus();
         }
     };
 
@@ -3728,7 +4100,7 @@
             renderLeftPanel();
         } catch (err) {
             console.error("Fehler beim Aktualisieren der Anwesenheit:", err);
-            alert("Fehler bei Anwesenheit: " + err.message);
+            await gvAlert("Fehler bei Anwesenheit", err.message, "danger");
         }
     };
 
@@ -3769,20 +4141,20 @@
         const curGrund = defaultReason || p.grund || '';
 
         const modalHtml = `
-            <div class="modal fade show" id="gvRSVPModal" tabindex="-1" style="display:block; background:rgba(0,0,0,0.5);" aria-modal="true" role="dialog">
-                <div class="modal-dialog modal-dialog-centered">
+            <div class="modal fade show" id="gvRSVPModal" tabindex="-1" style="display:block; background:rgba(0,0,0,0.5);" aria-modal="true" role="dialog" aria-labelledby="gvRSVPModalTitle" onclick="if(event.target===this) gvDossierCloseModal();">
+                <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
                     <div class="modal-content border-0 rounded-4 shadow-lg">
                         <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4">
-                            <h5 class="modal-title fw-bold">
+                            <h5 class="modal-title fw-bold" id="gvRSVPModalTitle">
                                 <i class="fas fa-user-check me-2"></i>GV-Teilnahme: ${escapeHtml(p.name)}
                             </h5>
-                            <button type="button" class="btn-close btn-close-white" onclick="gvDossierCloseModal()"></button>
+                            <button type="button" class="btn-close btn-close-white" aria-label="Schliessen" onclick="gvDossierCloseModal()"></button>
                         </div>
                         <div class="modal-body p-4">
                             <input type="hidden" id="gv-modal-pn" value="${escapeHtml(personNumber)}">
                             <div class="mb-3">
                                 <label class="form-label small fw-bold text-muted">Teilnahmestatus</label>
-                                <div class="btn-group w-100" role="group">
+                                <div class="btn-group w-100 gv-rsvp-status-group" role="group" aria-label="Teilnahmestatus wählen">
                                     <input type="radio" class="btn-check" name="gv-modal-status-radio" id="gv-m-radio-ja" value="ja" ${curStatus === 'ja' ? 'checked' : ''} onchange="gvDossierRSVPStatusChanged('ja')">
                                     <label class="btn btn-outline-success fw-bold" for="gv-m-radio-ja">✅ Zusage (Ja)</label>
 
@@ -3914,7 +4286,7 @@
             if (state.activeRightTab === 'preview-wirt') renderRightPanel();
         } catch (err) {
             console.error("Fehler beim Speichern der Rückmeldung:", err);
-            alert("Speichern fehlgeschlagen: " + err.message);
+            await gvAlert("Speichern fehlgeschlagen", err.message, "danger");
         }
     };
 
@@ -3937,7 +4309,7 @@
     window.gvDossierOpenPraesenzlistePdf = async function () {
         const state = window._gvDossierState;
         if (typeof window.gvGeneratePraesenzlistePdf !== 'function') {
-            alert("Präsenzlisten-Generator nicht verfügbar.");
+            await gvAlert("Nicht verfügbar", "Präsenzlisten-Generator nicht verfügbar.", "warning");
             return;
         }
 
@@ -3978,8 +4350,13 @@
             if (cfg && cfg.mailadresse) aktuarMail = cfg.mailadresse;
         } catch (_) {}
 
-        const targetMail = prompt(`Präsenzliste für GV ${curYear} an Aktuar senden:`, aktuarMail);
-        if (!targetMail) return;
+        const targetMail = await gvPrompt(
+            "Präsenzliste an Aktuar senden",
+            `Präsenzliste für GV ${curYear} an folgende E-Mail-Adresse senden:`,
+            aktuarMail,
+            { inputType: 'email', confirmText: 'Senden' }
+        );
+        if (!targetMail || !String(targetMail).trim()) return;
 
         if (typeof showLoadingOverlay === 'function') {
             showLoadingOverlay(`Generiere Präsenzliste & sende an Aktuar (${targetMail})...`);
@@ -4031,10 +4408,10 @@
                 attachments: attachments.length ? attachments : undefined
             });
 
-            alert(`✅ Präsenzliste erfolgreich an ${targetMail} versendet!`);
+            await gvAlert("Versand erfolgreich", `Präsenzliste erfolgreich an ${targetMail} versendet!`, "success");
         } catch (err) {
             console.error("Fehler beim Senden an den Aktuar:", err);
-            alert("Senden fehlgeschlagen: " + err.message);
+            await gvAlert("Senden fehlgeschlagen", err.message, "danger");
         } finally {
             if (typeof hideLoadingOverlay === 'function') hideLoadingOverlay();
         }
@@ -4061,8 +4438,13 @@
             if (cfg && cfg.mailadresse) vorstandMail = cfg.mailadresse;
         } catch (_) {}
 
-        const targetMail = prompt(`Zwischenstand der GV-Anmeldungen senden an:`, vorstandMail);
-        if (!targetMail) return;
+        const targetMail = await gvPrompt(
+            "Zwischenstand an Vorstand senden",
+            "Zwischenstand der GV-Anmeldungen senden an:",
+            vorstandMail,
+            { inputType: 'email', confirmText: 'Senden' }
+        );
+        if (!targetMail || !String(targetMail).trim()) return;
 
         // Statistiken berechnen
         let jaListe = [];
@@ -4164,10 +4546,10 @@
                 moduleRef: 'gv'
             });
 
-            alert(`✅ GV-Zwischenstand erfolgreich an ${targetMail} versendet!`);
+            await gvAlert("Versand erfolgreich", `GV-Zwischenstand erfolgreich an ${targetMail} versendet!`, "success");
         } catch (err) {
             console.error("Fehler beim Senden des Zwischenstands:", err);
-            alert("Senden fehlgeschlagen: " + err.message);
+            await gvAlert("Senden fehlgeschlagen", err.message, "danger");
         } finally {
             if (typeof hideLoadingOverlay === 'function') hideLoadingOverlay();
         }
