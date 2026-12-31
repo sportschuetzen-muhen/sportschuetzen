@@ -15,6 +15,14 @@ function canWriteTermine() {
   return (typeof hasWriteAccess === 'function') ? hasWriteAccess('termine') : false;
 }
 
+function normalizeTerminMapUrl(raw) {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  if (/^https?:\/\//i.test(val)) return val;
+  if (/^(javascript|data|vbscript):/i.test(val)) return '';
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(val)}`;
+}
+
 function ensureTermineStylesOnce() {
   if (document.getElementById('termine-inline-style')) return;
   const s = document.createElement('style');
@@ -377,9 +385,9 @@ function renderTermineList() {
       else if (status === 'provisorisch') rowClass = 'row-provisorisch';
       else if (!t.datum) rowClass = 'row-warn';
 
-      const mapUrl = t.austragungsorte_map || '';
+      const mapUrl = normalizeTerminMapUrl(t.austragungsorte_map);
       const mapBtn = mapUrl
-        ? `<a href="${escapeHtml(mapUrl)}" target="_blank" rel="noopener" class="termine-map-btn" title="Google Maps öffnen" aria-label="Ort in Google Maps öffnen"><i class="fas fa-map-marked-alt" aria-hidden="true"></i></a>`
+        ? `<a href="${escapeHtml(mapUrl)}" target="_blank" rel="noopener noreferrer" class="termine-map-btn" title="Google Maps öffnen" aria-label="Ort in Google Maps öffnen"><i class="fas fa-map-marked-alt" aria-hidden="true"></i></a>`
         : '';
 
       const hasUnknownAnlass = t.anlasstitel && !anlassList.includes(t.anlasstitel);
@@ -502,7 +510,7 @@ function renderDropdownEditor() {
           <input type="text" inputmode="url" class="form-control form-control-sm write-protected bg-white"
             placeholder="Google Maps Link" value="${escapeHtml(pair[1] || '')}" aria-label="Google Maps Link"
             onchange="onOrtInputChange(${i}, 1, this.value)" ${!canWrite ? 'readonly disabled' : ''}>
-          ${pair[1] ? `<a href="${escapeHtml(pair[1])}" target="_blank" rel="noopener" class="btn btn-outline-secondary termine-icon-btn" title="Karte öffnen" aria-label="Google Maps Link öffnen"><i class="fas fa-external-link-alt" aria-hidden="true"></i></a>` : ''}
+          ${normalizeTerminMapUrl(pair[1]) ? `<a href="${escapeHtml(normalizeTerminMapUrl(pair[1]))}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-secondary termine-icon-btn" title="Karte öffnen" aria-label="Google Maps Link öffnen"><i class="fas fa-external-link-alt" aria-hidden="true"></i></a>` : ''}
         </div>
         <button type="button" class="btn btn-outline-danger btn-sm termine-icon-btn write-protected ${!canWrite ? 'd-none' : ''}" onclick="removeOrt(${i})" title="Entfernen" aria-label="Ort entfernen">✕</button>
       </div>
@@ -712,8 +720,9 @@ function bindTermineEventsOnce() {
       const t = adminState.termine.find(x => String(x.id) === String(id));
       const iconSpan = tr.querySelector('.ort-map-icon');
       if (iconSpan) {
-        iconSpan.innerHTML = t?.austragungsorte_map
-          ? `<a href="${escapeHtml(t.austragungsorte_map)}" target="_blank" rel="noopener" class="termine-map-btn" title="Google Maps öffnen" aria-label="Ort in Google Maps öffnen"><i class="fas fa-map-marked-alt" aria-hidden="true"></i></a>`
+        const normalizedUrl = normalizeTerminMapUrl(t?.austragungsorte_map);
+        iconSpan.innerHTML = normalizedUrl
+          ? `<a href="${escapeHtml(normalizedUrl)}" target="_blank" rel="noopener noreferrer" class="termine-map-btn" title="Google Maps öffnen" aria-label="Ort in Google Maps öffnen"><i class="fas fa-map-marked-alt" aria-hidden="true"></i></a>`
           : '';
       }
     }
