@@ -30,8 +30,18 @@ window.ensureMailStylesOnce = function () {
     }
 
     /* Tabellen-Schutz & Scroll-Hygiene */
+    #view-mail #mail-tab-log,
+    #view-mail #mail-log-container,
+    #view-mail .mail-table-wrap {
+      max-width: 100%;
+      min-width: 0;
+    }
     #view-mail .mail-table-wrap,
     #mail-log-detail-modal .mail-detail-table-wrap {
+      position: relative;
+      display: block;
+      width: 100%;
+      overflow-x: auto;
       overscroll-behavior-x: contain;
     }
     #view-mail #mail-recipients-table {
@@ -41,7 +51,9 @@ window.ensureMailStylesOnce = function () {
       min-width: 680px;
     }
     #view-mail .mail-log-open-btn {
-      display: block;
+      display: inline-flex;
+      align-items: center;
+      min-height: 28px;
       width: 100%;
       max-width: 100%;
       padding: 0;
@@ -51,6 +63,11 @@ window.ensureMailStylesOnce = function () {
       text-align: left;
       font: inherit;
       cursor: pointer;
+    }
+    #view-mail .mail-reset-selection-btn {
+      min-height: 28px;
+      display: inline-flex;
+      align-items: center;
     }
     #mail-log-detail-modal .mail-detail-table th {
       width: 130px;
@@ -78,8 +95,9 @@ window.ensureMailStylesOnce = function () {
 
     /* WCAG 2.2 AA (SC 2.5.8) Mindestgroesse fuer kompakte Icon-Buttons */
     #view-mail .mail-copy-single-btn {
-      min-width: 28px;
-      min-height: 28px;
+      flex-shrink: 0;
+      min-width: 28px !important;
+      min-height: 28px !important;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -179,7 +197,10 @@ window.ensureMailStylesOnce = function () {
       #view-mail #mail-search-clear-btn,
       #view-mail .mail-actions-dropdown-btn,
       #mail-log-detail-modal .btn-close {
-        min-width: 44px;
+        min-width: 44px !important;
+        min-height: 44px !important;
+      }
+      #view-mail .mail-log-open-btn {
         min-height: 44px;
       }
       #view-mail input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
@@ -662,7 +683,7 @@ function renderMailUI() {
                 </div>
               </div>
               <div class="text-end pt-1">
-                <button type="button" class="btn btn-sm btn-link text-decoration-none text-muted p-0" onclick="mailResetSelection()" style="font-size: 0.82rem;">
+                <button type="button" class="btn btn-sm btn-link text-decoration-none text-muted p-0 mail-reset-selection-btn" onclick="mailResetSelection()" style="font-size: 0.82rem;">
                   <i class="fas fa-undo me-1" aria-hidden="true"></i>Auswahl zurücksetzen
                 </button>
               </div>

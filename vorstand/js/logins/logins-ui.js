@@ -157,6 +157,7 @@ function ensureLoginsStylesOnce() {
         font-size: max(16px, 1rem) !important;
       }
       #view-logins button,
+      #view-logins .logins-action-btn,
       #view-logins #logins-tabs-nav .nav-link,
       #view-logins input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
       #view-logins select,

@@ -57,7 +57,7 @@ function renderVermietungRows(daten) {
           ${paymentBadge}
         </td>
         <td data-col-id="aktionen" class="text-end">
-          <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size:0.8rem; font-weight:bold;"
+          <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 vm-row-detail-btn" style="font-size:0.8rem; font-weight:bold;"
                   aria-label="Details öffnen"
                   onclick="event.stopPropagation();openVermietungModal('${rowId}')">›
           </button>

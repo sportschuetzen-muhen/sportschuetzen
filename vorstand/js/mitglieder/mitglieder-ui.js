@@ -158,10 +158,18 @@ window.ensureMitgliederStylesOnce = function () {
       outline-offset: 2px;
     }
 
-    /* Tabellen-Scroll-Schutz */
+    /* Tabellen-Scroll-Schutz & Mindestbreite gegen Spaltenquetschung auf 375px */
     #view-mitglieder .table-responsive,
     #mglModalDetail .table-responsive {
       overscroll-behavior-x: contain;
+    }
+    #view-mitglieder .table-responsive > table.exclude-responsive {
+      min-width: 780px;
+    }
+    #view-mitglieder .tk-col-name,
+    #view-mitglieder #mgl-jubilaeen-table [data-col-id="member"],
+    #view-mitglieder #mgl-aemter-table [data-col-id="member"] {
+      min-width: 170px;
     }
 
     /* WCAG 2.2 AA Mindestgroesse fuer kompakte Icon-/Listen-Buttons (alle Pointer) */
@@ -235,17 +243,23 @@ window.ensureMitgliederStylesOnce = function () {
       #view-mitglieder .mgl-pill-tab,
       #mglDetailTabs .nav-link,
       #view-mitglieder .btn-sm,
+      #view-mitglieder .btn-group .btn,
       ${modalBtns} {
         min-height: 44px;
       }
       ${modalCloseBtns},
       #mglSortDirBtn,
-      #mglBtnRefresh {
+      #mglBtnRefresh,
+      #view-mitglieder .btn-sm.py-0,
+      #view-mitglieder .btn-sm.rounded-circle,
+      #mglModalDetail .btn-sm.py-0,
+      #mglModalDetail .btn-xs {
         min-width: 44px;
         min-height: 44px;
       }
       ${modalInputs} {
         font-size: max(16px, 1rem) !important;
+        min-height: 44px;
       }
     }
 
@@ -1388,9 +1402,9 @@ function mglRenderJubilaeen(data) {
             : 'Ehrungen für die Generalversammlung, runde Meilensteine &amp; Bestenliste nach Vereinsjahren.'}
         </div>
       </div>
-      <div class="d-flex flex-wrap align-items-center gap-2">
+      <div class="d-flex flex-wrap align-items-center gap-2 mw-100">
         <!-- Zieljahr-Auswahl -->
-        <div class="d-flex align-items-center gap-1 bg-white p-1 rounded-3 border shadow-xs">
+        <div class="d-flex flex-wrap align-items-center gap-1 bg-white p-1 rounded-3 border shadow-xs mw-100">
           <span class="small text-muted px-2 fw-semibold">Jubiläumsjahr:</span>
           <button class="btn btn-sm ${targetYear === currentCalYear ? 'btn-primary' : 'btn-outline-secondary'} py-1 px-2" onclick="mglSetJubileeYear(${currentCalYear})">
             ${currentCalYear} (Aktuell)

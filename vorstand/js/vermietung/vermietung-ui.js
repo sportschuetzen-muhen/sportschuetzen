@@ -309,16 +309,53 @@ function ensureVermietungStylesOnce() {
       outline-offset: 2px;
     }
 
+    #vermietung-container .vm-year-select {
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+    #vermietung-container .vm-row-detail-btn {
+      min-width: 28px;
+      min-height: 28px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
     @media (pointer: coarse) {
       #vermietung-container button,
       #vermietung-container .btn,
       #vermietung-container .form-select,
+      #vermietung-container .form-control,
+      #vermietung-container input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+      #vermietung-container select,
+      #vermietung-container textarea,
       #vermietung-container .filter-pill,
       #vermietung-cockpit-tabs .nav-link,
       #vm-calendar-toggle-btn,
       #tab-bank-automation .vm-log-details > summary,
       #vermietungModal .btn,
-      #newReservationModal .btn {
+      #vermietungModal input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+      #vermietungModal select,
+      #vermietungModal textarea,
+      #newReservationModal .btn,
+      #newReservationModal input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+      #newReservationModal select,
+      #newReservationModal textarea {
+        min-height: 44px;
+      }
+      #vermietung-container input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+      #vermietung-container select,
+      #vermietung-container textarea,
+      #vermietungModal input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+      #vermietungModal select,
+      #vermietungModal textarea,
+      #newReservationModal input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+      #newReservationModal select,
+      #newReservationModal textarea {
+        font-size: max(16px, 1rem) !important;
+      }
+      #vermietung-container .vm-row-detail-btn {
+        min-width: 44px;
         min-height: 44px;
       }
       #vermietung-container .filter-pill,
@@ -451,7 +488,7 @@ function renderVermietungCockpit(daten) {
             ${window.UIFormatKit ? UIFormatKit.formatCurrency(einnahmen) : `CHF ${einnahmen.toFixed(2)}`}
           </div>
           <div class="small text-muted fw-bold mb-1">💰 Einnahmen</div>
-          <select class="form-select form-select-sm border-0 bg-light" style="font-size: 0.8rem; font-weight: 600;" aria-label="Jahr für Einnahmen wählen" onchange="updateEinnahmen(this.value)">
+          <select class="form-select form-select-sm border-0 bg-light vm-year-select" aria-label="Jahr für Einnahmen wählen" onchange="updateEinnahmen(this.value)">
             ${jahre.map(j => `<option value="${j}" ${j == einnahmenJahr ? 'selected' : ''}>${j}</option>`).join('')}
           </select>
         </div>
