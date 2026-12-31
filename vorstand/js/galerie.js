@@ -29,10 +29,197 @@ async function getGalerieAuthHeaders(includeJson = false) {
     return headers;
 }
 
+// Injiziert modulbezogene Responsive-, Touch-, Modal- und A11y-Styles genau einmal
+window.ensureGalerieStylesOnce = function () {
+    if (document.getElementById('galerie-responsive-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'galerie-responsive-styles';
+
+    style.textContent = `
+        #view-galerie .gal-workspace {
+            container: gal-workspace / inline-size;
+        }
+
+        /* Tabular numerals fuer Badges, Zaehler & Live-Infos */
+        #view-galerie .badge,
+        #modalCurateInbox .badge,
+        #modalCurateInbox #curate-selection-summary,
+        #view-galerie #gal-album-live-info {
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Scroll-Hygiene & Publizierte Albenliste */
+        #view-galerie #gal-published-albums-list,
+        #modalCurateInbox #curate-grid-container {
+            overscroll-behavior-y: contain;
+        }
+        #view-galerie .gal-pub-item {
+            flex-wrap: wrap;
+            gap: 0.5rem;
+        }
+        #view-galerie .gal-pub-meta {
+            min-width: 0;
+            flex: 1 1 160px;
+        }
+        #view-galerie .gal-pub-title {
+            overflow-wrap: anywhere;
+        }
+        #modalCurateInbox .curate-photo-card {
+            cursor: pointer;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+        }
+        #modalCurateInbox .curate-modal-body {
+            min-height: 420px;
+            overflow-y: auto;
+        }
+
+        /* Tastaturfokus (WCAG 2.2 AA SC 2.4.7) */
+        #view-galerie button:focus-visible,
+        #view-galerie a:focus-visible,
+        #modalCurateInbox button:focus-visible,
+        #modalCurateInbox .curate-photo-card:focus-visible,
+        #modalCreateImmichAlbum button:focus-visible,
+        #modalGalerieWorkflowGuide button:focus-visible {
+            outline: 2px solid var(--primary, #0f3a5d);
+            outline-offset: 2px;
+        }
+
+        /* WCAG 2.2 AA (SC 2.5.8) Mindestgroesse fuer kompakte Icon-Buttons */
+        #view-galerie .gal-icon-btn,
+        #modalCurateInbox .gal-icon-btn {
+            min-width: 28px;
+            min-height: 28px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        @media (max-width: 767.98px) {
+            #modalCurateInbox .modal-dialog,
+            #modalCreateImmichAlbum .modal-dialog,
+            #modalGalerieWorkflowGuide .modal-dialog {
+                margin: 0.5rem;
+                max-height: calc(100dvh - 1rem);
+            }
+            #modalCurateInbox .modal-body,
+            #modalCreateImmichAlbum .modal-body,
+            #modalGalerieWorkflowGuide .modal-body {
+                scroll-padding-bottom: max(24px, env(safe-area-inset-bottom));
+                overscroll-behavior-y: contain;
+            }
+            #modalCurateInbox .curate-modal-body {
+                min-height: 0;
+            }
+            #modalCreateImmichAlbum .modal-footer,
+            #modalGalerieWorkflowGuide .modal-footer {
+                flex-wrap: wrap;
+                gap: 0.5rem;
+                padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+            }
+        }
+
+        @media (max-width: 575.98px) {
+            #view-galerie .gal-card-body-lg {
+                padding: 1rem !important;
+            }
+            #modalCurateInbox #btn-submit-curate {
+                width: 100%;
+            }
+        }
+
+        /* Projekt-Touch-Standard (44x44 px & 16 px Auto-Zoom-Schutz) strikt unter pointer: coarse */
+        @media (pointer: coarse) {
+            #view-galerie .btn,
+            #modalCurateInbox .btn,
+            #modalCreateImmichAlbum .btn,
+            #modalGalerieWorkflowGuide .btn {
+                min-height: 44px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+            }
+            #view-galerie .gal-icon-btn,
+            #modalCurateInbox .gal-icon-btn,
+            #modalCurateInbox .btn-close,
+            #modalCreateImmichAlbum .btn-close,
+            #modalGalerieWorkflowGuide .btn-close {
+                min-width: 44px;
+                min-height: 44px;
+            }
+            #view-galerie input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+            #view-galerie select,
+            #view-galerie textarea,
+            #modalCurateInbox select,
+            #modalCreateImmichAlbum input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]) {
+                font-size: max(16px, 1rem) !important;
+                min-height: 44px;
+            }
+        }
+
+        @media (hover: hover) and (pointer: fine) {
+            #modalCurateInbox .curate-photo-card:hover {
+                transform: translateY(-1px);
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            #view-galerie,
+            #view-galerie *,
+            #modalCurateInbox,
+            #modalCurateInbox *,
+            #modalCreateImmichAlbum,
+            #modalCreateImmichAlbum *,
+            #modalGalerieWorkflowGuide,
+            #modalGalerieWorkflowGuide * {
+                transition-duration: 0.01ms !important;
+                animation-duration: 0.01ms !important;
+            }
+        }
+    `;
+
+    document.head.appendChild(style);
+};
+
+async function galNotify(title, message, type = 'info') {
+    const toastType = type === 'danger' ? 'error' : type;
+    if (typeof showToast === 'function') {
+        showToast(message, toastType);
+        return;
+    }
+    if (window.UIConfirmKit && typeof window.UIConfirmKit.alert === 'function') {
+        await window.UIConfirmKit.alert({ title, message, type });
+        return;
+    }
+    console.warn('[Galerie]', title, message);
+}
+
+function galFormatTime(dateVal) {
+    if (!dateVal) return '';
+    if (window.UIFormatKit && typeof window.UIFormatKit.formatTime === 'function') {
+        const formatted = window.UIFormatKit.formatTime(dateVal);
+        if (formatted) return formatted;
+    }
+    const d = dateVal instanceof Date ? dateVal : new Date(dateVal);
+    if (Number.isNaN(d.getTime())) return '';
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function galFormatDate(isoVal) {
+    if (!isoVal) return '';
+    if (window.UIFormatKit && typeof window.UIFormatKit.formatDate === 'function') {
+        const formatted = window.UIFormatKit.formatDate(isoVal);
+        if (formatted) return formatted;
+    }
+    const d = isoVal instanceof Date ? isoVal : new Date(isoVal);
+    if (Number.isNaN(d.getTime())) return '';
+    return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`;
+}
+
 // =========================================================
 //  INITIALISIERUNG & RENDERING
 // =========================================================
 async function initGalerieManager() {
+    window.ensureGalerieStylesOnce();
     ensureGalerieModals();
     const container = document.getElementById('galerie-container');
     if (!container) return;
@@ -50,23 +237,23 @@ async function initGalerieManager() {
                 <div class="card shadow-sm border-0 border-start border-4 border-primary">
                     <div class="card-body p-3 d-flex justify-content-between align-items-center flex-wrap gap-3">
                         <div class="d-flex align-items-center gap-3">
-                            <div class="rounded-circle bg-primary-subtle text-primary p-3 d-flex align-items-center justify-content-center" style="width: 52px; height: 52px; font-size: 1.5rem;">
+                            <div class="rounded-circle bg-primary-subtle text-primary p-3 d-flex align-items-center justify-content-center" aria-hidden="true" style="width: 52px; height: 52px; font-size: 1.5rem;">
                                 📸
                             </div>
                             <div>
                                 <h5 class="mb-1 fw-bold text-primary">Immich Vereins-Fotoarchiv</h5>
-                                <div class="text-muted small" id="immich-node-info">
-                                    <span class="spinner-border spinner-border-sm me-1 text-primary" role="status"></span>
+                                <div class="text-muted small" id="immich-node-info" role="status" aria-live="polite">
+                                    <span class="spinner-border spinner-border-sm me-1 text-primary" aria-hidden="true"></span>
                                     Prüfe Verbindung zu Proxmox CT 116 (Foto-Server)...
                                 </div>
                             </div>
                         </div>
                         <div class="d-flex gap-2 align-items-center flex-wrap">
-                            <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2 fw-bold" id="immich-live-badge">
-                                <i class="fas fa-circle text-success me-1 small"></i> Online
+                            <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2 fw-bold" id="immich-live-badge" role="status" aria-live="polite">
+                                <i class="fas fa-circle text-success me-1 small" aria-hidden="true"></i> Online
                             </span>
-                            <button class="btn btn-outline-secondary btn-sm" onclick="refreshImmichStatus()">
-                                <i class="fas fa-sync-alt me-1"></i> Status aktualisieren
+                            <button type="button" id="btn-refresh-immich-status" class="btn btn-outline-secondary btn-sm" onclick="refreshImmichStatus()">
+                                <i class="fas fa-sync-alt me-1" aria-hidden="true"></i> Status aktualisieren
                             </button>
                         </div>
                     </div>
@@ -78,16 +265,16 @@ async function initGalerieManager() {
                 <div class="card shadow-sm border-0 h-100">
                     <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
                         <h6 class="mb-0 fw-bold text-dark">
-                            <i class="fas fa-tools text-primary me-2"></i>Foto-Kuratierung & KI-Gesichtserkennung
+                            <i class="fas fa-tools text-primary me-2" aria-hidden="true"></i>Foto-Kuratierung &amp; KI-Gesichtserkennung
                         </h6>
-                        <div class="d-flex align-items-center gap-2">
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
                             <button type="button" class="btn btn-outline-primary btn-xs py-1 px-2.5 fw-semibold" id="btn-trigger-immich-ml" onclick="triggerImmichMlJobs()" title="KI-Gesichtserkennung & Smart Search auf Proxmox CT 116 jetzt starten">
-                                <i class="fas fa-brain me-1" id="icon-trigger-immich-ml"></i> KI-Erkennung anstossen
+                                <i class="fas fa-brain me-1" id="icon-trigger-immich-ml" aria-hidden="true"></i> KI-Erkennung anstossen
                             </button>
                             <span class="badge bg-light text-muted border">Server-KI aktiv</span>
                         </div>
                     </div>
-                    <div class="card-body p-4">
+                    <div class="card-body p-4 gal-card-body-lg">
                         <p class="text-muted mb-4">
                             Auf unserem Medion-Node (CT 116) läuft der leistungsstarke Immich-Server mit eigener Machine-Learning-Pipeline. Sämtliche Fotos werden serverseitig vollautomatisch analysiert, Gesichter geclustert und Duplikate erkannt.
                         </p>
@@ -106,7 +293,7 @@ async function initGalerieManager() {
                                     </div>
                                     <div class="d-flex flex-column gap-2">
                                         <button type="button" class="btn btn-primary btn-sm w-100 fw-bold shadow-xs py-1.5" onclick="openCurateInboxModal()" id="btn-open-curate-modal">
-                                            <i class="fas fa-magic me-1"></i> Fotos sichten &amp; einsortieren
+                                            <i class="fas fa-magic me-1" aria-hidden="true"></i> Fotos sichten &amp; einsortieren
                                         </button>
                                         <a href="https://immich-muhen.danfamily.uk/albums/6184f06d-be38-426b-8737-1bec29ab045e" target="_blank" rel="noopener noreferrer" class="btn btn-outline-secondary btn-xs w-100 text-truncate" style="font-size: 0.75rem;">
                                             📥 In Immich Web-App öffnen ↗
@@ -117,14 +304,14 @@ async function initGalerieManager() {
                             <div class="col-sm-6">
                                 <div class="p-3 rounded bg-light border h-100 d-flex flex-column justify-content-between">
                                     <div>
-                                        <div class="fw-bold mb-1 text-primary">👤 Personen & Gesichter</div>
+                                        <div class="fw-bold mb-1 text-primary">👤 Personen &amp; Gesichter</div>
                                         <div class="small text-muted mb-3">
                                             Ordne erkannte Gesichter den Vereinsmitgliedern zu. Die Namens-Tags werden für die interne Suche synchronisiert.
                                         </div>
                                     </div>
                                     <div class="d-flex flex-column gap-2">
                                         <button type="button" class="btn btn-primary btn-sm w-100 fw-bold" id="btn-sync-person-avatars" onclick="syncImmichPersonAvatars()">
-                                            <i class="fas fa-user-circle me-1" id="icon-sync-person-avatars"></i> Gesichts-Avatare aktualisieren
+                                            <i class="fas fa-user-circle me-1" id="icon-sync-person-avatars" aria-hidden="true"></i> Gesichts-Avatare aktualisieren
                                         </button>
                                         <a href="https://immich-muhen.danfamily.uk/people" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-xs w-100" style="font-size: 0.75rem;">
                                             👤 Personen in Immich verwalten ↗
@@ -136,7 +323,7 @@ async function initGalerieManager() {
 
                         <div class="alert alert-info border-0 mt-4 mb-0 small">
                             <div class="d-flex align-items-start gap-2 mb-2">
-                                <i class="fas fa-info-circle mt-0.5 text-primary fs-6"></i>
+                                <i class="fas fa-info-circle mt-0.5 text-primary fs-6" aria-hidden="true"></i>
                                 <div>
                                     <strong>Workflow für Vorstandsmitglieder:</strong><br>
                                     Neue Fotos im Sammelalbum «Mitglieder-Uploads» prüfen, gewünschte Bilder in ein Zielalbum (z. B. «Endschiessen 2026») verschieben und anschliessend aus dem Sammelalbum entfernen. Sobald das Sammelalbum leer ist, erlischt der rote Pendenzen-Punkt automatisch.
@@ -144,10 +331,10 @@ async function initGalerieManager() {
                             </div>
                             <div class="pt-2 border-top border-info-subtle d-flex justify-content-between align-items-center flex-wrap gap-2">
                                 <span class="text-muted" style="font-size: 0.8rem;">
-                                    <i class="fas fa-exclamation-triangle text-warning me-1"></i> Wichtig: Beim Einsortieren <strong>nicht löschen</strong>, sondern <strong>«Aus Album entfernen»</strong> wählen!
+                                    <i class="fas fa-exclamation-triangle text-warning-emphasis me-1" aria-hidden="true"></i> Wichtig: Beim Einsortieren <strong>nicht löschen</strong>, sondern <strong>«Aus Album entfernen»</strong> wählen!
                                 </span>
                                 <button type="button" class="btn btn-primary btn-sm py-1 px-2.5 fw-bold" onclick="openGalerieWorkflowGuideModal()" style="font-size: 0.78rem;">
-                                    <i class="fas fa-book-open me-1"></i> Anleitung für Vorstandsmitglieder
+                                    <i class="fas fa-book-open me-1" aria-hidden="true"></i> Anleitung für Vorstandsmitglieder
                                 </button>
                             </div>
                         </div>
@@ -160,7 +347,7 @@ async function initGalerieManager() {
                 <div class="card shadow-sm border-0 mb-3">
                     <div class="card-header bg-white border-bottom py-3">
                         <h6 class="mb-0 fw-bold text-dark">
-                            <i class="fas fa-folder-plus text-primary me-2"></i>Website-Alben &amp; Synchronisation
+                            <i class="fas fa-folder-plus text-primary me-2" aria-hidden="true"></i>Website-Alben &amp; Synchronisation
                         </h6>
                     </div>
                     <div class="card-body p-3">
@@ -171,26 +358,26 @@ async function initGalerieManager() {
                         <!-- FORMULAR ZUR ALBUM-SYNCHRONISATION (1-KLICK) -->
                         <div class="p-3 rounded border bg-light mb-3">
                             <div class="fw-bold small text-dark mb-2">
-                                <i class="fas fa-cloud-arrow-down text-primary me-1"></i> Album synchronisieren &amp; publizieren
+                                <i class="fas fa-cloud-arrow-down text-primary me-1" aria-hidden="true"></i> Album synchronisieren &amp; publizieren
                             </div>
                             
                             <!-- ALBUM-AUSWAHL DIREKT AUS IMMICH -->
                             <div class="mb-2">
-                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-1">
                                     <label class="form-label small fw-semibold mb-0" for="gal-sync-album-select">Immich-Album auswählen:</label>
                                     <div class="d-flex gap-1">
                                         <button type="button" class="btn btn-outline-primary btn-xs py-0 px-2 fw-semibold" onclick="openCreateImmichAlbumModal()" title="Neues Album direkt auf Immich erstellen" style="font-size: 0.75rem; line-height: 1.6;">
-                                            <i class="fas fa-plus me-1"></i>Neues Album
+                                            <i class="fas fa-plus me-1" aria-hidden="true"></i>Neues Album
                                         </button>
-                                        <button type="button" class="btn btn-outline-secondary btn-xs py-0 px-2" id="btn-refresh-immich-albums" onclick="refreshImmichAlbumsDropdown()" title="Albenliste aus Immich neu laden (CT 116)" style="font-size: 0.75rem; line-height: 1.6;">
-                                            <i class="fas fa-sync-alt" id="icon-refresh-immich-albums"></i>
+                                        <button type="button" class="btn btn-outline-secondary btn-xs py-0 px-2 gal-icon-btn" id="btn-refresh-immich-albums" onclick="refreshImmichAlbumsDropdown()" title="Albenliste aus Immich neu laden (CT 116)" aria-label="Albenliste aus Immich neu laden" style="font-size: 0.75rem; line-height: 1.6;">
+                                            <i class="fas fa-sync-alt" id="icon-refresh-immich-albums" aria-hidden="true"></i>
                                         </button>
                                     </div>
                                 </div>
-                                <select id="gal-sync-album-select" class="form-select form-select-sm" onchange="onImmichAlbumSelected()">
+                                <select id="gal-sync-album-select" class="form-select form-select-sm" aria-invalid="false" onchange="this.classList.remove('is-invalid'); this.setAttribute('aria-invalid', 'false'); onImmichAlbumSelected()">
                                     <option value="">Lade verfügbare Immich-Alben...</option>
                                 </select>
-                                <div id="gal-album-live-info" class="text-muted mt-1" style="font-size: 0.72rem;">
+                                <div id="gal-album-live-info" class="text-muted mt-1" role="status" aria-live="polite" style="font-size: 0.72rem;">
                                     Wird live mit Proxmox CT 116 synchron gehalten.
                                 </div>
                             </div>
@@ -199,6 +386,8 @@ async function initGalerieManager() {
                             <div class="mb-2">
                                 <label class="form-label small fw-semibold mb-1" for="gal-sync-folder-name">Ordner- / Albumname auf der Website:</label>
                                 <input type="text" id="gal-sync-folder-name" class="form-control form-control-sm" 
+                                       aria-invalid="false"
+                                       oninput="this.classList.remove('is-invalid'); this.setAttribute('aria-invalid', 'false');"
                                        placeholder="z. B. Endschiessen 2026">
                                 <div class="text-muted" style="font-size: 0.72rem;">Unter diesem Namen wird das Album auf der Website dargestellt.</div>
                             </div>
@@ -224,17 +413,17 @@ async function initGalerieManager() {
 
                             <!-- 1-KLICK SYNC BUTTON -->
                             <div>
-                                <button id="btn-sync-gallery" class="btn btn-primary btn-sm w-100 fw-bold shadow-xs py-2" onclick="triggerAlbumSync()">
-                                    <i class="fas fa-cloud-arrow-down me-1"></i> Album jetzt synchronisieren &amp; publizieren
+                                <button type="button" id="btn-sync-gallery" class="btn btn-primary btn-sm w-100 fw-bold shadow-xs py-2" onclick="triggerAlbumSync()">
+                                    <i class="fas fa-cloud-arrow-down me-1" aria-hidden="true"></i> Album jetzt synchronisieren &amp; publizieren
                                 </button>
                             </div>
                         </div>
 
                         <!-- AKTUELL PUBLIZIERTE ALBEN -->
                         <div class="mb-3">
-                            <div class="d-flex justify-content-between align-items-center mb-2">
+                            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-1">
                                 <span class="fw-bold small text-dark">
-                                    <i class="fas fa-images text-primary me-1"></i> Aktuell publizierte Alben:
+                                    <i class="fas fa-images text-primary me-1" aria-hidden="true"></i> Aktuell publizierte Alben:
                                 </span>
                                 <span id="gal-total-media-badge" class="badge bg-light text-muted border">Lade...</span>
                             </div>
@@ -317,8 +506,8 @@ async function loadImmichAlbumsForDropdown(options = {}) {
             }
 
             if (liveInfoEl) {
-                const timeStr = new Date().toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
-                liveInfoEl.innerHTML = `<i class="fas fa-check text-success me-1"></i>${availableImmichAlbums.length} Alben auf CT 116 (Stand: ${timeStr})`;
+                const timeStr = galFormatTime(new Date());
+                liveInfoEl.innerHTML = `<i class="fas fa-check text-success me-1" aria-hidden="true"></i>${availableImmichAlbums.length} Alben auf CT 116 (Stand: ${timeStr})`;
             }
         }
     } catch (err) {
@@ -384,13 +573,18 @@ function openCreateImmichAlbumModal() {
 
 function checkAlbumNameDuplicate(val) {
     const clean = (val || '').trim();
+    const nameInput = document.getElementById('new-immich-album-name');
     const feedbackEl = document.getElementById('new-immich-album-feedback');
     const submitBtn = document.getElementById('btn-submit-create-album');
 
     if (!clean) {
+        if (nameInput) {
+            nameInput.classList.remove('is-invalid');
+            nameInput.setAttribute('aria-invalid', 'false');
+        }
         if (feedbackEl) {
             feedbackEl.className = 'small mt-1 text-muted';
-            feedbackEl.innerHTML = '<i class="fas fa-info-circle me-1"></i>Gib einen Albumnamen ein.';
+            feedbackEl.innerHTML = '<i class="fas fa-info-circle me-1" aria-hidden="true"></i>Gib einen Albumnamen ein.';
         }
         if (submitBtn) submitBtn.disabled = true;
         return false;
@@ -399,17 +593,25 @@ function checkAlbumNameDuplicate(val) {
     // Prüfe Duplikat (case-insensitive) gegen vorhandene Immich-Alben
     const duplicate = availableImmichAlbums.find(a => (a.name || '').toLowerCase() === clean.toLowerCase());
     if (duplicate) {
+        if (nameInput) {
+            nameInput.classList.add('is-invalid');
+            nameInput.setAttribute('aria-invalid', 'true');
+        }
         if (feedbackEl) {
             feedbackEl.className = 'small mt-1 text-danger fw-semibold';
-            feedbackEl.innerHTML = `<i class="fas fa-exclamation-triangle me-1"></i>Ein Album mit dem Namen «${escapeHtml(duplicate.name)}» existiert bereits in Immich! Bitte wähle einen anderen Namen.`;
+            feedbackEl.innerHTML = `<i class="fas fa-exclamation-triangle me-1" aria-hidden="true"></i>Ein Album mit dem Namen «${escapeHtml(duplicate.name)}» existiert bereits in Immich! Bitte wähle einen anderen Namen.`;
         }
         if (submitBtn) submitBtn.disabled = true;
         return false;
     }
 
+    if (nameInput) {
+        nameInput.classList.remove('is-invalid');
+        nameInput.setAttribute('aria-invalid', 'false');
+    }
     if (feedbackEl) {
         feedbackEl.className = 'small mt-1 text-success';
-        feedbackEl.innerHTML = `<i class="fas fa-check-circle me-1"></i>Name «${escapeHtml(clean)}» ist frei verfügbar.`;
+        feedbackEl.innerHTML = `<i class="fas fa-check-circle me-1" aria-hidden="true"></i>Name «${escapeHtml(clean)}» ist frei verfügbar.`;
     }
     if (submitBtn) submitBtn.disabled = false;
     return true;
@@ -470,15 +672,11 @@ async function submitCreateImmichAlbum() {
 
     } catch (err) {
         console.error('Fehler beim Erstellen des Albums:', err);
-        if (typeof showToast === 'function') {
-            showToast(`Konnte Album nicht anlegen: ${err.message}`, 'error');
-        } else {
-            alert(`Konnte Album nicht anlegen: ${err.message}`);
-        }
+        await galNotify('Album erstellen fehlgeschlagen', `Konnte Album nicht anlegen: ${err.message}`, 'danger');
     } finally {
         if (submitBtn) {
             submitBtn.disabled = false;
-            submitBtn.innerHTML = '<i class="fas fa-check me-1"></i> Album jetzt anlegen';
+            submitBtn.innerHTML = '<i class="fas fa-check me-1" aria-hidden="true"></i> Album jetzt anlegen';
         }
     }
 }
@@ -637,21 +835,13 @@ async function triggerImmichMlJobs() {
         const data = await res.json();
         if (data.success) {
             const msg = '⚡ KI-Gesichtserkennung & Smart Search auf CT 116 erfolgreich gestartet!';
-            if (typeof showToast === 'function') {
-                showToast(msg, 'success');
-            } else {
-                alert(msg);
-            }
+            await galNotify('KI-Jobs gestartet', msg, 'success');
         } else {
             throw new Error(data.error || 'Serverfehler');
         }
     } catch (err) {
         console.error('Fehler beim Starten der KI-Jobs:', err);
-        if (typeof showToast === 'function') {
-            showToast(`Konnte KI-Jobs nicht starten: ${err.message}`, 'error');
-        } else {
-            alert(`Konnte KI-Jobs nicht starten: ${err.message}`);
-        }
+        await galNotify('KI-Jobs fehlgeschlagen', `Konnte KI-Jobs nicht starten: ${err.message}`, 'danger');
     } finally {
         if (btn) btn.disabled = false;
         if (icon) icon.classList.remove('fa-spin');
@@ -696,6 +886,37 @@ async function syncImmichPersonAvatars() {
 }
 window.syncImmichPersonAvatars = syncImmichPersonAvatars;
 
+function _syncCurateCardState(cardEl, isSelected) {
+    if (!cardEl) return;
+    cardEl.classList.toggle('border-primary', isSelected);
+    cardEl.classList.toggle('border-2', isSelected);
+    cardEl.classList.toggle('shadow-sm', isSelected);
+    cardEl.classList.toggle('border-light-subtle', !isSelected);
+    cardEl.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+    const name = cardEl.getAttribute('data-asset-name') || 'Foto';
+    cardEl.setAttribute('aria-label', `Foto ${name} ${isSelected ? 'abwählen' : 'auswählen'}`);
+    const badge = cardEl.querySelector('.curate-check-badge');
+    if (badge) {
+        badge.classList.toggle('bg-primary', isSelected);
+        badge.classList.toggle('bg-light', !isSelected);
+        badge.classList.toggle('text-muted', !isSelected);
+        badge.classList.toggle('border', !isSelected);
+    }
+    const icon = cardEl.querySelector('.curate-check-badge i');
+    if (icon) {
+        icon.className = `fas ${isSelected ? 'fa-check text-white' : 'fa-minus small'}`;
+    }
+}
+
+function _syncCurateSummary() {
+    const summaryEl = document.getElementById('curate-selection-summary');
+    const countBadge = document.getElementById('curate-modal-count-badge');
+    const submitBtn = document.getElementById('btn-submit-curate');
+    if (countBadge) countBadge.innerText = `${currentInboxAssets.length} Fotos`;
+    if (summaryEl) summaryEl.innerText = `${selectedInboxAssetIds.size} von ${currentInboxAssets.length} für Zielalbum ausgewählt`;
+    if (submitBtn) submitBtn.disabled = currentInboxAssets.length === 0;
+}
+
 function renderCurateGrid() {
     const gridContainer = document.getElementById('curate-grid-container');
     const summaryEl = document.getElementById('curate-selection-summary');
@@ -706,7 +927,7 @@ function renderCurateGrid() {
     if (!currentInboxAssets || currentInboxAssets.length === 0) {
         gridContainer.innerHTML = `
             <div class="text-center py-5">
-                <div class="fs-1 text-success mb-2">🎉</div>
+                <div class="fs-1 text-success mb-2" aria-hidden="true">🎉</div>
                 <h6 class="fw-bold text-dark">Keine offenen Uploads!</h6>
                 <p class="text-muted small mb-0">Das Sammelalbum «Mitglieder-Uploads» ist bereits vollständig aufgeräumt.</p>
             </div>
@@ -717,47 +938,52 @@ function renderCurateGrid() {
         return;
     }
 
-    if (countBadge) countBadge.innerText = `${currentInboxAssets.length} Fotos`;
-    if (summaryEl) summaryEl.innerText = `${selectedInboxAssetIds.size} von ${currentInboxAssets.length} für Zielalbum ausgewählt`;
-    if (submitBtn) submitBtn.disabled = false;
+    _syncCurateSummary();
 
     const html = `
         <div class="row row-cols-2 row-cols-sm-3 row-cols-md-4 row-cols-lg-5 g-2">
             ${currentInboxAssets.map(asset => {
                 const isSelected = selectedInboxAssetIds.has(asset.id);
-                const dateStr = asset.fileCreatedAt ? new Date(asset.fileCreatedAt).toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
+                const safeId = escapeHtml(asset.id);
+                const safeName = escapeHtml(asset.originalFileName || 'Foto');
+                const dateStr = asset.fileCreatedAt ? galFormatDate(asset.fileCreatedAt) : '';
                 return `
                     <div class="col">
-                        <div class="card h-100 border ${isSelected ? 'border-primary border-2 shadow-sm' : 'border-light-subtle'} curate-photo-card position-relative overflow-hidden" 
-                             onclick="toggleCurateItem('${asset.id}')"
-                             style="cursor: pointer; transition: all 0.15s ease;">
+                        <button type="button"
+                                class="card h-100 w-100 text-start p-0 border ${isSelected ? 'border-primary border-2 shadow-sm' : 'border-light-subtle'} curate-photo-card position-relative overflow-hidden"
+                                data-asset-id="${safeId}"
+                                data-asset-name="${safeName}"
+                                aria-pressed="${isSelected ? 'true' : 'false'}"
+                                aria-label="Foto ${safeName} ${isSelected ? 'abwählen' : 'auswählen'}"
+                                onclick="toggleCurateItem(this.dataset.assetId)">
                             
                             <!-- SELECTION CHECK BADGE -->
                             <div class="position-absolute top-0 end-0 m-1.5 z-2">
-                                <span class="badge ${isSelected ? 'bg-primary' : 'bg-light text-muted border'} rounded-circle p-1.5 d-flex align-items-center justify-content-center" style="width: 24px; height: 24px;">
-                                    <i class="fas ${isSelected ? 'fa-check text-white' : 'fa-minus small'}"></i>
+                                <span class="badge curate-check-badge ${isSelected ? 'bg-primary' : 'bg-light text-muted border'} rounded-circle p-1.5 d-flex align-items-center justify-content-center" aria-hidden="true" style="width: 24px; height: 24px;">
+                                    <i class="fas ${isSelected ? 'fa-check text-white' : 'fa-minus small'}" aria-hidden="true"></i>
                                 </span>
                             </div>
 
                             <!-- THUMBNAIL -->
-                            <div class="ratio ratio-4x3 bg-dark-subtle">
+                            <div class="ratio ratio-4x3 bg-dark-subtle w-100">
                                 <img src="${asset.thumbnailUrl}" 
-                                     alt="${escapeHtml(asset.originalFileName)}" 
-                                     loading="lazy" 
+                                     alt="${safeName}" 
+                                     loading="lazy"
+                                     decoding="async"
                                      class="object-fit-cover w-100 h-100"
                                      onerror="this.onerror=null; this.src='https://placehold.co/300x225?text=Foto';">
                             </div>
 
                             <!-- INFO -->
-                            <div class="p-1.5 bg-white small">
-                                <div class="text-truncate fw-semibold text-dark" style="font-size: 0.76rem;" title="${escapeHtml(asset.originalFileName)}">
-                                    ${escapeHtml(asset.originalFileName)}
+                            <div class="p-1.5 bg-white small w-100">
+                                <div class="text-truncate fw-semibold text-dark" style="font-size: 0.76rem;" title="${safeName}">
+                                    ${safeName}
                                 </div>
                                 <div class="text-muted" style="font-size: 0.68rem;">
                                     ${dateStr || 'Foto'}
                                 </div>
                             </div>
-                        </div>
+                        </button>
                     </div>
                 `;
             }).join('')}
@@ -768,12 +994,21 @@ function renderCurateGrid() {
 }
 
 function toggleCurateItem(id) {
+    if (!id) return;
     if (selectedInboxAssetIds.has(id)) {
         selectedInboxAssetIds.delete(id);
     } else {
         selectedInboxAssetIds.add(id);
     }
-    renderCurateGrid();
+    const isSelected = selectedInboxAssetIds.has(id);
+    const grid = document.getElementById('curate-grid-container');
+    const cardEl = grid ? Array.from(grid.querySelectorAll('.curate-photo-card')).find(el => el.getAttribute('data-asset-id') === String(id)) : null;
+    if (cardEl) {
+        _syncCurateCardState(cardEl, isSelected);
+        _syncCurateSummary();
+    } else {
+        renderCurateGrid();
+    }
 }
 
 function curateSelectAll(selectAll) {
@@ -782,7 +1017,17 @@ function curateSelectAll(selectAll) {
     } else {
         selectedInboxAssetIds.clear();
     }
-    renderCurateGrid();
+    const grid = document.getElementById('curate-grid-container');
+    const cards = grid ? grid.querySelectorAll('.curate-photo-card') : [];
+    if (cards.length > 0) {
+        cards.forEach(cardEl => {
+            const id = cardEl.getAttribute('data-asset-id');
+            _syncCurateCardState(cardEl, selectedInboxAssetIds.has(id));
+        });
+        _syncCurateSummary();
+    } else {
+        renderCurateGrid();
+    }
 }
 
 function onCurateUnselectedActionChanged() {
@@ -858,11 +1103,7 @@ async function submitCurateInbox() {
         }
 
         const msg = `🎉 ${data.movedToTarget} Fotos erfolgreich einsortiert! Das Sammelalbum wurde bereinigt.`;
-        if (typeof showToast === 'function') {
-            showToast(msg, 'success');
-        } else {
-            alert(msg);
-        }
+        await galNotify('Fotos einsortiert', msg, 'success');
 
         // Badges & Dropdown live aktualisieren
         updateGalerieBadge(data.remainingCount || 0);
@@ -873,15 +1114,11 @@ async function submitCurateInbox() {
 
     } catch (err) {
         console.error('Fehler beim Einsortieren:', err);
-        if (typeof showToast === 'function') {
-            showToast(`Einsortieren fehlgeschlagen: ${err.message}`, 'error');
-        } else {
-            alert(`Einsortieren fehlgeschlagen: ${err.message}`);
-        }
+        await galNotify('Einsortieren fehlgeschlagen', `Einsortieren fehlgeschlagen: ${err.message}`, 'danger');
     } finally {
         if (submitBtn) {
             submitBtn.disabled = false;
-            submitBtn.innerHTML = `<i class="fas fa-paper-plane me-1.5"></i> Fotos jetzt einsortieren &amp; Bereinigen`;
+            submitBtn.innerHTML = `<i class="fas fa-paper-plane me-1.5" aria-hidden="true"></i> Fotos jetzt einsortieren &amp; Bereinigen`;
         }
     }
 }
@@ -890,6 +1127,7 @@ async function submitCurateInbox() {
 //  MODALS DYNAMISCH IN DEN DOM INJIZIEREN
 // =========================================================
 function ensureGalerieModals() {
+    window.ensureGalerieStylesOnce();
     if (!document.getElementById('modalCreateImmichAlbum') || !document.getElementById('modalGalerieWorkflowGuide') || !document.getElementById('modalCurateInbox')) {
         const existing = document.getElementById('galerie-modals-container');
         if (existing) existing.remove();
@@ -901,31 +1139,31 @@ function ensureGalerieModals() {
         <div class="modal fade" id="modalCurateInbox" tabindex="-1" aria-labelledby="modalCurateInboxLabel" aria-hidden="true">
             <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
                 <div class="modal-content border-0 shadow">
-                    <div class="modal-header bg-primary text-white py-2.5 px-3 d-flex justify-content-between align-items-center">
-                        <div class="d-flex align-items-center gap-2">
-                            <span class="fs-5">✨</span>
+                    <div class="modal-header bg-primary text-white py-2.5 px-3 d-flex justify-content-between align-items-center gap-2">
+                        <div class="d-flex align-items-center gap-2 flex-wrap" style="min-width: 0;">
+                            <span class="fs-5" aria-hidden="true">✨</span>
                             <h6 class="modal-title fw-bold mb-0" id="modalCurateInboxLabel">
                                 Foto-Eingangskorb: Uploads sichten &amp; einsortieren
                             </h6>
-                            <span id="curate-modal-count-badge" class="badge bg-light text-primary fw-bold ms-2">Lade...</span>
+                            <span id="curate-modal-count-badge" class="badge bg-light text-primary fw-bold ms-1">Lade...</span>
                         </div>
                         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
                     </div>
                     
-                    <div class="modal-body p-3 bg-light d-flex flex-column" style="min-height: 420px; overflow-y: auto;">
+                    <div class="modal-body p-3 bg-light d-flex flex-column curate-modal-body">
                         <!-- SCHNELL-STEUERUNG & AUSWAHL -->
                         <div class="card border-0 shadow-xs mb-3 flex-shrink-0">
                             <div class="card-body p-2.5 d-flex justify-content-between align-items-center flex-wrap gap-2">
-                                <div class="d-flex align-items-center gap-2">
+                                <div class="d-flex align-items-center gap-2 flex-wrap">
                                     <span class="small fw-semibold text-muted">Auswahl:</span>
                                     <button type="button" class="btn btn-outline-primary btn-xs py-1 px-2.5 fw-semibold" onclick="curateSelectAll(true)">
-                                        <i class="fas fa-check-double me-1"></i>Alle auswählen
+                                        <i class="fas fa-check-double me-1" aria-hidden="true"></i>Alle auswählen
                                     </button>
                                     <button type="button" class="btn btn-outline-secondary btn-xs py-1 px-2.5" onclick="curateSelectAll(false)">
-                                        <i class="fas fa-times me-1"></i>Keine
+                                        <i class="fas fa-times me-1" aria-hidden="true"></i>Keine
                                     </button>
                                 </div>
-                                <div class="small fw-bold text-dark" id="curate-selection-summary">
+                                <div class="small fw-bold text-dark" id="curate-selection-summary" role="status" aria-live="polite">
                                     0 von 0 ausgewählt
                                 </div>
                             </div>
@@ -933,8 +1171,8 @@ function ensureGalerieModals() {
 
                         <!-- FOTO-GRID -->
                         <div id="curate-grid-container" class="flex-grow-1 overflow-y-auto mb-3" style="min-height: 240px;">
-                            <div class="text-center py-5 text-muted">
-                                <div class="spinner-border text-primary spinner-border-sm me-2" role="status"></div>
+                            <div class="text-center py-5 text-muted" role="status" aria-live="polite">
+                                <div class="spinner-border text-primary spinner-border-sm me-2" aria-hidden="true"></div>
                                 Lade Fotos aus dem Sammelalbum...
                             </div>
                         </div>
@@ -945,24 +1183,24 @@ function ensureGalerieModals() {
                                 <div class="row g-3 align-items-end">
                                     <div class="col-md-5">
                                         <label class="form-label small fw-bold mb-1" for="curate-target-album-select">
-                                            <i class="fas fa-folder-open text-primary me-1"></i> 1. Zielalbum für ausgewählte Fotos:
+                                            <i class="fas fa-folder-open text-primary me-1" aria-hidden="true"></i> 1. Zielalbum für ausgewählte Fotos:
                                         </label>
                                         <div class="d-flex gap-1">
                                             <select id="curate-target-album-select" class="form-select form-select-sm">
                                                 <option value="">Lade Alben...</option>
                                             </select>
-                                            <button type="button" class="btn btn-outline-primary btn-sm px-2" onclick="openCreateImmichAlbumModal()" title="Neues Album anlegen">
-                                                <i class="fas fa-plus"></i>
+                                            <button type="button" class="btn btn-outline-primary btn-sm px-2 gal-icon-btn" onclick="openCreateImmichAlbumModal()" title="Neues Album anlegen" aria-label="Neues Immich-Album anlegen">
+                                                <i class="fas fa-plus" aria-hidden="true"></i>
                                             </button>
-                                            <button type="button" class="btn btn-outline-secondary btn-sm px-2" id="btn-refresh-curate-albums" onclick="refreshCurateAlbumsDropdown()" title="Albenliste aus Immich neu laden (CT 116)">
-                                                <i class="fas fa-sync-alt" id="icon-refresh-curate-albums"></i>
+                                            <button type="button" class="btn btn-outline-secondary btn-sm px-2 gal-icon-btn" id="btn-refresh-curate-albums" onclick="refreshCurateAlbumsDropdown()" title="Albenliste aus Immich neu laden (CT 116)" aria-label="Albenliste aus Immich neu laden">
+                                                <i class="fas fa-sync-alt" id="icon-refresh-curate-albums" aria-hidden="true"></i>
                                             </button>
                                         </div>
                                     </div>
                                     
                                     <div class="col-md-4">
                                         <label class="form-label small fw-bold mb-1" for="curate-unselected-action">
-                                            <i class="fas fa-inbox text-muted me-1"></i> 2. Nicht ausgewählte Fotos:
+                                            <i class="fas fa-inbox text-muted me-1" aria-hidden="true"></i> 2. Nicht ausgewählte Fotos:
                                         </label>
                                         <select id="curate-unselected-action" class="form-select form-select-sm" onchange="onCurateUnselectedActionChanged()">
                                             <option value="archive" selected>📦 In Sammelbecken verschieben</option>
@@ -983,10 +1221,10 @@ function ensureGalerieModals() {
 
                                 <div class="alert alert-light border mt-3 mb-0 py-2.5 px-3 small d-flex align-items-center justify-content-between flex-wrap gap-2">
                                     <span class="text-muted" style="font-size: 0.82rem;">
-                                        <i class="fas fa-check-circle text-success me-1"></i> Gewählte Fotos werden dem Zielalbum zugewiesen und automatisch aus «Mitglieder-Uploads» ausgetragen.
+                                        <i class="fas fa-check-circle text-success me-1" aria-hidden="true"></i> Gewählte Fotos werden dem Zielalbum zugewiesen und automatisch aus «Mitglieder-Uploads» ausgetragen.
                                     </span>
                                     <button type="button" class="btn btn-success btn-sm fw-bold px-3 py-2 shadow-xs" id="btn-submit-curate" onclick="submitCurateInbox()">
-                                        <i class="fas fa-paper-plane me-1.5"></i> Fotos jetzt einsortieren &amp; Bereinigen
+                                        <i class="fas fa-paper-plane me-1.5" aria-hidden="true"></i> Fotos jetzt einsortieren &amp; Bereinigen
                                     </button>
                                 </div>
                             </div>
@@ -998,11 +1236,11 @@ function ensureGalerieModals() {
 
         <!-- MODAL: NEUES ALBUM ERSTELLEN -->
         <div class="modal fade" id="modalCreateImmichAlbum" tabindex="-1" aria-labelledby="modalCreateImmichAlbumLabel" aria-hidden="true">
-            <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
                 <div class="modal-content border-0 shadow">
                     <div class="modal-header bg-primary text-white py-2 px-3">
                         <h6 class="modal-title fw-bold" id="modalCreateImmichAlbumLabel">
-                            <i class="fas fa-folder-plus me-1.5"></i> Neues Immich-Album erstellen
+                            <i class="fas fa-folder-plus me-1.5" aria-hidden="true"></i> Neues Immich-Album erstellen
                         </h6>
                         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
                     </div>
@@ -1012,9 +1250,9 @@ function ensureGalerieModals() {
                         </p>
                         <div class="mb-3">
                             <label class="form-label small fw-semibold mb-1" for="new-immich-album-name">Name des Albums / Anlasses:</label>
-                            <input type="text" id="new-immich-album-name" class="form-control form-control-sm" placeholder="z. B. Endschiessen 2026" oninput="checkAlbumNameDuplicate(this.value)">
-                            <div id="new-immich-album-feedback" class="small mt-1 text-muted">
-                                <i class="fas fa-info-circle me-1"></i>Verwende einen prägnanten Namen, z. B. «Endschiessen 2026».
+                            <input type="text" id="new-immich-album-name" class="form-control form-control-sm" placeholder="z. B. Endschiessen 2026" required autocomplete="off" aria-describedby="new-immich-album-feedback" aria-invalid="false" oninput="checkAlbumNameDuplicate(this.value)" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();submitCreateImmichAlbum();}">
+                            <div id="new-immich-album-feedback" class="small mt-1 text-muted" role="status" aria-live="polite">
+                                <i class="fas fa-info-circle me-1" aria-hidden="true"></i>Verwende einen prägnanten Namen, z. B. «Endschiessen 2026».
                             </div>
                         </div>
                         <div class="mb-2">
@@ -1025,7 +1263,7 @@ function ensureGalerieModals() {
                     <div class="modal-footer bg-light py-2 px-3">
                         <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Abbrechen</button>
                         <button type="button" class="btn btn-primary btn-sm fw-bold" id="btn-submit-create-album" onclick="submitCreateImmichAlbum()" disabled>
-                            <i class="fas fa-check me-1"></i> Album jetzt anlegen
+                            <i class="fas fa-check me-1" aria-hidden="true"></i> Album jetzt anlegen
                         </button>
                     </div>
                 </div>
@@ -1038,7 +1276,7 @@ function ensureGalerieModals() {
                 <div class="modal-content border-0 shadow">
                     <div class="modal-header bg-dark text-white py-2.5 px-3">
                         <h6 class="modal-title fw-bold" id="modalGalerieWorkflowGuideLabel">
-                            <i class="fas fa-book-open text-primary me-2"></i>Anleitung: Fotos sichten, ordnen &amp; publizieren
+                            <i class="fas fa-book-open text-primary me-2" aria-hidden="true"></i>Anleitung: Fotos sichten, ordnen &amp; publizieren
                         </h6>
                         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
                     </div>
@@ -1173,20 +1411,23 @@ window.onCurateUnselectedActionChanged = onCurateUnselectedActionChanged;
 window.submitCurateInbox = submitCurateInbox;
 
 // Auto-Refresh beim Tab-Wechsel zurück ins Portal (z.B. nach Erstellen in Immich)
-window.addEventListener('focus', () => {
-    const selectEl = document.getElementById('gal-sync-album-select');
-    if (selectEl && selectEl.offsetParent !== null) {
-        loadImmichAlbumsForDropdown({ silent: true });
-        loadImmichDashboardData();
-    }
-    const curateSelect = document.getElementById('curate-target-album-select');
-    if (curateSelect && curateSelect.offsetParent !== null) {
-        const curVal = curateSelect.value;
-        loadImmichAlbumsForDropdown({ silent: true }).then(() => {
-            populateCurateAlbumDropdowns(curVal);
-        });
-    }
-});
+if (!window._galFocusListenerBound) {
+    window._galFocusListenerBound = true;
+    window.addEventListener('focus', () => {
+        const selectEl = document.getElementById('gal-sync-album-select');
+        if (selectEl && selectEl.offsetParent !== null) {
+            loadImmichAlbumsForDropdown({ silent: true });
+            loadImmichDashboardData();
+        }
+        const curateSelect = document.getElementById('curate-target-album-select');
+        if (curateSelect && curateSelect.offsetParent !== null) {
+            const curVal = curateSelect.value;
+            loadImmichAlbumsForDropdown({ silent: true }).then(() => {
+                populateCurateAlbumDropdowns(curVal);
+            });
+        }
+    });
+}
 
 function onImmichAlbumSelected() {
     const selectEl = document.getElementById('gal-sync-album-select');
@@ -1237,20 +1478,22 @@ async function triggerAlbumSync() {
     const category = catSelect?.value || 'events';
 
     if (!albumId) {
-        if (typeof showToast === 'function') {
-            showToast('Bitte wähle zuerst ein Album aus Immich aus.', 'warning');
-        } else {
-            alert('Bitte wähle zuerst ein Album aus Immich aus.');
+        if (selectEl) {
+            selectEl.classList.add('is-invalid');
+            selectEl.setAttribute('aria-invalid', 'true');
+            selectEl.focus();
         }
+        await galNotify('Album fehlt', 'Bitte wähle zuerst ein Album aus Immich aus.', 'warning');
         return;
     }
 
     if (!websiteTitle) {
-        if (typeof showToast === 'function') {
-            showToast('Bitte gib einen Ordner-/Albumnamen für die Website ein.', 'warning');
-        } else {
-            alert('Bitte gib einen Ordner-/Albumnamen für die Website ein.');
+        if (folderInput) {
+            folderInput.classList.add('is-invalid');
+            folderInput.setAttribute('aria-invalid', 'true');
+            folderInput.focus();
         }
+        await galNotify('Albumname fehlt', 'Bitte gib einen Ordner-/Albumnamen für die Website ein.', 'warning');
         return;
     }
 
@@ -1288,7 +1531,7 @@ async function triggerAlbumSync() {
                 showToast(`Hinweis: ${data.duplicateCount} Foto(s) aus diesem Album sind bereits in anderen publizierten Alben vorhanden${albumList}.`, 'warning');
             }
         } else {
-            alert(`Album «${data.album}» (${data.count} Medien) erfolgreich synchronisiert!`);
+            await galNotify('Synchronisation abgeschlossen', `Album «${data.album}» (${data.count} Medien) erfolgreich synchronisiert!`, 'success');
         }
 
         // Aktualisiere die publizierten Alben & Dropdown-Status
@@ -1297,15 +1540,11 @@ async function triggerAlbumSync() {
 
     } catch (err) {
         console.error('Sync Fehler:', err);
-        if (typeof showToast === 'function') {
-            showToast(`Synchronisation fehlgeschlagen: ${err.message}`, 'error');
-        } else {
-            alert(`Synchronisation fehlgeschlagen: ${err.message}`);
-        }
+        await galNotify('Synchronisation fehlgeschlagen', `Synchronisation fehlgeschlagen: ${err.message}`, 'danger');
     } finally {
         if (syncBtn) {
             syncBtn.disabled = false;
-            syncBtn.innerHTML = `<i class="fas fa-cloud-arrow-down me-1"></i> Album jetzt synchronisieren &amp; publizieren`;
+            syncBtn.innerHTML = `<i class="fas fa-cloud-arrow-down me-1" aria-hidden="true"></i> Album jetzt synchronisieren &amp; publizieren`;
         }
     }
 }
@@ -1536,18 +1775,18 @@ async function loadPublishedWebsiteAlbums() {
             const safeCatJs = escapeHtml(escapeJs(alb.category || 'events'));
 
             return `
-                <div class="list-group-item d-flex justify-content-between align-items-center py-2 px-3">
-                    <div>
-                        <div class="fw-semibold text-dark">${safeTitle}</div>
+                <div class="list-group-item gal-pub-item d-flex justify-content-between align-items-center py-2 px-3">
+                    <div class="gal-pub-meta">
+                        <div class="fw-semibold text-dark gal-pub-title">${safeTitle}</div>
                         <div class="text-muted small">${alb.media_count || 0} Fotos/Medien</div>
                     </div>
-                    <div class="d-flex align-items-center gap-1.5">
+                    <div class="d-flex align-items-center flex-wrap gap-1.5">
                         ${visBadge}
-                        <button type="button" class="btn btn-outline-primary btn-sm py-0 px-1.5" title="Mit Immich neu synchronisieren (aktualisiert Fotos, Cover &amp; Freigabelink)" onclick="resyncPublishedAlbum('${safeIdJs}', '${safeTitleJs}', '${safeVisJs}', '${safeCatJs}', this)">
-                            <i class="fas fa-sync-alt small"></i>
+                        <button type="button" class="btn btn-outline-primary btn-sm py-0 px-1.5 gal-icon-btn" title="Mit Immich neu synchronisieren (aktualisiert Fotos, Cover &amp; Freigabelink)" aria-label="Album «${safeTitle}» neu synchronisieren" onclick="resyncPublishedAlbum('${safeIdJs}', '${safeTitleJs}', '${safeVisJs}', '${safeCatJs}', this)">
+                            <i class="fas fa-sync-alt small" aria-hidden="true"></i>
                         </button>
-                        <button type="button" class="btn btn-outline-danger btn-sm py-0 px-1.5" title="Von Website entfernen" onclick="unpublishAlbum('${safeIdJs}', '${safeTitleJs}')">
-                            <i class="fas fa-trash-alt small"></i>
+                        <button type="button" class="btn btn-outline-danger btn-sm py-0 px-1.5 gal-icon-btn" title="Von Website entfernen" aria-label="Album «${safeTitle}» von der Website entfernen" onclick="unpublishAlbum('${safeIdJs}', '${safeTitleJs}')">
+                            <i class="fas fa-trash-alt small" aria-hidden="true"></i>
                         </button>
                     </div>
                 </div>
@@ -1607,26 +1846,34 @@ async function loadImmichDashboardData() {
         throw new Error('Server antwortete nicht mit Status 200');
     } catch (err) {
         console.warn('Konnte Immich-Dashboard nicht laden:', err);
-        if (nodeInfo) nodeInfo.innerHTML = `<span class="text-warning">Konnte Immich-Status nicht abrufen: ${escapeHtml(err.message)}</span>`;
+        if (nodeInfo) nodeInfo.innerHTML = `<span class="text-warning-emphasis">Konnte Immich-Status nicht abrufen: ${escapeHtml(err.message)}</span>`;
         if (inboxInfo) inboxInfo.innerHTML = `Sammelalbum «Mitglieder-Uploads» bereit.`;
         if (liveBadge) {
-            liveBadge.className = 'badge bg-warning-subtle text-warning border border-warning-subtle px-3 py-2 fw-bold';
-            liveBadge.innerHTML = `<i class="fas fa-exclamation-triangle text-warning me-1 small"></i> Verbindung prüfen`;
+            liveBadge.className = 'badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-3 py-2 fw-bold';
+            liveBadge.innerHTML = `<i class="fas fa-exclamation-triangle text-warning-emphasis me-1 small" aria-hidden="true"></i> Verbindung prüfen`;
         }
     }
 }
 
 async function refreshImmichStatus() {
-    if (typeof showToast === 'function') {
-        showToast('Prüfe Verbindung zu Immich Server...', 'info');
-    }
-    await Promise.all([
-        loadImmichDashboardData(),
-        loadImmichAlbumsForDropdown(),
-        loadPublishedWebsiteAlbums()
-    ]);
-    if (typeof showToast === 'function') {
-        showToast('Immich-Status erfolgreich aktualisiert.', 'success');
+    const doRefresh = async () => {
+        if (typeof showToast === 'function') {
+            showToast('Prüfe Verbindung zu Immich Server...', 'info');
+        }
+        await Promise.all([
+            loadImmichDashboardData(),
+            loadImmichAlbumsForDropdown(),
+            loadPublishedWebsiteAlbums()
+        ]);
+        if (typeof showToast === 'function') {
+            showToast('Immich-Status erfolgreich aktualisiert.', 'success');
+        }
+    };
+
+    if (window.UIButtonKit && typeof window.UIButtonKit.withLoading === 'function') {
+        await window.UIButtonKit.withLoading('#btn-refresh-immich-status', doRefresh);
+    } else {
+        await doRefresh();
     }
 }
 
