@@ -1,6 +1,308 @@
 // === SUB-MODUL: MITGLIEDER - UI ===
 
+// Injiziert modulbezogene Responsive-, Touch-, Modal- und A11y-Styles genau einmal
+window.ensureMitgliederStylesOnce = function () {
+  if (document.getElementById('mitglieder-responsive-styles')) return;
+  const style = document.createElement('style');
+  style.id = 'mitglieder-responsive-styles';
+  const scope = '#view-mitglieder';
+  const modals = ['#mglModalDetail', '#mglModalNeu', '#mglCloseManualFnModal', '#mglModalExport'];
+  const allScopes = [scope, ...modals];
+  const modalInputs = allScopes
+    .map(s => `${s} input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), ${s} select, ${s} textarea`)
+    .join(', ');
+  const modalCloseBtns = modals.map(m => `${m} .btn-close`).join(', ');
+  const modalBtns = modals.map(m => `${m} .btn`).join(', ');
+  const modalBodies = modals.map(m => `${m} .modal-body`).join(', ');
+  const modalFooters = modals.map(m => `${m} .modal-footer`).join(', ');
+  const modalDialogsNonFs = modals.filter(m => m !== '#mglModalDetail').map(m => `${m} .modal-dialog`).join(', ');
+  const reducedNodes = allScopes.map(s => `${s}, ${s} *`).join(', ');
+
+  style.textContent = `
+    #view-mitglieder #mitglieder-container {
+      container: mgl-workspace / inline-size;
+    }
+
+    /* Migrierte Modul-Styles (strikt auf #view-mitglieder & Modale gekapselt) */
+    #view-mitglieder .mgl-stat-card {
+      background: #fff; border: 1px solid rgba(0,0,0,0.06); border-radius: 12px;
+      box-shadow: 0 4px 14px rgba(0,0,0,.03);
+      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    #view-mitglieder .mgl-stat-title { font-size: .78rem; color: #6b7280; font-weight: 600; }
+    #view-mitglieder .mgl-stat-value { font-size: 1.65rem; font-weight: 700; color: #0f3a5d; font-variant-numeric: tabular-nums; }
+    #view-mitglieder .mgl-profile-head,
+    #mglModalDetail .mgl-profile-head {
+      background: #fff; border-radius: 14px; padding: 22px;
+      box-shadow: 0 8px 24px rgba(0,0,0,.06);
+    }
+    #view-mitglieder .mgl-avatar,
+    #mglModalDetail .mgl-avatar {
+      width: 68px; height: 68px; border-radius: 50%;
+      background: #0f3a5d; color: #fff; font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.35rem; flex: 0 0 auto;
+    }
+    #view-mitglieder .mgl-profile-name,
+    #mglModalDetail .mgl-profile-name { font-size: 1.4rem; font-weight: 700; color: #111827; }
+    #view-mitglieder .mgl-profile-meta,
+    #mglModalDetail .mgl-profile-meta { font-size: .9rem; color: #6b7280; }
+    #view-mitglieder .mgl-badge-row,
+    #mglModalDetail .mgl-badge-row { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .55rem; }
+    #view-mitglieder .mgl-chip,
+    #mglModalDetail .mgl-chip {
+      display: inline-flex; align-items: center; gap: .35rem;
+      padding: .34rem .72rem; border-radius: 999px;
+      font-size: .78rem; font-weight: 600;
+    }
+    #view-mitglieder .mgl-chip.green, #mglModalDetail .mgl-chip.green { background: #198754; color: #fff; }
+    #view-mitglieder .mgl-chip.blue, #mglModalDetail .mgl-chip.blue { background: #2563eb; color: #fff; }
+    #view-mitglieder .mgl-chip.gold, #mglModalDetail .mgl-chip.gold { background: #f59e0b; color: #fff; }
+    #view-mitglieder .mgl-chip.gray, #mglModalDetail .mgl-chip.gray { background: #6c757d; color: #fff; }
+    #view-mitglieder .mgl-chip.light, #mglModalDetail .mgl-chip.light { background: #eef2f7; color: #334155; }
+    #view-mitglieder .mgl-clickable-sort { cursor: pointer; user-select: none; white-space: nowrap; }
+    #view-mitglieder .mgl-sort-ind { font-size: .72rem; opacity: .7; }
+    #mglModalDetail .mgl-timeline { position: relative; padding-left: 34px; }
+    #mglModalDetail .mgl-timeline:before {
+      content: ""; position: absolute; left: 13px; top: 0; bottom: 0; width: 2px; background: #e5e7eb;
+    }
+    #mglModalDetail .mgl-timeline-item { position: relative; margin-bottom: 16px; }
+    #mglModalDetail .mgl-timeline-dot {
+      position: absolute; left: -26px; top: 10px; width: 10px; height: 10px; border-radius: 50%;
+    }
+    #mglModalDetail .mgl-timeline-card {
+      background: #fff; border-radius: 10px; padding: 12px 14px;
+      box-shadow: 0 4px 14px rgba(0,0,0,.05);
+    }
+    #mglModalDetail .mgl-timeline-title { font-weight: 700; color: #111827; }
+    #mglModalDetail .mgl-timeline-date { font-size: .78rem; color: #6b7280; }
+    #mglModalDetail .mgl-timeline-meta { font-size: .74rem; color: #94a3b8; }
+    #mglModalDetail .mgl-detail-stats {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px;
+    }
+    #mglModalDetail .mgl-overview-card {
+      background: #fff; border-radius: 10px; padding: 16px;
+      box-shadow: 0 4px 12px rgba(0,0,0,.05);
+    }
+    #mglModalDetail .mgl-overview-label { font-size: .78rem; color: #6b7280; }
+    #mglModalDetail .mgl-overview-value { font-size: 1.35rem; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    #mglModalDetail .mgl-tab-wrap .nav-link { font-weight: 600; }
+    #view-mitglieder .mgl-empty,
+    #mglModalDetail .mgl-empty {
+      background: #fff; border-radius: 10px; padding: 28px; color: #6b7280;
+      text-align: center; border: 1px dashed #d1d5db;
+    }
+    #view-mitglieder .cursor-pointer,
+    #mglModalExport .cursor-pointer { cursor: pointer; }
+    #view-mitglieder .mgl-pill-tab {
+      background: white; border: 1px solid #dee2e6; border-radius: 20px;
+      padding: 5px 15px; font-size: 0.82rem; font-weight: 600; color: #495057;
+      transition: all 0.2s ease; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+      user-select: none;
+    }
+    #view-mitglieder .mgl-pill-tab.active { background: #0f3a5d; color: white; border-color: #0f3a5d; }
+
+    /* Migrierte SSV-Import-Styles (strikt auf #view-mitglieder gekapselt) */
+    #view-mitglieder .import-dropzone {
+      border: 2px dashed var(--border);
+      border-radius: var(--radius-lg);
+      background: white;
+      padding: 3rem 2rem;
+      text-align: center;
+      transition: var(--transition);
+      cursor: pointer;
+    }
+    #view-mitglieder .import-dropzone.dragover {
+      border-color: var(--primary);
+      background: var(--primary-light);
+    }
+    #view-mitglieder .import-dropzone i {
+      color: var(--primary);
+      font-size: 3rem;
+      margin-bottom: 1.2rem;
+      transition: var(--transition);
+    }
+    #view-mitglieder .diff-row-green { background-color: #d9ead3 !important; }
+    #view-mitglieder .diff-row-yellow { background-color: #fff2cc !important; }
+    #view-mitglieder .diff-row-red { background-color: #f4cccc !important; }
+    #view-mitglieder .diff-row-blue { background-color: #e1f5fe !important; }
+    #view-mitglieder .diff-row-orange { background-color: #ffe0b2 !important; }
+    #view-mitglieder .diff-badge {
+      font-size: 0.72rem; font-weight: 700; padding: 0.25rem 0.5rem;
+      border-radius: 4px; text-transform: uppercase; display: inline-block; white-space: nowrap;
+    }
+    #view-mitglieder .diff-badge.green { background: #2e7d32; color: white; }
+    #view-mitglieder .diff-badge.yellow { background: #f57f17; color: white; }
+    #view-mitglieder .diff-badge.red { background: #c2185b; color: white; }
+    #view-mitglieder .diff-badge.blue { background: #0288d1; color: white; }
+    #view-mitglieder .diff-badge.orange { background: #e65100; color: white; }
+    #view-mitglieder .table-import-preview td { vertical-align: middle; }
+
+    /* Tabular numerals fuer Tabellen & Badges */
+    #view-mitglieder table td,
+    #mglModalDetail table td,
+    #view-mitglieder .badge {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Tastaturfokus (WCAG 2.2 AA) */
+    #view-mitglieder .mgl-pill-tab:focus-visible,
+    #view-mitglieder .mgl-clickable-sort:focus-visible,
+    #mglDetailTabs .nav-link:focus-visible,
+    #mglDropzone:focus-visible,
+    #mglModalExport .mgl-preset-card:focus-visible,
+    #view-mitglieder .table-responsive[tabindex="0"]:focus-visible,
+    #mglModalDetail .table-responsive[tabindex="0"]:focus-visible,
+    ${allScopes.map(s => `${s} button:focus-visible`).join(', ')} {
+      outline: 2px solid var(--primary, #0f3a5d);
+      outline-offset: 2px;
+    }
+
+    /* Tabellen-Scroll-Schutz */
+    #view-mitglieder .table-responsive,
+    #mglModalDetail .table-responsive {
+      overscroll-behavior-x: contain;
+    }
+
+    /* WCAG 2.2 AA Mindestgroesse fuer kompakte Icon-/Listen-Buttons (alle Pointer) */
+    #view-mitglieder .btn-sm.py-0,
+    #mglModalDetail .btn-sm.py-0,
+    #mglModalDetail .btn-xs {
+      min-width: 28px;
+      min-height: 28px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Container-Query unterhalb 1200 px Desktop */
+    @container mgl-workspace (inline-size < 840px) {
+      #mgl-main-tabs {
+        flex-wrap: nowrap !important;
+        overflow-x: auto;
+        max-width: 100%;
+        scrollbar-width: thin;
+        scroll-padding-inline: 12px;
+      }
+      #mgl-main-tabs .mgl-pill-tab {
+        flex: 0 0 auto;
+        white-space: nowrap;
+      }
+    }
+
+    @media (max-width: 767.98px) {
+      #mglDetailTabs {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        max-width: 100%;
+        scrollbar-width: thin;
+        scroll-padding-inline: 12px;
+      }
+      #mglDetailTabs .nav-item,
+      #mglDetailTabs .nav-link {
+        flex: 0 0 auto;
+        white-space: nowrap;
+      }
+      ${modalDialogsNonFs} {
+        margin: 0.5rem;
+        max-height: calc(100dvh - 1rem);
+      }
+      #mglModalDetail .modal-dialog {
+        max-height: 100dvh;
+      }
+      ${modalBodies} {
+        scroll-padding-bottom: max(24px, env(safe-area-inset-bottom));
+        overscroll-behavior-y: contain;
+      }
+      ${modalFooters} {
+        flex-wrap: wrap;
+        gap: 8px;
+        padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+      }
+    }
+
+    @media (max-width: 575.98px) {
+      #view-mitglieder .mgl-search-wrap {
+        width: 100% !important;
+      }
+      #view-mitglieder .import-dropzone {
+        padding: 1.75rem 1rem;
+      }
+    }
+
+    /* Projekt-Touch-Standard (44x44 px & 16 px Auto-Zoom-Schutz) strikt unter pointer: coarse */
+    @media (pointer: coarse) {
+      #view-mitglieder .mgl-pill-tab,
+      #mglDetailTabs .nav-link,
+      #view-mitglieder .btn-sm,
+      ${modalBtns} {
+        min-height: 44px;
+      }
+      ${modalCloseBtns},
+      #mglSortDirBtn,
+      #mglBtnRefresh {
+        min-width: 44px;
+        min-height: 44px;
+      }
+      ${modalInputs} {
+        font-size: max(16px, 1rem) !important;
+      }
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      #view-mitglieder .mgl-stat-card:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 8px 20px rgba(15, 58, 93, 0.08);
+      }
+      #view-mitglieder .mgl-pill-tab:hover { background: #f1f3f5; }
+      #view-mitglieder .mgl-pill-tab.active:hover { background: #0f3a5d; }
+      #view-mitglieder .mgl-clickable-sort:hover { opacity: .85; }
+      #view-mitglieder .hover-opacity-100:hover { opacity: 1 !important; }
+      #view-mitglieder .import-dropzone:hover {
+        border-color: var(--primary);
+        background: var(--primary-light);
+      }
+      #view-mitglieder .import-dropzone:hover i {
+        transform: translateY(-4px);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      ${reducedNodes} {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+  `;
+  document.head.appendChild(style);
+};
+
+// Tastaturnavigation für Haupt-Tablist (#mgl-main-tabs)
+window.mglHandleMainTabsKeydown = function (event) {
+  const tablist = document.getElementById('mgl-main-tabs');
+  if (!tablist) return;
+  const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
+  if (!tabs.length) return;
+  const idx = tabs.indexOf(document.activeElement);
+  if (idx === -1) return;
+
+  let nextIdx = -1;
+  if (event.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+  else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+  else if (event.key === 'Home') nextIdx = 0;
+  else if (event.key === 'End') nextIdx = tabs.length - 1;
+  if (nextIdx === -1) return;
+
+  event.preventDefault();
+  const nextTab = tabs[nextIdx].getAttribute('data-mgl-tab');
+  if (nextTab && typeof mglSwitchTab === 'function') {
+    mglSwitchTab(nextTab);
+    setTimeout(() => document.querySelector(`#mgl-main-tabs [data-mgl-tab="${nextTab}"]`)?.focus(), 0);
+  }
+};
+
 function renderMitgliederView(data) {
+  window.ensureMitgliederStylesOnce();
   const canEdit = typeof hasWriteAccess !== 'function' || hasWriteAccess('members');
   if (_mglActiveTab === 'import' && !canEdit) {
     _mglActiveTab = 'liste';
@@ -9,101 +311,21 @@ function renderMitgliederView(data) {
   const analyseTabActive = _mglActiveTab === 'analyse' ? 'active' : '';
 
   document.getElementById('mitglieder-container').innerHTML = `
-    <style>
-      .mgl-stat-card{
-        background:#fff;border:1px solid rgba(0,0,0,0.06);border-radius:12px;
-        box-shadow:0 4px 14px rgba(0,0,0,.03);
-        transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-      }
-      .mgl-stat-card:hover {
-        transform: translateY(-3px);
-        box-shadow: 0 8px 20px rgba(15, 58, 93, 0.08);
-      }
-      .mgl-stat-title{font-size:.78rem;color:#6b7280;font-weight:600;}
-      .mgl-stat-value{font-size:1.65rem;font-weight:700;color:#0f3a5d}
-      .mgl-profile-head{
-        background:#fff;border-radius:14px;padding:22px;
-        box-shadow:0 8px 24px rgba(0,0,0,.06);
-      }
-      .mgl-avatar{
-        width:68px;height:68px;border-radius:50%;
-        background:#0f3a5d;color:#fff;font-weight:700;
-        display:flex;align-items:center;justify-content:center;
-        font-size:1.35rem;flex:0 0 auto;
-      }
-      .mgl-profile-name{font-size:1.4rem;font-weight:700;color:#111827}
-      .mgl-profile-meta{font-size:.9rem;color:#6b7280}
-      .mgl-badge-row{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.55rem}
-      .mgl-chip{
-        display:inline-flex;align-items:center;gap:.35rem;
-        padding:.34rem .72rem;border-radius:999px;
-        font-size:.78rem;font-weight:600
-      }
-      .mgl-chip.green{background:#198754;color:#fff}
-      .mgl-chip.blue{background:#2563eb;color:#fff}
-      .mgl-chip.gold{background:#f59e0b;color:#fff}
-      .mgl-chip.gray{background:#6c757d;color:#fff}
-      .mgl-chip.light{background:#eef2f7;color:#334155}
-      .mgl-clickable-sort{cursor:pointer;user-select:none;white-space:nowrap}
-      .mgl-clickable-sort:hover{opacity:.85}
-      .mgl-sort-ind{font-size:.72rem;opacity:.7}
-      .mgl-timeline{position:relative;padding-left:34px}
-      .mgl-timeline:before{
-        content:"";position:absolute;left:13px;top:0;bottom:0;width:2px;background:#e5e7eb
-      }
-      .mgl-timeline-item{position:relative;margin-bottom:16px}
-      .mgl-timeline-dot{
-        position:absolute;left:-26px;top:10px;width:10px;height:10px;border-radius:50%
-      }
-      .mgl-timeline-card{
-        background:#fff;border-radius:10px;padding:12px 14px;
-        box-shadow:0 4px 14px rgba(0,0,0,.05)
-      }
-      .mgl-timeline-title{font-weight:700;color:#111827}
-      .mgl-timeline-date{font-size:.78rem;color:#6b7280}
-      .mgl-timeline-meta{font-size:.74rem;color:#94a3b8}
-      .mgl-detail-stats{
-        display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px
-      }
-      .mgl-overview-card{
-        background:#fff;border-radius:10px;padding:16px;
-        box-shadow:0 4px 12px rgba(0,0,0,.05)
-      }
-      .mgl-overview-label{font-size:.78rem;color:#6b7280}
-      .mgl-overview-value{font-size:1.35rem;font-weight:700;margin-top:2px}
-      .mgl-tab-wrap .nav-link{font-weight:600}
-      .mgl-empty{
-        background:#fff;border-radius:10px;padding:28px;color:#6b7280;
-        text-align:center;border:1px dashed #d1d5db
-      }
-      .cursor-pointer{cursor:pointer}
-      .hover-opacity-100:hover{opacity:1 !important}
-      
-      .mgl-pill-tab {
-        background: white; border: 1px solid #dee2e6; border-radius: 20px;
-        padding: 5px 15px; font-size: 0.82rem; font-weight: 600; color: #495057;
-        transition: all 0.2s ease; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
-        user-select: none;
-      }
-      .mgl-pill-tab:hover { background: #f1f3f5; }
-      .mgl-pill-tab.active { background: #0f3a5d; color: white; border-color: #0f3a5d; }
-    </style>
-
     <!-- Navigation Tabs -->
-    <div class="d-flex flex-wrap gap-2 mb-3 border-bottom pb-2">
-      <div class="mgl-pill-tab ${listTabActive}" onclick="mglSwitchTab('liste')">
+    <div class="d-flex flex-wrap gap-2 mb-3 border-bottom pb-2" id="mgl-main-tabs" role="tablist" aria-label="Mitglieder-Bereiche" onkeydown="mglHandleMainTabsKeydown(event)">
+      <button type="button" role="tab" data-mgl-tab="liste" aria-selected="${_mglActiveTab === 'liste' ? 'true' : 'false'}" tabindex="${_mglActiveTab === 'liste' ? '0' : '-1'}" class="mgl-pill-tab ${listTabActive}" onclick="mglSwitchTab('liste')">
         <i class="fas fa-list-ul me-1"></i> Mitgliederliste
-      </div>
-      <div class="mgl-pill-tab ${_mglActiveTab === 'jubilaeen' ? 'active' : ''}" onclick="mglSwitchTab('jubilaeen')">
+      </button>
+      <button type="button" role="tab" data-mgl-tab="jubilaeen" aria-selected="${_mglActiveTab === 'jubilaeen' ? 'true' : 'false'}" tabindex="${_mglActiveTab === 'jubilaeen' ? '0' : '-1'}" class="mgl-pill-tab ${_mglActiveTab === 'jubilaeen' ? 'active' : ''}" onclick="mglSwitchTab('jubilaeen')">
         <i class="fas fa-award me-1"></i> Jubiläen &amp; Vereinsjahre
-      </div>
-      <div class="mgl-pill-tab ${analyseTabActive}" onclick="mglSwitchTab('analyse')">
+      </button>
+      <button type="button" role="tab" data-mgl-tab="analyse" aria-selected="${_mglActiveTab === 'analyse' ? 'true' : 'false'}" tabindex="${_mglActiveTab === 'analyse' ? '0' : '-1'}" class="mgl-pill-tab ${analyseTabActive}" onclick="mglSwitchTab('analyse')">
         <i class="fas fa-chart-pie me-1"></i> Mitglieder-Analyse
-      </div>
+      </button>
       ${canEdit ? `
-      <div class="mgl-pill-tab ${_mglActiveTab === 'import' ? 'active' : ''}" onclick="mglSwitchTab('import')">
+      <button type="button" role="tab" data-mgl-tab="import" aria-selected="${_mglActiveTab === 'import' ? 'true' : 'false'}" tabindex="${_mglActiveTab === 'import' ? '0' : '-1'}" class="mgl-pill-tab ${_mglActiveTab === 'import' ? 'active' : ''}" onclick="mglSwitchTab('import')">
         <i class="fas fa-file-upload me-1"></i> SSV-Import
-      </div>` : ''}
+      </button>` : ''}
     </div>
 
     <!-- AUFKLAPPBARER HINWEIS ZUR DATENPFLEGE (SSV & JAHRESBEITRAG) -->
@@ -162,33 +384,25 @@ function renderMitgliederView(data) {
     <div id="mglTabContent"></div>
 
     <!-- DETAIL MODAL -->
-    <div class="modal fade" id="mglModalDetail" tabindex="-1">
-      <div class="modal-dialog modal-xl modal-fullscreen-lg-down">
+    <div class="modal fade" id="mglModalDetail" tabindex="-1" aria-labelledby="mglDetailTitle">
+      <div class="modal-dialog modal-xl modal-fullscreen-lg-down modal-dialog-scrollable">
         <div class="modal-content border-0 shadow-lg position-relative">
           <div class="modal-header border-0 bg-primary text-white" style="border-radius: 8px 8px 0 0;">
             <h5 class="modal-title fw-bold" id="mglDetailTitle">Mitglied</h5>
-            <div class="d-flex align-items-center gap-2">
-              <button type="button" class="btn btn-sm btn-link text-white p-0 rn-modal-maximize-btn" title="Maximieren / Wiederherstellen" style="font-size: 0.95rem; text-decoration: none;">
-                <i class="fas fa-expand"></i>
-              </button>
-              <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-            </div>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
           </div>
           <div class="modal-body p-0" id="mglDetailBody"></div>
-          <div class="rn-modal-resizer" title="Grösse durch Ziehen verändern" style="position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px; cursor: nwse-resize; z-index: 1060; display: flex; align-items: flex-end; justify-content: flex-end; padding: 2px; color: #94a3b8; user-select: none;">
-            <i class="fas fa-arrows-alt-diagonal" style="font-size: 10px; opacity: 0.5;"></i>
-          </div>
         </div>
       </div>
     </div>
 
     <!-- NEU MODAL -->
-    <div class="modal fade" id="mglModalNeu" tabindex="-1">
-      <div class="modal-dialog modal-lg">
+    <div class="modal fade" id="mglModalNeu" tabindex="-1" aria-labelledby="mglNeuTitle">
+      <div class="modal-dialog modal-lg modal-dialog-scrollable">
         <div class="modal-content">
           <div class="modal-header">
-            <h5 class="modal-title fw-bold">Neues Mitglied (intern)</h5>
-            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            <h5 class="modal-title fw-bold" id="mglNeuTitle">Neues Mitglied (intern)</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schliessen"></button>
           </div>
           <div class="modal-body">
             <div class="alert alert-info small">
@@ -231,8 +445,8 @@ function renderMitgliederView(data) {
             </div>
           </div>
           <div class="modal-footer">
-            <button class="btn btn-secondary" data-bs-dismiss="modal">Abbrechen</button>
-            <button class="btn btn-primary" id="mglBtnSaveNeu" onclick="mglSaveNeu()">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Abbrechen</button>
+            <button type="button" class="btn btn-primary" id="mglBtnSaveNeu" onclick="mglSaveNeu()">
               <i class="fas fa-save"></i> Erstellen
             </button>
           </div>
@@ -255,6 +469,15 @@ function renderMitgliederView(data) {
   // Dynamische Beträge aus gebuehren_config für den SSV-Hinweis nachladen
   if (typeof mglLoadGuideFeeHints === 'function') {
     mglLoadGuideFeeHints();
+  }
+
+  // Safari-17.4+-sicheres horizontales Scrollen des aktiven Tabs
+  const mainTablist = document.getElementById('mgl-main-tabs');
+  const activeTabBtn = mainTablist?.querySelector('[role="tab"][aria-selected="true"]');
+  if (mainTablist && activeTabBtn && mainTablist.scrollWidth > mainTablist.clientWidth) {
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const targetLeft = activeTabBtn.offsetLeft - Math.max(0, (mainTablist.clientWidth - activeTabBtn.offsetWidth) / 2);
+    mainTablist.scrollTo({ left: Math.max(0, targetLeft), behavior: reduced ? 'auto' : 'smooth' });
   }
 }
 
@@ -1191,13 +1414,13 @@ function mglRenderJubilaeen(data) {
 
     <!-- UMSCHALTER: VEREINSJAHRE | ÄMTER & FUNKTIONEN -->
     <div class="d-flex flex-wrap align-items-center gap-2 mt-3 pt-3 border-top">
-      <div class="mgl-pill-tab ${mode === 'verein' ? 'active' : ''}" onclick="mglSetJubileeMode('verein')">
+      <button type="button" aria-pressed="${mode === 'verein' ? 'true' : 'false'}" class="mgl-pill-tab ${mode === 'verein' ? 'active' : ''}" onclick="mglSetJubileeMode('verein')">
         <i class="fas fa-award"></i> Vereinsjahre
-      </div>
-      <div class="mgl-pill-tab ${mode === 'aemter' ? 'active' : ''}" onclick="mglSetJubileeMode('aemter')">
+      </button>
+      <button type="button" aria-pressed="${mode === 'aemter' ? 'true' : 'false'}" class="mgl-pill-tab ${mode === 'aemter' ? 'active' : ''}" onclick="mglSetJubileeMode('aemter')">
         <i class="fas fa-user-tie"></i> Ämter &amp; Funktionen
         <span class="badge rounded-pill ${mode === 'aemter' ? 'bg-white text-dark' : 'bg-light text-dark'} ms-1" style="font-size:0.7rem">${activeOfficeRows.length}</span>
-      </div>
+      </button>
     </div>
   `;
 
@@ -1290,21 +1513,21 @@ function mglRenderJubilaeen(data) {
       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
         <div class="d-flex flex-wrap gap-1 align-items-center">
           <span class="text-muted small me-2" style="font-weight: 600;">Bereich:</span>
-          <div class="mgl-pill-tab ${groupFilter === 'alle' ? 'active' : ''}" onclick="mglSetOfficeGroupFilter('alle')">
+          <button type="button" aria-pressed="${groupFilter === 'alle' ? 'true' : 'false'}" class="mgl-pill-tab ${groupFilter === 'alle' ? 'active' : ''}" onclick="mglSetOfficeGroupFilter('alle')">
             Alle Ämter <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${scopedRows.length}</span>
-          </div>
-          <div class="mgl-pill-tab ${groupFilter === 'vorstand' ? 'active' : ''}" onclick="mglSetOfficeGroupFilter('vorstand')">
+          </button>
+          <button type="button" aria-pressed="${groupFilter === 'vorstand' ? 'true' : 'false'}" class="mgl-pill-tab ${groupFilter === 'vorstand' ? 'active' : ''}" onclick="mglSetOfficeGroupFilter('vorstand')">
             <i class="fas fa-user-tie"></i> Vorstand <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${cntVorstandAll}</span>
-          </div>
-          <div class="mgl-pill-tab ${groupFilter === 'revisor' ? 'active' : ''}" onclick="mglSetOfficeGroupFilter('revisor')">
+          </button>
+          <button type="button" aria-pressed="${groupFilter === 'revisor' ? 'true' : 'false'}" class="mgl-pill-tab ${groupFilter === 'revisor' ? 'active' : ''}" onclick="mglSetOfficeGroupFilter('revisor')">
             <i class="fas fa-balance-scale"></i> Revisor <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${cntRevisorAll}</span>
-          </div>
-          <div class="mgl-pill-tab ${groupFilter === 'faehnrich' ? 'active' : ''}" onclick="mglSetOfficeGroupFilter('faehnrich')">
+          </button>
+          <button type="button" aria-pressed="${groupFilter === 'faehnrich' ? 'true' : 'false'}" class="mgl-pill-tab ${groupFilter === 'faehnrich' ? 'active' : ''}" onclick="mglSetOfficeGroupFilter('faehnrich')">
             <i class="fas fa-flag"></i> Fähnrich <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${cntFaehnrichAll}</span>
-          </div>
-          <div class="mgl-pill-tab ${groupFilter === 'anlagenwart' ? 'active' : ''}" onclick="mglSetOfficeGroupFilter('anlagenwart')">
+          </button>
+          <button type="button" aria-pressed="${groupFilter === 'anlagenwart' ? 'true' : 'false'}" class="mgl-pill-tab ${groupFilter === 'anlagenwart' ? 'active' : ''}" onclick="mglSetOfficeGroupFilter('anlagenwart')">
             <i class="fas fa-tools"></i> Anlagenwart <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${cntAnlagenwartAll}</span>
-          </div>
+          </button>
         </div>
 
         <div class="d-flex align-items-center gap-1">
@@ -1319,24 +1542,24 @@ function mglRenderJubilaeen(data) {
       <!-- MEILENSTEIN-CHIPS FÜR AMTSJUBILÄEN -->
       <div class="d-flex flex-wrap gap-1 align-items-center mb-3">
         <span class="text-muted small me-2" style="font-weight: 600;">Amtsjubiläen ${targetYear}:</span>
-        <div class="mgl-pill-tab ${msFilter === 'alle' ? 'active' : ''}" onclick="mglSetOfficeMilestoneFilter('alle')">
+        <button type="button" aria-pressed="${msFilter === 'alle' ? 'true' : 'false'}" class="mgl-pill-tab ${msFilter === 'alle' ? 'active' : ''}" onclick="mglSetOfficeMilestoneFilter('alle')">
           Alle <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${celebratorsGroup.length}</span>
-        </div>
-        <div class="mgl-pill-tab ${msFilter === '5' ? 'active' : ''}" onclick="mglSetOfficeMilestoneFilter('5')">
+        </button>
+        <button type="button" aria-pressed="${msFilter === '5' ? 'true' : 'false'}" class="mgl-pill-tab ${msFilter === '5' ? 'active' : ''}" onclick="mglSetOfficeMilestoneFilter('5')">
           5 Jahre <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${celebratorsGroup.filter(c => c.yearsInTarget === 5).length}</span>
-        </div>
-        <div class="mgl-pill-tab ${msFilter === '10' ? 'active' : ''}" onclick="mglSetOfficeMilestoneFilter('10')">
+        </button>
+        <button type="button" aria-pressed="${msFilter === '10' ? 'true' : 'false'}" class="mgl-pill-tab ${msFilter === '10' ? 'active' : ''}" onclick="mglSetOfficeMilestoneFilter('10')">
           10 Jahre <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${celebratorsGroup.filter(c => c.yearsInTarget === 10).length}</span>
-        </div>
-        <div class="mgl-pill-tab ${msFilter === '15' ? 'active' : ''}" onclick="mglSetOfficeMilestoneFilter('15')">
+        </button>
+        <button type="button" aria-pressed="${msFilter === '15' ? 'true' : 'false'}" class="mgl-pill-tab ${msFilter === '15' ? 'active' : ''}" onclick="mglSetOfficeMilestoneFilter('15')">
           15 Jahre <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${celebratorsGroup.filter(c => c.yearsInTarget === 15).length}</span>
-        </div>
-        <div class="mgl-pill-tab ${msFilter === '20' ? 'active' : ''}" onclick="mglSetOfficeMilestoneFilter('20')">
+        </button>
+        <button type="button" aria-pressed="${msFilter === '20' ? 'true' : 'false'}" class="mgl-pill-tab ${msFilter === '20' ? 'active' : ''}" onclick="mglSetOfficeMilestoneFilter('20')">
           20 Jahre <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${celebratorsGroup.filter(c => c.yearsInTarget === 20).length}</span>
-        </div>
-        <div class="mgl-pill-tab ${msFilter === '25plus' ? 'active' : ''}" onclick="mglSetOfficeMilestoneFilter('25plus')">
+        </button>
+        <button type="button" aria-pressed="${msFilter === '25plus' ? 'true' : 'false'}" class="mgl-pill-tab ${msFilter === '25plus' ? 'active' : ''}" onclick="mglSetOfficeMilestoneFilter('25plus')">
           25+ Jahre <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${celebratorsGroup.filter(c => c.yearsInTarget >= 25).length}</span>
-        </div>
+        </button>
       </div>
 
       <!-- SEKTION 1: AMTSJUBILARE DES JAHRES -->
@@ -1426,8 +1649,8 @@ function mglRenderJubilaeen(data) {
           <div id="mgl-aemter-col-toggle"></div>
         </div>
         <div class="card-body p-0">
-          <div class="table-responsive">
-            <table class="table table-hover table-sm mb-0 align-middle" id="mgl-aemter-table">
+          <div class="table-responsive" tabindex="0" role="region" aria-label="Rangliste nach Amtsjahren">
+            <table class="table table-hover table-sm mb-0 align-middle exclude-responsive" id="mgl-aemter-table">
               <thead class="table-light sticky-top small text-muted text-uppercase" style="font-size: 11px; z-index: 10;">
                 <tr>
                   <th data-col-id="rank" data-col-name="Rang" class="py-2 text-center" style="width: 50px;">#</th>
@@ -1651,27 +1874,27 @@ function mglRenderJubilaeen(data) {
       <!-- Meilenstein Filter Chips -->
       <div class="d-flex flex-wrap gap-1 align-items-center">
         <span class="text-muted small me-2" style="font-weight: 600;">Jubiläen ${targetYear}:</span>
-        <div class="mgl-pill-tab ${filterMs === 'alle' ? 'active' : ''}" onclick="mglSetJubileeFilter('alle')">
+        <button type="button" aria-pressed="${filterMs === 'alle' ? 'true' : 'false'}" class="mgl-pill-tab ${filterMs === 'alle' ? 'active' : ''}" onclick="mglSetJubileeFilter('alle')">
           Alle Jubilare <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${allCelebrators.length}</span>
-        </div>
-        <div class="mgl-pill-tab ${filterMs === '25' ? 'active' : ''}" onclick="mglSetJubileeFilter('25')">
+        </button>
+        <button type="button" aria-pressed="${filterMs === '25' ? 'true' : 'false'}" class="mgl-pill-tab ${filterMs === '25' ? 'active' : ''}" onclick="mglSetJubileeFilter('25')">
           🥈 25 Jahre (Silber) <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${countSilber}</span>
-        </div>
-        <div class="mgl-pill-tab ${filterMs === '50' ? 'active' : ''}" onclick="mglSetJubileeFilter('50')">
+        </button>
+        <button type="button" aria-pressed="${filterMs === '50' ? 'true' : 'false'}" class="mgl-pill-tab ${filterMs === '50' ? 'active' : ''}" onclick="mglSetJubileeFilter('50')">
           🥇 50 Jahre (Gold) <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${countGold}</span>
-        </div>
-        <div class="mgl-pill-tab ${filterMs === '40' ? 'active' : ''}" onclick="mglSetJubileeFilter('40')">
+        </button>
+        <button type="button" aria-pressed="${filterMs === '40' ? 'true' : 'false'}" class="mgl-pill-tab ${filterMs === '40' ? 'active' : ''}" onclick="mglSetJubileeFilter('40')">
           ⭐ 40 Jahre <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${allCelebrators.filter(c => c.yearsInTarget === 40).length}</span>
-        </div>
-        <div class="mgl-pill-tab ${filterMs === '30' ? 'active' : ''}" onclick="mglSetJubileeFilter('30')">
+        </button>
+        <button type="button" aria-pressed="${filterMs === '30' ? 'true' : 'false'}" class="mgl-pill-tab ${filterMs === '30' ? 'active' : ''}" onclick="mglSetJubileeFilter('30')">
           🏅 30 Jahre <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${allCelebrators.filter(c => c.yearsInTarget === 30).length}</span>
-        </div>
-        <div class="mgl-pill-tab ${filterMs === '20' ? 'active' : ''}" onclick="mglSetJubileeFilter('20')">
+        </button>
+        <button type="button" aria-pressed="${filterMs === '20' ? 'true' : 'false'}" class="mgl-pill-tab ${filterMs === '20' ? 'active' : ''}" onclick="mglSetJubileeFilter('20')">
           🎯 20 Jahre <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${allCelebrators.filter(c => c.yearsInTarget === 20).length}</span>
-        </div>
-        <div class="mgl-pill-tab ${filterMs === '10' ? 'active' : ''}" onclick="mglSetJubileeFilter('10')">
+        </button>
+        <button type="button" aria-pressed="${filterMs === '10' ? 'true' : 'false'}" class="mgl-pill-tab ${filterMs === '10' ? 'active' : ''}" onclick="mglSetJubileeFilter('10')">
           🥉 10 Jahre <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${allCelebrators.filter(c => c.yearsInTarget === 10).length}</span>
-        </div>
+        </button>
       </div>
 
       <!-- Scope Filter -->
@@ -1741,7 +1964,7 @@ function mglRenderJubilaeen(data) {
                       </div>
                     </div>
 
-                    <button class="btn btn-sm btn-outline-primary mt-2 w-100" onclick="mglOpenDetail('${escapeJs(pn)}')">
+                    <button type="button" class="btn btn-sm btn-outline-primary mt-2 w-100" onclick="mglOpenDetail('${escapeJs(pn)}')">
                       <i class="fas fa-eye me-1"></i> Details anzeigen
                     </button>
                   </div>
@@ -1772,8 +1995,8 @@ function mglRenderJubilaeen(data) {
         <div id="mgl-jubilaeen-col-toggle"></div>
       </div>
       <div class="card-body p-0">
-        <div class="table-responsive">
-          <table class="table table-hover table-sm mb-0 align-middle" id="mgl-jubilaeen-table">
+        <div class="table-responsive" tabindex="0" role="region" aria-label="Gesamtrangliste nach Vereinsjahren">
+          <table class="table table-hover table-sm mb-0 align-middle exclude-responsive" id="mgl-jubilaeen-table">
             <thead class="table-light sticky-top small text-muted text-uppercase" style="font-size: 11px; z-index: 10;">
               <tr>
                 <th data-col-id="rank" data-col-name="Rang" class="py-2 text-center" style="width: 50px;">#</th>

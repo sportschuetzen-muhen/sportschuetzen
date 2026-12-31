@@ -248,6 +248,10 @@ Dies erleichtert dem Vorstand und den Schützenmeistern die sofortige Einordnung
 * Er listet sämtliche SSV-Funktionen auf, die im Verband erfasst bzw. beendet werden müssen (Vorstand, `Anlagewart / Verwalter`, `Revisor`, `Fähnrich`, `Trainer C`), und zeigt die direkten Auswirkungen auf den Jahresbeitrag (`RA001`, `RA002`, `JB004`) **dynamisch aus `public.gebuehren_config`** (`mglLoadGuideFeeHints`, kein Hardcoding; RLS-Select-Policy um `members.view`/`members.manage` erweitert).
 * Im Mitglieds-Detail werden im Hinweis ausschliesslich die SSV-quellgeschützten Angaben `Porträtfoto`, `IBAN / Zahlungsdaten`, `Rechnungsversand`, `Nie mahnen` sowie die Homepage-Sichtbarkeit aktiver Vorstandsfunktionen hervorgehoben.
 
+### 7.15 Responsive-, Touch-, Modal- & Accessibility-Optimierung (Dezember 2026)
+* **Mobil-, Tablet- & Desktop-A11y-Standard (`modern-web-guidance` v2.0.1):** Die beiden inline `<style>`-Blöcke aus `mitglieder-ui.js` und `mitglieder-import-ui.js` wurden in ein einmalig injiziertes, strikt auf `#view-mitglieder` und die 4 Modale (`#mglModalDetail`, `#mglModalNeu`, `#mglCloseManualFnModal`, `#mglModalExport`) gekapseltes Stylesheet (`ensureMitgliederStylesOnce()`) überführt — mit Named Container Query (`@container mgl-workspace (inline-size < 840px)`), `.98px`-Breakpoints, `100dvh`, Safe Areas, `tabular-nums` sowie strikt getrenntem Projekt-Touch-Standard (`44×44 px` und `max(16px, 1rem)` unter `@media (pointer: coarse)`).
+* **Tabellen, Modale & Tastaturbedienung:** Alle 6 DOM-Tabellen (`#mgl-table`, `#mgl-aemter-table`, `#mgl-jubilaeen-table`, `#mgl-detail-liz-table`, `#mgl-detail-fn-table`, `#mglImportDiffTable`) tragen `.exclude-responsive` und Scroll-Region-Attribute; aus `#mglModalDetail` wurden die Legacy-Steuerelemente (`.rn-modal-maximize-btn`, `.rn-modal-resizer`) zugunsten des zentralen `UIModalKit` entfernt und alle 4 Modale auf `modal-dialog-scrollable` und `aria-labelledby` umgestellt. Sämtliche Tabs, Status-/Jubiläums-Chips, `#mgl-table`-Sortierspalten, `#mglDropzone` und die Export-Preset-Karten sind per Tastatur bedienbar (`tablist.scrollTo()` Safari-17.4+-sicher; Desktop `>= 1200 px` unverändert).
+
 
 
 

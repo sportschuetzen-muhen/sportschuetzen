@@ -84,13 +84,14 @@ function mglOpenExportModal() {
 
   const todayIso = new Date().toISOString().split('T')[0];
 
+  modalEl.setAttribute('aria-labelledby', 'mglExportModalTitle');
   modalEl.innerHTML = `
-    <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
       <div class="modal-content border-0 shadow-lg" style="border-radius: 14px; overflow: hidden;">
         
         <!-- Header -->
         <div class="modal-header bg-success text-white py-3 px-4">
-          <h5 class="modal-title fw-bold mb-0 d-flex align-items-center">
+          <h5 class="modal-title fw-bold mb-0 d-flex align-items-center" id="mglExportModalTitle">
             <i class="fas fa-file-excel fs-4 me-2"></i> Mitglieder-Export (Excel / CSV)
           </h5>
           <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
@@ -142,7 +143,7 @@ function mglOpenExportModal() {
               <!-- Preset 1: Verband & Schiesswesen -->
               <div class="col-md-6">
                 <div class="p-3 border rounded-3 bg-white h-100 cursor-pointer mgl-preset-card ${_mglExportSelectedPreset === 'verband' ? 'border-success bg-light' : ''}" 
-                     id="mglPresetCard_verband" onclick="mglSelectExportPreset('verband')" style="transition: all 0.2s ease;">
+                     id="mglPresetCard_verband" role="button" tabindex="0" onclick="mglSelectExportPreset('verband')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();mglSelectExportPreset('verband');}" style="transition: all 0.2s ease;">
                   <div class="d-flex align-items-center mb-1">
                     <div class="rounded-circle bg-success-subtle text-success p-2 me-2 d-flex align-items-center justify-content-center" style="width:34px; height:34px;">
                       <i class="fas fa-crosshairs"></i>
@@ -158,7 +159,7 @@ function mglOpenExportModal() {
               <!-- Preset 2: Post & Adressliste -->
               <div class="col-md-6">
                 <div class="p-3 border rounded-3 bg-white h-100 cursor-pointer mgl-preset-card ${_mglExportSelectedPreset === 'adressen' ? 'border-success bg-light' : ''}" 
-                     id="mglPresetCard_adressen" onclick="mglSelectExportPreset('adressen')" style="transition: all 0.2s ease;">
+                     id="mglPresetCard_adressen" role="button" tabindex="0" onclick="mglSelectExportPreset('adressen')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();mglSelectExportPreset('adressen');}" style="transition: all 0.2s ease;">
                   <div class="d-flex align-items-center mb-1">
                     <div class="rounded-circle bg-primary-subtle text-primary p-2 me-2 d-flex align-items-center justify-content-center" style="width:34px; height:34px;">
                       <i class="fas fa-envelope"></i>
@@ -174,7 +175,7 @@ function mglOpenExportModal() {
               <!-- Preset 3: Telefon & Kontakte -->
               <div class="col-md-6">
                 <div class="p-3 border rounded-3 bg-white h-100 cursor-pointer mgl-preset-card ${_mglExportSelectedPreset === 'kontakte' ? 'border-success bg-light' : ''}" 
-                     id="mglPresetCard_kontakte" onclick="mglSelectExportPreset('kontakte')" style="transition: all 0.2s ease;">
+                     id="mglPresetCard_kontakte" role="button" tabindex="0" onclick="mglSelectExportPreset('kontakte')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();mglSelectExportPreset('kontakte');}" style="transition: all 0.2s ease;">
                   <div class="d-flex align-items-center mb-1">
                     <div class="rounded-circle bg-info-subtle text-info p-2 me-2 d-flex align-items-center justify-content-center" style="width:34px; height:34px;">
                       <i class="fas fa-phone-alt"></i>
@@ -190,7 +191,7 @@ function mglOpenExportModal() {
               <!-- Preset 4: Finanzen & Kassier -->
               <div class="col-md-6">
                 <div class="p-3 border rounded-3 bg-white h-100 cursor-pointer mgl-preset-card ${_mglExportSelectedPreset === 'finanzen' ? 'border-success bg-light' : ''}" 
-                     id="mglPresetCard_finanzen" onclick="mglSelectExportPreset('finanzen')" style="transition: all 0.2s ease;">
+                     id="mglPresetCard_finanzen" role="button" tabindex="0" onclick="mglSelectExportPreset('finanzen')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();mglSelectExportPreset('finanzen');}" style="transition: all 0.2s ease;">
                   <div class="d-flex align-items-center mb-1">
                     <div class="rounded-circle bg-warning-subtle text-warning p-2 me-2 d-flex align-items-center justify-content-center" style="width:34px; height:34px;">
                       <i class="fas fa-file-invoice-dollar"></i>
@@ -206,7 +207,7 @@ function mglOpenExportModal() {
               <!-- Preset 5: Komplettabzug -->
               <div class="col-12">
                 <div class="p-3 border rounded-3 bg-white cursor-pointer mgl-preset-card ${_mglExportSelectedPreset === 'komplett' ? 'border-success bg-light' : ''}" 
-                     id="mglPresetCard_komplett" onclick="mglSelectExportPreset('komplett')" style="transition: all 0.2s ease;">
+                     id="mglPresetCard_komplett" role="button" tabindex="0" onclick="mglSelectExportPreset('komplett')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();mglSelectExportPreset('komplett');}" style="transition: all 0.2s ease;">
                   <div class="d-flex align-items-center mb-1">
                     <div class="rounded-circle bg-dark-subtle text-dark p-2 me-2 d-flex align-items-center justify-content-center" style="width:34px; height:34px;">
                       <i class="fas fa-database"></i>

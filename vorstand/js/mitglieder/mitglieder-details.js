@@ -313,8 +313,8 @@ function mglOpenDetail(pn) {
               <span class="text-muted small fw-semibold">Lizenzen & Abteilungen</span>
               <div id="mgl-detail-liz-col-toggle"></div>
             </div>
-            <div class="table-responsive border rounded-2">
-              <table class="table table-sm table-hover mb-0 align-middle" id="mgl-detail-liz-table">
+            <div class="table-responsive border rounded-2" tabindex="0" role="region" aria-label="Lizenzen und Abteilungen">
+              <table class="table table-sm table-hover mb-0 align-middle exclude-responsive" id="mgl-detail-liz-table">
                 <thead class="table-light sticky-top small text-muted text-uppercase" style="font-size: 11px;">
                   <tr>
                     <th data-col-id="kat" data-col-name="Kategorie" class="py-2">Kategorie</th>
@@ -381,8 +381,8 @@ function mglOpenDetail(pn) {
                 </form>
               </div>
             </div>` : ''}
-            <div class="table-responsive border rounded-2">
-              <table class="table table-sm table-hover mb-0 align-middle" id="mgl-detail-fn-table">
+            <div class="table-responsive border rounded-2" tabindex="0" role="region" aria-label="Vereinsfunktionen und Ämter">
+              <table class="table table-sm table-hover mb-0 align-middle exclude-responsive" id="mgl-detail-fn-table">
                 <thead class="table-light sticky-top small text-muted text-uppercase" style="font-size: 11px;">
                   <tr>
                     <th data-col-id="fn" data-col-name="Funktion" class="py-2">Funktion</th>
@@ -729,11 +729,12 @@ window.mglOpenCloseManualFunctionModal = function(fnId, pn, category, entryIso) 
     document.body.appendChild(modalEl);
   }
   const todayIso = new Date().toISOString().slice(0, 10);
+  modalEl.setAttribute('aria-labelledby', 'mglCloseManualFnTitle');
   modalEl.innerHTML = `
-    <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
       <div class="modal-content border-0 rounded-4 shadow">
         <div class="modal-header bg-warning text-dark border-0 py-3 rounded-top-4">
-          <h5 class="modal-title fw-bold mb-0"><i class="fas fa-calendar-times me-2"></i>Funktion beenden</h5>
+          <h5 class="modal-title fw-bold mb-0" id="mglCloseManualFnTitle"><i class="fas fa-calendar-times me-2"></i>Funktion beenden</h5>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schliessen"></button>
         </div>
         <form onsubmit="mglSubmitCloseManualFunction(event, '${escapeJs(String(fnId))}', '${escapeJs(String(pn))}', '${escapeJs(String(entryIso || ''))}')">

@@ -16,56 +16,11 @@ function mglRenderImport() {
     return;
   }
 
-  container.innerHTML = `
-    <style>
-      .import-dropzone {
-        border: 2px dashed var(--border);
-        border-radius: var(--radius-lg);
-        background: white;
-        padding: 3rem 2rem;
-        text-align: center;
-        transition: var(--transition);
-        cursor: pointer;
-      }
-      .import-dropzone:hover, .import-dropzone.dragover {
-        border-color: var(--primary);
-        background: var(--primary-light);
-      }
-      .import-dropzone i {
-        color: var(--primary);
-        font-size: 3rem;
-        margin-bottom: 1.2rem;
-        transition: var(--transition);
-      }
-      .import-dropzone:hover i {
-        transform: translateY(-4px);
-      }
-      .diff-row-green { background-color: #d9ead3 !important; }
-      .diff-row-yellow { background-color: #fff2cc !important; }
-      .diff-row-red { background-color: #f4cccc !important; }
-      .diff-row-blue { background-color: #e1f5fe !important; }
-      .diff-row-orange { background-color: #ffe0b2 !important; }
-      
-      .diff-badge {
-        font-size: 0.72rem;
-        font-weight: 700;
-        padding: 0.25rem 0.5rem;
-        border-radius: 4px;
-        text-transform: uppercase;
-        display: inline-block;
-        white-space: nowrap;
-      }
-      .diff-badge.green { background: #2e7d32; color: white; }
-      .diff-badge.yellow { background: #f57f17; color: white; }
-      .diff-badge.red { background: #c2185b; color: white; }
-      .diff-badge.blue { background: #0288d1; color: white; }
-      .diff-badge.orange { background: #e65100; color: white; }
-      
-      .table-import-preview td {
-        vertical-align: middle;
-      }
-    </style>
+  if (typeof window.ensureMitgliederStylesOnce === 'function') {
+    window.ensureMitgliederStylesOnce();
+  }
 
+  container.innerHTML = `
     <div class="card border-0 shadow-sm p-4">
       <h4 class="text-primary mb-3" style="font-weight: 700;">
         <i class="fas fa-file-excel me-2"></i> SSV Mitglieder-Import
@@ -75,7 +30,7 @@ function mglRenderImport() {
       </p>
 
       <div id="mglImportStep1">
-        <div class="import-dropzone" id="mglDropzone" onclick="document.getElementById('mglImportFileInput').click()">
+        <div class="import-dropzone" id="mglDropzone" role="button" tabindex="0" aria-label="SSV-Excel-Datei auswählen" onclick="document.getElementById('mglImportFileInput').click()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();document.getElementById('mglImportFileInput').click();}">
           <i class="fas fa-cloud-upload-alt"></i>
           <h5 class="fw-bold mb-1">SSV-Excel-Datei hierhin ziehen oder klicken</h5>
           <p class="text-muted small mb-0">Unterstützt .xlsx-Dateien mit einem "DataSource"-Blatt</p>
@@ -84,16 +39,16 @@ function mglRenderImport() {
       </div>
 
       <div id="mglImportStep2" class="d-none">
-        <div class="d-flex justify-content-between align-items-center mb-3">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
           <div>
             <h5 class="fw-bold mb-1 text-secondary">Vorschau der Mutationen</h5>
             <div class="small text-muted" id="mglImportStats">Lade Differenzen...</div>
           </div>
-          <div class="d-flex gap-2">
-            <button class="btn btn-outline-secondary btn-sm" onclick="mglCancelImport()">
+          <div class="d-flex gap-2 flex-wrap">
+            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="mglCancelImport()">
               <i class="fas fa-times me-1"></i> Abbrechen
             </button>
-            <button class="btn btn-success btn-sm" onclick="mglApplyImport()" id="mglBtnApplyImport">
+            <button type="button" class="btn btn-success btn-sm" onclick="mglApplyImport()" id="mglBtnApplyImport">
               <i class="fas fa-check me-1"></i> Änderungen anwenden
             </button>
           </div>
@@ -107,12 +62,12 @@ function mglRenderImport() {
           </div>
         </div>
 
-        <div class="table-responsive rounded-3 border" style="max-height: 540px; overflow-y: auto;">
-          <table class="table table-hover table-sm mb-0 align-middle" id="mglImportDiffTable">
+        <div class="table-responsive rounded-3 border" tabindex="0" role="region" aria-label="Vorschau der SSV-Mutationen" style="max-height: 540px; overflow-y: auto;">
+          <table class="table table-hover table-sm mb-0 align-middle exclude-responsive" id="mglImportDiffTable">
             <thead class="table-light sticky-top small text-muted text-uppercase" style="font-size: 11px; z-index: 10;">
               <tr>
                 <th width="44" class="text-center py-2" data-col-id="select">
-                  <input type="checkbox" id="mglSelectAllDiffs" checked onchange="mglToggleSelectAllDiffs(this)">
+                  <input type="checkbox" id="mglSelectAllDiffs" aria-label="Alle Mutationen auswählen" checked onchange="mglToggleSelectAllDiffs(this)">
                 </th>
                 <th data-col-id="member" data-col-name="Mitglied" class="py-2">Mitglied</th>
                 <th data-col-id="section" data-col-name="Bereich" class="py-2">Bereich</th>

@@ -32,24 +32,24 @@ function mglRenderListe(data) {
     ? `
     <div class="d-flex flex-wrap gap-1 align-items-center mb-3 p-2 rounded-3 border border-light" style="background: rgba(15, 58, 93, 0.03);">
       <span class="text-muted small me-2" style="font-weight: 600;">Disziplin / Typ:</span>
-      <div class="mgl-pill-tab btn-sm ${window._mglSubFilterLiz === 'alle' ? 'active' : ''}" onclick="mglSetSubFilterLiz('alle')">
+      <button type="button" aria-pressed="${window._mglSubFilterLiz === 'alle' ? 'true' : 'false'}" class="mgl-pill-tab btn-sm ${window._mglSubFilterLiz === 'alle' ? 'active' : ''}" onclick="mglSetSubFilterLiz('alle')">
         Alle Lizenzen
-      </div>
-      <div class="mgl-pill-tab btn-sm ${window._mglSubFilterLiz === 'g50m' ? 'active' : ''}" onclick="mglSetSubFilterLiz('g50m')">
+      </button>
+      <button type="button" aria-pressed="${window._mglSubFilterLiz === 'g50m' ? 'true' : 'false'}" class="mgl-pill-tab btn-sm ${window._mglSubFilterLiz === 'g50m' ? 'active' : ''}" onclick="mglSetSubFilterLiz('g50m')">
         Gewehr 50m (KK)
-      </div>
-      <div class="mgl-pill-tab btn-sm ${window._mglSubFilterLiz === 'g10m' ? 'active' : ''}" onclick="mglSetSubFilterLiz('g10m')">
+      </button>
+      <button type="button" aria-pressed="${window._mglSubFilterLiz === 'g10m' ? 'true' : 'false'}" class="mgl-pill-tab btn-sm ${window._mglSubFilterLiz === 'g10m' ? 'active' : ''}" onclick="mglSetSubFilterLiz('g10m')">
         Gewehr 10m (LG)
-      </div>
-      <div class="mgl-pill-tab btn-sm ${window._mglSubFilterLiz === 'doppel' ? 'active' : ''}" onclick="mglSetSubFilterLiz('doppel')" title="Mit aktiven Lizenzen in beiden Disziplinen (50m & 10m)">
+      </button>
+      <button type="button" aria-pressed="${window._mglSubFilterLiz === 'doppel' ? 'true' : 'false'}" class="mgl-pill-tab btn-sm ${window._mglSubFilterLiz === 'doppel' ? 'active' : ''}" onclick="mglSetSubFilterLiz('doppel')" title="Mit aktiven Lizenzen in beiden Disziplinen (50m & 10m)">
         Mehrfachlizenz (KK & LG)
-      </div>
-      <div class="mgl-pill-tab btn-sm ${window._mglSubFilterLiz === 'a-liz' ? 'active' : ''}" onclick="mglSetSubFilterLiz('a-liz')">
+      </button>
+      <button type="button" aria-pressed="${window._mglSubFilterLiz === 'a-liz' ? 'true' : 'false'}" class="mgl-pill-tab btn-sm ${window._mglSubFilterLiz === 'a-liz' ? 'active' : ''}" onclick="mglSetSubFilterLiz('a-liz')">
         A-Lizenzen
-      </div>
-      <div class="mgl-pill-tab btn-sm ${window._mglSubFilterLiz === 'b-liz' ? 'active' : ''}" onclick="mglSetSubFilterLiz('b-liz')">
+      </button>
+      <button type="button" aria-pressed="${window._mglSubFilterLiz === 'b-liz' ? 'true' : 'false'}" class="mgl-pill-tab btn-sm ${window._mglSubFilterLiz === 'b-liz' ? 'active' : ''}" onclick="mglSetSubFilterLiz('b-liz')">
         B-Lizenzen
-      </div>
+      </button>
     </div>
     `
     : '';
@@ -58,16 +58,16 @@ function mglRenderListe(data) {
     <!-- FILTER- UND AKTIONEN-BAR -->
     <div class="d-flex flex-wrap gap-3 align-items-center mb-3">
       <!-- Premium Suchfeld -->
-      <div class="search-input-wrapper" style="width:240px">
+      <div class="search-input-wrapper mgl-search-wrap" style="width:240px">
         <i class="fas fa-search"></i>
         <input type="text" class="form-control form-control-sm"
-               id="mglSearch" placeholder="Name, E-Mail, Lizenz-Nr..."
+               id="mglSearch" aria-label="Mitglieder suchen" placeholder="Name, E-Mail, Lizenz-Nr..."
                oninput="mglFilter()">
       </div>
 
       <!-- Sortierung (Feld) -->
       <div class="d-flex align-items-center gap-1">
-        <select class="form-select form-select-sm" style="width:145px" id="mglSortField" onchange="mglSortChange()">
+        <select class="form-select form-select-sm" style="width:145px" id="mglSortField" aria-label="Sortierfeld wählen" onchange="mglSortChange()">
           <option value="LastName" ${window._mglSort.field === 'LastName' ? 'selected' : ''}>Name</option>
           <option value="AddressNumber" ${window._mglSort.field === 'AddressNumber' ? 'selected' : ''}>Lizenz-Nr.</option>
           <option value="PersonNumber" ${window._mglSort.field === 'PersonNumber' ? 'selected' : ''}>SSV Personen-Nr.</option>
@@ -77,13 +77,13 @@ function mglRenderListe(data) {
           <option value="_aktiveFunktionenCount" ${window._mglSort.field === '_aktiveFunktionenCount' ? 'selected' : ''}>Anzahl Funktionen</option>
         </select>
         <!-- Sortierung (Richtung Toggle-Button) -->
-        <button class="btn btn-sm btn-outline-secondary" id="mglSortDirBtn" onclick="mglToggleSortDir()" title="Sortierreihenfolge umkehren">
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="mglSortDirBtn" aria-label="Sortierreihenfolge umkehren" onclick="mglToggleSortDir()" title="Sortierreihenfolge umkehren">
           ${window._mglSort.dir === 'asc' ? '<i class="fas fa-sort-amount-up"></i>' : '<i class="fas fa-sort-amount-down"></i>'}
         </button>
       </div>
 
       <!-- Darstellungs-Toggle (Karten vs. Tabelle) -->
-      <div class="btn-group btn-group-sm ms-md-2" role="group">
+      <div class="btn-group btn-group-sm ms-md-2" role="group" aria-label="Darstellungsart">
         <button type="button" class="btn btn-outline-primary ${window._mglViewMode === 'grid' ? 'active' : ''}" onclick="mglSetViewMode('grid')" title="Kartenansicht">
           <i class="fas fa-th-large"></i> Karten
         </button>
@@ -93,12 +93,12 @@ function mglRenderListe(data) {
       </div>
 
       <!-- Excel-Export Button -->
-      <button class="btn btn-sm btn-outline-success ms-md-2" onclick="mglOpenExportModal()" title="Mitgliederdaten als Excel / CSV exportieren">
+      <button type="button" class="btn btn-sm btn-outline-success ms-md-2" onclick="mglOpenExportModal()" title="Mitgliederdaten als Excel / CSV exportieren">
         <i class="fas fa-file-excel me-1"></i> Excel-Export
       </button>
 
       <!-- Aktualisieren Button -->
-      <button class="btn btn-sm btn-outline-secondary ms-md-1" id="mglBtnRefresh" onclick="mglReloadFresh()" title="Mitgliederdaten frisch aus Supabase laden">
+      <button type="button" class="btn btn-sm btn-outline-secondary ms-md-1" id="mglBtnRefresh" aria-label="Mitgliederdaten aktualisieren" onclick="mglReloadFresh()" title="Mitgliederdaten frisch aus Supabase laden">
         <i class="fas fa-sync-alt"></i>
       </button>
 
@@ -107,7 +107,7 @@ function mglRenderListe(data) {
 
       <!-- Button Neues Mitglied -->
       ${canEdit ? `
-      <button class="btn btn-sm btn-primary ms-auto" onclick="mglNeuesMitglied()">
+      <button type="button" class="btn btn-sm btn-primary ms-auto" onclick="mglNeuesMitglied()">
         <i class="fas fa-plus"></i> Neues Mitglied
       </button>` : ''}
     </div>
@@ -115,30 +115,30 @@ function mglRenderListe(data) {
     <!-- Filter Chips Row (Hauptkategorien) -->
     <div class="d-flex flex-wrap gap-1 align-items-center mb-3">
       <span class="text-muted small me-2" style="font-weight: 600;">Status:</span>
-      <div class="mgl-pill-tab ${window._mglFilterType === 'alle' ? 'active' : ''}" onclick="mglSetTypeFilter('alle')">
+      <button type="button" aria-pressed="${window._mglFilterType === 'alle' ? 'true' : 'false'}" class="mgl-pill-tab ${window._mglFilterType === 'alle' ? 'active' : ''}" onclick="mglSetTypeFilter('alle')">
         Alle <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${cntAlle}</span>
-      </div>
-      <div class="mgl-pill-tab ${window._mglFilterType === 'mit-lizenz' ? 'active' : ''}" onclick="mglSetTypeFilter('mit-lizenz')">
+      </button>
+      <button type="button" aria-pressed="${window._mglFilterType === 'mit-lizenz' ? 'true' : 'false'}" class="mgl-pill-tab ${window._mglFilterType === 'mit-lizenz' ? 'active' : ''}" onclick="mglSetTypeFilter('mit-lizenz')">
         Aktiv (mit Lizenz) <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${cntMitLiz}</span>
-      </div>
-      <div class="mgl-pill-tab ${window._mglFilterType === 'u21' ? 'active' : ''}" onclick="mglSetTypeFilter('u21')" title="Nachwuchs & Jugendliche unter 21 Jahren (U21)">
+      </button>
+      <button type="button" aria-pressed="${window._mglFilterType === 'u21' ? 'true' : 'false'}" class="mgl-pill-tab ${window._mglFilterType === 'u21' ? 'active' : ''}" onclick="mglSetTypeFilter('u21')" title="Nachwuchs & Jugendliche unter 21 Jahren (U21)">
         <i class="fas fa-child text-info me-1"></i>Jugend (U21) <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${cntU21}</span>
-      </div>
-      <div class="mgl-pill-tab ${window._mglFilterType === 'passiv' ? 'active' : ''}" onclick="mglSetTypeFilter('passiv')" title="Passivmitglieder inkl. im SSV als Aktiv ohne Lizenz geführte Personen">
+      </button>
+      <button type="button" aria-pressed="${window._mglFilterType === 'passiv' ? 'true' : 'false'}" class="mgl-pill-tab ${window._mglFilterType === 'passiv' ? 'active' : ''}" onclick="mglSetTypeFilter('passiv')" title="Passivmitglieder inkl. im SSV als Aktiv ohne Lizenz geführte Personen">
         Passiv <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${cntPassiv}</span>
-      </div>
-      <div class="mgl-pill-tab ${window._mglFilterType === 'ehren' ? 'active' : ''}" onclick="mglSetTypeFilter('ehren')">
+      </button>
+      <button type="button" aria-pressed="${window._mglFilterType === 'ehren' ? 'true' : 'false'}" class="mgl-pill-tab ${window._mglFilterType === 'ehren' ? 'active' : ''}" onclick="mglSetTypeFilter('ehren')">
         Ehrenmitglied <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${cntEhren}</span>
-      </div>
-      <div class="mgl-pill-tab ${window._mglFilterType === 'vorstand' ? 'active' : ''}" onclick="mglSetTypeFilter('vorstand')">
+      </button>
+      <button type="button" aria-pressed="${window._mglFilterType === 'vorstand' ? 'true' : 'false'}" class="mgl-pill-tab ${window._mglFilterType === 'vorstand' ? 'active' : ''}" onclick="mglSetTypeFilter('vorstand')">
         Vorstand <span class="badge rounded-pill bg-light text-dark ms-1" style="font-size:0.7rem">${cntVorstand}</span>
-      </div>
-      <div class="mgl-pill-tab ${window._mglFilterType === 'inaktiv' ? 'active' : ''}" onclick="mglSetTypeFilter('inaktiv')">
+      </button>
+      <button type="button" aria-pressed="${window._mglFilterType === 'inaktiv' ? 'true' : 'false'}" class="mgl-pill-tab ${window._mglFilterType === 'inaktiv' ? 'active' : ''}" onclick="mglSetTypeFilter('inaktiv')">
         Austritte <span class="badge rounded-pill bg-light text-danger ms-1" style="font-size:0.7rem">${cntAustritt}</span>
-      </div>
-      <div class="mgl-pill-tab ${window._mglFilterType === 'verstorben' ? 'active' : ''}" onclick="mglSetTypeFilter('verstorben')">
+      </button>
+      <button type="button" aria-pressed="${window._mglFilterType === 'verstorben' ? 'true' : 'false'}" class="mgl-pill-tab ${window._mglFilterType === 'verstorben' ? 'active' : ''}" onclick="mglSetTypeFilter('verstorben')">
         Verstorben <span class="badge rounded-pill bg-light text-secondary ms-1" style="font-size:0.7rem">${cntDeceased}</span>
-      </div>
+      </button>
     </div>
 
     <!-- Dynamische Unter-Chips Area -->
@@ -187,10 +187,10 @@ function mglRenderRows(data) {
         <p class="text-muted small mb-4">Die Mitgliederdatenbank ist aktuell leer. Führe den SSV-Verbandsimport durch, um den initialen Mitgliederstamm einzulesen, oder erfasse ein Mitglied manuell.</p>
         ${canEdit ? `
         <div class="d-flex justify-content-center gap-2">
-          <button class="btn btn-primary btn-sm px-3" onclick="mglSwitchTab('import')">
+          <button type="button" class="btn btn-primary btn-sm px-3" onclick="mglSwitchTab('import')">
             <i class="fas fa-file-upload me-1"></i> Zum SSV-Import
           </button>
-          <button class="btn btn-outline-secondary btn-sm px-3" onclick="mglNeuesMitglied()">
+          <button type="button" class="btn btn-outline-secondary btn-sm px-3" onclick="mglNeuesMitglied()">
             <i class="fas fa-plus me-1"></i> Manuell erfassen
           </button>
         </div>` : ''}
@@ -200,7 +200,7 @@ function mglRenderRows(data) {
         <h5>Keine Mitglieder gefunden</h5>
         <p class="text-muted small">Für die gewählten Filter- und Suchkriterien wurden keine Einträge gefunden.</p>
         <div class="mt-2">
-          <button class="btn btn-sm btn-outline-primary" onclick="const s = document.getElementById('mglSearch'); if (s) s.value=''; mglSetTypeFilter('alle');">
+          <button type="button" class="btn btn-sm btn-outline-primary" onclick="const s = document.getElementById('mglSearch'); if (s) s.value=''; mglSetTypeFilter('alle');">
             Filter zurücksetzen
           </button>
         </div>
@@ -215,18 +215,18 @@ function mglRenderRows(data) {
     container.innerHTML = `
       <div class="card border-0 shadow-sm">
         <div class="card-body p-0">
-          <div class="table-responsive">
-            <table class="table table-hover table-sm mb-0 align-middle" id="mgl-table">
+          <div class="table-responsive" tabindex="0" role="region" aria-label="Mitgliederliste">
+            <table class="table table-hover table-sm mb-0 align-middle exclude-responsive" id="mgl-table">
               <thead class="table-light sticky-top small text-muted text-uppercase" style="font-size: 11px; z-index: 10;">
                 <tr>
                   <th data-col-id="idx" data-col-name="#" class="tk-col-idx py-2 text-center" style="width: 44px; min-width: 40px; max-width: 50px;">#</th>
-                  <th data-col-id="nr" data-col-name="Lizenz / SSV-Nr." class="mgl-clickable-sort tk-col-nr py-2" onclick="mglSetSort('AddressNumber')" style="cursor: pointer; user-select: none;">Lizenz / SSV-Nr. <span class="mgl-sort-ind">${mglSortIndicator('AddressNumber')}</span></th>
-                  <th data-col-id="name" data-col-name="Name" class="mgl-clickable-sort tk-col-name py-2" onclick="mglSetSort('LastName')" style="cursor: pointer; user-select: none;">Name <span class="mgl-sort-ind">${mglSortIndicator('LastName')}</span></th>
-                  <th data-col-id="geburt" data-col-name="Geburtsdatum" class="mgl-clickable-sort tk-col-geburt py-2" onclick="mglSetSort('BirthDate')" style="cursor: pointer; user-select: none;">Geburtsdatum <span class="mgl-sort-ind">${mglSortIndicator('BirthDate')}</span></th>
+                  <th data-col-id="nr" data-col-name="Lizenz / SSV-Nr." class="mgl-clickable-sort tk-col-nr py-2" tabindex="0" role="button" aria-sort="${window._mglSort?.field === 'AddressNumber' ? (window._mglSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}" onclick="mglSetSort('AddressNumber')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();mglSetSort('AddressNumber');}" style="cursor: pointer; user-select: none;">Lizenz / SSV-Nr. <span class="mgl-sort-ind">${mglSortIndicator('AddressNumber')}</span></th>
+                  <th data-col-id="name" data-col-name="Name" class="mgl-clickable-sort tk-col-name py-2" tabindex="0" role="button" aria-sort="${window._mglSort?.field === 'LastName' ? (window._mglSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}" onclick="mglSetSort('LastName')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();mglSetSort('LastName');}" style="cursor: pointer; user-select: none;">Name <span class="mgl-sort-ind">${mglSortIndicator('LastName')}</span></th>
+                  <th data-col-id="geburt" data-col-name="Geburtsdatum" class="mgl-clickable-sort tk-col-geburt py-2" tabindex="0" role="button" aria-sort="${window._mglSort?.field === 'BirthDate' ? (window._mglSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}" onclick="mglSetSort('BirthDate')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();mglSetSort('BirthDate');}" style="cursor: pointer; user-select: none;">Geburtsdatum <span class="mgl-sort-ind">${mglSortIndicator('BirthDate')}</span></th>
                   <th data-col-id="email" data-col-name="E-Mail" class="tk-col-email py-2">E-Mail</th>
                   <th data-col-id="telefon" data-col-name="Telefon" class="tk-col-telefon py-2">Telefon</th>
-                  <th data-col-id="lizenzen" data-col-name="Lizenzen" class="mgl-clickable-sort tk-col-lizenzen py-2" onclick="mglSetSort('_aktiveLizenzenCount')" style="cursor: pointer; user-select: none;">Lizenzen <span class="mgl-sort-ind">${mglSortIndicator('_aktiveLizenzenCount')}</span></th>
-                  <th data-col-id="funktionen" data-col-name="Funktionen" class="mgl-clickable-sort tk-col-funktionen py-2" onclick="mglSetSort('_aktiveFunktionenCount')" style="cursor: pointer; user-select: none;">Funktionen <span class="mgl-sort-ind">${mglSortIndicator('_aktiveFunktionenCount')}</span></th>
+                  <th data-col-id="lizenzen" data-col-name="Lizenzen" class="mgl-clickable-sort tk-col-lizenzen py-2" tabindex="0" role="button" aria-sort="${window._mglSort?.field === '_aktiveLizenzenCount' ? (window._mglSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}" onclick="mglSetSort('_aktiveLizenzenCount')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();mglSetSort('_aktiveLizenzenCount');}" style="cursor: pointer; user-select: none;">Lizenzen <span class="mgl-sort-ind">${mglSortIndicator('_aktiveLizenzenCount')}</span></th>
+                  <th data-col-id="funktionen" data-col-name="Funktionen" class="mgl-clickable-sort tk-col-funktionen py-2" tabindex="0" role="button" aria-sort="${window._mglSort?.field === '_aktiveFunktionenCount' ? (window._mglSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}" onclick="mglSetSort('_aktiveFunktionenCount')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();mglSetSort('_aktiveFunktionenCount');}" style="cursor: pointer; user-select: none;">Funktionen <span class="mgl-sort-ind">${mglSortIndicator('_aktiveFunktionenCount')}</span></th>
                   <th data-col-id="status" data-col-name="Status" class="tk-col-status py-2">Status</th>
                   <th data-col-id="actions" data-col-name="Aktionen" class="text-end py-2" style="width: 85px;"></th>
                 </tr>
