@@ -121,6 +121,8 @@ Im Rahmen der Systemharmonisierung muss die Empfängervorschau zwingend auf das 
    - Integriertes Suchfeld über Name, Vorname und Mailadresse direkt über der Tabelle.
    - Schnellfilter-Pills: `Alle`, `Nur mit E-Mail`, `Ohne E-Mail`.
 
+> **UI-, Responsive- & Barrierefreiheits-Standard (`#view-mail`):** Das Modul kapselt seine Layout-, Touch- und A11y-Styles einmalig via `ensureMailStylesOnce()` auf `#view-mail` und `#mail-log-detail-modal` (einzeilig wischbare ARIA-Tabs mit Safari-17.4+-sicherem `scrollTo`, `tabular-nums`, `:focus-visible`, getrennten Zielgrössen von `28×28 px` AA vs. `44×44 px` Touch und `16 px` Auto-Zoom-Schutz unter `pointer: coarse`). Alle Tabellen (`#mail-recipients-table`, `#mail-log-table`, Detail-Tabelle) tragen `.exclude-responsive`, `role="region"`-Scroll-Wrapper und tastaturbedienbare Sortierköpfe (`aria-sort`, `Enter`/`Space`). Sämtliche Einzel-Kopier-, Log-Detail- und Dropdown-Aktionen nutzen semantische `<button>`-Elemente; Zeitstempel laufen über `UIFormatKit.formatDateTime`.
+
 ---
 
 ## 6. Sicherheits- & Berechtigungs-Kontrakt (RBAC & RLS)

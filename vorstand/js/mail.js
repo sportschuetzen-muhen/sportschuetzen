@@ -2,6 +2,308 @@
 // mail.js – Mail-Baustein Sportschützen Muhen
 // ============================================================
 
+// Injiziert modulbezogene Responsive-, Touch- und A11y-Styles genau einmal
+window.ensureMailStylesOnce = function () {
+  if (document.getElementById('mail-responsive-styles')) return;
+  const style = document.createElement('style');
+  style.id = 'mail-responsive-styles';
+
+  style.textContent = `
+    #view-mail .mail-workspace {
+      container: mail-workspace / inline-size;
+    }
+
+    /* Tabular numerals fuer Zahlen, Zaehler, Codes & Daten */
+    #view-mail table td,
+    #view-mail .badge,
+    #view-mail #copy-count,
+    #mail-log-detail-modal table td {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Desktop-Filterbreiten Tab 2 (Desktop unveraendert) */
+    #view-mail .mail-log-select {
+      width: auto;
+    }
+    #view-mail .mail-log-search {
+      width: 220px;
+    }
+
+    /* Tabellen-Schutz & Scroll-Hygiene */
+    #view-mail .mail-table-wrap,
+    #mail-log-detail-modal .mail-detail-table-wrap {
+      overscroll-behavior-x: contain;
+    }
+    #view-mail #mail-recipients-table {
+      min-width: 680px;
+    }
+    #view-mail #mail-log-table {
+      min-width: 680px;
+    }
+    #view-mail .mail-log-open-btn {
+      display: block;
+      width: 100%;
+      max-width: 100%;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      text-align: left;
+      font: inherit;
+      cursor: pointer;
+    }
+    #mail-log-detail-modal .mail-detail-table th {
+      width: 130px;
+      white-space: nowrap;
+    }
+    #mail-log-detail-modal .mail-detail-table td {
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+
+    /* Aktiver Tab nicht nur ueber Farbe erkennbar (SC 1.4.1 / Forced Colors) */
+    #view-mail #mailTabs .nav-link[aria-selected="true"] {
+      border-bottom-color: var(--primary, #0f3a5d);
+    }
+
+    /* Tastaturfokus (WCAG 2.2 AA SC 2.4.7) */
+    #view-mail button:focus-visible,
+    #view-mail a:focus-visible,
+    #view-mail th[data-sort-key]:focus-visible,
+    #view-mail .table-responsive[tabindex="0"]:focus-visible,
+    #mail-log-detail-modal button:focus-visible {
+      outline: 2px solid var(--primary, #0f3a5d);
+      outline-offset: 2px;
+    }
+
+    /* WCAG 2.2 AA (SC 2.5.8) Mindestgroesse fuer kompakte Icon-Buttons */
+    #view-mail .mail-copy-single-btn {
+      min-width: 28px;
+      min-height: 28px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none;
+      color: #6c757d;
+      opacity: 0.75;
+    }
+
+    /* Einzeilige, horizontal wischbare Tab-Leiste unterhalb 1200 px Desktop */
+    @container mail-workspace (inline-size < 840px) {
+      #view-mail #mailTabs {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        max-width: 100%;
+        scroll-snap-type: inline proximity;
+        scroll-padding-inline: 12px;
+        scrollbar-width: thin;
+      }
+      #view-mail #mailTabs .nav-item,
+      #view-mail #mailTabs .nav-link {
+        flex: 0 0 auto;
+        white-space: nowrap;
+        scroll-snap-align: start;
+      }
+    }
+
+    @container mail-workspace (inline-size < 640px) {
+      #view-mail #mail-provider-switcher {
+        display: flex;
+        flex-wrap: wrap;
+        width: 100%;
+        gap: 0.35rem;
+      }
+      #view-mail #mail-provider-switcher .btn {
+        flex: 1 1 180px;
+        border-radius: 0.375rem !important;
+        margin-left: 0 !important;
+      }
+    }
+
+    @media (max-width: 767.98px) {
+      #mail-log-detail-modal .modal-dialog {
+        margin: 0.5rem;
+        max-height: calc(100dvh - 1rem);
+      }
+      #mail-log-detail-modal .modal-body {
+        scroll-padding-bottom: max(24px, env(safe-area-inset-bottom));
+        overscroll-behavior-y: contain;
+      }
+      #mail-log-detail-modal .modal-footer {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+      }
+    }
+
+    @media (max-width: 575.98px) {
+      #view-mail .mail-log-select,
+      #view-mail .mail-log-search {
+        width: 100%;
+      }
+      #view-mail .mail-log-smtp-btn {
+        margin-left: 0 !important;
+      }
+      #view-mail #mail-filter-pills {
+        display: flex;
+        flex-wrap: wrap;
+        width: 100%;
+        gap: 0.25rem;
+      }
+      #view-mail #mail-filter-pills .btn {
+        flex: 1 1 auto;
+        border-radius: 0.375rem !important;
+        margin-left: 0 !important;
+      }
+      #mail-log-detail-modal .mail-detail-table th {
+        width: 105px;
+        white-space: normal;
+      }
+    }
+
+    /* Projekt-Touch-Standard (44x44 px & 16 px Auto-Zoom-Schutz) strikt unter pointer: coarse */
+    @media (pointer: coarse) {
+      #view-mail #mailTabs .nav-link,
+      #view-mail .btn,
+      #view-mail .list-group-item,
+      #mail-log-detail-modal .btn {
+        min-height: 44px;
+      }
+      #view-mail .dropdown-item {
+        min-height: 44px;
+        display: flex;
+        align-items: center;
+      }
+      #view-mail .mail-copy-single-btn,
+      #view-mail #btn-mailto,
+      #view-mail #mail-search-clear-btn,
+      #view-mail .mail-actions-dropdown-btn,
+      #mail-log-detail-modal .btn-close {
+        min-width: 44px;
+        min-height: 44px;
+      }
+      #view-mail input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+      #view-mail select,
+      #view-mail textarea {
+        font-size: max(16px, 1rem) !important;
+        min-height: 44px;
+      }
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      #view-mail .mail-copy-single-btn:hover {
+        opacity: 1;
+        color: var(--primary, #0f3a5d);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #view-mail,
+      #view-mail *,
+      #mail-log-detail-modal,
+      #mail-log-detail-modal * {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  `;
+
+  document.head.appendChild(style);
+};
+
+function _mailScrollActiveTabIntoView(btn) {
+  const tablist = document.getElementById('mailTabs');
+  if (!tablist || !btn || tablist.scrollWidth <= tablist.clientWidth + 1) return;
+  const listRect = tablist.getBoundingClientRect();
+  const btnRect = btn.getBoundingClientRect();
+  let targetLeft = tablist.scrollLeft;
+  if (btnRect.left < listRect.left) {
+    targetLeft += btnRect.left - listRect.left - 12;
+  } else if (btnRect.right > listRect.right) {
+    targetLeft += btnRect.right - listRect.right + 12;
+  } else {
+    return;
+  }
+  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  tablist.scrollTo({
+    left: Math.max(0, targetLeft),
+    behavior: reduced ? 'auto' : 'smooth'
+  });
+}
+
+function _mailInitTabsA11y() {
+  const tablist = document.getElementById('mailTabs');
+  if (!tablist || tablist.dataset.mailTabsBound === '1') return;
+  tablist.dataset.mailTabsBound = '1';
+
+  tablist.addEventListener('shown.bs.tab', (event) => {
+    const activeTab = event.target;
+    if (activeTab) _mailScrollActiveTabIntoView(activeTab);
+  });
+
+  tablist.addEventListener('keydown', (event) => {
+    const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
+    if (!tabs.length) return;
+    const idx = tabs.indexOf(document.activeElement);
+    if (idx === -1) return;
+
+    let nextIdx = -1;
+    if (event.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+    else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+    else if (event.key === 'Home') nextIdx = 0;
+    else if (event.key === 'End') nextIdx = tabs.length - 1;
+    if (nextIdx === -1) return;
+
+    event.preventDefault();
+    const nextBtn = tabs[nextIdx];
+    if (window.bootstrap && window.bootstrap.Tab) {
+      window.bootstrap.Tab.getOrCreateInstance(nextBtn).show();
+    } else {
+      nextBtn.click();
+    }
+    if (nextBtn.id === 'mail-log-tab' && typeof loadMailLogData === 'function') {
+      loadMailLogData();
+    }
+    nextBtn.focus();
+    _mailScrollActiveTabIntoView(nextBtn);
+  });
+}
+
+function _mailSyncAriaSort(table) {
+  if (!table || !table.tHead) return;
+  table.tHead.querySelectorAll('th[data-sort-key]').forEach(th => {
+    if (th.classList.contains('tk-sort-asc')) th.setAttribute('aria-sort', 'ascending');
+    else if (th.classList.contains('tk-sort-desc')) th.setAttribute('aria-sort', 'descending');
+    else th.setAttribute('aria-sort', 'none');
+  });
+}
+
+function _mailBindSortableHeaders(table) {
+  if (!table || !table.tHead) return;
+  table.tHead.querySelectorAll('th[data-sort-key]').forEach(th => {
+    if (!th.hasAttribute('tabindex')) th.setAttribute('tabindex', '0');
+  });
+  _mailSyncAriaSort(table);
+
+  if (table.dataset.mailSortA11yBound === '1') return;
+  table.dataset.mailSortA11yBound = '1';
+
+  table.tHead.addEventListener('click', () => {
+    setTimeout(() => _mailSyncAriaSort(table), 0);
+  });
+
+  table.tHead.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    if (event.target.closest('input, button, a, .tk-resizer')) return;
+    const th = event.target.closest('th[data-sort-key]');
+    if (!th) return;
+    event.preventDefault();
+    th.click();
+    setTimeout(() => _mailSyncAriaSort(table), 0);
+  });
+}
+
 const _mailGetSeg = m => m._segment || (typeof window.mglClassifyMember === 'function' ? window.mglClassifyMember(m).segment : 'passiv');
 
 const MAIL_GRUPPEN_CONFIG = [
@@ -125,6 +427,8 @@ function _mailHasMembersReadAccess() {
 // LADEN
 // ============================================================
 async function loadMailData(forceReload = false) {
+  window.ensureMailStylesOnce();
+  _mailInitTabsA11y();
   const container = document.getElementById('mail-container');
 
   if (!_mailHasMembersReadAccess()) {
@@ -299,6 +603,8 @@ function _mailProcessMembers(list) {
 // UI AUFBAUEN
 // ============================================================
 function renderMailUI() {
+  window.ensureMailStylesOnce();
+  _mailInitTabsA11y();
   const container = document.getElementById('mail-container');
   if (!container) return;
 
@@ -356,8 +662,8 @@ function renderMailUI() {
                 </div>
               </div>
               <div class="text-end pt-1">
-                <button class="btn btn-sm btn-link text-decoration-none text-muted p-0" onclick="mailResetSelection()" style="font-size: 0.82rem;">
-                  <i class="fas fa-undo me-1"></i>Auswahl zurücksetzen
+                <button type="button" class="btn btn-sm btn-link text-decoration-none text-muted p-0" onclick="mailResetSelection()" style="font-size: 0.82rem;">
+                  <i class="fas fa-undo me-1" aria-hidden="true"></i>Auswahl zurücksetzen
                 </button>
               </div>
             </div>
@@ -373,53 +679,53 @@ function renderMailUI() {
             <!-- HEADER TOOLBAR -->
             <div class="d-flex flex-wrap align-items-center justify-content-between mb-3 pb-3 border-bottom gap-2">
               <div>
-                <div id="mail-summary" class="fw-semibold text-dark fs-6">
+                <div id="mail-summary" class="fw-semibold text-dark fs-6" role="status" aria-live="polite">
                   👈 Wähle links mindestens eine Verteilergruppe aus.
                 </div>
                 <div id="mail-sub-summary" class="text-muted small"></div>
               </div>
-              <div class="d-flex gap-2 align-items-center">
-                <button class="btn btn-primary shadow-sm" onclick="mailKopieren()" id="btn-copy" disabled>
-                  <i class="fas fa-copy me-1.5"></i> Adressen kopieren <span id="copy-count" class="badge bg-white text-primary ms-1">0</span>
+              <div class="d-flex flex-wrap gap-2 align-items-center">
+                <button type="button" class="btn btn-primary shadow-sm" onclick="mailKopieren()" id="btn-copy" disabled>
+                  <i class="fas fa-copy me-1.5" aria-hidden="true"></i> Adressen kopieren <span id="copy-count" class="badge bg-white text-primary ms-1">0</span>
                 </button>
-                <button id="btn-mailto" class="btn btn-outline-secondary" onclick="mailOpenMailto()" disabled title="Im Standard-Mailprogramm öffnen">
-                  <i class="fas fa-envelope"></i>
+                <button type="button" id="btn-mailto" class="btn btn-outline-secondary" onclick="mailOpenMailto()" disabled title="Im Standard-Mailprogramm öffnen" aria-label="Im Standard-Mailprogramm öffnen">
+                  <i class="fas fa-envelope" aria-hidden="true"></i>
                 </button>
                 <div class="dropdown">
-                  <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" title="Weitere Aktionen">
-                    <i class="fas fa-ellipsis-v"></i>
+                  <button class="btn btn-outline-secondary dropdown-toggle mail-actions-dropdown-btn" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Weitere Aktionen" aria-label="Weitere Aktionen">
+                    <i class="fas fa-ellipsis-v" aria-hidden="true"></i>
                   </button>
                   <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0">
-                    <li><a class="dropdown-item" href="#" onclick="mailCSV(); return false;"><i class="fas fa-file-csv me-2 text-success"></i>Als CSV exportieren</a></li>
-                    <li><a class="dropdown-item" href="#" onclick="mailExcel(); return false;"><i class="fas fa-file-excel me-2 text-primary"></i>Als Excel exportieren</a></li>
+                    <li><button type="button" class="dropdown-item" onclick="mailCSV()"><i class="fas fa-file-csv me-2 text-success" aria-hidden="true"></i>Als CSV exportieren</button></li>
+                    <li><button type="button" class="dropdown-item" onclick="mailExcel()"><i class="fas fa-file-excel me-2 text-primary" aria-hidden="true"></i>Als Excel exportieren</button></li>
                     <li><hr class="dropdown-divider"></li>
-                    <li><a class="dropdown-item" href="#" onclick="loadMailData(true); return false;"><i class="fas fa-sync me-2 text-primary"></i>Mitglieder neu laden</a></li>
+                    <li><button type="button" class="dropdown-item" onclick="loadMailData(true)"><i class="fas fa-sync me-2 text-primary" aria-hidden="true"></i>Mitglieder neu laden</button></li>
                   </ul>
                 </div>
               </div>
             </div>
 
             <!-- ALERT BOXEN -->
-            <div id="mail-missing-warning" class="alert alert-warning py-2 px-3 small d-none d-flex align-items-center mb-3 rounded-3 border-0 shadow-sm">
-              <i class="fas fa-exclamation-triangle fs-5 me-2 text-warning"></i>
+            <div id="mail-missing-warning" class="alert alert-warning py-2 px-3 small d-none d-flex align-items-center mb-3 rounded-3 border-0 shadow-sm" role="alert">
+              <i class="fas fa-exclamation-triangle fs-5 me-2 text-warning-emphasis" aria-hidden="true"></i>
               <div>
                 <strong>Achtung:</strong> Für <span id="mail-missing-count" class="fw-bold"></span> ausgewählte Person(en) ist <strong>keine gültige E-Mail-Adresse</strong> hinterlegt. Diese werden beim Kopieren automatisch übersprungen.
               </div>
             </div>
 
             <div id="mail-bcc-hint" class="alert alert-info py-2 px-3 small d-none d-flex align-items-center mb-3 rounded-3 border-0 shadow-sm" style="background-color: rgba(15, 58, 93, 0.08); color: #0f3a5d;">
-              <i class="fas fa-shield-halved fs-5 me-2 text-primary"></i>
+              <i class="fas fa-shield-halved fs-5 me-2 text-primary" aria-hidden="true"></i>
               <div>
                 <strong>Datenschutz-Hinweis:</strong> Füge die kopierten Adressen im Mailprogramm bitte immer ins <strong>BCC-Feld</strong> (Blindkopie) ein, um die Privatsphäre aller Mitglieder zu schützen.
               </div>
             </div>
 
-            <div id="mail-copy-success" class="alert alert-success py-2 px-3 small d-none d-flex align-items-center mb-3 rounded-3 border-0 shadow-sm">
-              <i class="fas fa-check-circle fs-5 me-2"></i> Adressen erfolgreich in die Zwischenablage kopiert!
+            <div id="mail-copy-success" class="alert alert-success py-2 px-3 small d-none d-flex align-items-center mb-3 rounded-3 border-0 shadow-sm" role="status" aria-live="polite">
+              <i class="fas fa-check-circle fs-5 me-2" aria-hidden="true"></i> Adressen erfolgreich in die Zwischenablage kopiert!
             </div>
 
-            <div id="mail-mailto-hint" class="alert alert-danger py-2 px-3 small d-none d-flex align-items-center mb-3 rounded-3 border-0 shadow-sm">
-              <i class="fas fa-ban fs-5 me-2"></i>
+            <div id="mail-mailto-hint" class="alert alert-danger py-2 px-3 small d-none d-flex align-items-center mb-3 rounded-3 border-0 shadow-sm" role="alert">
+              <i class="fas fa-ban fs-5 me-2" aria-hidden="true"></i>
               <div>
                 <strong>Zu viele Empfänger (&gt; 30).</strong> Die «Mail öffnen»-Funktion ist gesperrt, um Mailprogramm-Abbrüche und Spamfilter zu verhindern. Bitte nutze «Adressen kopieren».
               </div>
@@ -430,27 +736,28 @@ function renderMailUI() {
               <div class="row g-2 align-items-center">
                 <div class="col-sm-5 col-md-4">
                   <div class="input-group input-group-sm">
-                    <span class="input-group-text bg-white border-end-0 text-muted"><i class="fas fa-search"></i></span>
-                    <input type="text" class="form-control border-start-0" id="mail-table-search"
+                    <span class="input-group-text bg-white border-end-0 text-muted"><i class="fas fa-search" aria-hidden="true"></i></span>
+                    <input type="search" class="form-control border-start-0" id="mail-table-search"
+                           aria-label="Empfängerliste filtern" enterkeyhint="search"
                            placeholder="Filtere Name, E-Mail, Kategorie..."
                            value="${escapeHtml(window._mailSearchTerm || '')}"
                            oninput="mailOnSearch(this.value)">
                     <button class="btn btn-outline-secondary border-start-0 bg-white ${window._mailSearchTerm ? '' : 'd-none'}"
-                            id="mail-search-clear-btn" onclick="mailClearSearch()" type="button" title="Suche leeren">
-                      <i class="fas fa-times"></i>
+                            id="mail-search-clear-btn" onclick="mailClearSearch()" type="button" title="Suche leeren" aria-label="Suche leeren">
+                      <i class="fas fa-times" aria-hidden="true"></i>
                     </button>
                   </div>
                 </div>
                 <div class="col-sm-7 col-md-8 d-flex flex-wrap gap-2 justify-content-sm-end align-items-center">
-                  <div class="btn-group btn-group-sm" role="group" id="mail-filter-pills">
-                    <button type="button" data-filter="all" class="btn btn-outline-secondary ${window._mailTableFilter === 'all' ? 'active' : ''}" onclick="mailSetTableFilter('all')">
+                  <div class="btn-group btn-group-sm" role="group" id="mail-filter-pills" aria-label="Nach E-Mail-Status filtern">
+                    <button type="button" data-filter="all" aria-pressed="${window._mailTableFilter === 'all' ? 'true' : 'false'}" class="btn btn-outline-secondary ${window._mailTableFilter === 'all' ? 'active' : ''}" onclick="mailSetTableFilter('all')">
                       Alle (<span id="pill-count-all">0</span>)
                     </button>
-                    <button type="button" data-filter="with_email" class="btn btn-outline-secondary ${window._mailTableFilter === 'with_email' ? 'active' : ''}" onclick="mailSetTableFilter('with_email')">
-                      <i class="fas fa-check text-success me-1"></i>Mit Mail (<span id="pill-count-with">0</span>)
+                    <button type="button" data-filter="with_email" aria-pressed="${window._mailTableFilter === 'with_email' ? 'true' : 'false'}" class="btn btn-outline-secondary ${window._mailTableFilter === 'with_email' ? 'active' : ''}" onclick="mailSetTableFilter('with_email')">
+                      <i class="fas fa-check text-success me-1" aria-hidden="true"></i>Mit Mail (<span id="pill-count-with">0</span>)
                     </button>
-                    <button type="button" data-filter="no_email" class="btn btn-outline-secondary ${window._mailTableFilter === 'no_email' ? 'active' : ''}" onclick="mailSetTableFilter('no_email')">
-                      <i class="fas fa-times text-danger me-1"></i>Ohne Mail (<span id="pill-count-without">0</span>)
+                    <button type="button" data-filter="no_email" aria-pressed="${window._mailTableFilter === 'no_email' ? 'true' : 'false'}" class="btn btn-outline-secondary ${window._mailTableFilter === 'no_email' ? 'active' : ''}" onclick="mailSetTableFilter('no_email')">
+                      <i class="fas fa-times text-danger me-1" aria-hidden="true"></i>Ohne Mail (<span id="pill-count-without">0</span>)
                     </button>
                   </div>
                   <div id="mail-col-toggle"></div>
@@ -461,8 +768,8 @@ function renderMailUI() {
             <!-- TABLE CONTAINER (GLOBALES TABLEKIT-MODELL) -->
             <div id="mail-preview-container" class="flex-grow-1 overflow-hidden d-flex flex-column">
               <div id="mail-preview" class="h-100">
-                <div class="d-flex flex-column align-items-center justify-content-center h-100 text-muted py-5" style="opacity: 0.6;">
-                  <i class="fas fa-users-rectangle fa-3x mb-3 text-secondary"></i>
+                <div class="d-flex flex-column align-items-center justify-content-center h-100 text-muted py-5">
+                  <i class="fas fa-users-rectangle fa-3x mb-3 text-secondary" aria-hidden="true"></i>
                   <p class="mb-0 fw-medium">Wähle mindestens eine Gruppe links aus, um Empfänger zu laden.</p>
                 </div>
               </div>
@@ -613,7 +920,9 @@ function _mailUpdateFilterPillsUI() {
   const container = document.getElementById('mail-filter-pills');
   if (!container) return;
   container.querySelectorAll('button[data-filter]').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.filter === window._mailTableFilter);
+    const isActive = btn.dataset.filter === window._mailTableFilter;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
   });
 }
 
@@ -810,22 +1119,25 @@ function _mailBuildRowHtml(m) {
 
   let emailHtml = '';
   if (res.hasEmail) {
-    const copyBtn = `<i class="fa-regular fa-copy text-muted ms-1.5 cursor-pointer opacity-50 hover-opacity-100"
+    const copyBtn = `<button type="button" class="btn btn-link btn-sm p-0 ms-1 mail-copy-single-btn"
                         data-email="${escapeHtml(res.activeEmail)}"
                         onclick="mailCopySingle(this.dataset.email, event)"
-                        title="Adresse kopieren"></i>`;
+                        title="Adresse kopieren"
+                        aria-label="E-Mail-Adresse ${escapeHtml(res.activeEmail)} kopieren">
+                        <i class="fa-regular fa-copy" aria-hidden="true"></i>
+                      </button>`;
     emailHtml = `
       <div class="d-flex align-items-center">
         <span class="font-monospace text-dark fw-medium" style="font-size: 0.85rem;">${escapeHtml(res.activeEmail)}</span>
         ${copyBtn}
       </div>`;
     if (res.isFallback) {
-      emailHtml += `<div class="small text-warning" style="font-size: 0.72rem;"><i class="fas fa-info-circle me-1"></i>Zweitadresse (Hauptadresse fehlt)</div>`;
+      emailHtml += `<div class="small text-warning-emphasis" style="font-size: 0.72rem;"><i class="fas fa-info-circle me-1" aria-hidden="true"></i>Zweitadresse (Hauptadresse fehlt)</div>`;
     } else if (res.hasAdditional && res.additional.toLowerCase() !== res.primary.toLowerCase()) {
       emailHtml += `<div class="small text-muted font-monospace" style="font-size: 0.72rem;">+ ${escapeHtml(res.additional)}</div>`;
     }
   } else {
-    emailHtml = `<span class="badge bg-danger-subtle text-danger border border-danger-subtle py-1 px-2 fw-semibold" style="font-size:0.72rem;"><i class="fas fa-times-circle me-1"></i>Keine E-Mail</span>`;
+    emailHtml = `<span class="badge bg-danger-subtle text-danger border border-danger-subtle py-1 px-2 fw-semibold" style="font-size:0.72rem;"><i class="fas fa-times-circle me-1" aria-hidden="true"></i>Keine E-Mail</span>`;
   }
 
   let additionalHtml = '<span class="text-muted">–</span>';
@@ -877,6 +1189,7 @@ function _mailBuildRowHtml(m) {
         <input type="checkbox" class="form-check-input mt-0"
                id="chk-recipient-${safePn}"
                data-pn="${safePn}"
+               aria-label="${escapeHtml(displayName)} auswählen"
                ${isSelected ? 'checked' : ''}
                ${!res.hasEmail ? 'disabled' : ''}
                onchange="mailToggleSingleRecipient(this.dataset.pn, this.checked)">
@@ -925,8 +1238,8 @@ function _mailRenderPreview() {
   if (candidates.length === 0) {
     _mailDestroyPreviewTable();
     container.innerHTML = `
-      <div class="d-flex flex-column align-items-center justify-content-center h-100 text-muted py-5" style="opacity: 0.6;">
-        <i class="fas fa-users-rectangle fa-3x mb-3 text-secondary"></i>
+      <div class="d-flex flex-column align-items-center justify-content-center h-100 text-muted py-5">
+        <i class="fas fa-users-rectangle fa-3x mb-3 text-secondary" aria-hidden="true"></i>
         <p class="mb-0 fw-medium">Wähle mindestens eine Gruppe links aus, um Empfänger zu laden.</p>
       </div>`;
     return;
@@ -937,9 +1250,9 @@ function _mailRenderPreview() {
     _mailDestroyPreviewTable();
     container.innerHTML = `
       <div class="text-center py-5 text-muted border rounded-3 bg-white">
-        <i class="fas fa-filter fa-2x mb-2 text-secondary opacity-50"></i>
+        <i class="fas fa-filter fa-2x mb-2 text-secondary" aria-hidden="true"></i>
         <p class="mb-1">Keine Empfänger für den aktuellen Such- oder Filterbegriff gefunden.</p>
-        <button class="btn btn-sm btn-link" onclick="mailClearSearch(); mailSetTableFilter('all');">Filter zurücksetzen</button>
+        <button type="button" class="btn btn-sm btn-link" onclick="mailClearSearch(); mailSetTableFilter('all');">Filter zurücksetzen</button>
       </div>`;
     return;
   }
@@ -956,19 +1269,19 @@ function _mailRenderPreview() {
 
   if (!table) {
     container.innerHTML = `
-      <div class="table-responsive border rounded-3 bg-white" style="min-height: 250px; max-height: 480px; overflow-y: auto;">
-        <table class="table table-hover table-sm mb-0 align-middle" id="mail-recipients-table" style="font-size: 0.88rem;">
+      <div class="table-responsive border rounded-3 bg-white mail-table-wrap" tabindex="0" role="region" aria-label="Empfängerliste Mail-Verteiler" style="min-height: 250px; max-height: 480px; overflow-y: auto;">
+        <table class="table table-hover table-sm mb-0 align-middle exclude-responsive" id="mail-recipients-table" style="font-size: 0.88rem;">
           <thead class="table-light sticky-top shadow-sm" style="z-index: 2;">
             <tr>
-              <th class="text-center align-middle py-2.5 tk-col-check" data-col-id="check" data-col-toggle="false" style="width: 44px;">
-                <input type="checkbox" class="form-check-input mt-0" id="mail-master-check" onchange="mailToggleAllVisible(this.checked)" title="Alle sichtbaren an-/abwählen">
+              <th scope="col" class="text-center align-middle py-2.5 tk-col-check" data-col-id="check" data-col-toggle="false" style="width: 44px;">
+                <input type="checkbox" class="form-check-input mt-0" id="mail-master-check" onchange="mailToggleAllVisible(this.checked)" title="Alle sichtbaren an-/abwählen" aria-label="Alle sichtbaren Empfänger auswählen">
               </th>
-              <th class="align-middle py-2.5 px-3 tk-col-pn" data-col-id="pn" data-col-name="SSV-Nummer" data-col-default="hidden" data-sort-key="pn">SSV-Nr.</th>
-              <th class="align-middle py-2.5 px-3 tk-col-name" data-col-id="name" data-col-name="Name, Vorname" data-sort-key="name">Name, Vorname</th>
-              <th class="align-middle py-2.5 px-3 tk-col-email" data-col-id="email" data-col-name="E-Mail-Adresse" data-sort-key="email">E-Mail-Adresse</th>
-              <th class="align-middle py-2.5 px-3 tk-col-additional" data-col-id="additional" data-col-name="Zweitadresse" data-col-default="hidden" data-sort-key="additional">Zweitadresse</th>
-              <th class="align-middle py-2.5 px-3 tk-col-kat" data-col-id="kat" data-col-name="Kategorie & Funktion" data-sort-key="kat">Kategorie &amp; Funktion</th>
-              <th class="align-middle py-2.5 px-3 tk-col-status" data-col-id="status" data-col-name="Status" data-sort-key="status">Status</th>
+              <th scope="col" class="align-middle py-2.5 px-3 tk-col-pn" data-col-id="pn" data-col-name="SSV-Nummer" data-col-default="hidden" data-sort-key="pn">SSV-Nr.</th>
+              <th scope="col" class="align-middle py-2.5 px-3 tk-col-name" data-col-id="name" data-col-name="Name, Vorname" data-sort-key="name">Name, Vorname</th>
+              <th scope="col" class="align-middle py-2.5 px-3 tk-col-email" data-col-id="email" data-col-name="E-Mail-Adresse" data-sort-key="email">E-Mail-Adresse</th>
+              <th scope="col" class="align-middle py-2.5 px-3 tk-col-additional" data-col-id="additional" data-col-name="Zweitadresse" data-col-default="hidden" data-sort-key="additional">Zweitadresse</th>
+              <th scope="col" class="align-middle py-2.5 px-3 tk-col-kat" data-col-id="kat" data-col-name="Kategorie & Funktion" data-sort-key="kat">Kategorie &amp; Funktion</th>
+              <th scope="col" class="align-middle py-2.5 px-3 tk-col-status" data-col-id="status" data-col-name="Status" data-sort-key="status">Status</th>
             </tr>
           </thead>
           <tbody>${rowsHtml}</tbody>
@@ -1005,6 +1318,7 @@ function _mailRenderPreview() {
         autoSync: true
       });
     }
+    _mailBindSortableHeaders(table);
   } else {
     const tbody = table.querySelector('tbody');
     if (tbody) {
@@ -1014,13 +1328,14 @@ function _mailRenderPreview() {
     if (window.TableKit && typeof window.TableKit.syncTable === 'function') {
       window.TableKit.syncTable(table);
     }
+    _mailBindSortableHeaders(table);
   }
 
   _mailUpdateMasterCheckboxState();
 }
 
 function mailRowClick(pn, evt) {
-  if (evt.target.tagName === 'INPUT' || evt.target.tagName === 'BUTTON' || evt.target.tagName === 'I') return;
+  if (evt.target.closest('input, button, a, label')) return;
   const cb = document.getElementById(`chk-recipient-${pn}`);
   if (cb && !cb.disabled) {
     cb.checked = !cb.checked;
@@ -1311,19 +1626,21 @@ function _renderMailProviderBar() {
 
   if (isGmail) {
     badge.className = 'badge bg-warning text-dark';
-    badge.innerHTML = `<i class="fab fa-google me-1"></i> Aktiv: Gmail · ${escapeHtml(_mailProviderState.sender_email || 'sportschuetzen.muhen@gmail.com')}`;
+    badge.innerHTML = `<i class="fab fa-google me-1" aria-hidden="true"></i> Aktiv: Gmail · ${escapeHtml(_mailProviderState.sender_email || 'sportschuetzen.muhen@gmail.com')}`;
   } else {
     badge.className = 'badge bg-primary';
-    badge.innerHTML = `<i class="fas fa-envelope me-1"></i> Aktiv: Infomaniak · ${escapeHtml(_mailProviderState.sender_email || 'info@sportschuetzen-muhen.ch')}`;
+    badge.innerHTML = `<i class="fas fa-envelope me-1" aria-hidden="true"></i> Aktiv: Infomaniak · ${escapeHtml(_mailProviderState.sender_email || 'info@sportschuetzen-muhen.ch')}`;
   }
 
   if (btnInfo) {
     btnInfo.className = `btn btn-sm write-protected ${!isGmail ? 'btn-primary' : 'btn-outline-secondary'}`;
     btnInfo.disabled = !canManage;
+    btnInfo.setAttribute('aria-pressed', !isGmail ? 'true' : 'false');
   }
   if (btnGmail) {
     btnGmail.className = `btn btn-sm write-protected ${isGmail ? 'btn-warning text-dark fw-semibold' : 'btn-outline-secondary'}`;
     btnGmail.disabled = !canManage;
+    btnGmail.setAttribute('aria-pressed', isGmail ? 'true' : 'false');
   }
 
   if (meta) {
@@ -1426,6 +1743,8 @@ let _mailLogLoaded = false;
  * @param {HTMLElement} [btnEl] – optionaler Auslöser-Button für Double-Submit/Loading-Schutz
  */
 async function loadMailLogData(force = false, btnEl = null) {
+  window.ensureMailStylesOnce();
+  _mailInitTabsA11y();
   const container = document.getElementById('mail-log-container');
   if (!container) return;
 
@@ -1503,11 +1822,21 @@ function filterMailLog() {
 
 function _mailFormatDateTime(isoStr, includeSeconds = false) {
   if (!isoStr) return '–';
-  if (window.UIFormatKit && typeof window.UIFormatKit.dateTime === 'function') {
-    return window.UIFormatKit.dateTime(isoStr, { seconds: includeSeconds, fallback: '–' });
+  if (window.UIFormatKit && typeof window.UIFormatKit.formatDateTime === 'function') {
+    const formatted = window.UIFormatKit.formatDateTime(isoStr, { seconds: includeSeconds, fallback: '–' });
+    if (formatted) return formatted;
+  } else if (window.UIFormatKit && typeof window.UIFormatKit.dateTime === 'function') {
+    const formatted = window.UIFormatKit.dateTime(isoStr, { seconds: includeSeconds, fallback: '–' });
+    if (formatted) return formatted;
   }
   const d = new Date(isoStr);
-  return isNaN(d.getTime()) ? '–' : d.toLocaleString('de-CH');
+  if (isNaN(d.getTime())) return '–';
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  const base = `${dd}.${mm}.${d.getFullYear()}, ${hh}:${mi}`;
+  return includeSeconds ? `${base}:${String(d.getSeconds()).padStart(2, '0')}` : base;
 }
 
 /** Rendert die gefilterten Einträge als TableKit-Tabelle. */
@@ -1518,7 +1847,7 @@ function _renderMailLogTable(rows) {
   if (!rows.length) {
     container.innerHTML = `
       <div class="text-center text-muted py-5">
-        <i class="fas fa-inbox fa-2x mb-2"></i><br>Keine Einträge gefunden.
+        <i class="fas fa-inbox fa-2x mb-2" aria-hidden="true"></i><br>Keine Einträge gefunden.
       </div>`;
     return;
   }
@@ -1527,7 +1856,7 @@ function _renderMailLogTable(rows) {
     const statusBadge = _mailLogStatusBadge(r.status);
     const modLabel = _mailLogModuleLabel(r.module_ref);
     const sentAt = _mailFormatDateTime(r.sent_at);
-    const pdfIcon = r.has_pdf ? '<i class="fas fa-paperclip text-muted" title="PDF Anhang"></i>' : '';
+    const pdfIcon = r.has_pdf ? '<i class="fas fa-paperclip text-muted" aria-hidden="true" title="PDF Anhang"></i><span class="visually-hidden">PDF vorhanden</span>' : '';
     const subject = escapeHtml(r.subject || '–');
     const recipient = escapeHtml(r.recipient_email || '–');
     const name = escapeHtml(r.recipient_name || '');
@@ -1542,7 +1871,7 @@ function _renderMailLogTable(rows) {
           ${name ? `<div class="text-muted small">${name}</div>` : ''}
         </td>
         <td class="align-middle" style="max-width:300px" data-col-id="subject" data-cell="subject">
-          <div class="text-truncate">${subject}</div>
+          <button type="button" class="mail-log-open-btn text-truncate" data-log-id="${safeId}" onclick="event.stopPropagation(); _showMailLogDetail(this.dataset.logId)" aria-label="Details zu Mail «${subject}» an ${recipient} anzeigen">${subject}</button>
           ${r.record_id ? `<span class="badge bg-light text-dark border small">${escapeHtml(r.record_id)}</span>` : ''}
         </td>
         <td class="align-middle text-center" data-col-id="pdf" data-cell="pdf" data-sort-value="${r.has_pdf ? '1' : '0'}">${pdfIcon}</td>
@@ -1551,17 +1880,17 @@ function _renderMailLogTable(rows) {
   }).join('');
 
   container.innerHTML = `
-    <div class="text-muted small mb-2">${rows.length} Einträge</div>
-    <div class="table-responsive border rounded-3 bg-white">
-      <table class="table table-hover table-sm mb-0 align-middle" id="mail-log-table" style="font-size:0.875rem">
+    <div id="mail-log-count" class="text-muted small mb-2" role="status" aria-live="polite">${rows.length} Einträge</div>
+    <div class="table-responsive border rounded-3 bg-white mail-table-wrap" tabindex="0" role="region" aria-label="Mail-Versandprotokoll">
+      <table class="table table-hover table-sm mb-0 align-middle exclude-responsive" id="mail-log-table" style="font-size:0.875rem">
         <thead class="table-light">
           <tr>
-            <th data-col-id="sent_at" data-sort-key="sent_at">Datum</th>
-            <th data-col-id="module" data-sort-key="module">Modul</th>
-            <th data-col-id="recipient" data-sort-key="recipient">Empfänger</th>
-            <th data-col-id="subject" data-sort-key="subject">Betreff / Ref.</th>
-            <th class="text-center" data-col-id="pdf" data-sort-key="pdf"><i class="fas fa-paperclip" title="PDF"></i></th>
-            <th data-col-id="status" data-sort-key="status">Status</th>
+            <th scope="col" data-col-id="sent_at" data-sort-key="sent_at">Datum</th>
+            <th scope="col" data-col-id="module" data-sort-key="module">Modul</th>
+            <th scope="col" data-col-id="recipient" data-sort-key="recipient">Empfänger</th>
+            <th scope="col" data-col-id="subject" data-sort-key="subject">Betreff / Ref.</th>
+            <th scope="col" class="text-center" data-col-id="pdf" data-sort-key="pdf"><i class="fas fa-paperclip" aria-hidden="true" title="PDF-Anhang"></i><span class="visually-hidden">PDF-Anhang</span></th>
+            <th scope="col" data-col-id="status" data-sort-key="status">Status</th>
           </tr>
         </thead>
         <tbody>${tbody}</tbody>
@@ -1585,6 +1914,7 @@ function _renderMailLogTable(rows) {
       autoSync: false
     });
   }
+  _mailBindSortableHeaders(document.getElementById('mail-log-table'));
 }
 
 /** Zeigt Detailansicht eines Log-Eintrags (Klick auf Zeile). */
@@ -1621,7 +1951,7 @@ function _showMailLogDetail(itemOrId) {
   ];
 
   const tableRows = rows.map(([k, v]) =>
-    `<tr><th class="text-muted fw-normal" style="width:130px;white-space:nowrap">${escapeHtml(k)}</th><td>${v}</td></tr>`
+    `<tr><th scope="row" class="text-muted fw-normal">${escapeHtml(k)}</th><td>${v}</td></tr>`
   ).join('');
 
   // Modal dynamisch erzeugen oder wiederverwenden
@@ -1634,10 +1964,10 @@ function _showMailLogDetail(itemOrId) {
     modal.setAttribute('aria-hidden', 'true');
     modal.setAttribute('aria-labelledby', 'mailLogDetailModalTitle');
     modal.innerHTML = `
-      <div class="modal-dialog modal-lg modal-dialog-scrollable">
+      <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content">
           <div class="modal-header">
-            <h5 class="modal-title" id="mailLogDetailModalTitle"><i class="fas fa-envelope me-2"></i>Mail-Log Detail</h5>
+            <h5 class="modal-title" id="mailLogDetailModalTitle"><i class="fas fa-envelope me-2" aria-hidden="true"></i>Mail-Log Detail</h5>
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schliessen"></button>
           </div>
           <div class="modal-body" id="mail-log-detail-body"></div>
@@ -1650,7 +1980,7 @@ function _showMailLogDetail(itemOrId) {
   }
 
   document.getElementById('mail-log-detail-body').innerHTML =
-    `<table class="table table-sm table-borderless mb-0">${tableRows}</table>`;
+    `<div class="table-responsive mail-detail-table-wrap"><table class="table table-sm table-borderless mb-0 exclude-responsive mail-detail-table">${tableRows}</table></div>`;
 
   bootstrap.Modal.getOrCreateInstance(modal).show();
 }
