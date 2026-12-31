@@ -17,6 +17,8 @@ Dieses Dokument beschreibt die Architektur, Sollkonfiguration und den Betrieb de
 | **Datenbank** | `public.push_notifications`, `public.push_subscriptions`, `public.system_app_configs` | Versand-Historie, Geräte-/Berechtigungsstatus pro Mitglied sowie OneSignal App ID & REST API Key (kein Secret im Frontend). |
 | **Statistik-RPC** | `public.get_push_audience_stats()` | Aggregiert Mitgliederzahlen und Push-Abdeckungsgrad nach Personenkreis in Echtzeit. |
 
+> **Cockpit-UI & Barrierefreiheit (`push-ui.js`):** Das Push-Cockpit kapselt seine Responsive-, Touch- und A11y-Styles einmalig über `ensurePushStylesOnce()` auf `#view-push` (einzeilig wischbare ARIA-Tab-Leiste unter `@container push-workspace (inline-size < 840px)` mit Safari-17.4+-sicherem `scrollTo`, `44×44 px` Touch-Zielen und `16 px` Auto-Zoom-Schutz unter `pointer: coarse`, `tabular-nums`, `:focus-visible`). Beide Tabellen tragen `.exclude-responsive` sowie tastatur-scrollbare `role="region"`-Wrapper; die Abonnenten-Filterung aktualisiert `tbody` und `role="status"`-Zähler fokuserhaltend ohne vollen Tab-Re-Render. Native Browser-Popups sind vollständig entfernt — Meldungen, Bestätigungen, Datumsformate und Refresh laufen strikt über `UIConfirmKit`, `UIFormatKit` und `UIButtonKit` inklusive Inline-Validierung und Escape-Schutz.
+
 ---
 
 ## 2. Verbindliche OneSignal-Sollkonfiguration
