@@ -190,7 +190,16 @@ function mapLogFromSupabase(l) {
 //  ENTRYPOINT
 // =========================================================
 function ensureInventarSignaturePads() {
-    if (typeof SignaturePad !== 'function') return;
+    if (typeof SignaturePad !== 'function') {
+        if (window.VendorLoader && typeof window.VendorLoader.ensureSignaturePad === 'function') {
+            window.VendorLoader.ensureSignaturePad()
+                .then(() => {
+                    if (typeof SignaturePad === 'function') ensureInventarSignaturePads();
+                })
+                .catch(() => {});
+        }
+        return;
+    }
     const canvasMitglied = document.getElementById('sig-mitglied');
     const canvasVorstand = document.getElementById('sig-vorstand');
     if (canvasMitglied && !sigPadMitglied) sigPadMitglied = new SignaturePad(canvasMitglied);
@@ -361,10 +370,9 @@ function initInventarUI(container) {
     const label = document.getElementById('inv-verantwortlicher-label');
     if (label) label.innerText = curUser;
 
-    const canvasMitglied = document.getElementById('sig-mitglied');
-    const canvasVorstand = document.getElementById('sig-vorstand');
-    if (canvasMitglied) sigPadMitglied = new SignaturePad(canvasMitglied);
-    if (canvasVorstand) sigPadVorstand = new SignaturePad(canvasVorstand);
+    sigPadMitglied = null;
+    sigPadVorstand = null;
+    ensureInventarSignaturePads();
 
     fillInventarDropdowns();
     renderJournalTables();

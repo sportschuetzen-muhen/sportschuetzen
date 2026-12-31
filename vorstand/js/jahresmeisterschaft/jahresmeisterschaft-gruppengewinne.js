@@ -575,7 +575,7 @@
                     </select>
                     <div class="input-group input-group-sm jm-gg-search-group">
                         <span class="input-group-text bg-white text-muted border-end-0"><i class="fas fa-search" aria-hidden="true"></i></span>
-                        <input type="text" id="jm-gg-search" class="form-control form-control-sm border-start-0" placeholder="Anlass, Schütze, Stich..." aria-label="Schützengewinne durchsuchen" oninput="window.jmFilterGruppengewinneTable()">
+                        <input type="text" id="jm-gg-search" class="form-control form-control-sm border-start-0" placeholder="Anlass, Schütze, Stich..." aria-label="Schützengewinne durchsuchen" oninput="window.portalRunDebounced ? portalRunDebounced('jm-gg-search', () => window.jmFilterGruppengewinneTable(), 140, true, this.value) : window.jmFilterGruppengewinneTable()">
                         <button type="button" class="btn btn-outline-secondary d-none jm-icon-btn" id="jm-gg-search-clear" aria-label="Suche leeren" onclick="document.getElementById('jm-gg-search').value=''; window.jmFilterGruppengewinneTable();" title="Suche leeren">
                             <i class="fas fa-times" aria-hidden="true"></i>
                         </button>
@@ -4046,6 +4046,9 @@
     }
 
     async function _generatePdfFromCompData(comp) {
+        if ((!window.jspdf || !window.jspdf.jsPDF) && window.VendorLoader && typeof window.VendorLoader.ensureJsPdf === 'function') {
+            await window.VendorLoader.ensureJsPdf().catch(() => {});
+        }
         if (!window.jspdf || !window.jspdf.jsPDF) {
             if (window.UIConfirmKit) {
                 await UIConfirmKit.alert({ title: 'PDF-Fehler', message: 'Die jsPDF-Bibliothek ist noch nicht geladen. Bitte lade die Seite neu.', type: 'danger' });
@@ -5144,6 +5147,9 @@
         // 1. Bild / Screenshot (Strg+V oder Foto) -> Komprimiertes 1-Seiten A4-PDF erzeugen
         if (file.type && file.type.startsWith('image/')) {
             try {
+                if ((!window.jspdf || !window.jspdf.jsPDF) && window.VendorLoader && typeof window.VendorLoader.ensureJsPdf === 'function') {
+                    await window.VendorLoader.ensureJsPdf().catch(() => {});
+                }
                 if (window.jspdf && window.jspdf.jsPDF) {
                     const imgData = await new Promise((resolve, reject) => {
                         const img = new Image();
@@ -5219,6 +5225,12 @@
         // 2. PDF-Dokument -> Alle Seiten bleiben 100% komplett erhalten!
         // Nur wenn die Datei > 350 KB ist, prüfen wir, ob eine Re-Komprimierung aller Seiten kleiner ausfällt.
         if ((file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '')) && file.size > 350 * 1024) {
+            if ((!window.pdfjsLib || !window.jspdf || !window.jspdf.jsPDF) && window.VendorLoader) {
+                await Promise.all([
+                    typeof window.VendorLoader.ensurePdfJs === 'function' ? window.VendorLoader.ensurePdfJs() : Promise.resolve(),
+                    typeof window.VendorLoader.ensureJsPdf === 'function' ? window.VendorLoader.ensureJsPdf() : Promise.resolve()
+                ]).catch(() => {});
+            }
             if (window.pdfjsLib && window.jspdf && window.jspdf.jsPDF) {
                 try {
                     const arrayBuf = await file.arrayBuffer();
@@ -6028,6 +6040,9 @@
             pdfAttachment: null
         };
 
+        if ((!window.jspdf || !window.jspdf.jsPDF) && window.VendorLoader && typeof window.VendorLoader.ensureJsPdf === 'function') {
+            await window.VendorLoader.ensureJsPdf().catch(() => {});
+        }
         resultObj.pdfAttachment = jmGenerateShooterGruppengewinnePdfAttachment(resultObj);
         return resultObj;
     }

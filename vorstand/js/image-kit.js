@@ -39,6 +39,14 @@
         return file;
       }
 
+      if (typeof window.heic2any === 'undefined' && window.VendorLoader && typeof window.VendorLoader.ensureHeic2Any === 'function') {
+        try {
+          await window.VendorLoader.ensureHeic2Any();
+        } catch (loadErr) {
+          console.warn('ImageKit: heic2any konnte nicht nachgeladen werden:', loadErr.message || loadErr);
+        }
+      }
+
       if (typeof window.heic2any === 'undefined') {
         console.warn('ImageKit: heic2any Bibliothek nicht geladen. Versuche Standard-Verarbeitung.');
         return file;

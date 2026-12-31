@@ -450,6 +450,9 @@
     const isCsv = nameLower.endsWith('.csv');
 
     if (isPdf) {
+      if (typeof window.pdfjsLib === 'undefined' && window.VendorLoader && typeof window.VendorLoader.ensurePdfJs === 'function') {
+        await window.VendorLoader.ensurePdfJs();
+      }
       if (typeof pdfjsLib === 'undefined') throw new Error('PDF.js Bibliothek ist nicht geladen.');
       pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
       const ab = await file.arrayBuffer();

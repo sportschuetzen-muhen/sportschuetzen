@@ -1873,7 +1873,7 @@
             <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
                 <div class="input-group input-group-sm flex-grow-1" style="min-width: 140px;">
                     <span class="input-group-text bg-white border-end-0"><i class="fas fa-search text-muted"></i></span>
-                    <input type="text" class="form-control border-start-0 ps-0" placeholder="Mitglied suchen..." value="${escapeHtml(state.participantsSearchQuery || '')}" oninput="gvDossierSearchParticipants(this.value)">
+                    <input type="text" class="form-control border-start-0 ps-0" placeholder="Mitglied suchen..." value="${escapeHtml(state.participantsSearchQuery || '')}" oninput="const _v=this.value; window.portalRunDebounced ? portalRunDebounced('gv-part-search', () => gvDossierSearchParticipants(_v), 140, true, _v) : gvDossierSearchParticipants(_v)">
                 </div>
                 <div class="btn-group btn-group-sm gv-part-filter-group" role="group" aria-label="Teilnehmer filtern">
                     <button type="button" class="btn ${f === 'alle' ? 'btn-primary fw-bold' : 'btn-outline-secondary'}" onclick="gvDossierFilterParticipants('alle')">Alle (${participants.length})</button>

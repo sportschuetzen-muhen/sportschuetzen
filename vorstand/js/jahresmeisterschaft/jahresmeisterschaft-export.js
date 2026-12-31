@@ -186,6 +186,9 @@ async function jmExportAuswaertigPdf() {
             jmExportShowNoData('Es sind noch keine Auswärtsresultate erfasst. Trage zuerst Resultate ein oder importiere sie.');
             return;
         }
+        if ((!window.jspdf || !window.jspdf.jsPDF) && window.VendorLoader && typeof window.VendorLoader.ensureJsPdf === 'function') {
+            try { await window.VendorLoader.ensureJsPdf(); } catch (_) {}
+        }
         if (!window.jspdf || !window.jspdf.jsPDF) {
             window.UIConfirmKit.alert({ title: 'Export-Fehler', message: 'Die PDF-Bibliothek (jsPDF) ist nicht geladen. Lade die Seite neu und versuche es nochmals.', type: 'danger' });
             return;

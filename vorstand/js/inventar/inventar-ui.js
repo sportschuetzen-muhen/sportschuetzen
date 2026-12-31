@@ -497,7 +497,7 @@ function renderInventarUI(container) {
                             <i class="fas fa-search position-absolute" aria-hidden="true" style="left:12px;top:50%;transform:translateY(-50%);color:#aaa;"></i>
                             <input type="text" class="form-control form-control-sm ps-4 rounded-2 bg-white" id="inv-search-input"
                                    aria-label="Bestand durchsuchen" enterkeyhint="search"
-                                   placeholder="Bestand durchsuchen (ID, Typ, Modell, Grösse, Besitzer...)" oninput="renderInventoryTable()">
+                                   placeholder="Bestand durchsuchen (ID, Typ, Modell, Grösse, Besitzer...)" oninput="window.portalRunDebounced ? portalRunDebounced('inv-search', renderInventoryTable, 140, true, this.value) : renderInventoryTable()">
                         </div>
                         <select id="filter-liste" class="form-select form-select-sm w-auto rounded-2 bg-white border"
                                 aria-label="Inventar-Kategorie auswählen"
@@ -697,7 +697,7 @@ function renderInventarUI(container) {
                     <div class="d-flex flex-wrap align-items-center gap-2">
                         <div class="input-group input-group-sm inv-journal-search" style="max-width: 250px;">
                             <span class="input-group-text bg-white border-end-0 text-muted"><i class="fas fa-search" aria-hidden="true"></i></span>
-                            <input type="text" id="inv-search-transaktionen" class="form-control border-start-0" placeholder="Bewegungen suchen..." aria-label="Material-Bewegungen durchsuchen" enterkeyhint="search" oninput="renderTransaktionenTable()">
+                            <input type="text" id="inv-search-transaktionen" class="form-control border-start-0" placeholder="Bewegungen suchen..." aria-label="Material-Bewegungen durchsuchen" enterkeyhint="search" oninput="window.portalRunDebounced ? portalRunDebounced('inv-tx-search', renderTransaktionenTable, 140, true, this.value) : renderTransaktionenTable()">
                         </div>
                         <select id="inv-filter-trans-aktion" class="form-select form-select-sm w-auto rounded-2 bg-white" aria-label="Nach Aktion filtern" onchange="renderTransaktionenTable()">
                             <option value="">Alle Aktionen</option>
@@ -725,7 +725,7 @@ function renderInventarUI(container) {
                     <div class="d-flex flex-wrap align-items-center gap-2">
                         <div class="input-group input-group-sm inv-journal-search" style="max-width: 250px;">
                             <span class="input-group-text bg-white border-end-0 text-muted"><i class="fas fa-search" aria-hidden="true"></i></span>
-                            <input type="text" id="inv-search-protokoll" class="form-control border-start-0" placeholder="Protokoll durchsuchen..." aria-label="Admin-Protokoll durchsuchen" enterkeyhint="search" oninput="renderProtokollTable()">
+                            <input type="text" id="inv-search-protokoll" class="form-control border-start-0" placeholder="Protokoll durchsuchen..." aria-label="Admin-Protokoll durchsuchen" enterkeyhint="search" oninput="window.portalRunDebounced ? portalRunDebounced('inv-prot-search', renderProtokollTable, 140, true, this.value) : renderProtokollTable()">
                         </div>
                         <div id="tk-toggle-protokoll"></div>
                     </div>

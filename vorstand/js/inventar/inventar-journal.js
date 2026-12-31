@@ -77,7 +77,7 @@ function renderOffeneAusleihen() {
                     <div class="d-flex flex-wrap align-items-center gap-2">
                         <div class="input-group input-group-sm inv-journal-search" style="max-width: 250px;">
                             <span class="input-group-text bg-white border-end-0 text-muted"><i class="fas fa-search" aria-hidden="true"></i></span>
-                            <input type="text" id="inv-search-ausleihen" class="form-control border-start-0" placeholder="Ausleihen durchsuchen..." aria-label="Offene Ausleihen durchsuchen" enterkeyhint="search" oninput="renderOffeneAusleihen()">
+                            <input type="text" id="inv-search-ausleihen" class="form-control border-start-0" placeholder="Ausleihen durchsuchen..." aria-label="Offene Ausleihen durchsuchen" enterkeyhint="search" oninput="window.portalRunDebounced ? portalRunDebounced('inv-ausleihen-search', renderOffeneAusleihen, 140, true, this.value) : renderOffeneAusleihen()">
                         </div>
                         <div id="tk-toggle-ausleihen"></div>
                     </div>

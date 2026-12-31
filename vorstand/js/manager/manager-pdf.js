@@ -235,6 +235,9 @@ function buildPdfDoc(moduleKey) {
 
 async function exportPDF() {
     try {
+        if ((!window.jspdf || !window.jspdf.jsPDF) && window.VendorLoader && typeof window.VendorLoader.ensureJsPdf === 'function') {
+            await window.VendorLoader.ensureJsPdf();
+        }
         const config = CONTEST_CONFIG[appState.activeModule];
         const { doc, dateStr, seasonYear } = buildPdfDoc();
         const base = config.fileBase || toSafeFilename(config.pdfTitle || config.title);
@@ -271,6 +274,9 @@ async function fetchContestDataForPdf(moduleKey) {
 }
 
 async function buildAllPdfDoc() {
+    if ((!window.jspdf || !window.jspdf.jsPDF) && window.VendorLoader && typeof window.VendorLoader.ensureJsPdf === 'function') {
+        await window.VendorLoader.ensureJsPdf();
+    }
     if (!window.jspdf || !window.jspdf.jsPDF) {
         throw new Error("jsPDF nicht geladen.");
     }

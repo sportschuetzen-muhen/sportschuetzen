@@ -558,6 +558,9 @@ function extractLinesFromPdfTextContent(textContent) {
  */
 async function handleGrenzlandPdfUpload(file) {
   if (!file) return;
+  if (typeof window.pdfjsLib === 'undefined' && window.VendorLoader && typeof window.VendorLoader.ensurePdfJs === 'function') {
+    await window.VendorLoader.ensurePdfJs().catch(() => {});
+  }
   if (typeof pdfjsLib === 'undefined') {
     alert("Fehler: PDF-Bibliothek (pdf.js) ist nicht geladen.");
     return;

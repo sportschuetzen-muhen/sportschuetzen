@@ -1014,7 +1014,7 @@ if (typeof window !== 'undefined' && !window._bhKontoInputListenersAttached) {
     if (!dd || !dd.classList.contains('show')) return;
     if (e.target === dd) return;
     if (activeInput) positionBankDropdown(dd, activeInput);
-  }, true);
+  }, { capture: true, passive: true });
 
   window.addEventListener('resize', function() {
     const dd = document.getElementById('bh-bank-konto-ac-dropdown');

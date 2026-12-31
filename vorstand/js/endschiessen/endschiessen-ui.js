@@ -521,7 +521,7 @@ function renderStandardStichTableView(stich, canEdit) {
                     <div class="input-group input-group-sm es-search-group">
                         <span class="input-group-text bg-light text-muted border-end-0"><i class="fas fa-search" aria-hidden="true"></i></span>
                         <input type="text" class="form-control border-start-0" id="endschiessen-search-input" placeholder="Schütze filtern..." aria-label="Schütze filtern"
-                               oninput="filterEndschiessenTable(this.value)">
+                               oninput="const _v=this.value; window.portalRunDebounced ? portalRunDebounced('es-search', () => filterEndschiessenTable(_v), 140, true, _v) : filterEndschiessenTable(_v)">
                     </div>
                     <span id="endschiessen-count-badge" class="badge bg-light text-dark border py-1.5 px-2" role="status" aria-live="polite">
                         ${scores.length} Schütze(n)

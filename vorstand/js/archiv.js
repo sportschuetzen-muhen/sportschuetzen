@@ -2163,16 +2163,24 @@ async function handleArchivUploadFileSelect(inputEl) {
 
     const lower = file.name.toLowerCase();
     try {
-        if (lower.endsWith('.docx') && typeof mammoth !== 'undefined') {
-            statusEl.innerHTML = `<i class="fas fa-spinner fa-spin text-primary me-1"></i>Lese Word-Dokument (.docx) direkt im Browser aus...`;
-            const txt = await extractTextFromDocx(file);
-            textEl.value = txt;
-            statusEl.innerHTML = `<i class="fas fa-check-circle text-success me-1"></i>Word-Text (${txt.length} Zeichen) erfolgreich ausgelesen.`;
+        if (lower.endsWith('.docx')) {
+            if (typeof mammoth === 'undefined' && window.VendorLoader && typeof window.VendorLoader.ensureMammoth === 'function') {
+                await window.VendorLoader.ensureMammoth().catch(() => {});
+            }
+            if (typeof mammoth !== 'undefined') {
+                statusEl.innerHTML = `<i class="fas fa-spinner fa-spin text-primary me-1"></i>Lese Word-Dokument (.docx) direkt im Browser aus...`;
+                const txt = await extractTextFromDocx(file);
+                textEl.value = txt;
+                statusEl.innerHTML = `<i class="fas fa-check-circle text-success me-1"></i>Word-Text (${txt.length} Zeichen) erfolgreich ausgelesen.`;
+            }
         } else if (lower.endsWith('.txt') || lower.endsWith('.csv')) {
             const txt = await file.text();
             textEl.value = txt;
             statusEl.innerHTML = `<i class="fas fa-check-circle text-success me-1"></i>Textdatei (${txt.length} Zeichen) erfolgreich geladen.`;
         } else if (lower.endsWith('.pdf')) {
+            if (!window.pdfjsLib && window.VendorLoader && typeof window.VendorLoader.ensurePdfJs === 'function') {
+                await window.VendorLoader.ensurePdfJs().catch(() => {});
+            }
             if (window.pdfjsLib && typeof window.pdfjsLib.getDocument === 'function') {
                 statusEl.innerHTML = `<i class="fas fa-spinner fa-spin text-primary me-1"></i>Lese PDF-Volltext direkt im Browser aus...`;
                 const txt = await extractTextFromPdfClient(file);
@@ -2841,6 +2849,9 @@ async function extractArchivDocVisionText(doc, options = {}) {
         if (ocr.aborted) return { text: '', totalPages: 1, maxPages: 1, aborted: true };
         if (ocr.text) pageTexts.push(ocr.text);
     } else if (ft === 'pdf') {
+        if (!window.pdfjsLib && window.VendorLoader && typeof window.VendorLoader.ensurePdfJs === 'function') {
+            await window.VendorLoader.ensurePdfJs();
+        }
         if (!window.pdfjsLib || typeof window.pdfjsLib.getDocument !== 'function') {
             throw new Error('PDF.js ist im Browser nicht geladen.');
         }
@@ -3430,6 +3441,9 @@ function extractTextFromDocx(file) {
 }
 
 async function extractTextFromPdfClient(file, maxPages = 40) {
+    if (!window.pdfjsLib && window.VendorLoader && typeof window.VendorLoader.ensurePdfJs === 'function') {
+        await window.VendorLoader.ensurePdfJs().catch(() => {});
+    }
     if (!window.pdfjsLib || typeof window.pdfjsLib.getDocument !== 'function') {
         return '';
     }

@@ -38,7 +38,7 @@ function renderGebuehrenConfigTab() {
         <div class="col-md-4">
           <div class="input-group input-group-sm">
             <span class="input-group-text bg-light"><i class="fas fa-search" aria-hidden="true"></i></span>
-            <input type="text" class="form-control" id="jbGebuehrSearch" placeholder="Suche nach Key, Bezeichnung, Konto..." aria-label="Gebühren nach Key, Bezeichnung oder Konto durchsuchen" oninput="jbFilterGebuehrenTable()">
+            <input type="text" class="form-control" id="jbGebuehrSearch" placeholder="Suche nach Key, Bezeichnung, Konto..." aria-label="Gebühren nach Key, Bezeichnung oder Konto durchsuchen" oninput="window.portalRunDebounced ? portalRunDebounced('jb-geb-search', jbFilterGebuehrenTable, 140, true, this.value) : jbFilterGebuehrenTable()">
           </div>
         </div>
         <div class="col-md-3">

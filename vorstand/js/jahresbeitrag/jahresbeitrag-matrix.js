@@ -237,7 +237,7 @@ function renderMatrixTab(canEdit, years) {
             <input type="text" class="form-control" id="jbMatrixSearchInput" 
                    placeholder="Schütze suchen (Name oder Nr.)..." 
                    aria-label="Schütze in der Beitragsmatrix suchen"
-                   value="${_jbMatrixSearch}" oninput="jbFilterMatrixTable()">
+                   value="${_jbMatrixSearch}" oninput="window.portalRunDebounced ? portalRunDebounced('jb-matrix-search', jbFilterMatrixTable, 140, true, this.value) : jbFilterMatrixTable()">
           </div>
         </div>
 
@@ -1230,13 +1230,13 @@ function jbMatrixSyncTopScroll() {
       container._preventSync = true;
       container.scrollLeft = topScroll.scrollLeft;
       container._preventSync = false;
-    });
+    }, { passive: true });
     container.addEventListener('scroll', () => {
       if (container._preventSync) return;
       topScroll._preventSync = true;
       topScroll.scrollLeft = container.scrollLeft;
       topScroll._preventSync = false;
-    });
+    }, { passive: true });
   }
 }
 

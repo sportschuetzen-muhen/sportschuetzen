@@ -71,6 +71,9 @@ async function urlToBase64(url) {
 //  PDF-QUITTUNG
 // =========================================================
 async function generateQuittungPDF(data, transId, sigMitgliedUrl, sigVorstandUrl, isVerkauf = false) {
+    if ((!window.jspdf || !window.jspdf.jsPDF) && window.VendorLoader && typeof window.VendorLoader.ensureJsPdf === 'function') {
+        await window.VendorLoader.ensureJsPdf();
+    }
     const { jsPDF }    = window.jspdf;
     const doc          = new jsPDF();
     const mitgliedId   = data.Aktueller_Besitzer_ID || data.mitgliedId;

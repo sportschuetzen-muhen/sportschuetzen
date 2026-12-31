@@ -275,10 +275,15 @@ async function onOcrFileSelected(e) {
     try {
       if (window.ImageKit && typeof window.ImageKit.normalizeFile === 'function') {
         processedFile = await window.ImageKit.normalizeFile(file, { quality: 0.90 });
-      } else if (typeof window.heic2any !== 'undefined') {
-        const converted = await window.heic2any({ blob: file, toType: 'image/jpeg', quality: 0.90 });
-        const blobObj = Array.isArray(converted) ? converted[0] : converted;
-        processedFile = new File([blobObj], (file.name || 'standblatt').replace(/\.(heic|heif)$/i, '.jpg'), { type: 'image/jpeg' });
+      } else {
+        if (typeof window.heic2any === 'undefined' && window.VendorLoader && typeof window.VendorLoader.ensureHeic2Any === 'function') {
+          await window.VendorLoader.ensureHeic2Any().catch(() => {});
+        }
+        if (typeof window.heic2any !== 'undefined') {
+          const converted = await window.heic2any({ blob: file, toType: 'image/jpeg', quality: 0.90 });
+          const blobObj = Array.isArray(converted) ? converted[0] : converted;
+          processedFile = new File([blobObj], (file.name || 'standblatt').replace(/\.(heic|heif)$/i, '.jpg'), { type: 'image/jpeg' });
+        }
       }
     } catch(err) {
       console.error("HEIC Konvertierung fehlgeschlagen:", err);

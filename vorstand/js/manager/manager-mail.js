@@ -334,6 +334,9 @@ async function executeMailSend() {
             .map(([k]) => k);
 
         const attachments = [];
+        if (pdfsToAttach.length > 0 && (!window.jspdf || !window.jspdf.jsPDF) && window.VendorLoader && typeof window.VendorLoader.ensureJsPdf === 'function') {
+            await window.VendorLoader.ensureJsPdf();
+        }
         for (const key of pdfsToAttach) {
             try {
                 const { doc } = buildPdfDoc(key);

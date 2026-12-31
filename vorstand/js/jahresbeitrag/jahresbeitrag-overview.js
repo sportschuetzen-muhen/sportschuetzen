@@ -209,7 +209,7 @@ function renderOverviewTab(canEdit, years) {
     <div class="d-flex flex-wrap gap-2 align-items-center mb-3 jb-overview-toolbar">
       ${yearSelectorHtml}
       <input type="text" class="form-control form-control-sm"
-             id="jbSearch" placeholder="🔍 Name / PersonenNummer…" aria-label="Beiträge nach Name oder Personennummer durchsuchen" oninput="jbFilter()">
+             id="jbSearch" placeholder="🔍 Name / PersonenNummer…" aria-label="Beiträge nach Name oder Personennummer durchsuchen" oninput="window.portalRunDebounced ? portalRunDebounced('jb-overview-search', jbFilter, 140, true, this.value) : jbFilter()">
       <!-- Kategorie Multi-Select Filter -->
       <div class="dropdown d-inline-block" id="jbOverviewCategoryDropdownContainer">
         <button class="btn btn-sm btn-outline-secondary dropdown-toggle d-flex align-items-center justify-content-between text-truncate shadow-xs"

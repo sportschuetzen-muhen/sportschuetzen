@@ -468,6 +468,9 @@ async function jmHandleFileUpload(file, type) {
             if (loadingDesc) loadingDesc.innerText = "Das iPhone-Bildformat wird in Standard-JPEG umgewandelt.";
         }
         try {
+            if (typeof heic2any === 'undefined' && window.VendorLoader && typeof window.VendorLoader.ensureHeic2Any === 'function') {
+                await window.VendorLoader.ensureHeic2Any().catch(() => {});
+            }
             if (typeof heic2any !== 'undefined') {
                 const convertedBlob = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.85 });
                 const blobObj = Array.isArray(convertedBlob) ? convertedBlob[0] : convertedBlob;
@@ -489,6 +492,9 @@ async function jmHandleFileUpload(file, type) {
             if (loadingDesc) loadingDesc.innerText = "PDF-Inhalt und Schiessprogramm werden extrahiert.";
         }
         try {
+            if (typeof window.pdfjsLib === 'undefined' && window.VendorLoader && typeof window.VendorLoader.ensurePdfJs === 'function') {
+                await window.VendorLoader.ensurePdfJs();
+            }
             if (typeof pdfjsLib === 'undefined') {
                 throw new Error("PDF.js Bibliothek nicht geladen.");
             }
@@ -635,6 +641,9 @@ window.jmHandleFileUpload = jmHandleFileUpload;
  * Extrahiert die Resultate und Runde aus einem offiziellen SMM Standblatt PDF (Schweizer Mannschaftsmeisterschaft).
  */
 async function jmProcessMannschaftFromPdf(arrayBuffer, fileName) {
+    if (typeof window.pdfjsLib === 'undefined' && window.VendorLoader && typeof window.VendorLoader.ensurePdfJs === 'function') {
+        await window.VendorLoader.ensurePdfJs();
+    }
     if (typeof pdfjsLib === 'undefined') {
         throw new Error("PDF.js Bibliothek nicht geladen.");
     }

@@ -244,7 +244,7 @@ function renderLoginsShell() {
           <i class="fas fa-search position-absolute" aria-hidden="true" style="left:12px;top:50%;transform:translateY(-50%);color:#6c757d;"></i>
           <input type="text" class="form-control form-control-sm ps-4 rounded-2" id="logins-search"
                  aria-label="Suchen nach Name, Benutzer, E-Mail oder Rolle"
-                 placeholder="Suchen nach Name, Benutzer, E-Mail oder Rolle..." oninput="loginsRenderTable()">
+                 placeholder="Suchen nach Name, Benutzer, E-Mail oder Rolle..." oninput="window.portalRunDebounced ? portalRunDebounced('logins-search', loginsRenderTable, 140, true, this.value) : loginsRenderTable()">
         </div>
         <div id="logins-col-toggle-container"></div>
         <button type="button" class="btn btn-sm btn-primary write-protected rounded-2 shadow-xs d-inline-flex align-items-center" id="btn-logins-add" onclick="loginsOpenAdd()">

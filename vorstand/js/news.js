@@ -131,10 +131,15 @@ document.addEventListener('DOMContentLoaded', () => {
             // Robuster Fallback falls ImageKit nicht verfügbar sein sollte
             let normalizedFile = file;
             const isHeic = (file.name || '').toLowerCase().match(/\.(heic|heif)$/i) || (file.type || '').toLowerCase().includes('heic');
-            if (isHeic && typeof window.heic2any !== 'undefined') {
-                const converted = await window.heic2any({ blob: file, toType: 'image/jpeg', quality: 0.90 });
-                const blobObj = Array.isArray(converted) ? converted[0] : converted;
-                normalizedFile = new File([blobObj], (file.name || 'image').replace(/\.(heic|heif)$/i, '.jpg'), { type: 'image/jpeg' });
+            if (isHeic) {
+                if (typeof window.heic2any === 'undefined' && window.VendorLoader && typeof window.VendorLoader.ensureHeic2Any === 'function') {
+                    await window.VendorLoader.ensureHeic2Any().catch(() => {});
+                }
+                if (typeof window.heic2any !== 'undefined') {
+                    const converted = await window.heic2any({ blob: file, toType: 'image/jpeg', quality: 0.90 });
+                    const blobObj = Array.isArray(converted) ? converted[0] : converted;
+                    normalizedFile = new File([blobObj], (file.name || 'image').replace(/\.(heic|heif)$/i, '.jpg'), { type: 'image/jpeg' });
+                }
             }
 
             loaded = await new Promise((resolve, reject) => {
@@ -1321,6 +1326,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
             try {
                 // Extract client-side via Mammoth mit Erhalt von Fett, Kursiv, Überschriften, Aufzählungen
+                if (typeof mammoth === 'undefined' && window.VendorLoader && typeof window.VendorLoader.ensureMammoth === 'function') {
+                    await window.VendorLoader.ensureMammoth();
+                }
                 const finalHtml = await extractHtmlFromDocx(file);
                 const plainTextForTitle = finalHtml.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 

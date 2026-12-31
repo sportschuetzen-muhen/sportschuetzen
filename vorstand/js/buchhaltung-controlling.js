@@ -100,7 +100,10 @@ window.renderTabAnalyse = function(container) {
   `;
   
   // 2. Diagramme und Tabelle zeichnen
-  setTimeout(() => {
+  setTimeout(async () => {
+    if (typeof Chart === 'undefined' && window.VendorLoader && typeof window.VendorLoader.ensureChartJs === 'function') {
+      try { await window.VendorLoader.ensureChartJs(); } catch (e) { console.warn('Chart.js konnte nicht geladen werden:', e); }
+    }
     bhRenderYoYChart();
     bhRenderBudgetChart();
     bhRenderCashflowChart();
@@ -111,7 +114,7 @@ window.renderTabAnalyse = function(container) {
 // Diagramm E: Mehrjahres-Kostenstruktur-Trend (2000 - 2026)
 function bhRenderYoYChart() {
   const canvas = document.getElementById('bhYoYChart');
-  if (!canvas) return;
+  if (!canvas || typeof Chart === 'undefined') return;
   
   // Extrahiere alle Jahre aus dem Journal
   const jahreSet = new Set(window._bhJournal.map(j => Number(j.jahr || window._bhYear)));
@@ -238,7 +241,7 @@ function bhRenderYoYChart() {
 // Diagramm 2: Budget vs. Ist für Hauptbereiche
 function bhRenderBudgetChart() {
   const canvas = document.getElementById('bhBudgetChart');
-  if (!canvas) return;
+  if (!canvas || typeof Chart === 'undefined') return;
   
   // Finde das Budget-Jahr
   const activeBudgetCol = `budget_${window._bhYear}`;
@@ -376,7 +379,7 @@ function bhRenderBudgetChart() {
 // Diagramm 3: Monatlicher Cashflow-Trend
 function bhRenderCashflowChart() {
   const canvas = document.getElementById('bhCashflowChart');
-  if (!canvas) return;
+  if (!canvas || typeof Chart === 'undefined') return;
   
   // 12 Monate initialisieren
   const cashIn = Array(12).fill(0);
@@ -776,12 +779,15 @@ window.renderTabCockpit = function(container) {
   `;
   
   // Rendern der Charts & KPIs verzögert ausführen
-  setTimeout(() => {
+  setTimeout(async () => {
     bhRenderAllocationsPanel();
     bhRenderFacilityROI();
     bhRenderHospitalityCard();
     bhRenderMembershipQuote();
     bhRenderSpartenErfolgsrechnung();
+    if (typeof Chart === 'undefined' && window.VendorLoader && typeof window.VendorLoader.ensureChartJs === 'function') {
+      try { await window.VendorLoader.ensureChartJs(); } catch (e) { console.warn('Chart.js konnte nicht geladen werden:', e); }
+    }
     bhRenderRevenueStructureChart();
     bhRenderExpenseStructureChart();
     bhRenderYoYCostChart();
@@ -2126,7 +2132,7 @@ function bhRenderSpartenErfolgsrechnung() {
 
 function bhRenderYoYCostChart() {
   const canvas = document.getElementById('bhYoYCostChart');
-  if (!canvas) return;
+  if (!canvas || typeof Chart === 'undefined') return;
   
   const jahreSet = new Set(window._bhJournal.map(j => Number(j.jahr || window._bhYear)));
   jahreSet.add(window._bhYear);
@@ -2257,7 +2263,7 @@ function bhRenderYoYCostChart() {
 // Doughnut-Diagramm 1: Ertragsstruktur
 function bhRenderRevenueStructureChart() {
   const canvas = document.getElementById('bhRevenueStructureChart');
-  if (!canvas) return;
+  if (!canvas || typeof Chart === 'undefined') return;
 
   const revenueGroups = {
     'Sponsoring': 0,
@@ -2325,7 +2331,7 @@ function bhRenderRevenueStructureChart() {
 // Doughnut-Diagramm 2: Aufwandsstruktur
 function bhRenderExpenseStructureChart() {
   const canvas = document.getElementById('bhExpenseStructureChart');
-  if (!canvas) return;
+  if (!canvas || typeof Chart === 'undefined') return;
 
   const expenseGroups = {
     'Munition & Nachwuchs': 0,
