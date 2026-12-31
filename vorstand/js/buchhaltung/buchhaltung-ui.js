@@ -2,8 +2,230 @@
 // MODUL: BUCHHALTUNG & KMU-FINANZBERICHTE - UI
 // =====================================================================
 
+// Injiziert modulbezogene Responsive-, Touch- und A11y-Styles genau einmal
+window.ensureBuchhaltungStylesOnce = function () {
+  if (document.getElementById('buchhaltung-responsive-styles')) return;
+  const style = document.createElement('style');
+  style.id = 'buchhaltung-responsive-styles';
+  const modalScope = [
+    '#bhModalJournalHelp',
+    '#bhModalKonto',
+    '#bhModalNewEntry',
+    '#bhModalDeleteJournalEntry',
+    '#bhModalDeleteSplit',
+    '#bhModalSplitGroupEdit',
+    '#bhModalBatchDeleteJournal',
+    '#bhModalKontoauszug',
+    '#bhModalBudgetMatrix',
+    '#bhModalPaymentOrders',
+    '#bhModalYearClosing',
+    '#bhModalRuleEditor',
+    '#bhModalManageRules',
+    '#bhBankSplitModal',
+    '#bhModalAssign'
+  ];
+  const modalBodies = modalScope.map(m => `${m} .modal-body`).join(', ');
+  const modalFooters = modalScope.map(m => `${m} .modal-footer`).join(', ');
+  const modalDialogs = modalScope.map(m => `${m} .modal-dialog`).join(', ');
+  const modalScrollables = modalScope.map(m => `${m} .table-responsive`).join(', ');
+  const modalBtns = modalScope.map(m => `${m} .modal-footer .btn`).join(', ');
+  const modalCloseBtns = modalScope.map(m => `${m} .btn-close`).join(', ');
+  const modalInputs = ['#view-buchhaltung', ...modalScope]
+    .map(s => `${s} input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), ${s} select, ${s} textarea`)
+    .join(', ');
+  const modalReduced = ['#view-buchhaltung', ...modalScope]
+    .map(s => `${s}, ${s} *`)
+    .join(', ');
+
+  style.textContent = `
+    #view-buchhaltung #buchhaltung-container {
+      container: bh-workspace / inline-size;
+    }
+
+    /* Tabular numerals fuer sauber ausgerichtete Betraege */
+    #bh-kpi-aktiven,
+    #bh-kpi-passiven,
+    #bh-kpi-profit,
+    #view-buchhaltung .bh-table td.text-end,
+    #bhBankTable td.text-end,
+    #bh-kontoauszug-modal-table td.text-end,
+    #bh-budget-matrix-table td.text-end,
+    #bh-po-table td.text-end,
+    #view-buchhaltung .font-monospace {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Desktop-identische Klassen als Ersatz fuer Inline-font-size auf Inputs/Selects */
+    #view-buchhaltung .bh-compact-select-11,
+    #bhModalNewEntry .bh-compact-select-11 {
+      font-size: 11px;
+      width: auto;
+    }
+    #view-buchhaltung .bh-compact-input-12,
+    #bhModalAssign .bh-compact-input-12 {
+      font-size: 12px;
+    }
+
+    /* Tastaturfokus (WCAG 2.2 AA) */
+    #view-buchhaltung .bh-tab-btn:focus-visible,
+    #view-buchhaltung .bh-sort-header:focus-visible,
+    #view-buchhaltung .bh-sort-th:focus-visible,
+    #view-buchhaltung .bh-edit-btn:focus-visible,
+    #bh-kontoauszug-modal-table th.bh-sort-th:focus-visible,
+    #view-buchhaltung .table-responsive[tabindex="0"]:focus-visible,
+    ${modalScope.map(m => `${m} .table-responsive[tabindex="0"]:focus-visible`).join(', ')} {
+      outline: 2px solid var(--primary, #0f3a5d);
+      outline-offset: 2px;
+    }
+
+    /* Tabellen-Scroll-Schutz & Mindestbreite gegen Quetschen */
+    #bh-manage-rules-table {
+      min-width: 920px;
+    }
+    #view-buchhaltung .table-responsive,
+    ${modalScrollables} {
+      overscroll-behavior-x: contain;
+    }
+
+    /* WCAG 2.2 AA Mindestgroesse fuer kompakte Icon-Buttons (alle Pointer, Desktop unveraendert schlank) */
+    #view-buchhaltung .bh-edit-btn {
+      min-width: 28px;
+      min-height: 28px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Container-Query unterhalb 1200 px Desktop (1200 - 260 Sidebar ≈ 892 px) */
+    @container bh-workspace (inline-size < 840px) {
+      #bh-tabs {
+        display: flex;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        max-width: 100%;
+        scrollbar-width: thin;
+        scroll-padding-inline: 12px;
+        padding-bottom: 4px;
+      }
+      #bh-tabs .bh-tab-btn {
+        flex: 0 0 auto;
+        white-space: nowrap;
+      }
+      .bh-toolbar-actions {
+        width: 100%;
+      }
+      #bh-journal-table {
+        min-width: 880px;
+      }
+      #bh-konten-table {
+        min-width: 780px;
+      }
+      #bhBankTable {
+        min-width: 960px;
+      }
+    }
+
+    @media (max-width: 991.98px) {
+      #bh-ks-table {
+        min-width: 740px;
+      }
+      #bh-split-table {
+        min-width: 860px;
+      }
+      #bh-po-table {
+        min-width: 900px;
+      }
+      #bh-budget-matrix-table {
+        min-width: 720px;
+      }
+      #bh-kontoauszug-modal-table {
+        min-width: 780px;
+      }
+    }
+
+    @media (max-width: 767.98px) {
+      #view-buchhaltung .bh-export-view-group {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+      }
+      #view-buchhaltung .bh-export-view-group > .btn {
+        border-radius: 6px !important;
+        width: 100%;
+        text-align: left;
+      }
+      #bhModalPaymentOrders .bh-po-filter-group {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      #bhModalPaymentOrders .bh-po-filter-group > .btn {
+        border-radius: 6px !important;
+      }
+      ${modalDialogs} {
+        margin: 0.5rem;
+        max-height: calc(100dvh - 1rem);
+      }
+      ${modalBodies} {
+        scroll-padding-bottom: max(24px, env(safe-area-inset-bottom));
+        overscroll-behavior-y: contain;
+      }
+      ${modalFooters} {
+        flex-wrap: wrap;
+        gap: 8px;
+        padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+      }
+    }
+
+    @media (max-width: 575.98px) {
+      #view-buchhaltung .bh-chart-box {
+        height: 240px !important;
+      }
+    }
+
+    /* Projekt-Touch-Standard (44x44 px & 16 px Auto-Zoom-Schutz) strikt unter pointer: coarse */
+    @media (pointer: coarse) {
+      #view-buchhaltung .bh-tab-btn,
+      #view-buchhaltung .bh-toolbar-actions .btn,
+      #view-buchhaltung .bh-toolbar-actions .form-select,
+      #view-buchhaltung .bh-export-view-group .btn,
+      ${modalBtns} {
+        min-height: 44px;
+      }
+      #view-buchhaltung .bh-edit-btn,
+      ${modalCloseBtns} {
+        min-width: 44px;
+        min-height: 44px;
+      }
+      ${modalInputs} {
+        font-size: max(16px, 1rem) !important;
+      }
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      #view-buchhaltung .bh-sort-header:hover,
+      #view-buchhaltung .bh-sort-th:hover,
+      #bh-kontoauszug-modal-table th.bh-sort-th:hover {
+        background-color: rgba(15, 58, 93, 0.06);
+      }
+      #view-buchhaltung .bh-edit-btn:hover {
+        background-color: rgba(15, 58, 93, 0.08);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      ${modalReduced} {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+  `;
+  document.head.appendChild(style);
+};
+
 // Globaler Hook für Navigation (wird aus main.js aufgerufen)
 window.renderBuchhaltung = function () {
+  window.ensureBuchhaltungStylesOnce();
   const container = document.getElementById('buchhaltung-container');
   if (!container) return;
 
@@ -33,31 +255,31 @@ window.renderBuchhaltung = function () {
     
     <!-- Tab Navigation -->
     <div class="d-flex border-bottom mb-4 align-items-center justify-content-between flex-wrap" style="gap: 10px;">
-      <div class="d-flex" style="gap: 5px;">
-        <button class="bh-tab-btn ${window._bhActiveTab === 'berichte' ? 'active' : ''}" onclick="bhSwitchTab('berichte')">
+      <div class="d-flex" id="bh-tabs" role="tablist" aria-label="Buchhaltungs-Bereiche" style="gap: 5px;" onkeydown="bhHandleTabsKeydown(event)">
+        <button type="button" class="bh-tab-btn ${window._bhActiveTab === 'berichte' ? 'active' : ''}" role="tab" data-bh-tab="berichte" aria-selected="${window._bhActiveTab === 'berichte' ? 'true' : 'false'}" tabindex="${window._bhActiveTab === 'berichte' ? '0' : '-1'}" onclick="bhSwitchTab('berichte')">
           <i class="fas fa-file-invoice-dollar me-1.5"></i> KMU-Finanzberichte
         </button>
-        <button class="bh-tab-btn ${window._bhActiveTab === 'journal' ? 'active' : ''}" onclick="bhSwitchTab('journal')">
+        <button type="button" class="bh-tab-btn ${window._bhActiveTab === 'journal' ? 'active' : ''}" role="tab" data-bh-tab="journal" aria-selected="${window._bhActiveTab === 'journal' ? 'true' : 'false'}" tabindex="${window._bhActiveTab === 'journal' ? '0' : '-1'}" onclick="bhSwitchTab('journal')">
           <i class="fas fa-list-ul me-1.5"></i> Kassabuch-Journal
         </button>
-        <button class="bh-tab-btn ${window._bhActiveTab === 'bankabgleich' ? 'active' : ''}" onclick="bhSwitchTab('bankabgleich')">
+        <button type="button" class="bh-tab-btn ${window._bhActiveTab === 'bankabgleich' ? 'active' : ''}" role="tab" data-bh-tab="bankabgleich" aria-selected="${window._bhActiveTab === 'bankabgleich' ? 'true' : 'false'}" tabindex="${window._bhActiveTab === 'bankabgleich' ? '0' : '-1'}" onclick="bhSwitchTab('bankabgleich')">
           <i class="fas fa-university me-1.5"></i> Bankabgleich (CAMT)
         </button>
-        <button class="bh-tab-btn ${window._bhActiveTab === 'konten' ? 'active' : ''}" onclick="bhSwitchTab('konten')">
+        <button type="button" class="bh-tab-btn ${window._bhActiveTab === 'konten' ? 'active' : ''}" role="tab" data-bh-tab="konten" aria-selected="${window._bhActiveTab === 'konten' ? 'true' : 'false'}" tabindex="${window._bhActiveTab === 'konten' ? '0' : '-1'}" onclick="bhSwitchTab('konten')">
           <i class="fas fa-book me-1.5"></i> Kontenrahmen & Budget
         </button>
-        <button class="bh-tab-btn ${window._bhActiveTab === 'analyse' ? 'active' : ''}" onclick="bhSwitchTab('analyse')">
+        <button type="button" class="bh-tab-btn ${window._bhActiveTab === 'analyse' ? 'active' : ''}" role="tab" data-bh-tab="analyse" aria-selected="${window._bhActiveTab === 'analyse' ? 'true' : 'false'}" tabindex="${window._bhActiveTab === 'analyse' ? '0' : '-1'}" onclick="bhSwitchTab('analyse')">
           <i class="fas fa-chart-pie me-1.5"></i> Budget & Jahresvergleich
         </button>
-        <button class="bh-tab-btn ${window._bhActiveTab === 'cockpit' ? 'active' : ''}" onclick="bhSwitchTab('cockpit')">
+        <button type="button" class="bh-tab-btn ${window._bhActiveTab === 'cockpit' ? 'active' : ''}" role="tab" data-bh-tab="cockpit" aria-selected="${window._bhActiveTab === 'cockpit' ? 'true' : 'false'}" tabindex="${window._bhActiveTab === 'cockpit' ? '0' : '-1'}" onclick="bhSwitchTab('cockpit')">
           <i class="fas fa-store me-1.5"></i> Betriebs-Cockpit
         </button>
-        <button class="bh-tab-btn ${window._bhActiveTab === 'gvexport' ? 'active' : ''}" onclick="bhSwitchTab('gvexport')">
+        <button type="button" class="bh-tab-btn ${window._bhActiveTab === 'gvexport' ? 'active' : ''}" role="tab" data-bh-tab="gvexport" aria-selected="${window._bhActiveTab === 'gvexport' ? 'true' : 'false'}" tabindex="${window._bhActiveTab === 'gvexport' ? '0' : '-1'}" onclick="bhSwitchTab('gvexport')">
           <i class="fas fa-print me-1.5"></i> GV-Export
         </button>
       </div>
-      <div class="d-flex align-items-center mb-2 mb-md-0 flex-wrap" style="gap: 8px;">
-        <select class="form-select form-select-sm" id="bh-year-select" onchange="bhChangeYear(this.value)" style="width: auto;">
+      <div class="d-flex align-items-center mb-2 mb-md-0 flex-wrap bh-toolbar-actions" style="gap: 8px;">
+        <select class="form-select form-select-sm" id="bh-year-select" aria-label="Geschäftsjahr wählen" onchange="bhChangeYear(this.value)" style="width: auto;">
           ${(window.bhGetAvailableYears ? window.bhGetAvailableYears() : [new Date().getFullYear() + 1, new Date().getFullYear(), new Date().getFullYear() - 1]).map(yr => `<option value="${yr}" ${Number(window._bhYear) === yr ? 'selected' : ''}>Jahr: ${yr}</option>`).join('')}
         </select>
         ${(() => {
@@ -77,13 +299,13 @@ window.renderBuchhaltung = function () {
           return `<button type="button" id="bh-btn-year-closing" class="btn btn-sm btn-outline-dark fw-bold shadow-sm d-none" onclick="if (typeof bhOpenYearClosingModal === 'function') bhOpenYearClosingModal(window._bhYear);"></button>`;
         })()}
         ${(typeof window.bhCanWrite === 'function' ? window.bhCanWrite() : (typeof hasWriteAccess === 'function' ? hasWriteAccess('buchhaltung') : false)) ? `
-        <button class="btn btn-sm btn-outline-warning text-dark fw-bold shadow-sm" onclick="if (typeof jmOpenGruppengewinneModal === 'function') jmOpenGruppengewinneModal();" title="Gruppengewinne (Konto 1301) verwalten & abrechnen">
+        <button type="button" class="btn btn-sm btn-outline-warning text-dark fw-bold shadow-sm" onclick="if (typeof jmOpenGruppengewinneModal === 'function') jmOpenGruppengewinneModal();" title="Gruppengewinne (Konto 1301) verwalten & abrechnen">
           <i class="fas fa-trophy me-1 text-warning"></i> Gruppengewinne (1301)
         </button>
-        <button class="btn btn-sm btn-outline-primary fw-bold shadow-sm" onclick="bhOpenPaymentOrdersModal()" title="Zahlungsaufträge verwalten & Sammel-pain.001 exportieren">
+        <button type="button" class="btn btn-sm btn-outline-primary fw-bold shadow-sm" onclick="bhOpenPaymentOrdersModal()" title="Zahlungsaufträge verwalten & Sammel-pain.001 exportieren">
           <i class="fas fa-file-export me-1"></i> Zahlungsaufträge
         </button>
-        <button class="btn btn-sm btn-primary fw-bold shadow-sm" onclick="bhOpenEntryModal(null)">
+        <button type="button" class="btn btn-sm btn-primary fw-bold shadow-sm" onclick="bhOpenEntryModal(null)">
           <i class="fas fa-plus me-1"></i> Buchung erfassen
         </button>
         ` : ''}
@@ -104,16 +326,49 @@ window.renderBuchhaltung = function () {
   return loadBuchhaltungData(false, true);
 };
 
+// Tastaturnavigation für Tablist (#bh-tabs)
+window.bhHandleTabsKeydown = function (event) {
+  const tablist = document.getElementById('bh-tabs');
+  if (!tablist) return;
+  const tabs = Array.from(tablist.querySelectorAll('.bh-tab-btn'));
+  if (!tabs.length) return;
+  const idx = tabs.indexOf(document.activeElement);
+  if (idx === -1) return;
+
+  let nextIdx = -1;
+  if (event.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+  else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+  else if (event.key === 'Home') nextIdx = 0;
+  else if (event.key === 'End') nextIdx = tabs.length - 1;
+  if (nextIdx === -1) return;
+
+  event.preventDefault();
+  const nextTab = tabs[nextIdx];
+  const tabName = nextTab.getAttribute('data-bh-tab');
+  if (tabName) window.bhSwitchTab(tabName);
+  nextTab.focus();
+};
+
 // Schaltet Tabs um
 window.bhSwitchTab = function (tabName) {
   window._bhActiveTab = tabName;
 
-  document.querySelectorAll('.bh-tab-btn').forEach(btn => {
-    btn.classList.remove('active');
-    if (btn.getAttribute('onclick').includes(`'${tabName}'`)) {
-      btn.classList.add('active');
+  const tablist = document.querySelector('#buchhaltung-container #bh-tabs');
+  if (tablist) {
+    let activeBtn = null;
+    tablist.querySelectorAll('.bh-tab-btn').forEach(btn => {
+      const isTarget = btn.getAttribute('data-bh-tab') === tabName;
+      btn.classList.toggle('active', isTarget);
+      btn.setAttribute('aria-selected', isTarget ? 'true' : 'false');
+      btn.setAttribute('tabindex', isTarget ? '0' : '-1');
+      if (isTarget) activeBtn = btn;
+    });
+    if (activeBtn && tablist.scrollWidth > tablist.clientWidth) {
+      const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const targetLeft = activeBtn.offsetLeft - Math.max(0, (tablist.clientWidth - activeBtn.offsetWidth) / 2);
+      tablist.scrollTo({ left: Math.max(0, targetLeft), behavior: reduced ? 'auto' : 'smooth' });
     }
-  });
+  }
 
   renderActiveAccountingTab();
 };
@@ -466,8 +721,8 @@ window.renderTabBerichte = function (container) {
             <!-- Aktiven links -->
             <div class="col-lg-6 border-end">
               <h5 class="fw-bold text-dark border-bottom pb-2 mb-3"><i class="fas fa-arrow-circle-down text-primary me-2"></i>Aktiven (Vermögenswerte)</h5>
-              <div class="table-responsive">
-                <table class="table table-sm table-hover align-middle mb-0">
+              <div class="table-responsive" tabindex="0" role="region" aria-label="Bilanz Aktiven">
+                <table class="table table-sm table-hover align-middle mb-0 exclude-responsive">
                   <thead>
                     <tr>
                       <th style="width: 80px;">Konto</th>
@@ -489,8 +744,8 @@ window.renderTabBerichte = function (container) {
             <!-- Passiven rechts -->
             <div class="col-lg-6">
               <h5 class="fw-bold text-dark border-bottom pb-2 mb-3"><i class="fas fa-arrow-circle-up text-success me-2"></i>Passiven (Kapital & Schulden)</h5>
-              <div class="table-responsive">
-                <table class="table table-sm table-hover align-middle mb-0">
+              <div class="table-responsive" tabindex="0" role="region" aria-label="Bilanz Passiven">
+                <table class="table table-sm table-hover align-middle mb-0 exclude-responsive">
                   <thead>
                     <tr>
                       <th style="width: 80px;">Konto</th>
@@ -526,8 +781,8 @@ window.renderTabBerichte = function (container) {
             <!-- Ertrag links -->
             <div class="col-lg-6 border-end">
               <h5 class="fw-bold text-success border-bottom pb-2 mb-3"><i class="fas fa-arrow-trend-up me-2"></i>Ertrag (Einnahmen)</h5>
-              <div class="table-responsive">
-                <table class="table table-sm table-hover align-middle mb-0">
+              <div class="table-responsive" tabindex="0" role="region" aria-label="Erfolgsrechnung Ertrag">
+                <table class="table table-sm table-hover align-middle mb-0 exclude-responsive">
                   <thead>
                     <tr>
                       <th style="width: 80px;">Konto</th>
@@ -549,8 +804,8 @@ window.renderTabBerichte = function (container) {
             <!-- Aufwand rechts -->
             <div class="col-lg-6">
               <h5 class="fw-bold text-danger border-bottom pb-2 mb-3"><i class="fas fa-arrow-trend-down me-2"></i>Aufwand (Kosten)</h5>
-              <div class="table-responsive">
-                <table class="table table-sm table-hover align-middle mb-0">
+              <div class="table-responsive" tabindex="0" role="region" aria-label="Erfolgsrechnung Aufwand">
+                <table class="table table-sm table-hover align-middle mb-0 exclude-responsive">
                   <thead>
                     <tr>
                       <th style="width: 80px;">Konto</th>
@@ -831,21 +1086,21 @@ window.renderTabJournal = function (container) {
         <span class="badge bg-light text-dark border small">${bhEscHtml(item.typ || 'Rechnung')}</span>
       </td>
       <td data-col-id="aktionen" class="text-end tk-col-aktionen" style="white-space: nowrap;" onclick="event.stopPropagation()">
-        <button class="bh-edit-btn text-primary" onclick="bhPrintJournalBeleg(${item.id})" title="Kassenbeleg drucken / als PDF ablegen">
+        <button type="button" class="bh-edit-btn text-primary" onclick="bhPrintJournalBeleg(${item.id})" title="Kassenbeleg drucken / als PDF ablegen" aria-label="Kassenbeleg ${bhEscHtml(item.beleg_nr)} drucken">
           <i class="fas fa-print"></i>
         </button>
         ${canWrite && !yearClosed ? `
-        <button class="bh-edit-btn ms-1 ${isTransitKlaerung ? 'text-info fw-bold' : ''}" onclick="bhOpenEntryModal(${item.id})" title="${isTransitKlaerung ? 'Klärungskonto 1090 umkontieren (Gegenkonto final zuweisen)' : 'Buchung bearbeiten (z. B. Gegenkonto nachführen)'}">
+        <button type="button" class="bh-edit-btn ms-1 ${isTransitKlaerung ? 'text-info fw-bold' : ''}" onclick="bhOpenEntryModal(${item.id})" title="${isTransitKlaerung ? 'Klärungskonto 1090 umkontieren (Gegenkonto final zuweisen)' : 'Buchung bearbeiten (z. B. Gegenkonto nachführen)'}" aria-label="Buchung ${bhEscHtml(item.beleg_nr)} bearbeiten">
           <i class="fas fa-edit"></i>
         </button>
-        <button class="bh-edit-btn ms-1 text-primary" onclick="bhConvertEntryToSplit(${item.id})" title="In Split-Buchung aufteilen (oder Split-Verbund bearbeiten)">
+        <button type="button" class="bh-edit-btn ms-1 text-primary" onclick="bhConvertEntryToSplit(${item.id})" title="In Split-Buchung aufteilen (oder Split-Verbund bearbeiten)" aria-label="Buchung ${bhEscHtml(item.beleg_nr)} in Split-Buchung aufteilen">
           <i class="fas fa-layer-group"></i>
         </button>
-        <button class="bh-edit-btn text-danger ms-1" onclick="bhDeleteJournalEntry(${item.id})" title="Buchung löschen">
+        <button type="button" class="bh-edit-btn text-danger ms-1" onclick="bhDeleteJournalEntry(${item.id})" title="Buchung löschen" aria-label="Buchung ${bhEscHtml(item.beleg_nr)} löschen">
           <i class="fas fa-trash-alt"></i>
         </button>
         ` : (canWrite && yearClosed ? `
-        <button class="bh-edit-btn ms-1 text-muted" disabled title="Geschäftsjahr ${window._bhYear} ist abgeschlossen (schreibgeschützt)">
+        <button type="button" class="bh-edit-btn ms-1 text-muted" disabled title="Geschäftsjahr ${window._bhYear} ist abgeschlossen (schreibgeschützt)" aria-label="Buchung schreibgeschützt">
           <i class="fas fa-lock"></i>
         </button>
         ` : '')}
@@ -916,21 +1171,21 @@ window.renderTabJournal = function (container) {
         </div>
       </div>
       
-      <div class="table-responsive" style="max-height: 520px;">
-        <table id="bh-journal-table" class="table table-hover align-middle bh-table mb-0">
+      <div class="table-responsive" tabindex="0" role="region" aria-label="Kassabuch-Journal" style="max-height: 520px;">
+        <table id="bh-journal-table" class="table table-hover align-middle bh-table mb-0 exclude-responsive">
           <thead>
             <tr>
               <th style="width: 40px;" class="text-center tk-col-select" data-col-id="select" data-col-name="Auswahl">
-                <input type="checkbox" class="form-check-input cursor-pointer" id="bh-journal-select-all" onchange="bhToggleJournalSelectAll(this.checked)" title="Alle sichtbaren auswählen">
+                <input type="checkbox" class="form-check-input cursor-pointer" id="bh-journal-select-all" aria-label="Alle sichtbaren Buchungen auswählen" onchange="bhToggleJournalSelectAll(this.checked)" title="Alle sichtbaren auswählen">
               </th>
-              <th class="bh-sort-header tk-col-id" data-col-id="id" data-col-name="ID" onclick="bhSortJournal('id')">ID ${bhGetSortIndicator(col, 'id', asc)}</th>
-              <th class="bh-sort-header tk-col-datum" data-col-id="datum" data-col-name="Datum" onclick="bhSortJournal('datum')">Datum ${bhGetSortIndicator(col, 'datum', asc)}</th>
-              <th class="bh-sort-header tk-col-beleg_nr" data-col-id="beleg_nr" data-col-name="Beleg-Nr" onclick="bhSortJournal('beleg_nr')">Beleg-Nr ${bhGetSortIndicator(col, 'beleg_nr', asc)}</th>
-              <th class="bh-sort-header tk-col-beschreibung" data-col-id="beschreibung" data-col-name="Beschreibung" onclick="bhSortJournal('beschreibung')">Beschreibung ${bhGetSortIndicator(col, 'beschreibung', asc)}</th>
-              <th class="bh-sort-header tk-col-konto_soll" data-col-id="konto_soll" data-col-name="Soll-Konto" onclick="bhSortJournal('konto_soll')">Soll-Konto ${bhGetSortIndicator(col, 'konto_soll', asc)}</th>
-              <th class="bh-sort-header tk-col-konto_haben" data-col-id="konto_haben" data-col-name="Haben-Konto" onclick="bhSortJournal('konto_haben')">Haben-Konto ${bhGetSortIndicator(col, 'konto_haben', asc)}</th>
-              <th class="bh-sort-header text-end tk-col-betrag" data-col-id="betrag" data-col-name="Betrag" onclick="bhSortJournal('betrag')">Betrag ${bhGetSortIndicator(col, 'betrag', asc)}</th>
-              <th class="bh-sort-header tk-col-buchungstyp" data-col-id="buchungstyp" data-col-name="Typ" onclick="bhSortJournal('buchungstyp')">Typ / Buchungstyp ${bhGetSortIndicator(col, 'buchungstyp', asc)}</th>
+              <th class="bh-sort-header tk-col-id" data-col-id="id" data-col-name="ID" tabindex="0" role="button" aria-sort="${col === 'id' ? (asc ? 'ascending' : 'descending') : 'none'}" onclick="bhSortJournal('id')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortJournal('id');}">ID ${bhGetSortIndicator(col, 'id', asc)}</th>
+              <th class="bh-sort-header tk-col-datum" data-col-id="datum" data-col-name="Datum" tabindex="0" role="button" aria-sort="${col === 'datum' ? (asc ? 'ascending' : 'descending') : 'none'}" onclick="bhSortJournal('datum')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortJournal('datum');}">Datum ${bhGetSortIndicator(col, 'datum', asc)}</th>
+              <th class="bh-sort-header tk-col-beleg_nr" data-col-id="beleg_nr" data-col-name="Beleg-Nr" tabindex="0" role="button" aria-sort="${col === 'beleg_nr' ? (asc ? 'ascending' : 'descending') : 'none'}" onclick="bhSortJournal('beleg_nr')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortJournal('beleg_nr');}">Beleg-Nr ${bhGetSortIndicator(col, 'beleg_nr', asc)}</th>
+              <th class="bh-sort-header tk-col-beschreibung" data-col-id="beschreibung" data-col-name="Beschreibung" tabindex="0" role="button" aria-sort="${col === 'beschreibung' ? (asc ? 'ascending' : 'descending') : 'none'}" onclick="bhSortJournal('beschreibung')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortJournal('beschreibung');}">Beschreibung ${bhGetSortIndicator(col, 'beschreibung', asc)}</th>
+              <th class="bh-sort-header tk-col-konto_soll" data-col-id="konto_soll" data-col-name="Soll-Konto" tabindex="0" role="button" aria-sort="${col === 'konto_soll' ? (asc ? 'ascending' : 'descending') : 'none'}" onclick="bhSortJournal('konto_soll')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortJournal('konto_soll');}">Soll-Konto ${bhGetSortIndicator(col, 'konto_soll', asc)}</th>
+              <th class="bh-sort-header tk-col-konto_haben" data-col-id="konto_haben" data-col-name="Haben-Konto" tabindex="0" role="button" aria-sort="${col === 'konto_haben' ? (asc ? 'ascending' : 'descending') : 'none'}" onclick="bhSortJournal('konto_haben')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortJournal('konto_haben');}">Haben-Konto ${bhGetSortIndicator(col, 'konto_haben', asc)}</th>
+              <th class="bh-sort-header text-end tk-col-betrag" data-col-id="betrag" data-col-name="Betrag" tabindex="0" role="button" aria-sort="${col === 'betrag' ? (asc ? 'ascending' : 'descending') : 'none'}" onclick="bhSortJournal('betrag')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortJournal('betrag');}">Betrag ${bhGetSortIndicator(col, 'betrag', asc)}</th>
+              <th class="bh-sort-header tk-col-buchungstyp" data-col-id="buchungstyp" data-col-name="Typ" tabindex="0" role="button" aria-sort="${col === 'buchungstyp' ? (asc ? 'ascending' : 'descending') : 'none'}" onclick="bhSortJournal('buchungstyp')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortJournal('buchungstyp');}">Typ / Buchungstyp ${bhGetSortIndicator(col, 'buchungstyp', asc)}</th>
               <th class="text-end tk-col-aktionen" data-col-id="aktionen" data-col-name="Aktionen" style="width: 105px;">Aktion</th>
             </tr>
           </thead>
@@ -1276,7 +1531,7 @@ window.bhHandleJournalKeyDown = function (event) {
     const nextId = Number(nextRow.getAttribute('data-journal-id'));
 
     if (event.shiftKey) {
-      // Shift + Pfeiltaste: Bereichsauswahl dynamisch vergrößern / verkleinern
+      // Shift + Pfeiltaste: Bereichsauswahl dynamisch vergrössern / verkleinern
       let anchorIdx = -1;
       if (window._bhJournalAnchorId !== null) {
         anchorIdx = visibleRows.findIndex(r => Number(r.getAttribute('data-journal-id')) === window._bhJournalAnchorId);
@@ -1378,14 +1633,15 @@ window.bhOpenJournalHelpModal = function () {
     modalEl.className = 'modal fade';
     modalEl.tabIndex = -1;
     modalEl.setAttribute('aria-hidden', 'true');
+    modalEl.setAttribute('aria-labelledby', 'bh-journal-help-title');
     document.body.appendChild(modalEl);
   }
 
   modalEl.innerHTML = `
-    <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
       <div class="modal-content shadow-lg border-0 rounded-4">
         <div class="modal-header bg-primary text-white py-3">
-          <h5 class="modal-title fw-bold">
+          <h5 class="modal-title fw-bold" id="bh-journal-help-title">
             <i class="fas fa-keyboard me-2"></i>Tastaturkürzel & Schnellauswahl im Kassabuch
           </h5>
           <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
@@ -1394,8 +1650,8 @@ window.bhOpenJournalHelpModal = function () {
           <p class="text-muted small mb-3">
             Im Kassabuch-Journal können Buchungen schnell und effizient mit der Tastatur oder der Maus markiert und als Stapel bearbeitet werden:
           </p>
-          <div class="table-responsive">
-            <table class="table table-bordered table-hover align-middle mb-0 small">
+          <div class="table-responsive" tabindex="0" role="region" aria-label="Übersicht der Tastaturkürzel">
+            <table class="table table-bordered table-hover align-middle mb-0 small exclude-responsive">
               <thead class="table-light">
                 <tr>
                   <th style="width: 240px;">Tastenkürzel / Maus</th>
@@ -1562,10 +1818,10 @@ window.renderTabKontenrahmen = function (container) {
         <td data-col-id="budget" class="text-end fw-semibold text-secondary tk-col-budget">${isSuccessAccount && budgetVal !== 0 ? fmtChf(budgetVal) : '–'}</td>
         <td data-col-id="aktionen" class="text-end tk-col-aktionen" style="white-space: nowrap;">
           ${canWrite ? `
-          <button class="bh-edit-btn" onclick="event.stopPropagation(); bhOpenKontoModal('${safeKontoJs}', ${acc._rowIndex || 'null'})" title="Konto bearbeiten">
+          <button type="button" class="bh-edit-btn" onclick="event.stopPropagation(); bhOpenKontoModal('${safeKontoJs}', ${acc._rowIndex || 'null'})" title="Konto bearbeiten" aria-label="Konto ${safeKonto} bearbeiten">
             <i class="fas fa-edit"></i>
           </button>
-          <button class="bh-edit-btn text-danger ms-1" onclick="event.stopPropagation(); bhDeleteKonto('${safeKontoJs}')" title="Konto löschen">
+          <button type="button" class="bh-edit-btn text-danger ms-1" onclick="event.stopPropagation(); bhDeleteKonto('${safeKontoJs}')" title="Konto löschen" aria-label="Konto ${safeKonto} löschen">
             <i class="fas fa-trash-alt"></i>
           </button>
           ` : ''}
@@ -1583,13 +1839,13 @@ window.renderTabKontenrahmen = function (container) {
         <h4 class="fw-bold text-primary mb-0"><i class="fas fa-university me-2"></i>KMU-Kontenrahmen & Budget (${window._bhYear})</h4>
         <div class="d-flex align-items-center flex-wrap" style="gap: 10px;">
           ${canWrite ? `
-          <button class="btn btn-sm btn-outline-secondary fw-semibold shadow-sm me-1" onclick="bhJumpToInventarKonten()" title="Standardkonten für Inventar-Verkauf & Depots verwalten">
+          <button type="button" class="btn btn-sm btn-outline-secondary fw-semibold shadow-sm me-1" onclick="bhJumpToInventarKonten()" title="Standardkonten für Inventar-Verkauf & Depots verwalten">
             <i class="fas fa-boxes me-1 text-primary"></i> Inventar-Konten
           </button>
-          <button class="btn btn-sm btn-outline-success fw-bold shadow-sm me-1" onclick="bhOpenBudgetMatrixModal()">
+          <button type="button" class="btn btn-sm btn-outline-success fw-bold shadow-sm me-1" onclick="bhOpenBudgetMatrixModal()">
             <i class="fas fa-calculator me-1"></i> Budget-Matrix Editor
           </button>
-          <button class="btn btn-sm btn-outline-primary fw-bold shadow-sm" onclick="bhOpenKontoModal(null)">
+          <button type="button" class="btn btn-sm btn-outline-primary fw-bold shadow-sm" onclick="bhOpenKontoModal(null)">
             <i class="fas fa-plus-circle me-1"></i> Konto hinzufügen
           </button>
           ` : ''}
@@ -1605,7 +1861,7 @@ window.renderTabKontenrahmen = function (container) {
           <span>•</span>
           <span>Kautionen (Passiven): <span class="badge bg-white text-dark border font-monospace">${escapeHtml(invDpKonto)}</span></span>
         </div>
-        <button class="btn btn-sm btn-outline-primary py-0 px-2 fw-semibold" style="font-size: 11px;" onclick="bhJumpToInventarKonten()" title="Zu den Inventar-Kontoeinstellungen wechseln">
+        <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 fw-semibold" style="font-size: 11px;" onclick="bhJumpToInventarKonten()" title="Zu den Inventar-Kontoeinstellungen wechseln">
           <i class="fas fa-external-link-alt me-1"></i>In Inventar anpassen
         </button>
       </div>
@@ -1626,24 +1882,24 @@ window.renderTabKontenrahmen = function (container) {
           `}
         </div>
         ${canWrite ? `
-        <button class="btn btn-sm btn-outline-success py-0 px-2 fw-semibold" style="font-size: 11px;" onclick="bhOpenBudgetMatrixModal(${Number(window._bhYear)})" title="Budget-Matrix Editor für ${window._bhYear} öffnen">
+        <button type="button" class="btn btn-sm btn-outline-success py-0 px-2 fw-semibold" style="font-size: 11px;" onclick="bhOpenBudgetMatrixModal(${Number(window._bhYear)})" title="Budget-Matrix Editor für ${window._bhYear} öffnen">
           <i class="fas fa-edit me-1"></i>${hasAnyBudget ? 'Budget bearbeiten' : `Budget ${window._bhYear} erstellen`}
         </button>
         ` : ''}
       </div>`;
       })()}
       
-      <div class="table-responsive">
-        <table id="bh-konten-table" class="table table-hover align-middle bh-table mb-0">
+      <div class="table-responsive" tabindex="0" role="region" aria-label="KMU-Kontenrahmen und Budget">
+        <table id="bh-konten-table" class="table table-hover align-middle bh-table mb-0 exclude-responsive">
           <thead>
             <tr>
-              <th class="bh-sort-header tk-col-konto" data-col-id="konto" data-col-name="Konto" onclick="bhSortKonten('konto')">Konto ${bhGetSortIndicator(col, 'konto', asc)}</th>
-              <th class="bh-sort-header tk-col-bezeichnung" data-col-id="bezeichnung" data-col-name="Bezeichnung" onclick="bhSortKonten('bezeichnung')">Bezeichnung ${bhGetSortIndicator(col, 'bezeichnung', asc)}</th>
-              <th class="bh-sort-header tk-col-klasse" data-col-id="klasse" data-col-name="Klassifizierung" onclick="bhSortKonten('klasse')">Klassifizierung ${bhGetSortIndicator(col, 'klasse', asc)}</th>
-              <th class="bh-sort-header text-end tk-col-eroeffnungssaldo" data-col-id="eroeffnungssaldo" data-col-name="Eröffnungssaldo" onclick="bhSortKonten('eroeffnungssaldo')">Eröffnungssaldo ${bhGetSortIndicator(col, 'eroeffnungssaldo', asc)}</th>
-              <th class="bh-sort-header text-end tk-col-veraenderung" data-col-id="veraenderung" data-col-name="Veränderung" onclick="bhSortKonten('_veraenderung')">Veränderung ${bhGetSortIndicator(col, '_veraenderung', asc)}</th>
-              <th class="bh-sort-header text-end tk-col-endsaldo" data-col-id="endsaldo" data-col-name="Endsaldo" onclick="bhSortKonten('_endsaldo')">Endsaldo ${bhGetSortIndicator(col, '_endsaldo', asc)}</th>
-              <th class="bh-sort-header text-end tk-col-budget" data-col-id="budget" data-col-name="Budget" onclick="bhSortKonten('budget')">Budget (${window._bhYear}) ${bhGetSortIndicator(col, 'budget', asc)}</th>
+              <th class="bh-sort-header tk-col-konto" data-col-id="konto" data-col-name="Konto" tabindex="0" role="button" aria-sort="${col === 'konto' ? (asc ? 'ascending' : 'descending') : 'none'}" onclick="bhSortKonten('konto')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKonten('konto');}">Konto ${bhGetSortIndicator(col, 'konto', asc)}</th>
+              <th class="bh-sort-header tk-col-bezeichnung" data-col-id="bezeichnung" data-col-name="Bezeichnung" tabindex="0" role="button" aria-sort="${col === 'bezeichnung' ? (asc ? 'ascending' : 'descending') : 'none'}" onclick="bhSortKonten('bezeichnung')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKonten('bezeichnung');}">Bezeichnung ${bhGetSortIndicator(col, 'bezeichnung', asc)}</th>
+              <th class="bh-sort-header tk-col-klasse" data-col-id="klasse" data-col-name="Klassifizierung" tabindex="0" role="button" aria-sort="${col === 'klasse' ? (asc ? 'ascending' : 'descending') : 'none'}" onclick="bhSortKonten('klasse')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKonten('klasse');}">Klassifizierung ${bhGetSortIndicator(col, 'klasse', asc)}</th>
+              <th class="bh-sort-header text-end tk-col-eroeffnungssaldo" data-col-id="eroeffnungssaldo" data-col-name="Eröffnungssaldo" tabindex="0" role="button" aria-sort="${col === 'eroeffnungssaldo' ? (asc ? 'ascending' : 'descending') : 'none'}" onclick="bhSortKonten('eroeffnungssaldo')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKonten('eroeffnungssaldo');}">Eröffnungssaldo ${bhGetSortIndicator(col, 'eroeffnungssaldo', asc)}</th>
+              <th class="bh-sort-header text-end tk-col-veraenderung" data-col-id="veraenderung" data-col-name="Veränderung" tabindex="0" role="button" aria-sort="${col === '_veraenderung' ? (asc ? 'ascending' : 'descending') : 'none'}" onclick="bhSortKonten('_veraenderung')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKonten('_veraenderung');}">Veränderung ${bhGetSortIndicator(col, '_veraenderung', asc)}</th>
+              <th class="bh-sort-header text-end tk-col-endsaldo" data-col-id="endsaldo" data-col-name="Endsaldo" tabindex="0" role="button" aria-sort="${col === '_endsaldo' ? (asc ? 'ascending' : 'descending') : 'none'}" onclick="bhSortKonten('_endsaldo')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKonten('_endsaldo');}">Endsaldo ${bhGetSortIndicator(col, '_endsaldo', asc)}</th>
+              <th class="bh-sort-header text-end tk-col-budget" data-col-id="budget" data-col-name="Budget" tabindex="0" role="button" aria-sort="${col === 'budget' ? (asc ? 'ascending' : 'descending') : 'none'}" onclick="bhSortKonten('budget')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKonten('budget');}">Budget (${window._bhYear}) ${bhGetSortIndicator(col, 'budget', asc)}</th>
               <th class="text-end tk-col-aktionen" data-col-id="aktionen" data-col-name="Aktionen" style="width: 80px;">Aktion</th>
             </tr>
           </thead>

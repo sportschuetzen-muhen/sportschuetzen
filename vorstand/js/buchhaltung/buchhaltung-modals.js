@@ -66,11 +66,11 @@ window.bhOpenKontoModal = function(kontoCode, rowIndex = null) {
   }
 
   modalEl.innerHTML = `
-    <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
       <div class="modal-content border-0 rounded-4 shadow" style="background: linear-gradient(135deg, rgba(255,255,255,0.98) 0%, rgba(245,248,252,0.98) 100%); backdrop-filter: blur(15px);">
         <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4">
           <h5 class="modal-title fw-bold" id="bh-konto-modal-title">Sachkonto bearbeiten</h5>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
         </div>
         <div class="modal-body p-4">
           <form id="bh-konto-form" onsubmit="bhSaveKonto(event)">
@@ -1996,18 +1996,13 @@ window.bhOpenEntryModal = function(entryId) {
   }
 
   modalEl.innerHTML = `
-    <div class="modal-dialog modal-dialog-centered modal-xl" style="max-width: 1100px;">
+    <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable" style="max-width: 1100px;">
       <div class="modal-content border-0 rounded-4 shadow" style="position: relative;">
         <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4" style="cursor: grab; user-select: none;">
           <h5 class="modal-title fw-bold mb-0" id="bhe-modal-title">
             <i class="fas fa-receipt me-2"></i>${isEdit ? `Buchungssatz bearbeiten (ID: ${entryId})` : 'Journalbuchung erfassen'}
           </h5>
-          <div class="d-flex align-items-center gap-2 ms-auto">
-            <button type="button" class="btn btn-sm text-white p-1 border-0 shadow-none rn-modal-maximize-btn" title="Maximieren / Verkleinern" style="opacity: 0.85; line-height: 1;">
-              <i class="fas fa-expand"></i>
-            </button>
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-          </div>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
         </div>
         <div class="modal-body p-4">
           <!-- Split-Warnung / Verbund-Hinweis Container -->
@@ -2125,7 +2120,7 @@ window.bhOpenEntryModal = function(entryId) {
                           <label class="form-check-label text-muted" id="bhe-save-recipient-label" for="bhe-save-iban-to-member" style="font-size: 11px;">IBAN bei Mitglied speichern falls neu</label>
                         </div>
                         <span id="bhe-save-category-wrap" style="display: none;" class="align-items-center">
-                          <select class="form-select form-select-sm py-0 ms-1" id="bhe-save-category-select" style="font-size: 11px; width: auto;">
+                          <select class="form-select form-select-sm py-0 ms-1 bh-compact-select-11" id="bhe-save-category-select">
                             <option value="Privat">Privat</option>
                             <option value="Lieferant">Lieferant</option>
                             <option value="Mieter">Mieter</option>
@@ -2325,7 +2320,7 @@ window.bhOpenEntryModal = function(entryId) {
                           <label class="form-check-label text-muted" id="bh-ks-save-recipient-label" for="bh-ks-save-iban-to-member" style="font-size: 11px;">IBAN bei Mitglied speichern falls neu</label>
                         </div>
                         <span id="bh-ks-save-category-wrap" style="display: none;" class="align-items-center">
-                          <select class="form-select form-select-sm py-0 ms-1" id="bh-ks-save-category-select" style="font-size: 11px; width: auto;">
+                          <select class="form-select form-select-sm py-0 ms-1 bh-compact-select-11" id="bh-ks-save-category-select">
                             <option value="Privat">Privat</option>
                             <option value="Lieferant">Lieferant</option>
                             <option value="Mieter">Mieter</option>
@@ -2363,8 +2358,8 @@ window.bhOpenEntryModal = function(entryId) {
                   </div>
                 </div>
 
-                <div class="table-responsive border rounded-3 mb-3 bg-white" style="min-height: 180px;">
-                  <table class="table table-bordered table-striped table-hover align-middle mb-0" id="bh-ks-table" style="font-size: 13.5px;">
+                <div class="table-responsive border rounded-3 mb-3 bg-white" tabindex="0" role="region" aria-label="Positionen des Sammelbelegs" style="min-height: 180px;">
+                  <table class="table table-bordered table-striped table-hover align-middle mb-0 exclude-responsive" id="bh-ks-table" style="font-size: 13.5px;">
                     <thead class="table-light">
                       <tr id="bh-ks-thead-tr">
                         <th style="width: 38px;" class="text-center">#</th>
@@ -2413,11 +2408,6 @@ window.bhOpenEntryModal = function(entryId) {
             </div>
             ` : ''}
           </div>
-        </div>
-
-        <!-- Resize-Grip Ecke unten rechts für UIModalKit -->
-        <div class="rn-modal-resizer" style="position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px; cursor: nwse-resize; z-index: 1060; display: flex; align-items: flex-end; justify-content: flex-end; padding: 2px; color: #94a3b8; user-select: none;" title="Grösse durch Ziehen verändern">
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M11 1v10H1V11h10z M11 5v6H5V11h6z M11 9v2H9V11h2z"/></svg>
         </div>
       </div>
     </div>
@@ -4300,7 +4290,7 @@ window.bhCascadeResetLinkedModules = async function(linkedInfo) {
           cachedInv.document_ref = freshInv.document_ref || null;
         }
 
-        // PDF-Neugenerierung gemäss AGENTS.md Regel 6 anstoßen
+        // PDF-Neugenerierung gemäss AGENTS.md Regel 6 anstossen
         if (window.RechnungsCore && typeof window.RechnungsCore.renderPdf === 'function') {
           window.RechnungsCore.renderPdf(inv.id, { forceRecreate: true }).catch(pdfErr => {
             console.warn(`⚠️ Hintergrund-PDF-Neugenerierung (${inv.id}) nach Rücksetzung:`, pdfErr);
@@ -4576,13 +4566,13 @@ window.bhOpenDeleteJournalModal = function(entry, linkedInfo) {
   }
 
   modalEl.innerHTML = `
-    <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
       <div class="modal-content shadow-lg border-0 rounded-4">
         <div class="modal-header bg-danger text-white py-3 rounded-top-4 border-0">
           <h5 class="modal-title fw-bold">
             <i class="fas fa-trash-alt me-2"></i>Buchungssatz löschen
           </h5>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
         </div>
         <div class="modal-body p-4">
           <!-- Buchungsdetails -->
@@ -4745,13 +4735,13 @@ window.bhOpenDeleteSplitModal = async function(entry, splitSiblings) {
   }
 
   modalEl.innerHTML = `
-    <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
       <div class="modal-content shadow-lg border-0 rounded-4">
         <div class="modal-header bg-danger text-white border-0 py-3 rounded-top-4">
           <h5 class="modal-title fw-bold">
             <i class="fas fa-exclamation-triangle me-2"></i>Split-Buchung löschen (${escapeHtml(baseBeleg)})
           </h5>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
         </div>
         <div class="modal-body p-4">
           <p class="text-dark mb-2">
@@ -4759,8 +4749,8 @@ window.bhOpenDeleteSplitModal = async function(entry, splitSiblings) {
             <strong>Beleg-Verbunds mit ${splitSiblings.length} Positionen</strong>:
           </p>
 
-          <div class="table-responsive border rounded-3 mb-3 bg-white">
-            <table class="table table-sm align-middle mb-0">
+          <div class="table-responsive border rounded-3 mb-3 bg-white" tabindex="0" role="region" aria-label="Positionen des Split-Verbunds">
+            <table class="table table-sm align-middle mb-0 exclude-responsive">
               <thead class="table-light small">
                 <tr>
                   <th>Beleg-Nr</th>
@@ -5023,13 +5013,13 @@ window.bhOpenSplitGroupModalUI = function(baseBeleg, year, datum) {
   }
 
   modalEl.innerHTML = `
-    <div class="modal-dialog modal-xl modal-dialog-centered">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
       <div class="modal-content shadow-lg border-0 rounded-4">
         <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4" style="cursor: grab; user-select: none;">
           <h5 class="modal-title fw-bold">
             <i class="fas fa-layer-group me-2"></i>Split-Verbund bearbeiten (${escapeHtml(baseBeleg)})
           </h5>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
         </div>
         <div class="modal-body p-4">
           <div class="alert bg-light border-start border-4 border-primary shadow-sm mb-3">
@@ -5047,8 +5037,8 @@ window.bhOpenSplitGroupModalUI = function(baseBeleg, year, datum) {
             </div>
           </div>
 
-          <div class="table-responsive border rounded-3 mb-3 bg-white" style="max-height: 360px;">
-            <table class="table table-sm align-middle table-bordered mb-0">
+          <div class="table-responsive border rounded-3 mb-3 bg-white" tabindex="0" role="region" aria-label="Split-Verbund Positionen" style="max-height: 360px;">
+            <table class="table table-sm align-middle table-bordered mb-0 exclude-responsive">
               <thead class="table-light small">
                 <tr>
                   <th style="width: 35px;" class="text-center">#</th>
@@ -5498,7 +5488,7 @@ window.bhConfirmDeleteSelectedJournalEntries = async function() {
   }
 
   modalEl.innerHTML = `
-    <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
       <div class="modal-content shadow-lg border-0">
         <div class="modal-header bg-danger text-white">
           <h5 class="modal-title fw-bold">
@@ -5525,8 +5515,8 @@ window.bhConfirmDeleteSelectedJournalEntries = async function() {
               <span class="small fw-bold text-secondary text-uppercase">Vorschau der zu löschenden Buchungen</span>
               <span class="badge bg-danger">${selectedEntries.length} Datensätze</span>
             </div>
-            <div class="table-responsive" style="max-height: 260px;">
-              <table class="table table-sm table-hover align-middle mb-0">
+            <div class="table-responsive" tabindex="0" role="region" aria-label="Vorschau der zu löschenden Buchungen" style="max-height: 260px;">
+              <table class="table table-sm table-hover align-middle mb-0 exclude-responsive">
                 <thead class="table-light text-muted small" style="position: sticky; top: 0; z-index: 2;">
                   <tr>
                     <th>ID</th>
@@ -5675,7 +5665,7 @@ window.bhSortKontoauszug = function(col) {
 
 window.bhToggleKontoauszugFullscreen = function() {
   const modalEl = document.getElementById('bhModalKontoauszug');
-  const maxBtn = modalEl?.querySelector('.ui-modal-maximize-btn, .rn-modal-maximize-btn');
+  const maxBtn = modalEl?.querySelector('.ui-modal-maximize-btn');
   if (maxBtn) {
     maxBtn.click();
     window._bhKontoauszugIsFullscreen = Boolean(modalEl.querySelector('.modal-dialog.ui-modal-maximized'));
@@ -6023,7 +6013,7 @@ window.bhOpenKontoauszugModal = function(kontoCode) {
             <h5 class="modal-title fw-bold mb-0"><i class="fas fa-file-invoice-dollar me-2"></i>Kontoauszug / Kontoblatt (${window._bhYear})</h5>
             <span class="badge bg-white text-primary fw-bold" id="bhKontoauszugCountBadge">${computedEntries.length} Buchungen</span>
           </div>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
         </div>
         <div class="modal-body p-4">
           <!-- Account selector & Live-Filter -->
@@ -6086,32 +6076,32 @@ window.bhOpenKontoauszugModal = function(kontoCode) {
           </div>
 
           <!-- Ledgers Table -->
-          <div class="table-responsive animate__animated animate__fadeIn border rounded-3 shadow-sm bg-white" id="bhKontoauszugTableWrap" style="max-height: ${isFs ? 'calc(100vh - 330px)' : '480px'}; overflow-y: auto;">
-            <table id="bh-kontoauszug-modal-table" class="table table-hover align-middle bh-table mb-0">
+          <div class="table-responsive animate__animated animate__fadeIn border rounded-3 shadow-sm bg-white" id="bhKontoauszugTableWrap" tabindex="0" role="region" aria-label="Kontoauszug" style="max-height: ${isFs ? 'calc(100dvh - 330px)' : '480px'}; overflow-y: auto;">
+            <table id="bh-kontoauszug-modal-table" class="table table-hover align-middle bh-table mb-0 exclude-responsive">
               <thead class="table-light sticky-top" style="z-index: 2;">
                 <tr>
-                  <th class="tk-col-id" data-col-id="id" data-col-name="ID" style="width: 65px; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('id')" title="Klicken zum Sortieren nach ID">
+                  <th class="tk-col-id bh-sort-th" data-col-id="id" data-col-name="ID" tabindex="0" role="button" aria-sort="${sortCol === 'id' ? (asc ? 'ascending' : 'descending') : 'none'}" style="width: 65px; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('id')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('id');}" title="Klicken zum Sortieren nach ID">
                     ID ${sortIndicator('id')}
                   </th>
-                  <th class="tk-col-datum" data-col-id="datum" data-col-name="Datum" style="width: 115px; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('datum')" title="Klicken zum Sortieren nach Datum">
+                  <th class="tk-col-datum bh-sort-th" data-col-id="datum" data-col-name="Datum" tabindex="0" role="button" aria-sort="${sortCol === 'datum' ? (asc ? 'ascending' : 'descending') : 'none'}" style="width: 115px; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('datum')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('datum');}" title="Klicken zum Sortieren nach Datum">
                     Datum ${sortIndicator('datum')}
                   </th>
-                  <th class="tk-col-beleg" data-col-id="beleg" data-col-name="Beleg-Nr" style="width: 130px; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('beleg')" title="Klicken zum Sortieren nach Beleg-Nr">
+                  <th class="tk-col-beleg bh-sort-th" data-col-id="beleg" data-col-name="Beleg-Nr" tabindex="0" role="button" aria-sort="${sortCol === 'beleg' ? (asc ? 'ascending' : 'descending') : 'none'}" style="width: 130px; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('beleg')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('beleg');}" title="Klicken zum Sortieren nach Beleg-Nr">
                     Beleg-Nr ${sortIndicator('beleg')}
                   </th>
-                  <th class="tk-col-beschreibung" data-col-id="beschreibung" data-col-name="Beschreibung" style="cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('beschreibung')" title="Klicken zum Sortieren nach Beschreibung">
+                  <th class="tk-col-beschreibung bh-sort-th" data-col-id="beschreibung" data-col-name="Beschreibung" tabindex="0" role="button" aria-sort="${sortCol === 'beschreibung' ? (asc ? 'ascending' : 'descending') : 'none'}" style="cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('beschreibung')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('beschreibung');}" title="Klicken zum Sortieren nach Beschreibung">
                     Beschreibung ${sortIndicator('beschreibung')}
                   </th>
-                  <th class="tk-col-gegenkonto" data-col-id="gegenkonto" data-col-name="Gegenkonto" style="width: 220px; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('gegenkonto')" title="Klicken zum Sortieren nach Gegenkonto">
+                  <th class="tk-col-gegenkonto bh-sort-th" data-col-id="gegenkonto" data-col-name="Gegenkonto" tabindex="0" role="button" aria-sort="${sortCol === 'gegenkonto' ? (asc ? 'ascending' : 'descending') : 'none'}" style="width: 220px; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('gegenkonto')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('gegenkonto');}" title="Klicken zum Sortieren nach Gegenkonto">
                     Gegenkonto ${sortIndicator('gegenkonto')}
                   </th>
-                  <th class="text-end tk-col-soll" data-col-id="soll" data-col-name="Soll" style="width: 120px; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('soll')" title="Klicken zum Sortieren nach Soll">
+                  <th class="text-end tk-col-soll bh-sort-th" data-col-id="soll" data-col-name="Soll" tabindex="0" role="button" aria-sort="${sortCol === 'soll' ? (asc ? 'ascending' : 'descending') : 'none'}" style="width: 120px; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('soll')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('soll');}" title="Klicken zum Sortieren nach Soll">
                     Soll ${sortIndicator('soll')}
                   </th>
-                  <th class="text-end tk-col-haben" data-col-id="haben" data-col-name="Haben" style="width: 120px; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('haben')" title="Klicken zum Sortieren nach Haben">
+                  <th class="text-end tk-col-haben bh-sort-th" data-col-id="haben" data-col-name="Haben" tabindex="0" role="button" aria-sort="${sortCol === 'haben' ? (asc ? 'ascending' : 'descending') : 'none'}" style="width: 120px; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('haben')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('haben');}" title="Klicken zum Sortieren nach Haben">
                     Haben ${sortIndicator('haben')}
                   </th>
-                  <th class="text-end tk-col-saldo" data-col-id="saldo" data-col-name="Saldo" style="width: 140px; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('saldo')" title="Klicken zum Sortieren nach Saldo">
+                  <th class="text-end tk-col-saldo bh-sort-th" data-col-id="saldo" data-col-name="Saldo" tabindex="0" role="button" aria-sort="${sortCol === 'saldo' ? (asc ? 'ascending' : 'descending') : 'none'}" style="width: 140px; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('saldo')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('saldo');}" title="Klicken zum Sortieren nach Saldo">
                     Saldo ${sortIndicator('saldo')}
                   </th>
                 </tr>
@@ -6422,8 +6412,8 @@ window.bhRenderBudgetMatrixModalContent = function() {
     </div>
 
     <!-- Table matrix -->
-    <div class="table-responsive" style="max-height: 460px;">
-      <table class="table table-hover align-middle bh-table mb-0" id="bh-budget-matrix-table">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Budget-Matrix" style="max-height: 460px;">
+      <table class="table table-hover align-middle bh-table mb-0 exclude-responsive" id="bh-budget-matrix-table">
         <thead>
           <tr>
             <th data-col-id="konto" class="tk-col-konto" style="width: 80px;">Konto</th>
@@ -6776,7 +6766,7 @@ window.bhRenderPaymentOrdersModalContent = function() {
   else if (filter === 'storniert') filtered = orders.filter(o => o.status === 'storniert');
 
   modalEl.innerHTML = `
-    <div class="modal-dialog modal-dialog-centered modal-xl" style="max-width: 1200px;">
+    <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable" style="max-width: 1200px;">
       <div class="modal-content border-0 rounded-4 shadow">
         <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4">
           <div class="d-flex align-items-center gap-2">
@@ -6786,14 +6776,14 @@ window.bhRenderPaymentOrdersModalContent = function() {
               <div class="small text-white-50">Erfasste Vergütungen vor der Bank-Ausführung und CAMT-Verbuchung</div>
             </div>
           </div>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
         </div>
 
         <div class="modal-body p-4 bg-light">
           <!-- Toolbar & Filter -->
           <div class="card p-3 mb-3 border-0 shadow-sm rounded-3 bg-white">
             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-              <div class="btn-group btn-group-sm" role="group">
+              <div class="btn-group btn-group-sm bh-po-filter-group" role="group" aria-label="Zahlungsaufträge filtern">
                 <button type="button" class="btn ${filter === 'all' ? 'btn-primary fw-bold' : 'btn-outline-secondary'}" onclick="bhSetPaymentOrdersFilter('all')">
                   Alle (${orders.length})
                 </button>
@@ -6829,8 +6819,8 @@ window.bhRenderPaymentOrdersModalContent = function() {
 
           <!-- Tabelle -->
           <div class="card border-0 shadow-sm rounded-3 bg-white overflow-hidden">
-            <div class="table-responsive" style="max-height: 520px;">
-              <table class="table table-hover align-middle mb-0" id="bh-po-table" style="font-size: 13.5px;">
+            <div class="table-responsive" tabindex="0" role="region" aria-label="Zahlungsaufträge" style="max-height: 520px;">
+              <table class="table table-hover align-middle mb-0 exclude-responsive" id="bh-po-table" style="font-size: 13.5px;">
                 <thead class="table-light sticky-top">
                   <tr>
                     <th style="width: 40px;" class="text-center">

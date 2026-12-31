@@ -1327,7 +1327,7 @@ function bhBankRenderResults(filter) {
       : '';
     const placeholderText = isEmpty ? '⚠️ Gegenkonto wählen...' : 'Ziffern/Name...';
 
-    return `<input type="text" id="${id}" data-tx-idx="${realIdx}" data-konto-type="${type}" class="form-control form-control-sm bh-konto-input ${isEmpty ? 'bh-konto-empty' : ''}" placeholder="${placeholderText}" value="${escHtml(displayVal)}" style="font-size:12px; width:100%; min-width:0; ${highlightStyle}" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" oninput="window._bhUpdateTxKonto(${realIdx}, '${type}', this.value, false)" onchange="window._bhUpdateTxKonto(${realIdx}, '${type}', this.value, true)" title="${escHtml(displayVal || 'Kein Gegenkonto zugeordnet (Konto suchen oder manuell eingeben)')}">`;
+    return `<input type="text" id="${id}" data-tx-idx="${realIdx}" data-konto-type="${type}" class="form-control form-control-sm bh-konto-input bh-compact-input-12 ${isEmpty ? 'bh-konto-empty' : ''}" placeholder="${placeholderText}" value="${escHtml(displayVal)}" style="width:100%; min-width:0; ${highlightStyle}" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" oninput="window._bhUpdateTxKonto(${realIdx}, '${type}', this.value, false)" onchange="window._bhUpdateTxKonto(${realIdx}, '${type}', this.value, true)" title="${escHtml(displayVal || 'Kein Gegenkonto zugeordnet (Konto suchen oder manuell eingeben)')}">`;
   }
 
   const realIdxMap = filtered.map(r => rows.indexOf(r));
@@ -1531,11 +1531,11 @@ function bhBankRenderResults(filter) {
               ${escHtml(r.remittanceInfo || '–')}
             </div>
           ` : `
-            <input type="text" id="bh-rmt-${realI}" class="form-control form-control-sm bh-rmt-input"
+            <input type="text" id="bh-rmt-${realI}" class="form-control form-control-sm bh-rmt-input bh-compact-input-12"
               value="${escHtml(r.remittanceInfo || '')}"
               placeholder="Verwendungszweck / Buchungstext..."
               title="${escHtml(r.remittanceInfo || 'Klicken zum Anpassen')}"
-              style="font-size: 12px; width: 100%; min-width: 0;"
+              style="width: 100%; min-width: 0;"
               oninput="window._bhUpdateTxRemittance(${realI}, this.value)">
             <div id="bh-rmt-orig-${realI}" class="text-muted mt-1 ${r._customRemittanceEdited && r._originalRemittanceInfo && r.remittanceInfo.trim() !== r._originalRemittanceInfo.trim() ? '' : 'd-none'}"
                  style="font-size: 10px; line-height: 1.25; white-space: normal; word-break: break-word;"
@@ -1581,7 +1581,8 @@ function bhBankRenderResults(filter) {
     const isCurrent = window._bhBankSortCol === colKey;
     const icon = isCurrent ? (window._bhBankSortAsc ? ' <i class="fas fa-sort-up text-primary"></i>' : ' <i class="fas fa-sort-down text-primary"></i>') : ' <i class="fas fa-sort opacity-25"></i>';
     const alignClass = alignRight ? 'text-end' : '';
-    return `<th data-col-id="${colKey}" class="${alignClass} tk-col-${colKey}" style="cursor:pointer; user-select:none; position:relative;" onclick="bhBankSortTable('${colKey}')" title="Klicken zum Sortieren / Rand ziehen zum Anpassen der Breite">${label}${icon}</th>`;
+    const ariaSort = isCurrent ? (window._bhBankSortAsc ? 'ascending' : 'descending') : 'none';
+    return `<th data-col-id="${colKey}" class="${alignClass} bh-sort-th tk-col-${colKey}" tabindex="0" role="button" aria-sort="${ariaSort}" style="cursor:pointer; user-select:none; position:relative;" onclick="bhBankSortTable('${colKey}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhBankSortTable('${colKey}');}" title="Klicken zum Sortieren / Rand ziehen zum Anpassen der Breite">${label}${icon}</th>`;
   }
 
   // Aktiven Fokus, Position und Eingabewert merken
@@ -1604,8 +1605,8 @@ function bhBankRenderResults(filter) {
   }
 
   container.innerHTML = `
-    <div class="table-responsive" style="overflow-x: auto; width: 100%;">
-      <table id="bhBankTable" class="table table-hover table-sm align-middle mb-0" style="font-size: 13px;">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Banktransaktionen (CAMT)" style="overflow-x: auto; width: 100%;">
+      <table id="bhBankTable" class="table table-hover table-sm align-middle mb-0 exclude-responsive" style="font-size: 13px;">
         <thead class="table-dark sticky-top">
           <tr>
             ${sortHeaderHTML('date', 'Datum')}
@@ -4562,7 +4563,7 @@ window.bhBankBookAll = async function() {
     if (typeof recalculateLiveAccountBalances === 'function') recalculateLiveAccountBalances();
     if (typeof updateAccountingKPIs === 'function') updateAccountingKPIs();
 
-    // Spinner sofort entfernen & Batch-Toast schließen
+    // Spinner sofort entfernen & Batch-Toast schliessen
     if (batchToast && batchToast.parentNode) batchToast.remove();
     window._bhIsBookingAll = false;
 
@@ -4838,7 +4839,7 @@ window.bhBankBookSelected = async function() {
     if (typeof recalculateLiveAccountBalances === 'function') recalculateLiveAccountBalances();
     if (typeof updateAccountingKPIs === 'function') updateAccountingKPIs();
 
-    // Spinner sofort entfernen & Batch-Toast schließen
+    // Spinner sofort entfernen & Batch-Toast schliessen
     if (batchToast && batchToast.parentNode) batchToast.remove();
     window._bhIsBookingSelected = false;
 
@@ -4948,14 +4949,14 @@ window.bhBankOpenRuleEditorModal = function(editIdx, prefillObj) {
   const amtMode = rule.amount_mode || 'any';
 
   modalEl.innerHTML = `
-    <div class="modal-dialog modal-dialog-centered" style="z-index: 1066;">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable" style="z-index: 1066;">
       <div class="modal-content border-0 rounded-4 shadow-lg">
         <div class="modal-header bg-dark text-white border-0 py-3 rounded-top-4">
           <h5 class="modal-title fw-bold">
             <i class="fas ${isEdit ? 'fa-edit' : 'fa-plus-circle'} me-2"></i>
             ${isEdit ? 'Buchhaltungsregel bearbeiten' : 'Neue Buchhaltungsregel erstellen'}
           </h5>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
         </div>
         <form onsubmit="bhBankSaveRuleSubmit(event, ${isEdit ? editIdx : -1})">
           <div class="modal-body p-4">
@@ -5197,7 +5198,7 @@ window.bhBankSaveRuleModal = function(txIdx) {
 window._bhManageRulesIsFullscreen = window._bhManageRulesIsFullscreen || false;
 window.bhToggleManageRulesFullscreen = function() {
   const modalEl = document.getElementById('bhModalManageRules');
-  const maxBtn = modalEl?.querySelector('.ui-modal-maximize-btn, .rn-modal-maximize-btn');
+  const maxBtn = modalEl?.querySelector('.ui-modal-maximize-btn');
   if (maxBtn) {
     maxBtn.click();
     window._bhManageRulesIsFullscreen = Boolean(modalEl.querySelector('.modal-dialog.ui-modal-maximized'));
@@ -5308,8 +5309,8 @@ window.bhBankManageRulesModal = function() {
               ` : ''}
             </div>
           </div>
-          <div id="bhManageRulesTableWrap" class="table-responsive" style="max-height: ${isFs ? 'calc(100vh - 220px)' : '520px'}; overflow-y: auto;">
-            <table id="bh-manage-rules-table" class="table table-hover table-sm align-middle mb-0" style="table-layout: fixed; width: 100%;">
+          <div id="bhManageRulesTableWrap" class="table-responsive" tabindex="0" role="region" aria-label="Automatische Buchungsregeln" style="max-height: ${isFs ? 'calc(100dvh - 220px)' : '520px'}; overflow-y: auto;">
+            <table id="bh-manage-rules-table" class="table table-hover table-sm align-middle mb-0 exclude-responsive" style="table-layout: fixed; width: 100%; min-width: 920px;">
               <thead class="table-light sticky-top">
                 <tr>
                   <th data-col-id="label" class="tk-col-label" style="width: 17%;">Bezeichnung</th>
@@ -5630,21 +5631,16 @@ function bhBankRenderSplitModalContent(tx) {
   const saveBtnText = isSingle ? 'Als Einzelbuchung übernehmen' : `Split-Aufteilung übernehmen (${splitRows.length} Zeilen)`;
 
   modalEl.innerHTML = `
-    <div class="modal-dialog modal-xl modal-dialog-centered">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
       <div class="modal-content shadow-lg border-0 rounded-4 position-relative">
         <div class="modal-header bg-primary text-white d-flex align-items-center justify-content-between" style="cursor: grab; user-select: none;">
           <h5 class="modal-title fw-bold d-flex align-items-center gap-2 mb-0">
             <i class="fas fa-columns"></i>
             <span>Split-Buchung aufteilen</span>
           </h5>
-          <div class="d-flex align-items-center">
-            <button type="button" class="btn btn-sm btn-link text-white p-0 rn-modal-maximize-btn me-2" title="Maximieren / Wiederherstellen" style="text-decoration:none; font-size:0.95rem;">
-              <i class="fas fa-expand"></i>
-            </button>
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" title="Schliessen"></button>
-          </div>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen" title="Schliessen"></button>
         </div>
-        <div class="modal-body p-4" style="overflow-y: auto; max-height: calc(85vh - 65px);">
+        <div class="modal-body p-4" style="overflow-y: auto;">
           <div class="alert alert-info border-start border-4 border-info shadow-sm py-2 px-3 mb-3 d-flex align-items-center gap-2 small">
             <i class="fas fa-info-circle fs-5 text-info flex-shrink-0"></i>
             <div><strong>Workflow-Hinweis:</strong> Die Split-Aufteilung wird für diese Zeile vorgemerkt. Verbucht wird alles gemeinsam mit allen anderen Bankbuchungen beim Klick auf <strong>«Alle Buchungen ausführen»</strong>.</div>
@@ -5673,8 +5669,8 @@ function bhBankRenderSplitModalContent(tx) {
             </button>
           </div>
 
-          <div class="table-responsive border rounded-3 mb-3 bg-white" style="min-height: 120px;">
-            <table class="table table-bordered table-striped table-hover align-middle mb-0" id="bh-split-table" style="font-size: 13.5px;">
+          <div class="table-responsive border rounded-3 mb-3 bg-white" tabindex="0" role="region" aria-label="Split-Positionen" style="min-height: 120px;">
+            <table class="table table-bordered table-striped table-hover align-middle mb-0 exclude-responsive" id="bh-split-table" style="font-size: 13.5px;">
               <thead class="table-light">
                 <tr>
                   <th style="width:65px;" class="text-center"># / Beleg</th>
@@ -5721,11 +5717,6 @@ function bhBankRenderSplitModalContent(tx) {
               <i class="fas fa-check me-1.5"></i>${saveBtnText}
             </button>
           </div>
-        </div>
-
-        <!-- Resize-Grip Ecke unten rechts für UIModalKit -->
-        <div class="rn-modal-resizer" style="position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px; cursor: nwse-resize; z-index: 1060; display: flex; align-items: flex-end; justify-content: flex-end; padding: 2px; color: #94a3b8; user-select: none;" title="Grösse durch Ziehen verändern">
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M11 1v10H1V11h10z M11 5v6H5V11h6z M11 9v2H9V11h2z"/></svg>
         </div>
       </div>
     </div>
@@ -6455,7 +6446,7 @@ window.bhBankOpenAssignModal = function(txIdx, initialTab = 'auto') {
   }
 
   modalEl.innerHTML = `
-    <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
       <div class="modal-content shadow-lg border-0 rounded-4">
         <div class="modal-header bg-primary text-white py-3">
           <h5 class="modal-title fw-bold">
@@ -6522,7 +6513,7 @@ window.bhBankOpenAssignModal = function(txIdx, initialTab = 'auto') {
                   <span class="input-group-text"><i class="fas fa-search"></i></span>
                   <input type="text" id="bhAssignMemberSearch" class="form-control" placeholder="Name oder Nr. tippen..." oninput="bhBankFilterAssignMemberList(${txIdx})">
                 </div>
-                <select id="bhAssignMemberSelect" class="form-select form-select-sm" size="5" style="font-size:12px;">
+                <select id="bhAssignMemberSelect" class="form-select form-select-sm bh-compact-input-12" size="5">
                   <!-- Dynamisch befüllt -->
                 </select>
               </div>
@@ -6544,7 +6535,7 @@ window.bhBankOpenAssignModal = function(txIdx, initialTab = 'auto') {
             </p>
             <div class="row g-2 align-items-center">
               <div class="col-12 col-md-8">
-                <select id="bhAssignInvoiceSelect" class="form-select form-select-sm" style="font-size:12px;">
+                <select id="bhAssignInvoiceSelect" class="form-select form-select-sm bh-compact-input-12">
                   ${invoiceOptions}
                 </select>
               </div>

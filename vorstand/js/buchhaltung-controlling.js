@@ -25,8 +25,8 @@ window.renderTabAnalyse = function(container) {
           <h5 class="fw-bold text-primary mb-3">
             <i class="fas fa-chart-bar me-2"></i>Mehrjahres-Entwicklung (Erfolgstrend)
           </h5>
-          <div style="position: relative; height: 300px; width: 100%;">
-            <canvas id="bhYoYChart"></canvas>
+          <div class="bh-chart-box" style="position: relative; height: 300px; width: 100%;">
+            <canvas id="bhYoYChart" role="img" aria-label="Mehrjahres-Entwicklung der Kostenstruktur"></canvas>
           </div>
           <div class="small text-muted mt-2 text-center">
             Vergleich von Gesamtertrag, Gesamtaufwand und Unternehmenserfolg über alle erfassten Jahre.
@@ -39,8 +39,8 @@ window.renderTabAnalyse = function(container) {
           <h5 class="fw-bold text-primary mb-3">
             <i class="fas fa-chart-pie me-2"></i>Budget vs. Ist (${window._bhYear})
           </h5>
-          <div style="position: relative; height: 300px; width: 100%;">
-            <canvas id="bhBudgetChart"></canvas>
+          <div class="bh-chart-box" style="position: relative; height: 300px; width: 100%;">
+            <canvas id="bhBudgetChart" role="img" aria-label="Budget im Vergleich zum Ist-Wert"></canvas>
           </div>
           <div class="small text-muted mt-2 text-center">
             Soll/Ist-Vergleich der operativen Ertrags- und Aufwandsgruppen.
@@ -56,8 +56,8 @@ window.renderTabAnalyse = function(container) {
           <h5 class="fw-bold text-primary mb-3">
             <i class="fas fa-money-bill-wave me-2"></i>Monatlicher Liquiditäts-Cashflow (${window._bhYear})
           </h5>
-          <div style="position: relative; height: 280px; width: 100%;">
-            <canvas id="bhCashflowChart"></canvas>
+          <div class="bh-chart-box" style="position: relative; height: 280px; width: 100%;">
+            <canvas id="bhCashflowChart" role="img" aria-label="Monatlicher Liquiditäts-Cashflow"></canvas>
           </div>
           <div class="small text-muted mt-2 text-center">
             Einzahlungen (Soll-Buchungen auf Kassa/Bank) vs. Auszahlungen (Haben-Buchungen auf Kassa/Bank).
@@ -77,8 +77,8 @@ window.renderTabAnalyse = function(container) {
             <span class="badge bg-primary px-3 py-1.5 rounded-pill" id="bh-controlling-perf-badge">Lade Analyse...</span>
           </div>
           
-          <div class="table-responsive">
-            <table class="table table-hover align-middle bh-table mb-0">
+          <div class="table-responsive" tabindex="0" role="region" aria-label="Soll-Ist-Vergleich und Budget-Ausschöpfung">
+            <table class="table table-hover align-middle bh-table mb-0 exclude-responsive">
               <thead>
                 <tr>
                   <th>Kategorie / Gruppe</th>
@@ -733,8 +733,8 @@ window.renderTabCockpit = function(container) {
               return minYr === maxYr ? `${maxYr}` : `${minYr} – ${maxYr}`;
             })()})
           </h5>
-          <div style="position: relative; height: 320px; width: 100%;">
-            <canvas id="bhYoYCostChart"></canvas>
+          <div class="bh-chart-box" style="position: relative; height: 320px; width: 100%;">
+            <canvas id="bhYoYCostChart" role="img" aria-label="Mehrjahres-Kostenstruktur-Trend"></canvas>
           </div>
           <div class="small text-muted mt-2 text-center">
             Kostenentwicklung über alle erfassten Jahre für Schiessbetrieb, Gebäude (exkl. Wasserschaden) und Verwaltung.
@@ -750,8 +750,8 @@ window.renderTabCockpit = function(container) {
           <h5 class="fw-bold text-primary mb-3">
             <i class="fas fa-chart-pie me-2"></i>Vereins-Ertragsstruktur (${window._bhYear})
           </h5>
-          <div style="position: relative; height: 260px; width: 100%;">
-            <canvas id="bhRevenueStructureChart"></canvas>
+          <div class="bh-chart-box" style="position: relative; height: 260px; width: 100%;">
+            <canvas id="bhRevenueStructureChart" role="img" aria-label="Vereins-Ertragsstruktur"></canvas>
           </div>
           <div class="small text-muted mt-3 text-center fs-7">
             Prozentuale Verteilung der Einnahmequellen (Mitglieder, Sponsoren, Wirtschaft, Gebäude).
@@ -764,8 +764,8 @@ window.renderTabCockpit = function(container) {
           <h5 class="fw-bold text-primary mb-3">
             <i class="fas fa-chart-pie me-2"></i>Vereins-Aufwandsstruktur (${window._bhYear})
           </h5>
-          <div style="position: relative; height: 260px; width: 100%;">
-            <canvas id="bhExpenseStructureChart"></canvas>
+          <div class="bh-chart-box" style="position: relative; height: 260px; width: 100%;">
+            <canvas id="bhExpenseStructureChart" role="img" aria-label="Vereins-Aufwandsstruktur"></canvas>
           </div>
           <div class="small text-muted mt-3 text-center fs-7">
             Prozentuale Verteilung der Hauptausgaben (Munition, Schiessbetrieb, Unterhalt, Verwaltung).
@@ -928,17 +928,17 @@ window.renderTabGVExport = function(container) {
             </div>
 
             <div class="d-flex align-items-center flex-wrap" style="gap: 10px;">
-              <button class="btn btn-sm btn-outline-primary fw-bold px-3 py-2 shadow-sm" onclick="bhPrintGVReport()" style="border-radius: 6px;">
+              <button type="button" class="btn btn-sm btn-outline-primary fw-bold px-3 py-2 shadow-sm" onclick="bhPrintGVReport()" style="border-radius: 6px;">
                 <i class="fas fa-print me-1.5"></i>Bericht drucken (A4 / PDF)
               </button>
-              <button class="btn btn-sm btn-outline-success fw-bold px-3 py-2 shadow-sm" onclick="bhExportJournalToExcel()" style="border-radius: 6px;">
+              <button type="button" class="btn btn-sm btn-outline-success fw-bold px-3 py-2 shadow-sm" onclick="bhExportJournalToExcel()" style="border-radius: 6px;">
                 <i class="fas fa-file-excel me-1.5"></i>Excel-Export (.xlsx)
               </button>
             </div>
           </div>
 
           <!-- View Selector Button Group -->
-          <div class="btn-group w-100 shadow-sm border border-light rounded-3 overflow-hidden" role="group" style="border-radius: 8px;">
+          <div class="btn-group w-100 shadow-sm border border-light rounded-3 overflow-hidden bh-export-view-group" role="group" aria-label="Export-Ansicht wählen" style="border-radius: 8px;">
             <button type="button" class="btn btn-outline-primary py-2.5 fw-bold ${window._bhActiveExportView === 'gv_auswertung' ? 'active' : ''}" onclick="bhSwitchExportView('gv_auswertung')">
               <i class="fas fa-file-invoice-dollar me-1.5"></i>A) GV-Jahresrechnung &amp; Budget ${nextYear}
             </button>
@@ -1146,8 +1146,8 @@ function renderFullJournalReport(journal) {
   }).join('');
 
   return `
-    <div class="table-responsive" style="max-height: 500px;">
-      <table class="table table-hover align-middle bh-table mb-0" style="font-size:13px;">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Vollständiges Journal" style="max-height: 500px;">
+      <table class="table table-hover align-middle bh-table mb-0 exclude-responsive" style="font-size:13px;">
         <thead>
           <tr>
             <th style="width: 50px;">ID</th>
@@ -1210,8 +1210,8 @@ function renderRevisorenJournalReport(journal, hideTransit) {
         <span><strong>Hinweis:</strong> Transit-Detailbuchungen wurden ausgeblendet. Der Report zeigt nur vereinsrelevante Aufwände, Erträge und reguläre Zahlungen.</span>
       </div>
     ` : ''}
-    <div class="table-responsive" style="max-height: 500px;">
-      <table class="table table-hover align-middle bh-table mb-0" style="font-size:13px;">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Revisoren-Journal" style="max-height: 500px;">
+      <table class="table table-hover align-middle bh-table mb-0 exclude-responsive" style="font-size:13px;">
         <thead>
           <tr>
             <th style="width: 50px;">ID</th>
@@ -1291,8 +1291,8 @@ function renderGVAuswertungReport(gvData, sections) {
     return `
       <div class="col-12 mb-3">
         <h6 class="fw-bold ${titleClass} border-bottom pb-2 mb-2">${esc(label)}</h6>
-        <div class="table-responsive">
-          <table class="table table-sm table-hover align-middle mb-0" style="font-size:13px;">
+        <div class="table-responsive" tabindex="0" role="region" aria-label="Bilanzvergleich ${esc(label)}">
+          <table class="table table-sm table-hover align-middle mb-0 exclude-responsive" style="font-size:13px;">
             <thead class="table-light">
               <tr>
                 <th style="width:68px;">Konto</th>
@@ -1351,8 +1351,8 @@ function renderGVAuswertungReport(gvData, sections) {
         <h6 class="fw-bold ${headerColor} border-bottom pb-2 mb-2">
           <i class="fas ${isRevenue ? 'fa-arrow-trend-up' : 'fa-arrow-trend-down'} me-2"></i>${esc(title)}
         </h6>
-        <div class="table-responsive">
-          <table class="table table-sm table-hover align-middle mb-0" style="font-size:13px;">
+        <div class="table-responsive" tabindex="0" role="region" aria-label="Erfolgsrechnung ${esc(title)}">
+          <table class="table table-sm table-hover align-middle mb-0 exclude-responsive" style="font-size:13px;">
             <thead class="table-light">
               <tr>
                 <th style="width:68px;">Konto</th>
@@ -1442,8 +1442,8 @@ function renderGVAuswertungReport(gvData, sections) {
     html += `
       <div class="mb-2">
         <h5 class="fw-bold text-primary mb-3"><i class="fas fa-arrows-alt-h me-2"></i>3. Transitkonten (${year}, nicht erfolgswirksam)</h5>
-        <div class="table-responsive">
-          <table class="table table-bordered table-sm align-middle mb-0" style="font-size:13px;">
+        <div class="table-responsive" tabindex="0" role="region" aria-label="Transitkonten">
+          <table class="table table-bordered table-sm align-middle mb-0 exclude-responsive" style="font-size:13px;">
             <thead class="table-light">
               <tr>
                 <th style="width:80px;">Konto</th>
@@ -1500,11 +1500,11 @@ window.bhRenderAllocationsPanel = function() {
         </div>
         <div class="d-flex align-items-center" style="gap: 8px;">
           ${hasWrite ? `
-            <button class="btn btn-sm btn-primary fw-bold shadow-sm px-3" onclick="bhSaveCostAllocations()">
+            <button type="button" class="btn btn-sm btn-primary fw-bold shadow-sm px-3" onclick="bhSaveCostAllocations()">
               <i class="fas fa-save me-1.5"></i>In DB speichern
             </button>
           ` : ''}
-          <button class="btn btn-sm btn-outline-secondary px-2.5" onclick="bhResetCostAllocations()" title="Standardwerte wiederherstellen">
+          <button type="button" class="btn btn-sm btn-outline-secondary px-2.5" onclick="bhResetCostAllocations()" title="Standardwerte wiederherstellen">
             <i class="fas fa-undo me-1"></i>Standard
           </button>
           <button class="btn btn-sm btn-light border px-2.5" type="button" data-bs-toggle="collapse" data-bs-target="#bh-alloc-collapse" aria-expanded="true" title="Ein-/Ausklappen">
@@ -2089,8 +2089,8 @@ function bhRenderSpartenErfolgsrechnung() {
       </div>
     </div>
 
-    <div class="table-responsive">
-      <table class="table table-hover align-middle bh-table mb-0">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Sparten-Erfolgsrechnung">
+      <table class="table table-hover align-middle bh-table mb-0 exclude-responsive">
         <thead>
           <tr>
             <th class="ps-3">Tätigkeitsbereich</th>
