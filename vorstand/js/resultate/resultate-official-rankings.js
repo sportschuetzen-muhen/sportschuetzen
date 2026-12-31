@@ -604,7 +604,7 @@
     listEl.innerHTML = `
       ${crossYearHintHtml}
       <div class="table-responsive rounded-3 border bg-white">
-        <table class="table table-sm table-hover align-middle mb-0">
+        <table class="table table-sm table-hover align-middle mb-0 exclude-responsive">
           <thead class="table-light small text-muted">
             <tr>
               <th>Dokument / Stand</th>

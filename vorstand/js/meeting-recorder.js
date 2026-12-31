@@ -1226,6 +1226,7 @@ function ensureMeetingRecorderStylesOnce() {
             }
             #view-meeting-recorder #mr-refresh-mics-btn,
             #view-meeting-recorder #mr-reset-speakers-btn,
+            #view-meeting-recorder #mr-clear-log-btn,
             #view-meeting-recorder .mr-remove-guest-btn {
                 min-width: 44px;
                 min-height: 44px;

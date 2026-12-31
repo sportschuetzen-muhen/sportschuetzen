@@ -311,6 +311,18 @@ window.ensureArchivStylesOnce = function () {
             #archiv-doc-split-modal .archiv-split-img {
                 max-height: 38dvh;
             }
+            #archiv-doc-split-modal .modal-header {
+                flex-wrap: wrap;
+                gap: 0.5rem;
+                padding-inline: 1rem !important;
+            }
+            #archiv-doc-split-modal .modal-header > div:first-child {
+                min-width: 0;
+                flex: 1 1 180px;
+            }
+            #archiv-doc-split-modal #archiv-modal-title {
+                overflow-wrap: anywhere;
+            }
             #archiv-doc-split-modal .modal-body,
             #archiv-upload-modal .modal-body,
             #archiv-share-modal .modal-body,
@@ -337,6 +349,7 @@ window.ensureArchivStylesOnce = function () {
         /* Projekt-Touch-Standard (44x44 px & 16 px Auto-Zoom-Schutz) strikt unter pointer: coarse */
         @media (pointer: coarse) {
             #view-archiv #archiv-main-tabs .nav-link,
+            #view-archiv .archiv-doc-open-btn,
             #view-archiv .btn,
             #archiv-doc-split-modal .btn,
             #archiv-upload-modal .btn,

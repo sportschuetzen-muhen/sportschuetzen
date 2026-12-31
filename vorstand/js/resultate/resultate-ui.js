@@ -587,7 +587,7 @@ function ensureResultateShell(forceRebuild = false) {
               <div id="ocr-step-results" class="d-none">
                 <h6 class="fw-bold mb-3"><i class="fas fa-check-circle text-success me-1"></i> Erkannte Ergebnisse prüfen</h6>
                 <div class="table-responsive" style="max-height: 300px; overflow-y: auto;">
-                  <table class="table table-sm table-hover align-middle">
+                  <table class="table table-sm table-hover align-middle exclude-responsive">
                     <thead>
                       <tr>
                         <th style="width: 40px;"></th>
@@ -922,20 +922,42 @@ function injectStylesOnce() {
       }
     }
 
-    /* Touch-Zielgrössen auf Touch-Geräten */
+    /* Touch-Zielgrössen (44×44 px) & iOS-Auto-Zoom-Schutz (16 px) auf Touch-Geräten */
     @media (pointer: coarse) {
+      #view-resultate input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+      #view-resultate select,
+      #view-resultate textarea,
       #resultate-app .shooter-team-select,
       #resultate-app .shooter-points-input,
       #resultate-app .gruppe-team-select,
       #resultate-app .gruppe-p1-input,
-      #resultate-app .gruppe-p2-input {
-        min-height: 40px;
+      #resultate-app .gruppe-p2-input,
+      #endschiessen-add-shooter-modal input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+      #endschiessen-add-shooter-modal select,
+      #endschiessen-add-shooter-modal textarea,
+      #rm-inbox-modal input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+      #rm-inbox-modal select,
+      #rm-inbox-modal textarea {
+        font-size: max(16px, 1rem) !important;
+        min-height: 44px;
       }
+      #view-resultate button,
+      #view-resultate .btn,
       #resultate-app .resultate-round-pills > .btn,
       #resultate-app .resultate-contest-tabs > .btn,
       #resultate-app .resultate-header-actions > .btn,
-      #resultate-app .resultate-header-actions > .dropdown > .btn {
-        min-height: 40px;
+      #resultate-app .resultate-header-actions > .dropdown > .btn,
+      #endschiessen-add-shooter-modal button,
+      #endschiessen-add-shooter-modal .btn,
+      #endschiessen-add-shooter-modal .nav-link,
+      #rm-inbox-modal button,
+      #rm-inbox-modal .btn {
+        min-height: 44px;
+      }
+      #view-resultate .btn-sm,
+      #rm-inbox-modal .btn-sm {
+        min-width: 44px;
+        min-height: 44px;
       }
     }
 
@@ -1356,7 +1378,7 @@ function renderMatrixView(wrap) {
       </div>
     </div>
     <div class="table-responsive rounded-3 border resultate-matrix-wrap" tabindex="0" role="region" aria-label="Resultate Kompakt-Matrix">
-      <table class="table table-sm table-hover align-middle mb-0">
+      <table class="table table-sm table-hover align-middle mb-0 exclude-responsive">
         <thead class="table-light sticky-top">
           <tr>
             <th class="resultate-matrix-sticky-col" style="min-width: 160px;">Schütze</th>

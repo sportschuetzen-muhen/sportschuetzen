@@ -292,7 +292,7 @@ function renderSgmImportModal() {
             </div>
 
             <div class="table-responsive rounded-3 border">
-              <table class="table table-sm table-hover align-middle mb-0">
+              <table class="table table-sm table-hover align-middle mb-0 exclude-responsive">
                 <thead class="table-light">
                   <tr>
                     <th style="width: 36px;" class="text-center">
@@ -842,7 +842,7 @@ function renderGrenzlandImportModal() {
           </div>
           <div class="card-body p-0">
             <div class="table-responsive">
-              <table class="table table-sm table-hover align-middle mb-0">
+              <table class="table table-sm table-hover align-middle mb-0 exclude-responsive">
                 <thead class="table-light text-muted small">
                   <tr>
                     <th></th>

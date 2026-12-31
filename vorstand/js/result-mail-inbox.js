@@ -379,7 +379,7 @@
 
     container.innerHTML = `
       <div class="table-responsive rounded-3 border">
-        <table class="table table-sm table-hover align-middle mb-0">
+        <table class="table table-sm table-hover align-middle mb-0 exclude-responsive">
           <thead class="table-light small text-muted">
             <tr>
               <th>Anhang / E-Mail</th>
@@ -660,7 +660,7 @@
         JM: <strong>${esc(versions.jm_version ?? '–')}</strong>
       </div>
       <div class="table-responsive rounded-3 border">
-        <table class="table table-sm table-hover align-middle mb-0">
+        <table class="table table-sm table-hover align-middle mb-0 exclude-responsive">
           <thead class="table-light small text-muted">
             <tr><th>Schütze</th><th>Abgleich</th><th>Resultate</th></tr>
           </thead>
