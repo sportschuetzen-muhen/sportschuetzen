@@ -5,8 +5,8 @@
 async function fetchLoginsData() {
   const wrapper = document.getElementById('logins-table-wrapper');
   if (wrapper) {
-    wrapper.innerHTML = `<div class="text-center text-muted py-5">
-      <div class="spinner-border spinner-border-sm me-2"></div> Lade Daten aus Supabase...
+    wrapper.innerHTML = `<div class="text-center text-muted py-5" role="status" aria-live="polite">
+      <div class="spinner-border spinner-border-sm me-2" aria-hidden="true"></div> Lade Daten aus Supabase...
     </div>`;
   }
   try {
@@ -129,7 +129,7 @@ async function fetchLoginsData() {
     }
   } catch (e) {
     if (wrapper) {
-      wrapper.innerHTML = `<div class="alert alert-danger"><i class="fas fa-exclamation-triangle me-2"></i>Fehler beim Laden der Logins: ${escapeHtml(e.message)}</div>`;
+      wrapper.innerHTML = `<div class="alert alert-danger" role="alert"><i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>Fehler beim Laden der Logins: ${escapeHtml(e.message)}</div>`;
     }
   }
 }
@@ -198,10 +198,22 @@ async function toggleRolePermission(role, permission, isChecked, description) {
   }
 }
 
-function loginsTogglePw(inputId) {
+function loginsTogglePw(inputId, triggerBtn) {
   const inp = document.getElementById(inputId);
   if (!inp) return;
-  inp.type = inp.type === 'password' ? 'text' : 'password';
+  const isShowing = inp.type === 'password';
+  inp.type = isShowing ? 'text' : 'password';
+
+  const btn = triggerBtn || inp.parentElement?.querySelector('button[onclick*="loginsTogglePw"]');
+  if (btn) {
+    btn.setAttribute('aria-pressed', isShowing ? 'true' : 'false');
+    btn.setAttribute('aria-label', isShowing ? 'Passwort verbergen' : 'Passwort anzeigen');
+    const icon = btn.querySelector('i');
+    if (icon) {
+      icon.classList.toggle('fa-eye', !isShowing);
+      icon.classList.toggle('fa-eye-slash', isShowing);
+    }
+  }
 }
 
 async function loginsSave() {
@@ -210,10 +222,7 @@ async function loginsSave() {
   const record = window._loginsEditRow;
   const btn    = document.getElementById('logins-btn-save');
 
-  try {
-    btn.disabled = true;
-    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Speichern...';
-
+  const executeSave = async () => {
     const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
     if (!supa) throw new Error("Supabase Client nicht verfügbar.");
 
@@ -279,11 +288,27 @@ async function loginsSave() {
       showSuccess('Admin-Profil erfolgreich in Supabase gespeichert!');
       await fetchLoginsData();
     }
+  };
+
+  try {
+    if (typeof UIButtonKit !== 'undefined' && typeof UIButtonKit.withLoading === 'function') {
+      await UIButtonKit.withLoading('#logins-btn-save', executeSave, { loadingText: 'Speichern...' });
+    } else {
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span> Speichern...';
+      }
+      try {
+        await executeSave();
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = '<i class="fas fa-save me-1.5" aria-hidden="true"></i> Speichern';
+        }
+      }
+    }
   } catch (e) {
     showError("Fehler beim Speichern: " + e.message);
-  } finally {
-    btn.disabled = false;
-    btn.innerHTML = '<i class="fas fa-save me-1.5"></i> Speichern';
   }
 }
 
@@ -302,9 +327,7 @@ async function loginsConfirmDelete() {
   });
   if (!ok) return;
 
-  const btn = document.getElementById('logins-btn-delete');
-  try {
-    btn.disabled = true;
+  const executeDelete = async () => {
     const supa = typeof window.getSupabaseClient === 'function' ? window.getSupabaseClient() : null;
     if (!supa) throw new Error("Supabase Client nicht verfügbar.");
 
@@ -314,10 +337,22 @@ async function loginsConfirmDelete() {
     bootstrap.Modal.getInstance(document.getElementById('logins-modal'))?.hide();
     showSuccess('Eintrag gelöscht.');
     await fetchLoginsData();
+  };
+
+  const btn = document.getElementById('logins-btn-delete');
+  try {
+    if (typeof UIButtonKit !== 'undefined' && typeof UIButtonKit.withLoading === 'function') {
+      await UIButtonKit.withLoading('#logins-btn-delete', executeDelete);
+    } else {
+      if (btn) btn.disabled = true;
+      try {
+        await executeDelete();
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
   } catch (e) {
     showError("Fehler beim Löschen: " + e.message);
-  } finally {
-    btn.disabled = false;
   }
 }
 
@@ -380,7 +415,7 @@ window.loginsOnMemberSelect = function(personNumber) {
   if (pnDisplayWrap) pnDisplayWrap.classList.remove('d-none');
   if (unlinkBtn) unlinkBtn.classList.remove('d-none');
   if (badgeWrap) {
-    badgeWrap.innerHTML = '<span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2.5 py-1"><i class="fas fa-link me-1"></i>Mitglied verknüpft</span>';
+    badgeWrap.innerHTML = '<span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2.5 py-1"><i class="fas fa-link me-1" aria-hidden="true"></i>Mitglied verknüpft</span>';
   }
 
   const m = (window._mglData || []).find(x => String(x.PersonNumber || '').trim() === pn);

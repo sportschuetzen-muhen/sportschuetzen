@@ -59,11 +59,56 @@ function refreshMemberSelectIfEmpty(currentPN) {
   }
 }
 
+function bindLoginsTabKeyboard() {
+  const tablist = document.getElementById('logins-tabs-nav');
+  if (!tablist || tablist.dataset.loginsKeysBound === '1') return;
+  tablist.dataset.loginsKeysBound = '1';
+  tablist.addEventListener('keydown', (e) => {
+    const tabs = [...tablist.querySelectorAll('[role="tab"]')];
+    if (!tabs.length) return;
+    const idx = tabs.indexOf(e.target);
+    if (idx === -1) return;
+    let nextIdx = -1;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = tabs.length - 1;
+    if (nextIdx === -1) return;
+    e.preventDefault();
+    const target = tabs[nextIdx];
+    target.click();
+    target.focus();
+  });
+}
+
 function loginsSetTab(tab) {
   LoginsState.activeTab = tab;
-  document.querySelectorAll('#logins-tabs-nav .nav-link').forEach(a => a.classList.remove('active'));
+  document.querySelectorAll('#logins-tabs-nav .nav-link').forEach(el => {
+    el.classList.remove('active');
+    el.setAttribute('aria-selected', 'false');
+  });
   const btn = document.getElementById('tab-btn-' + tab);
-  if (btn) btn.classList.add('active');
+  if (btn) {
+    btn.classList.add('active');
+    btn.setAttribute('aria-selected', 'true');
+
+    // Safari-17.4+-sicheres horizontales Nachführen (ohne scrollIntoView)
+    const tablist = document.getElementById('logins-tabs-nav');
+    if (tablist && tablist.scrollWidth > tablist.clientWidth) {
+      const prefersReducedMotion = typeof window.matchMedia === 'function'
+        && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const listRect = tablist.getBoundingClientRect();
+      const btnRect = btn.getBoundingClientRect();
+      const targetLeft = Math.max(
+        0,
+        tablist.scrollLeft + (btnRect.left - listRect.left) - (tablist.clientWidth - btnRect.width) / 2
+      );
+      tablist.scrollTo({
+        left: targetLeft,
+        behavior: prefersReducedMotion ? 'auto' : 'smooth'
+      });
+    }
+  }
 
   // Suchfeld leeren
   const sf = document.getElementById('logins-search');
@@ -85,10 +130,10 @@ function loginsSort(key) {
 
 function loginsSortIcon(key) {
   const tab = LoginsState.activeTab;
-  if (LoginsState.sortKey[tab] !== key) return '<i class="fas fa-sort text-muted ms-1" style="font-size:0.7em"></i>';
+  if (LoginsState.sortKey[tab] !== key) return '<i class="fas fa-sort text-muted ms-1" aria-hidden="true" style="font-size:0.7em"></i>';
   return LoginsState.sortDir[tab] === 1
-    ? '<i class="fas fa-sort-up ms-1 text-primary" style="font-size:0.7em"></i>'
-    : '<i class="fas fa-sort-down ms-1 text-primary" style="font-size:0.7em"></i>';
+    ? '<i class="fas fa-sort-up ms-1 text-primary" aria-hidden="true" style="font-size:0.7em"></i>'
+    : '<i class="fas fa-sort-down ms-1 text-primary" aria-hidden="true" style="font-size:0.7em"></i>';
 }
 
 function loginsOpenAdd() {
@@ -97,7 +142,7 @@ function loginsOpenAdd() {
 
   const modalTitle = document.getElementById('logins-modal-title');
   if (modalTitle) {
-    modalTitle.innerHTML = '<i class="fas fa-user-plus me-2"></i>Neuer Admin-Zugang';
+    modalTitle.innerHTML = '<i class="fas fa-user-plus me-2" aria-hidden="true"></i>Neuer Admin-Zugang';
   }
   
   const delBtn = document.getElementById('logins-btn-delete');
@@ -129,7 +174,7 @@ function loginsOpenEdit(record) {
 
   const modalTitle = document.getElementById('logins-modal-title');
   if (modalTitle) {
-    modalTitle.innerHTML = `<i class="fas fa-user-pen me-2"></i>Admin bearbeiten: <span class="fw-normal text-white-50">${escapeHtml(record.username || '')}</span>`;
+    modalTitle.innerHTML = `<i class="fas fa-user-pen me-2" aria-hidden="true"></i>Admin bearbeiten: <span class="fw-normal text-white">${escapeHtml(record.username || '')}</span>`;
   }
 
   const delBtn = document.getElementById('logins-btn-delete');
@@ -177,7 +222,7 @@ window.loginsUnlinkMember = function() {
   if (nameDisplay) nameDisplay.textContent = '';
   if (unlinkBtn) unlinkBtn.classList.add('d-none');
   if (badgeWrap) {
-    badgeWrap.innerHTML = '<span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle rounded-pill px-2.5 py-1"><i class="fas fa-user-tie me-1"></i>Externes Konto</span>';
+    badgeWrap.innerHTML = '<span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle rounded-pill px-2.5 py-1"><i class="fas fa-user-tie me-1" aria-hidden="true"></i>Externes Konto</span>';
   }
 };
 

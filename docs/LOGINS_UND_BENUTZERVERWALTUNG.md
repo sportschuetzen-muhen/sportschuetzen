@@ -430,6 +430,13 @@ Wird ein neues Fachmodul zum Vereinsportal hinzugefügt, wird dieses **automatis
 * **GoTrue-Vorlagen-Bucket (Migration 151):** Der Storage-Bucket `email-templates` muss zwingend `public = true` bleiben (reine statische HTML-Vorlagen ohne PII; Schreibrechte bleiben auf `service_role`/Admin beschränkt), da GoTrue die deutschen Vorlagen (inkl. 6-stelligem `{{ .Token }}` in `magic-link.html`) ohne Auth-Header über `/object/public/email-templates/` abruft.
 * **TOTP-AAL2-Erhöhung vor Passwortänderung (PWA & Vorstandsportal):** Da Supabase GoTrue `updateUser({ password })` bei Konten mit aktiviertem TOTP-2FA strikt nur mit einer `aal2`-Session zulässt, prüfen sowohl die PWA (`index.html` / `app.js` mit Schritt `#sso-step-mfa`) als auch das Vorstandsportal (`vorstand/js/auth.js` in `openRecoveryPasswordModal`) vor jeder Passwort-Soft-Migration und jedem Passwort-Reset den Authenticator Assurance Level. Ist `nextLevel === 'aal2'` und `currentLevel !== 'aal2'`, wird zwingend zuerst der 6-stellige Authenticator-Code verifiziert und erst danach die Passwort-Maske geöffnet.
 
+---
+
+## 21. Responsive-, Tabellen-, Modal- & Accessibility-Standard (`#view-logins`)
+
+* **Gekapseltes CSS & Container Queries:** `ensureLoginsStylesOnce()` kapselt sämtliche Modul- und Modal-Styles auf `#view-logins` bzw. `#logins-modal` (benannter `@container logins-workspace (inline-size < 840px)` mit einzeilig wischbarer ARIA-Tab-Leiste, Safari-17.4+-sicherem `tablist.scrollTo`, `tabular-nums`, `:focus-visible`, `dvh`/Safe-Areas, `28×28 px` WCAG 2.2 AA `SC 2.5.8` auf kompakten Aktionsbuttons sowie `44×44 px` Touch und `max(16px, 1rem)` unter `@media (pointer: coarse)`). Alle vier Tabellen (`#logins-table-admin`, `#logins-table-members`, `#logins-table-sessions`, `#logins-table-rbac`) tragen `.exclude-responsive` in einem `tabindex="0" role="region"`-Scroll-Wrapper ohne Doppel-Scroller; die RBAC-Matrix fixiert Spalte 1 unter `< 840px` als kompakte Sticky-Leitspalte.
+* **Tastatur-Sortierung, Modal-A11y & Kontrast:** Sortierbare `<th>`-Köpfe unterstützen `Enter`/`Space` und `aria-sort` (kompatibel mit `TableKit`-Reorder/Resize), das Tab-Menü unterstützt `ArrowLeft`/`ArrowRight`/`Home`/`End`, und `#logins-modal` nutzt `modal-dialog-scrollable`, `aria-labelledby`, `for="..."`-Labels, `aria-pressed` auf Passwort-Toggle & Rollen-Chips sowie `UIButtonKit.withLoading(...)` in `loginsSave()` und `loginsConfirmDelete()`. Kontrastschwache `text-warning`/`text-info`/`text-white-50`-Kombinationen sind auf `text-warning-emphasis`/`text-info-emphasis`/`text-white` umgestellt, und alle dynamischen Namens-/ID-Interpolationen sind via `escapeHtml()` abgesichert.
+
 
 
 
