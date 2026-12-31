@@ -94,19 +94,35 @@ window.saveBhBankRules = async function(rules) {
 
   if (ruleRows.length === 0) return true;
 
-  const { data: savedRows, error } = await sb.from('accounting_bank_rules').upsert(ruleRows, { onConflict: 'id' }).select();
-  if (error) {
-    console.warn('[Buchhaltung Supabase] Error saving bank rules:', error);
-    throw new Error(error.message || 'Fehler beim Speichern der Bankregeln in Supabase.');
+  // Bestehende Regeln (mit UUID) per Upsert, neue Regeln (ohne id) per Insert,
+  // damit der DB-Default gen_random_uuid() greift (gemischte Batches senden sonst id = NULL).
+  const existingIdx = [];
+  const newIdx = [];
+  ruleRows.forEach((row, idx) => (row.id ? existingIdx : newIdx).push(idx));
+
+  if (existingIdx.length > 0) {
+    const { error: upErr } = await sb.from('accounting_bank_rules')
+      .upsert(existingIdx.map(i => ruleRows[i]), { onConflict: 'id' });
+    if (upErr) {
+      console.warn('[Buchhaltung Supabase] Error saving bank rules:', upErr);
+      throw new Error(upErr.message || 'Fehler beim Speichern der Bankregeln in Supabase.');
+    }
   }
-  if (Array.isArray(savedRows) && savedRows.length === rules.length) {
-    savedRows.forEach((sr, idx) => {
-      if (sr && sr.id && rules[idx] && !rules[idx].id) {
-        rules[idx].id = sr.id;
-      }
-    });
-    try { localStorage.setItem('bh_bank_rules', JSON.stringify(rules)); } catch (_) {}
+  if (newIdx.length > 0) {
+    const { data: insRows, error: insErr } = await sb.from('accounting_bank_rules')
+      .insert(newIdx.map(i => ruleRows[i]))
+      .select();
+    if (insErr) {
+      console.warn('[Buchhaltung Supabase] Error inserting bank rules:', insErr);
+      throw new Error(insErr.message || 'Fehler beim Speichern der Bankregeln in Supabase.');
+    }
+    if (Array.isArray(insRows) && insRows.length === newIdx.length) {
+      insRows.forEach((sr, k) => {
+        if (sr && sr.id && rules[newIdx[k]]) rules[newIdx[k]].id = sr.id;
+      });
+    }
   }
+  try { localStorage.setItem('bh_bank_rules', JSON.stringify(rules)); } catch (_) {}
   return true;
 };
 
