@@ -205,6 +205,8 @@
 
       ${shortfallHtml}
 
+      ${compareOverviewHtml()}
+
       <div class="card border-0 shadow-sm p-3 mb-4">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
           <h5 class="fw-bold mb-0"><i class="fas fa-chart-line me-2 text-primary" aria-hidden="true"></i>Verlustvortrag (7-Jahres-Regel)</h5>
@@ -252,6 +254,29 @@
   // ----------------------------------------------------------------------------
   // Freigrenzen (pflegbar)
   // ----------------------------------------------------------------------------
+  // Übersicht: Abgleich je Steuerjahr (ab FIRST_TAX_YEAR, nur Jahre mit Buchungen oder Veranlagung)
+  function compareOverviewHtml() {
+    if (typeof window.bhGetNetIncomeForYear !== 'function') return '';
+    const cur = new Date().getFullYear();
+    const journal = window._bhJournal || [];
+    const cards = [];
+    for (let y = cur + 1; y >= FIRST_TAX_YEAR; y--) {
+      const r = _rows.find(x => x.steuerjahr === y);
+      if (!r && !journal.some(e => Number(e.jahr) === y)) continue;
+      const v = r
+        ? { entst: num(r.verlust_entstanden), verr: num(r.verlust_verrechnet), gewinnKt: num(r.steuerbarer_gewinn), hasAssessment: true }
+        : { entst: 0, verr: 0, gewinnKt: 0, hasAssessment: false };
+      cards.push(`<div class="col-lg-6">${buildCompare(y, v)}</div>`);
+    }
+    if (!cards.length) return '';
+    return `
+      <div class="card border-0 shadow-sm p-3 mb-4">
+        <h5 class="fw-bold mb-1"><i class="fas fa-balance-scale me-2 text-primary" aria-hidden="true"></i>Abgleich mit der Buchhaltung</h5>
+        <div class="small text-muted mb-3">Offene Jahre zeigen eine Vorschau, abgeschlossene Jahre den Vergleich mit der Veranlagung (Toleranz ${esc(chf(COMPARE_TOLERANCE))} wegen Rundung auf ganze Franken).</div>
+        <div class="row g-3">${cards.join('')}</div>
+      </div>`;
+  }
+
   function limitsCardHtml(write) {
     const rows = _limits.slice().sort((a, b) => a.ebene.localeCompare(b.ebene) || b.gueltig_ab - a.gueltig_ab).map(x => `
       <tr>
@@ -488,9 +513,22 @@
     </div>`;
   }
 
+  // Abgleich als HTML-String (für Übersicht); v = { entst, verr, gewinnKt, hasAssessment }
+  function buildCompare(year, v) {
+    const box = { innerHTML: '' };
+    fillCompare(box, year, v);
+    return box.innerHTML;
+  }
+
+  // Abgleich live im Erfassungs-/Bearbeitungsmodal (Werte aus dem Formular)
   function renderCompare(year) {
     const box = document.getElementById('bh-tax-compare');
     if (!box) return;
+    const val = id => num((document.getElementById(id) || {}).value);
+    fillCompare(box, year, { entst: val('bh-tax-v-entst'), verr: val('bh-tax-v-verr'), gewinnKt: val('bh-tax-gewinn'), hasAssessment: true });
+  }
+
+  function fillCompare(box, year, v) {
     if (typeof window.bhGetNetIncomeForYear !== 'function' || typeof window.bhIsYearClosed !== 'function') {
       box.innerHTML = compareBox('warning', 'Abgleich mit der Buchhaltung nicht verfügbar', '', 'Die Buchhaltungsdaten sind nicht geladen. Öffne zuerst die Buchhaltung neu.');
       return;
@@ -502,10 +540,7 @@
     }
     const net = window.bhGetNetIncomeForYear(year).netIncome;
     const closed = window.bhIsYearClosed(year);
-    const val = id => num((document.getElementById(id) || {}).value);
-    const entst = val('bh-tax-v-entst');
-    const verr = val('bh-tax-v-verr');
-    const gewinnKt = val('bh-tax-gewinn');
+    const { entst, verr, gewinnKt } = v;
     const tol = COMPARE_TOLERANCE;
     const r2 = v => Math.round(v * 100) / 100;
     const fmtDiff = d => (d > 0 ? '+' : '') + chf(d);
@@ -544,6 +579,12 @@
 
     // Buchhaltung abgeschlossen: Vergleich mit der Veranlagung
     const head = `Abgleich mit der Buchhaltung ${esc(year)} (abgeschlossen)`;
+    if (v.hasAssessment === false) {
+      box.innerHTML = compareBox('warning', head,
+        compareRow(net < 0 ? 'Verlust laut Buchhaltung' : 'Gewinn laut Buchhaltung', esc(chf(Math.abs(net)))),
+        `Für das abgeschlossene Steuerjahr ${esc(year)} ist noch keine Veranlagung erfasst. Erfasse sie mit «Steuerjahr erfassen», sobald sie vorliegt.`);
+      return;
+    }
     if (net < 0) {
       const loss = r2(-net);
       const diff = r2(entst - loss);
