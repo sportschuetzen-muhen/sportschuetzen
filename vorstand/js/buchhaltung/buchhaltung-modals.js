@@ -5650,6 +5650,567 @@ window.bhExecuteBatchDeleteJournalEntries = async function(explicitIds) {
 window._bhKontoauszugSortCol = window._bhKontoauszugSortCol || 'datum';
 window._bhKontoauszugSortAsc = window._bhKontoauszugSortAsc !== undefined ? window._bhKontoauszugSortAsc : true;
 window._bhKontoauszugIsFullscreen = window._bhKontoauszugIsFullscreen || false;
+window._bhKontoauszugGroupByBeleg = window._bhKontoauszugGroupByBeleg !== undefined ? window._bhKontoauszugGroupByBeleg : true;
+window._bhKontoauszugOnlyBankMovements = window._bhKontoauszugOnlyBankMovements !== undefined ? window._bhKontoauszugOnlyBankMovements : true;
+window._bhKontoauszugShowAllStatements = window._bhKontoauszugShowAllStatements !== undefined ? window._bhKontoauszugShowAllStatements : false;
+window._bhKontoauszugSearchQuery = window._bhKontoauszugSearchQuery || '';
+window._bhKontoauszugExpandedGroups = window._bhKontoauszugExpandedGroups || new Set();
+
+window.bhIsBankLedgerAccount = function(kontoCode) {
+  return /^102[0-2]$/.test(String(kontoCode || '').trim());
+};
+
+window.bhKaToIsoDate = function(dtStr) {
+  if (!dtStr) return '';
+  const s = String(dtStr).trim();
+  const isoM = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (isoM) return isoM[1];
+  const chM = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})/);
+  if (chM) return `${chM[3]}-${chM[2].padStart(2, '0')}-${chM[1].padStart(2, '0')}`;
+  return '';
+};
+
+window.bhKaParseDateMs = function(dtStr) {
+  const iso = window.bhKaToIsoDate(dtStr);
+  if (!iso) return 0;
+  return new Date(`${iso}T00:00:00Z`).getTime() || 0;
+};
+
+// Stichtagsgenauer Kontosaldo über Geschäftsjahresgrenzen hinweg (konsistent zu bhCalculateBalancesForYear & _calc_account_balance_as_of_year)
+window.bhCalcAccountBalanceAsOfDate = function(kontoCode, asOfIsoDate) {
+  const k = String(kontoCode || '').trim();
+  const acc = (window._bhKontenrahmen || []).find(a => String(a.konto).trim() === k);
+  const baseOpening = Number(acc ? acc.eroeffnungssaldo : 0) || 0;
+  const cat = (acc && window.bhGetAccountCategory) ? window.bhGetAccountCategory(acc) : { main: k.startsWith('2') ? 'Passiven' : 'Aktiven' };
+  const isAssetOrExpense = (cat.main === 'Aktiven' || cat.main === 'Aufwand');
+
+  const targetIso = window.bhKaToIsoDate(asOfIsoDate) || '9999-12-31';
+  const targetYear = Number(targetIso.slice(0, 4)) || Number(window._bhYear || new Date().getFullYear());
+  let delta = 0;
+  let hasDateYearMismatch = false;
+
+  (window._bhJournal || []).forEach(j => {
+    const soll = String(j.konto_soll || '').trim();
+    const haben = String(j.konto_haben || '').trim();
+    if (soll !== k && haben !== k) return;
+
+    const jYear = Number(j.jahr || 0);
+    const jIso = window.bhKaToIsoDate(j.datum);
+    const datumYear = jIso ? Number(jIso.slice(0, 4)) : jYear;
+    if (jYear && datumYear && jYear !== datumYear) {
+      hasDateYearMismatch = true;
+    }
+
+    const inPeriod = jYear < targetYear || (jYear === targetYear && (!jIso || jIso <= targetIso));
+    if (!inPeriod) return;
+
+    const amt = Number(j.betrag || 0);
+    if (soll === k) delta += isAssetOrExpense ? amt : -amt;
+    if (haben === k) delta += isAssetOrExpense ? -amt : amt;
+  });
+
+  return {
+    balance: Math.round((baseOpening + delta) * 100) / 100,
+    hasDateYearMismatch
+  };
+};
+
+// Reines ViewModel für Kontoblatt, Salden, Drilldowns, Filter und Auszugsvergleiche
+window.bhBuildKontoauszugViewModel = function(kontoCode, yearOverride = null) {
+  const year = Number(yearOverride !== null && yearOverride !== undefined ? yearOverride : (window._bhYear || new Date().getFullYear()));
+  let selectedKonto = String(kontoCode || '').trim();
+  let acc = (window._bhKontenrahmen || []).find(a => String(a.konto).trim() === selectedKonto);
+  if (!acc && selectedKonto) {
+    const budgetAcc = (window._bhBudget || []).find(b => String(b.konto).trim() === selectedKonto);
+    acc = {
+      konto: selectedKonto,
+      bezeichnung: budgetAcc ? budgetAcc.bezeichnung : (window.getAccountNameByCode ? window.getAccountNameByCode(selectedKonto) : `Konto ${selectedKonto}`),
+      klasse: '',
+      eroeffnungssaldo: 0,
+      _dynamicEroeffnungssaldo: 0,
+      _endsaldo: 0
+    };
+  } else if (!acc && (window._bhKontenrahmen || []).length > 0) {
+    acc = window._bhKontenrahmen[0];
+    selectedKonto = String(acc.konto).trim();
+  }
+  if (!acc) return null;
+
+  const round2 = v => Math.round((Number(v) || 0) * 100) / 100;
+  const cat = window.bhGetAccountCategory ? window.bhGetAccountCategory(acc) : { main: '' };
+  const isAssetOrExpense = (cat.main === 'Aktiven' || cat.main === 'Aufwand');
+  const isBankAccount = window.bhIsBankLedgerAccount(selectedKonto);
+  const isGrouped = isBankAccount && Boolean(window._bhKontoauszugGroupByBeleg);
+  const onlyBankMovements = isBankAccount && Boolean(window._bhKontoauszugOnlyBankMovements);
+  const showAllStatements = isBankAccount && Boolean(window._bhKontoauszugShowAllStatements);
+
+  // Stichtagsgenauen Eröffnungs- & Endsaldo für genau dieses Jahr ermitteln (keine Verwechslung bei Jahreswechsel)
+  let opBalance = Number(acc._dynamicEroeffnungssaldo || 0);
+  let trueEndsaldo = Number(acc._endsaldo !== undefined ? acc._endsaldo : opBalance);
+  if (typeof window.bhCalculateBalancesForYear === 'function') {
+    const yearRes = window.bhCalculateBalancesForYear(year);
+    const calcAcc = yearRes && yearRes.accountMap ? yearRes.accountMap.get(selectedKonto) : null;
+    if (calcAcc) {
+      opBalance = Number(calcAcc.eroeffnungssaldo || 0);
+      trueEndsaldo = Number(calcAcc.endsaldo || 0);
+    }
+  }
+
+  const resolveBaseBeleg = (belegNr, entryId) => {
+    const raw = String(belegNr || '').trim();
+    if (!raw) return `ROW_${entryId}`;
+    return typeof window.bhGetSplitBaseBeleg === 'function' ? window.bhGetSplitBaseBeleg(raw) : raw.replace(/[a-z]{1,2}$/i, '');
+  };
+
+  const accountEntries = (window._bhJournal || []).filter(j =>
+    Number(j.jahr) === year &&
+    (String(j.konto_soll).trim() === selectedKonto || String(j.konto_haben).trim() === selectedKonto)
+  );
+
+  // Chronologische Basissortierung für eindeutige laufende Salden
+  accountEntries.sort((a, b) => {
+    const timeA = window.bhKaParseDateMs(a.datum);
+    const timeB = window.bhKaParseDateMs(b.datum);
+    if (timeA !== timeB) return timeA - timeB;
+    return Number(a.id || 0) - Number(b.id || 0);
+  });
+
+  // Hilfsmap für Einzelmodus (erkennt reine Ertragsminderungs-Gegenzeilen innerhalb von Split-Gruppen)
+  const groupDirectionMap = new Map();
+  accountEntries.forEach(e => {
+    const base = resolveBaseBeleg(e.beleg_nr, e.id);
+    if (!groupDirectionMap.has(base)) groupDirectionMap.set(base, { soll: 0, haben: 0, count: 0 });
+    const g = groupDirectionMap.get(base);
+    const amt = Number(e.betrag || 0);
+    if (String(e.konto_soll).trim() === selectedKonto) g.soll += amt;
+    if (String(e.konto_haben).trim() === selectedKonto) g.haben += amt;
+    g.count++;
+  });
+
+  // Session-Fallback für Abgleichsstatus falls SQL-View vor Migration noch nicht geladen ist
+  const sessionMatchByBeleg = new Map();
+  (window._bhBankMatchResults || []).forEach(r => {
+    if (!r || !r.alreadyBooked || !r.matchedJournalEntry) return;
+    const rKonto = String(r.konto || (typeof window.bhBankGetAccountForIban === 'function' ? window.bhBankGetAccountForIban(r.accountIban, '') : '') || '').trim();
+    if (rKonto !== selectedKonto) return;
+    const rYear = Number(r.matchedJournalEntry.jahr || r.txYear || year);
+    if (rYear !== year) return;
+    const base = resolveBaseBeleg(r.matchedJournalEntry.beleg_nr, r.matchedJournalEntry.id);
+    if (!base) return;
+    sessionMatchByBeleg.set(base, r);
+  });
+
+  let allRows = [];
+  let runningBalance = opBalance;
+
+  if (isGrouped) {
+    const groupMap = new Map();
+    accountEntries.forEach(entry => {
+      const baseBeleg = resolveBaseBeleg(entry.beleg_nr, entry.id);
+      if (!groupMap.has(baseBeleg)) {
+        groupMap.set(baseBeleg, {
+          baseBeleg,
+          entries: []
+        });
+      }
+      groupMap.get(baseBeleg).entries.push(entry);
+    });
+
+    const rawGroups = Array.from(groupMap.values()).map(grp => {
+      grp.entries.sort((a, b) => {
+        const ta = window.bhKaParseDateMs(a.datum);
+        const tb = window.bhKaParseDateMs(b.datum);
+        if (ta !== tb) return ta - tb;
+        const ba = String(a.beleg_nr || '');
+        const bb = String(b.beleg_nr || '');
+        if (ba !== bb) return ba.localeCompare(bb, 'de');
+        return Number(a.id || 0) - Number(b.id || 0);
+      });
+
+      let sollSum = 0;
+      let habenSum = 0;
+      const gegenkontenSet = new Set();
+      let isClosingGroup = false;
+      let allNonBankType = true;
+
+      const childRows = grp.entries.map(e => {
+        const isSoll = String(e.konto_soll).trim() === selectedKonto;
+        const amt = Number(e.betrag || 0);
+        if (isSoll) sollSum += amt;
+        else habenSum += amt;
+
+        const gegen = isSoll ? String(e.konto_haben).trim() : String(e.konto_soll).trim();
+        if (gegen) gegenkontenSet.add(gegen);
+        const gegenName = window.getAccountNameByCode ? window.getAccountNameByCode(gegen) : '';
+
+        const typLower = String(e.typ || '').trim().toLowerCase();
+        if (gegen.startsWith('9') || typLower === 'abschluss' || /^abschluss/i.test(grp.baseBeleg)) {
+          isClosingGroup = true;
+        }
+        if (!['umbuchung', 'verrechnung', 'korrektur'].includes(typLower)) {
+          allNonBankType = false;
+        }
+
+        return {
+          ...e,
+          isSoll,
+          sollVal: isSoll ? amt : 0,
+          habenVal: isSoll ? 0 : amt,
+          gegenKonto: gegen,
+          gegenKontoName: gegenName
+        };
+      });
+
+      sollSum = round2(sollSum);
+      habenSum = round2(habenSum);
+      const nettoBankfluss = round2(sollSum - habenSum);
+      const sollVal = nettoBankfluss > 0 ? nettoBankfluss : 0;
+      const habenVal = nettoBankfluss < 0 ? Math.abs(nettoBankfluss) : 0;
+
+      // Kindzeilen markieren, ob sie gegenläufige Abzüge (Rabatt/Ertragsminderung) zur Hauptflussrichtung sind
+      const groupIsInflow = nettoBankfluss >= 0;
+      childRows.forEach(c => {
+        c.isCounterDeduction = childRows.length > 1 && ((groupIsInflow && !c.isSoll) || (!groupIsInflow && c.isSoll));
+      });
+
+      const gegenList = Array.from(gegenkontenSet);
+      const gegenKonto = gegenList.length > 1 ? 'diverse' : (gegenList[0] || '');
+      const gegenKontoName = gegenList.length > 1
+        ? `${gegenList.length} Gegenkonten (${gegenList.join(', ')})`
+        : (window.getAccountNameByCode ? window.getAccountNameByCode(gegenKonto) : '');
+
+      let beschreibung = childRows[0]?.beschreibung || '';
+      if (childRows.length > 1) {
+        const firstDesc = String(childRows[0]?.beschreibung || '').trim();
+        const colonIdx = firstDesc.indexOf(':');
+        if (colonIdx > 3 && colonIdx < 45) {
+          beschreibung = `${firstDesc.slice(0, colonIdx)} (${childRows.length} Pos.)`;
+        } else {
+          beschreibung = `${firstDesc} (+${childRows.length - 1} Pos.)`;
+        }
+      }
+
+      const metaKey = `${year}|${selectedKonto}|${grp.baseBeleg}`;
+      const dbMeta = window._bhBankLedgerMeta ? window._bhBankLedgerMeta[metaKey] : null;
+      const sessionTx = sessionMatchByBeleg.get(grp.baseBeleg) || null;
+
+      let reconciliationStatus = 'offen';
+      let reconciliationDiff = null;
+      let statementSeqNrs = [];
+      let valutaDate = null;
+      let matchReasons = '';
+
+      if (dbMeta && Number(dbMeta.reconciled_tx_count || 0) > 0) {
+        reconciliationStatus = dbMeta.reconciliation_status || 'abgeglichen';
+        reconciliationDiff = dbMeta.reconciliation_diff !== null && dbMeta.reconciliation_diff !== undefined ? Number(dbMeta.reconciliation_diff) : null;
+        statementSeqNrs = Array.isArray(dbMeta.statement_seq_nrs) ? dbMeta.statement_seq_nrs : [];
+        valutaDate = dbMeta.valuta_date || null;
+        matchReasons = dbMeta.match_reasons || '';
+      } else if (sessionTx) {
+        const bankSigned = Number(sessionTx.signedAmount !== undefined ? sessionTx.signedAmount : (sessionTx.isCredit ? sessionTx.amount : -sessionTx.amount));
+        const ccy = String(sessionTx.currency || 'CHF').toUpperCase();
+        const diff = round2(bankSigned - nettoBankfluss);
+        reconciliationStatus = (ccy !== 'CHF' || Math.abs(diff) >= 0.01) ? 'abweichung' : 'abgeglichen';
+        reconciliationDiff = diff;
+        if (sessionTx._statementSeqNr) statementSeqNrs = [sessionTx._statementSeqNr];
+        valutaDate = sessionTx.valutaDate || null;
+        matchReasons = ccy !== 'CHF' ? `Fremdwährung ${ccy}` : (Math.abs(diff) >= 0.01 ? `Bank ${bankSigned.toFixed(2)} vs. Buch ${nettoBankfluss.toFixed(2)}` : '');
+      }
+
+      // BEL-/GUT- nicht pauschal ausschliessen: nur Nullsummen, Abschlüsse oder explizite Nicht-Bank-Umbuchungen ohne CAMT-Match!
+      const hasCamtRec = reconciliationStatus !== 'offen';
+      const isBankMovement = dbMeta
+        ? Boolean(dbMeta.is_bank_movement)
+        : (hasCamtRec || (Math.abs(nettoBankfluss) >= 0.01 && !isClosingGroup && !allNonBankType));
+
+      return {
+        isGroupRow: true,
+        id: grp.entries[0].id,
+        minId: Math.min(...grp.entries.map(e => Number(e.id || 0))),
+        datum: grp.entries[0].datum,
+        valutaDate,
+        beleg_nr: grp.baseBeleg,
+        positionsCount: childRows.length,
+        beschreibung,
+        gegenKonto,
+        gegenKontoName,
+        distinctGegenkonten: gegenList,
+        sollVal,
+        habenVal,
+        nettoBankfluss,
+        isBankMovement,
+        reconciliationStatus,
+        reconciliationDiff,
+        statementSeqNrs,
+        matchReasons,
+        childRows
+      };
+    });
+
+    rawGroups.sort((a, b) => {
+      const ta = window.bhKaParseDateMs(a.datum);
+      const tb = window.bhKaParseDateMs(b.datum);
+      if (ta !== tb) return ta - tb;
+      return a.minId - b.minId;
+    });
+
+    allRows = rawGroups.map(g => {
+      runningBalance = round2(runningBalance + (isAssetOrExpense ? g.nettoBankfluss : -g.nettoBankfluss));
+      return {
+        ...g,
+        runningBalance
+      };
+    });
+  } else {
+    allRows = accountEntries.map(entry => {
+      const isSoll = String(entry.konto_soll).trim() === selectedKonto;
+      const amount = Number(entry.betrag || 0);
+      const sollVal = isSoll ? amount : 0;
+      const habenVal = isSoll ? 0 : amount;
+      const signedDelta = isSoll ? amount : -amount;
+      runningBalance = round2(runningBalance + (isAssetOrExpense ? signedDelta : -signedDelta));
+
+      const gegenKonto = isSoll ? String(entry.konto_haben).trim() : String(entry.konto_soll).trim();
+      const gegenKontoName = window.getAccountNameByCode ? window.getAccountNameByCode(gegenKonto) : '';
+      const baseBeleg = resolveBaseBeleg(entry.beleg_nr, entry.id);
+
+      const gd = groupDirectionMap.get(baseBeleg);
+      const isInflowSplitDeduction = Boolean(gd && gd.count > 1 && ((gd.soll >= gd.haben && !isSoll) || (gd.soll < gd.haben && isSoll)));
+      const typLower = String(entry.typ || '').trim().toLowerCase();
+      const isClosingLine = gegenKonto.startsWith('9') || typLower === 'abschluss' || /^abschluss/i.test(baseBeleg);
+      const isExplicitNonBank = ['umbuchung', 'verrechnung', 'korrektur'].includes(typLower);
+
+      const metaKey = `${year}|${selectedKonto}|${baseBeleg}`;
+      const dbMeta = window._bhBankLedgerMeta ? window._bhBankLedgerMeta[metaKey] : null;
+      const sessionTx = sessionMatchByBeleg.get(baseBeleg) || null;
+      let reconciliationStatus = 'offen';
+      let reconciliationDiff = null;
+      let statementSeqNrs = [];
+      let valutaDate = null;
+      if (isBankAccount) {
+        if (dbMeta && Number(dbMeta.reconciled_tx_count || 0) > 0) {
+          reconciliationStatus = dbMeta.reconciliation_status || 'abgeglichen';
+          reconciliationDiff = dbMeta.reconciliation_diff !== null && dbMeta.reconciliation_diff !== undefined ? Number(dbMeta.reconciliation_diff) : null;
+          statementSeqNrs = Array.isArray(dbMeta.statement_seq_nrs) ? dbMeta.statement_seq_nrs : [];
+          valutaDate = dbMeta.valuta_date || null;
+        } else if (sessionTx) {
+          const bankSigned = Number(sessionTx.signedAmount !== undefined ? sessionTx.signedAmount : (sessionTx.isCredit ? sessionTx.amount : -sessionTx.amount));
+          const grpNet = gd ? round2(gd.soll - gd.haben) : signedDelta;
+          const ccy = String(sessionTx.currency || 'CHF').toUpperCase();
+          const diff = round2(bankSigned - grpNet);
+          reconciliationStatus = (ccy !== 'CHF' || Math.abs(diff) >= 0.01) ? 'abweichung' : 'abgeglichen';
+          reconciliationDiff = diff;
+          if (sessionTx._statementSeqNr) statementSeqNrs = [sessionTx._statementSeqNr];
+          valutaDate = sessionTx.valutaDate || null;
+        }
+      }
+
+      const hasCamtRec = reconciliationStatus !== 'offen';
+      const isBankMovement = !isInflowSplitDeduction && (hasCamtRec || (!isClosingLine && !isExplicitNonBank));
+
+      return {
+        isGroupRow: false,
+        ...entry,
+        baseBeleg,
+        positionsCount: 1,
+        isSoll,
+        amount,
+        sollVal,
+        habenVal,
+        nettoBankfluss: signedDelta,
+        runningBalance,
+        gegenKonto,
+        gegenKontoName,
+        isBankMovement,
+        isCounterDeduction: isInflowSplitDeduction,
+        reconciliationStatus,
+        reconciliationDiff,
+        statementSeqNrs,
+        valutaDate,
+        childRows: []
+      };
+    });
+  }
+
+  // Filter anwenden OHNE laufende Salden zu verändern (Vorgabe 6!)
+  let filteredRows = allRows;
+  let hiddenNonBankCount = 0;
+  let hiddenNonBankNetImpact = 0;
+  if (onlyBankMovements) {
+    const kept = [];
+    allRows.forEach(r => {
+      if (r.isBankMovement) {
+        kept.push(r);
+      } else {
+        hiddenNonBankCount++;
+        hiddenNonBankNetImpact = round2(hiddenNonBankNetImpact + Number(r.nettoBankfluss || 0));
+      }
+    });
+    filteredRows = kept;
+  }
+
+  const totalSoll = round2(filteredRows.reduce((s, r) => s + Number(r.sollVal || 0), 0));
+  const totalHaben = round2(filteredRows.reduce((s, r) => s + Number(r.habenVal || 0), 0));
+
+  // CAMT-Auszüge laden & stichtagsgenau über Jahresgrenzen auswerten
+  let statements = [];
+  if (isBankAccount) {
+    const stmtMap = new Map();
+    const normalizeStmt = (s, fromSession) => {
+      const effFrom = window.bhKaToIsoDate(s.eff_date_from || s.date_from || s.dateFrom || s.opening_booked_date || s.openingBooked?.date || s.min_entry_date || s.minEntryDate || s.closing_booked_date || s.closingBooked?.date || s.date_to || s.dateTo);
+      const effTo = window.bhKaToIsoDate(s.eff_date_to || s.date_to || s.dateTo || s.closing_booked_date || s.closingBooked?.date || s.max_entry_date || s.maxEntryDate || s.opening_booked_date || s.openingBooked?.date || s.date_from || s.dateFrom);
+      const closingBookedBalance = fromSession
+        ? (s.closingBooked ? Number(s.closingBooked.signedBalance) : null)
+        : (s.closing_booked_balance !== null && s.closing_booked_balance !== undefined ? Number(s.closing_booked_balance) : null);
+      const closingBookedDate = window.bhKaToIsoDate(fromSession ? s.closingBooked?.date : s.closing_booked_date) || effTo;
+      const closingBookedCode = fromSession ? (s.closingBooked ? 'CLBD' : null) : s.closing_balance_code;
+      const closingBookedCdInd = fromSession ? (s.closingBooked?.cdInd || null) : s.closing_booked_cd_ind;
+      const closingAvailBalance = fromSession
+        ? (s.closingAvailable ? Number(s.closingAvailable.signedBalance) : null)
+        : (s.closing_available_balance !== null && s.closing_available_balance !== undefined ? Number(s.closing_available_balance) : null);
+      const closingAvailDate = window.bhKaToIsoDate(fromSession ? s.closingAvailable?.date : s.closing_available_date) || effTo;
+      const closingAvailCdInd = fromSession ? (s.closingAvailable?.cdInd || null) : s.closing_available_cd_ind;
+      const seqNr = String((fromSession ? s.sequenceNumber : s.sequence_number) || '').trim();
+      const rawId = String((fromSession ? s.rawStatementId : s.raw_statement_id) || '').trim();
+      const label = seqNr ? `Auszug #${seqNr}` : (rawId ? `Auszug ${rawId}` : `Auszug ${effFrom || '?'}–${effTo || '?'}`);
+
+      return {
+        id: s.id || s.statementKey,
+        konto: String(s.konto || '').trim(),
+        statementKey: s.statement_key || s.statementKey,
+        statementYear: Number(s.statement_year || s.statementYear || year),
+        label,
+        seqNr,
+        rawId,
+        currency: String(s.currency || 'CHF').trim().toUpperCase(),
+        effFrom,
+        effTo,
+        isYearSpanning: Boolean(effFrom && effTo && effFrom.slice(0, 4) !== effTo.slice(0, 4)),
+        closingBookedBalance,
+        closingBookedCode,
+        closingBookedCdInd,
+        closingBookedDate,
+        closingAvailBalance,
+        closingAvailDate,
+        closingAvailCdInd,
+        isOverlapping: Boolean(s.is_overlapping),
+        isSubsumed: Boolean(s.is_subsumed),
+        subsumedByLabel: s.subsumed_by_label || '',
+        createdAt: s.created_at || ''
+      };
+    };
+
+    (window._bhBankStatements || []).forEach(s => {
+      if (String(s.konto || '').trim() !== selectedKonto) return;
+      const norm = normalizeStmt(s, false);
+      stmtMap.set(norm.statementKey, norm);
+    });
+    (window._bhBankParsedStatements || []).forEach(s => {
+      if (String(s.konto || '').trim() !== selectedKonto) return;
+      if (!stmtMap.has(s.statementKey)) {
+        stmtMap.set(s.statementKey, normalizeStmt(s, true));
+      }
+    });
+
+    const allKontoStmts = Array.from(stmtMap.values());
+    // Dynamische Überlappungs-/Subsumptions-Berechnung ergänzen falls aus Session geparst
+    allKontoStmts.forEach(s => {
+      if (!s.effFrom || !s.effTo) return;
+      const spanS = window.bhKaParseDateMs(s.effTo) - window.bhKaParseDateMs(s.effFrom);
+      const overlapping = allKontoStmts.some(o => o.statementKey !== s.statementKey && o.effFrom && o.effTo && o.effFrom <= s.effTo && o.effTo >= s.effFrom);
+      if (overlapping) s.isOverlapping = true;
+      const covering = allKontoStmts
+        .filter(m => {
+          if (m.statementKey === s.statementKey || !m.effFrom || !m.effTo) return false;
+          if (m.effFrom > s.effFrom || m.effTo < s.effTo) return false;
+          const spanM = window.bhKaParseDateMs(m.effTo) - window.bhKaParseDateMs(m.effFrom);
+          if (spanM > spanS) return true;
+          if (spanM === spanS) {
+            const closeM = m.closingBookedDate || m.effTo;
+            const closeS = s.closingBookedDate || s.effTo;
+            return closeM > closeS || (closeM === closeS && (m.createdAt || '') > (s.createdAt || ''));
+          }
+          return false;
+        })
+        .sort((a, b) => (window.bhKaParseDateMs(b.effTo) - window.bhKaParseDateMs(b.effFrom)) - (window.bhKaParseDateMs(a.effTo) - window.bhKaParseDateMs(a.effFrom)));
+      if (covering.length > 0) {
+        s.isSubsumed = true;
+        if (!s.subsumedByLabel) s.subsumedByLabel = covering[0].label;
+      }
+    });
+
+    const yearStart = `${year}-01-01`;
+    const yearEnd = `${year}-12-31`;
+    statements = allKontoStmts
+      .filter(s => {
+        const refYear = s.closingBookedDate ? Number(s.closingBookedDate.slice(0, 4)) : s.statementYear;
+        const intersectsYear = s.effFrom && s.effTo && s.effFrom <= yearEnd && s.effTo >= yearStart;
+        return refYear === year || intersectsYear;
+      })
+      .map(s => {
+        const decs = window.bhGetCurrencyDecimals ? window.bhGetCurrencyDecimals(s.currency) : 2;
+        const factor = Math.pow(10, decs);
+        let stmtStatus = 'info_clav_only';
+        let bookBalanceAtDate = null;
+        let diff = null;
+        let hasDateYearMismatch = false;
+
+        if (s.closingBookedCode === 'CLBD' && s.closingBookedBalance !== null && s.closingBookedDate) {
+          const asOfRes = window.bhCalcAccountBalanceAsOfDate(selectedKonto, s.closingBookedDate);
+          bookBalanceAtDate = asOfRes.balance;
+          hasDateYearMismatch = asOfRes.hasDateYearMismatch;
+          diff = Math.round((s.closingBookedBalance - bookBalanceAtDate) * factor) / factor;
+          stmtStatus = (s.currency !== 'CHF' || Math.abs(diff) >= 0.01) ? 'abweichung' : 'abgeglichen';
+        }
+
+        return {
+          ...s,
+          bookBalanceAtDate,
+          diff,
+          stmtStatus,
+          hasDateYearMismatch
+        };
+      })
+      .sort((a, b) => {
+        const da = window.bhKaParseDateMs(a.closingBookedDate || a.effTo);
+        const db = window.bhKaParseDateMs(b.closingBookedDate || b.effTo);
+        if (da !== db) return da - db;
+        return (a.label || '').localeCompare(b.label || '', 'de');
+      });
+  }
+
+  const visibleStatements = showAllStatements ? statements : statements.filter(s => !s.isSubsumed);
+  const hiddenSubsumedCount = statements.length - visibleStatements.length;
+  const orphanReconciliations = isBankAccount
+    ? (window._bhBankReconciliationOrphans || []).filter(o =>
+        String(o.konto || '').trim() === selectedKonto && Number(o.jahr) === year
+      )
+    : [];
+
+  return {
+    acc,
+    selectedKonto,
+    year,
+    cat,
+    isAssetOrExpense,
+    isBankAccount,
+    isGrouped,
+    onlyBankMovements,
+    showAllStatements,
+    opBalance,
+    trueEndsaldo,
+    totalSoll,
+    totalHaben,
+    allRows,
+    filteredRows,
+    hiddenNonBankCount,
+    hiddenNonBankNetImpact,
+    statements,
+    visibleStatements,
+    hiddenSubsumedCount,
+    orphanReconciliations
+  };
+};
 
 window.bhSortKontoauszug = function(col) {
   if (window._bhKontoauszugSortCol === col) {
@@ -5658,6 +6219,15 @@ window.bhSortKontoauszug = function(col) {
     window._bhKontoauszugSortCol = col;
     window._bhKontoauszugSortAsc = true;
   }
+  const selectEl = document.getElementById('bha-konto-select');
+  const konto = selectEl ? selectEl.value : null;
+  bhOpenKontoauszugModal(konto);
+};
+
+window.bhToggleKontoauszugOption = function(optionKey, val) {
+  if (optionKey === 'grouped') window._bhKontoauszugGroupByBeleg = Boolean(val);
+  else if (optionKey === 'onlyBank') window._bhKontoauszugOnlyBankMovements = Boolean(val);
+  else if (optionKey === 'allStatements') window._bhKontoauszugShowAllStatements = Boolean(val);
   const selectEl = document.getElementById('bha-konto-select');
   const konto = selectEl ? selectEl.value : null;
   bhOpenKontoauszugModal(konto);
@@ -5685,93 +6255,240 @@ window.bhNavigateKontoauszug = function(delta) {
 };
 
 window.bhFilterKontoauszug = function(val) {
-  const query = (val || '').toLowerCase().trim();
+  window._bhKontoauszugSearchQuery = val || '';
+  const query = String(val || '').toLowerCase().trim();
   const rows = document.querySelectorAll('#bhKontoauszugTableBody tr.bh-account-row');
   let count = 0;
   rows.forEach(r => {
-    const text = r.textContent.toLowerCase();
+    const groupKey = r.dataset.groupKey || '';
+    const detailRow = groupKey ? document.querySelector(`#bhKontoauszugTableBody tr.bh-ka-detail-row[data-parent-group="${CSS.escape(groupKey)}"]`) : null;
+    const text = (r.textContent + ' ' + (detailRow ? detailRow.textContent : '')).toLowerCase();
     const match = !query || text.includes(query);
     r.style.display = match ? '' : 'none';
+    if (detailRow) {
+      const isExpanded = window._bhKontoauszugExpandedGroups && window._bhKontoauszugExpandedGroups.has(groupKey);
+      detailRow.style.display = (match && isExpanded) ? '' : 'none';
+    }
     if (match) count++;
   });
   const badge = document.getElementById('bhKontoauszugCountBadge');
+  const labelUnit = document.getElementById('bhKontoauszugTableBody')?.dataset?.rowUnit || 'Buchungen';
   if (badge) {
-    badge.textContent = query ? `${count} von ${rows.length} Buchungen` : `${rows.length} Buchungen`;
+    badge.textContent = query ? `${count} von ${rows.length} ${labelUnit}` : `${rows.length} ${labelUnit}`;
+  }
+  const liveEl = document.getElementById('bhKontoauszugLiveStatus');
+  if (liveEl) {
+    liveEl.textContent = query ? `${count} von ${rows.length} ${labelUnit} stimmen mit dem Filter überein.` : `${rows.length} ${labelUnit} angezeigt.`;
   }
 };
 
-window.bhExportKontoauszugCsv = function(kontoCode) {
-  const acc = (window._bhKontenrahmen || []).find(a => String(a.konto).trim() === String(kontoCode).trim());
-  if (!acc) return;
-  const selectedKonto = String(acc.konto).trim();
-  const cat = window.bhGetAccountCategory ? window.bhGetAccountCategory(acc) : { main: '' };
-  const isAssetOrExpense = (cat.main === 'Aktiven' || cat.main === 'Aufwand');
-  const opBalance = Number(acc._dynamicEroeffnungssaldo || 0);
+window.bhBuildKontoauszugExportRows = function(kontoCode) {
+  const vm = window.bhBuildKontoauszugViewModel(kontoCode);
+  if (!vm) return { vm: null, rows: [] };
+  const fmtDate = window.bhFmtDate || (d => String(d || ''));
+  const query = String(window._bhKontoauszugSearchQuery || '').toLowerCase().trim();
 
-  const entries = (window._bhJournal || []).filter(j => 
-    Number(j.jahr) === Number(window._bhYear) && 
-    (String(j.konto_soll).trim() === selectedKonto || String(j.konto_haben).trim() === selectedKonto)
-  );
-
-  function parseDateMs(dtStr) {
-    if (!dtStr) return 0;
-    const s = String(dtStr).trim();
-    if (s.includes('.')) {
-      const p = s.split('.');
-      if (p.length === 3) return new Date(`${p[2]}-${p[1].padStart(2,'0')}-${p[0].padStart(2,'0')}`).getTime() || 0;
-    }
-    return new Date(s).getTime() || 0;
-  }
-
-  entries.sort((a, b) => {
-    const timeA = parseDateMs(a.datum);
-    const timeB = parseDateMs(b.datum);
-    if (timeA !== timeB) return timeA - timeB;
-    return Number(a.id || 0) - Number(b.id || 0);
+  let sortedRows = vm.filteredRows.slice();
+  const sortCol = window._bhKontoauszugSortCol || 'datum';
+  const asc = window._bhKontoauszugSortAsc !== undefined ? window._bhKontoauszugSortAsc : true;
+  sortedRows.sort((a, b) => {
+    let res = 0;
+    if (sortCol === 'id') res = Number(a.id || 0) - Number(b.id || 0);
+    else if (sortCol === 'datum') {
+      res = window.bhKaParseDateMs(a.datum) - window.bhKaParseDateMs(b.datum);
+      if (res === 0) res = Number(a.minId || a.id || 0) - Number(b.minId || b.id || 0);
+    } else if (sortCol === 'beleg') res = String(a.beleg_nr || '').localeCompare(String(b.beleg_nr || ''), 'de');
+    else if (sortCol === 'beschreibung') res = String(a.beschreibung || '').localeCompare(String(b.beschreibung || ''), 'de');
+    else if (sortCol === 'gegenkonto') res = String(a.gegenKonto || '').localeCompare(String(b.gegenKonto || ''), 'de');
+    else if (sortCol === 'soll') res = Number(a.sollVal || 0) - Number(b.sollVal || 0);
+    else if (sortCol === 'haben') res = Number(a.habenVal || 0) - Number(b.habenVal || 0);
+    else if (sortCol === 'saldo') res = Number(a.runningBalance || 0) - Number(b.runningBalance || 0);
+    return asc ? res : -res;
   });
 
-  let running = opBalance;
-  const csvRows = [
+  if (query) {
+    sortedRows = sortedRows.filter(r => {
+      const childTxt = (r.childRows || []).map(c => `${c.beleg_nr} ${c.beschreibung} ${c.gegenKonto} ${c.gegenKontoName}`).join(' ');
+      const txt = `${r.id} ${fmtDate(r.datum)} ${r.beleg_nr} ${r.beschreibung} ${r.gegenKonto} ${r.gegenKontoName} ${childTxt}`.toLowerCase();
+      return txt.includes(query);
+    });
+  }
+
+  const exportRows = [
     {
-      id: 0,
-      datum: `01.01.${window._bhYear}`,
+      datum: `01.01.${vm.year}`,
+      valuta: '',
       beleg_nr: '-',
+      positionen: '',
       beschreibung: 'Eröffnungsbilanz / Saldenvortrag',
       gegenkonto: '-',
       gegenkonto_name: '-',
       soll: '',
       haben: '',
-      saldo: opBalance.toFixed(2)
+      saldo: vm.opBalance.toFixed(2),
+      abgleich: '-',
+      auszug: '-'
     }
   ];
 
-  entries.forEach(e => {
-    const isSoll = String(e.konto_soll).trim() === selectedKonto;
-    const amount = Number(e.betrag || 0);
-    const sollVal = isSoll ? amount : 0;
-    const habenVal = isSoll ? 0 : amount;
-    running += isAssetOrExpense ? (isSoll ? amount : -amount) : (isSoll ? -amount : amount);
-    const gegen = isSoll ? String(e.konto_haben).trim() : String(e.konto_soll).trim();
-    const gegenName = window.getAccountNameByCode ? window.getAccountNameByCode(gegen) : '';
-    const dateDisp = window.bhFmtDate ? window.bhFmtDate(e.datum) : (e.datum || '');
-
-    csvRows.push({
-      id: e.id || '',
-      datum: dateDisp,
-      beleg_nr: e.beleg_nr || '',
-      beschreibung: String(e.beschreibung || ''),
-      gegenkonto: gegen,
-      gegenkonto_name: gegenName,
-      soll: sollVal > 0 ? sollVal.toFixed(2) : '',
-      haben: habenVal > 0 ? habenVal.toFixed(2) : '',
-      saldo: running.toFixed(2)
+  sortedRows.forEach(r => {
+    const statusLabel = !vm.isBankAccount
+      ? '-'
+      : (r.reconciliationStatus === 'abgeglichen'
+          ? 'Abgeglichen'
+          : (r.reconciliationStatus === 'abweichung' ? `Abweichung (${r.reconciliationDiff !== null ? r.reconciliationDiff.toFixed(2) : '?'})` : 'Offen'));
+    exportRows.push({
+      datum: fmtDate(r.datum),
+      valuta: r.valutaDate ? fmtDate(r.valutaDate) : '',
+      beleg_nr: r.beleg_nr || '',
+      positionen: r.positionsCount || 1,
+      beschreibung: String(r.beschreibung || ''),
+      gegenkonto: r.gegenKonto || '',
+      gegenkonto_name: r.gegenKontoName || '',
+      soll: r.sollVal > 0 ? Number(r.sollVal).toFixed(2) : '',
+      haben: r.habenVal > 0 ? Number(r.habenVal).toFixed(2) : '',
+      saldo: Number(r.runningBalance).toFixed(2),
+      abgleich: statusLabel,
+      auszug: Array.isArray(r.statementSeqNrs) && r.statementSeqNrs.length > 0 ? r.statementSeqNrs.join(', ') : ''
     });
   });
 
-  if (window.UIExportKit && typeof window.UIExportKit.dataToCsv === 'function') {
-    window.UIExportKit.dataToCsv(csvRows, {
-      headers: {
-        id: 'ID',
+  if (vm.isBankAccount && vm.visibleStatements.length > 0) {
+    vm.visibleStatements.forEach(st => {
+      if (st.stmtStatus === 'info_clav_only') {
+        exportRows.push({
+          datum: st.closingAvailDate ? fmtDate(st.closingAvailDate) : '',
+          valuta: '',
+          beleg_nr: st.label,
+          positionen: '',
+          beschreibung: `Informativer Verfügbarer Saldo (CLAV, nicht abgeglichen): ${st.currency} ${Number(st.closingAvailBalance || 0).toFixed(2)}`,
+          gegenkonto: 'CAMT',
+          gegenkonto_name: 'Verfügbarer Saldo (CLAV)',
+          soll: '',
+          haben: '',
+          saldo: '',
+          abgleich: 'Informativ (CLAV)',
+          auszug: st.seqNr || st.rawId || ''
+        });
+      } else {
+        exportRows.push({
+          datum: st.closingBookedDate ? fmtDate(st.closingBookedDate) : '',
+          valuta: '',
+          beleg_nr: st.label,
+          positionen: '',
+          beschreibung: `Auszugssaldo-Abgleich (CLBD): Bank ${st.currency} ${Number(st.closingBookedBalance || 0).toFixed(2)} vs. Buch CHF ${Number(st.bookBalanceAtDate || 0).toFixed(2)}`,
+          gegenkonto: 'CAMT',
+          gegenkonto_name: `Differenz ${Number(st.diff || 0).toFixed(2)}`,
+          soll: '',
+          haben: '',
+          saldo: Number(st.bookBalanceAtDate || 0).toFixed(2),
+          abgleich: st.stmtStatus === 'abgeglichen' ? 'Abgeglichen' : `Abweichung (${Number(st.diff || 0).toFixed(2)})`,
+          auszug: st.seqNr || st.rawId || ''
+        });
+      }
+    });
+  }
+
+  exportRows.push({
+    datum: `31.12.${vm.year}`,
+    valuta: '',
+    beleg_nr: 'SUMME',
+    positionen: sortedRows.length,
+    beschreibung: 'Kumulierte Summe / Endsaldo',
+    gegenkonto: '',
+    gegenkonto_name: '',
+    soll: vm.totalSoll.toFixed(2),
+    haben: vm.totalHaben.toFixed(2),
+    saldo: vm.trueEndsaldo.toFixed(2),
+    abgleich: '',
+    auszug: ''
+  });
+
+  return { vm, rows: exportRows };
+};
+
+window.bhExportKontoauszugExcel = async function(kontoCode) {
+  await (window.UIButtonKit && typeof window.UIButtonKit.withLoading === 'function'
+    ? window.UIButtonKit.withLoading('#bha-excel-btn', async () => {
+        const { vm, rows } = window.bhBuildKontoauszugExportRows(kontoCode);
+        if (!vm || rows.length <= 2 && vm.filteredRows.length === 0) {
+          if (window.bhAlert) {
+            await window.bhAlert('Keine Buchungen vorhanden', `Für Konto ${vm ? vm.selectedKonto : kontoCode} liegen im aktuellen Filter keine Buchungen für den Excel-Export vor.`, 'info');
+          }
+          return;
+        }
+        const numericRows = rows.map(r => ({
+          ...r,
+          soll: r.soll !== '' ? Number(r.soll) : '',
+          haben: r.haben !== '' ? Number(r.haben) : '',
+          saldo: r.saldo !== '' ? Number(r.saldo) : ''
+        }));
+        const headers = vm.isBankAccount
+          ? {
+              datum: 'Datum',
+              valuta: 'Valuta',
+              beleg_nr: 'Beleg-Nr',
+              positionen: 'Pos.',
+              beschreibung: 'Beschreibung',
+              gegenkonto: 'Gegenkonto',
+              gegenkonto_name: 'Gegenkonto-Bezeichnung',
+              soll: 'Soll (CHF)',
+              haben: 'Haben (CHF)',
+              saldo: 'Laufender Saldo (CHF)',
+              abgleich: 'Abgleich-Status',
+              auszug: 'Auszug-Nr'
+            }
+          : {
+              datum: 'Datum',
+              beleg_nr: 'Beleg-Nr',
+              beschreibung: 'Beschreibung',
+              gegenkonto: 'Gegenkonto',
+              gegenkonto_name: 'Gegenkonto-Bezeichnung',
+              soll: 'Soll (CHF)',
+              haben: 'Haben (CHF)',
+              saldo: 'Laufender Saldo (CHF)'
+            };
+        if (window.UIExportKit && typeof window.UIExportKit.dataToExcel === 'function') {
+          window.UIExportKit.dataToExcel(numericRows, {
+            headers,
+            filename: `Kontoblatt_${vm.selectedKonto}_${vm.year}`,
+            dateSuffix: false,
+            sheetName: `Kontoblatt ${vm.selectedKonto}`,
+            columnWidths: vm.isBankAccount ? [12, 12, 18, 6, 42, 14, 30, 14, 14, 18, 18, 14] : [12, 18, 42, 14, 30, 14, 14, 18]
+          });
+        } else if (window.bhAlert) {
+          await window.bhAlert('Export-Fehler', 'UIExportKit.dataToExcel ist nicht verfügbar.', 'danger');
+        }
+      })
+    : Promise.resolve());
+};
+
+window.bhExportKontoauszugCsv = function(kontoCode) {
+  const { vm, rows } = window.bhBuildKontoauszugExportRows(kontoCode);
+  if (!vm) return;
+  if (rows.length <= 2 && vm.filteredRows.length === 0) {
+    if (window.bhAlert) {
+      window.bhAlert('Keine Buchungen vorhanden', `Für Konto ${vm.selectedKonto} liegen im aktuellen Filter keine Buchungen für den CSV-Export vor.`, 'info');
+    }
+    return;
+  }
+
+  const headers = vm.isBankAccount
+    ? {
+        datum: 'Datum',
+        valuta: 'Valuta',
+        beleg_nr: 'Beleg-Nr',
+        positionen: 'Pos.',
+        beschreibung: 'Beschreibung',
+        gegenkonto: 'Gegenkonto',
+        gegenkonto_name: 'Gegenkonto-Name',
+        soll: 'Soll',
+        haben: 'Haben',
+        saldo: 'Saldo',
+        abgleich: 'Abgleich',
+        auszug: 'Auszug'
+      }
+    : {
         datum: 'Datum',
         beleg_nr: 'Beleg-Nr',
         beschreibung: 'Beschreibung',
@@ -5780,45 +6497,14 @@ window.bhExportKontoauszugCsv = function(kontoCode) {
         soll: 'Soll',
         haben: 'Haben',
         saldo: 'Saldo'
-      },
-      filename: `Kontoblatt_${acc.konto}_${window._bhYear}.csv`,
+      };
+
+  if (window.UIExportKit && typeof window.UIExportKit.dataToCsv === 'function') {
+    window.UIExportKit.dataToCsv(rows, {
+      headers,
+      filename: `Kontoblatt_${vm.selectedKonto}_${vm.year}.csv`,
       dateSuffix: false
     });
-  } else {
-    const safeCsvCell = (val) => {
-      if (window.UIExportKit && typeof window.UIExportKit._sanitizeCellValue === 'function') {
-        return String(window.UIExportKit._sanitizeCellValue(String(val ?? '')));
-      }
-      const s = String(val ?? '');
-      const t = s.trim();
-      if (/^[-–—]$/.test(t) || /^[+-]?\d+(?:['\u2019]?\d{3})*(?:[.,]\d+)?$/.test(t) || (/^\+\d[\d\s()./-]{5,}$/.test(t) && !/[=;|!,*]/.test(t))) {
-        return s;
-      }
-      return /^[\s\t\r\n]*[=+\-@\t\r]/.test(s) ? "'" + s : s;
-    };
-    let csv = `Konto: ${acc.konto} - ${acc.bezeichnung} (${cat.main}) - Jahr: ${window._bhYear}\n`;
-    csv += `ID;Datum;Beleg-Nr;Beschreibung;Gegenkonto;Gegenkonto-Name;Soll;Haben;Saldo\n`;
-    csvRows.forEach(r => {
-      const idClean = safeCsvCell(r.id);
-      const dateClean = safeCsvCell(r.datum);
-      const belegClean = safeCsvCell(r.beleg_nr);
-      const descClean = safeCsvCell(r.beschreibung).replace(/;/g, ',').replace(/"/g, '""');
-      const gegenClean = safeCsvCell(r.gegenkonto);
-      const gNameClean = safeCsvCell(r.gegenkonto_name).replace(/;/g, ',').replace(/"/g, '""');
-      const sollClean = safeCsvCell(r.soll);
-      const habenClean = safeCsvCell(r.haben);
-      const saldoClean = safeCsvCell(r.saldo);
-      csv += `${idClean};${dateClean};${belegClean};"${descClean}";${gegenClean};"${gNameClean}";${sollClean};${habenClean};${saldoClean}\n`;
-    });
-    const blob = new Blob(["\uFEFF" + csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Kontoblatt_${acc.konto}_${window._bhYear}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
   }
 };
 
@@ -5837,288 +6523,500 @@ window.bhOpenKontoauszugModal = function(kontoCode) {
     document.body.appendChild(modalEl);
   }
 
-  let selectedKonto = String(kontoCode || '').trim();
-  let acc = (window._bhKontenrahmen || []).find(a => String(a.konto).trim() === selectedKonto);
-  if (!acc && selectedKonto) {
-    const budgetAcc = (window._bhBudget || []).find(b => String(b.konto).trim() === selectedKonto);
-    acc = {
-      konto: selectedKonto,
-      bezeichnung: budgetAcc ? budgetAcc.bezeichnung : (window.getAccountNameByCode ? window.getAccountNameByCode(selectedKonto) : `Konto ${selectedKonto}`),
-      _dynamicEroeffnungssaldo: 0
-    };
-  } else if (!acc && (window._bhKontenrahmen || []).length > 0) {
-    acc = window._bhKontenrahmen[0];
-    selectedKonto = String(acc.konto).trim();
+  // Einmalige Event-Delegation für Drilldown-Pfeile & sauberes Fokus-Reset beim Schliessen
+  if (modalEl.dataset.kaBound !== '1') {
+    modalEl.dataset.kaBound = '1';
+    modalEl.addEventListener('hide.bs.modal', () => {
+      if (document.activeElement && modalEl.contains(document.activeElement) && typeof document.activeElement.blur === 'function') {
+        document.activeElement.blur();
+      }
+    });
+    modalEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-ka-toggle-group]');
+      if (!btn) return;
+      e.stopPropagation();
+      const groupKey = btn.getAttribute('data-ka-toggle-group');
+      const detailId = btn.getAttribute('aria-controls');
+      const detailRow = detailId ? document.getElementById(detailId) : null;
+      if (!groupKey || !detailRow) return;
+
+      const expanded = window._bhKontoauszugExpandedGroups.has(groupKey);
+      if (expanded) {
+        window._bhKontoauszugExpandedGroups.delete(groupKey);
+        detailRow.classList.add('d-none');
+        detailRow.style.display = 'none';
+        btn.setAttribute('aria-expanded', 'false');
+        const icon = btn.querySelector('i');
+        if (icon) icon.className = 'fas fa-chevron-right';
+      } else {
+        window._bhKontoauszugExpandedGroups.add(groupKey);
+        detailRow.classList.remove('d-none');
+        detailRow.style.display = '';
+        btn.setAttribute('aria-expanded', 'true');
+        const icon = btn.querySelector('i');
+        if (icon) icon.className = 'fas fa-chevron-down';
+      }
+    });
   }
 
-  if (!acc) {
+  const vm = window.bhBuildKontoauszugViewModel(kontoCode);
+  if (!vm) {
     if (window.bhAlert) {
       window.bhAlert('Hinweis', 'Keine Sachkonten vorhanden!', 'warning');
     }
     return;
   }
 
-  const cat = window.bhGetAccountCategory ? window.bhGetAccountCategory(acc) : { main: '' };
-  const isAssetOrExpense = (cat.main === 'Aktiven' || cat.main === 'Aufwand');
-  const opBalance = Number(acc._dynamicEroeffnungssaldo || 0);
+  const {
+    acc,
+    selectedKonto,
+    year,
+    isAssetOrExpense,
+    isBankAccount,
+    isGrouped,
+    onlyBankMovements,
+    showAllStatements,
+    opBalance,
+    trueEndsaldo,
+    totalSoll,
+    totalHaben,
+    filteredRows,
+    hiddenNonBankCount,
+    hiddenNonBankNetImpact,
+    visibleStatements,
+    hiddenSubsumedCount,
+    orphanReconciliations = []
+  } = vm;
 
-  // Filter journal entries for the current account and year
-  const accountEntries = (window._bhJournal || []).filter(j => 
-    Number(j.jahr) === Number(window._bhYear) && 
-    (String(j.konto_soll).trim() === selectedKonto || String(j.konto_haben).trim() === selectedKonto)
-  );
-
-  function parseDateMs(dtStr) {
-    if (!dtStr) return 0;
-    const s = String(dtStr).trim();
-    if (s.includes('.')) {
-      const p = s.split('.');
-      if (p.length === 3) return new Date(`${p[2]}-${p[1].padStart(2,'0')}-${p[0].padStart(2,'0')}`).getTime() || 0;
-    }
-    return new Date(s).getTime() || 0;
-  }
-
-  // 1. Zuerst chronologisch sortieren, um Salden & Totale exakt aufzubauen
-  accountEntries.sort((a, b) => {
-    const timeA = parseDateMs(a.datum);
-    const timeB = parseDateMs(b.datum);
-    if (timeA !== timeB) return timeA - timeB;
-    return Number(a.id || 0) - Number(b.id || 0);
-  });
-
-  let runningBalance = opBalance;
-  let totalSoll = 0;
-  let totalHaben = 0;
-
-  const computedEntries = accountEntries.map(entry => {
-    const isSoll = String(entry.konto_soll).trim() === selectedKonto;
-    const amount = Number(entry.betrag || 0);
-    let sollVal = 0;
-    let habenVal = 0;
-
-    if (isSoll) {
-      sollVal = amount;
-      totalSoll += amount;
-      runningBalance += isAssetOrExpense ? amount : -amount;
-    } else {
-      habenVal = amount;
-      totalHaben += amount;
-      runningBalance += isAssetOrExpense ? -amount : amount;
-    }
-
-    const gegenKonto = isSoll ? String(entry.konto_haben).trim() : String(entry.konto_soll).trim();
-    const gegenKontoName = window.getAccountNameByCode ? window.getAccountNameByCode(gegenKonto) : '';
-
-    return {
-      ...entry,
-      isSoll,
-      amount,
-      sollVal,
-      habenVal,
-      runningBalance,
-      gegenKonto,
-      gegenKontoName
-    };
-  });
-
-  // 2. Jetzt nach Benutzer-Sortierung anordnen
+  // Sortierung nach Benutzerauswahl (ohne runningBalance neu zu rechnen!)
   const sortCol = window._bhKontoauszugSortCol || 'datum';
   const asc = window._bhKontoauszugSortAsc !== undefined ? window._bhKontoauszugSortAsc : true;
-
-  computedEntries.sort((a, b) => {
+  const computedEntries = filteredRows.slice().sort((a, b) => {
     let res = 0;
-    if (sortCol === 'id') {
-      res = Number(a.id || 0) - Number(b.id || 0);
-    } else if (sortCol === 'datum') {
-      res = parseDateMs(a.datum) - parseDateMs(b.datum);
-      if (res === 0) res = Number(a.id || 0) - Number(b.id || 0);
-    } else if (sortCol === 'beleg') {
-      res = (a.beleg_nr || '').localeCompare(b.beleg_nr || '', 'de');
-    } else if (sortCol === 'beschreibung') {
-      res = (a.beschreibung || '').localeCompare(b.beschreibung || '', 'de');
-    } else if (sortCol === 'gegenkonto') {
-      res = (a.gegenKonto || '').localeCompare(b.gegenKonto || '', 'de');
-    } else if (sortCol === 'soll') {
-      res = (a.sollVal || 0) - (b.sollVal || 0);
-    } else if (sortCol === 'haben') {
-      res = (a.habenVal || 0) - (b.habenVal || 0);
-    } else if (sortCol === 'saldo') {
-      res = (a.runningBalance || 0) - (b.runningBalance || 0);
-    }
+    if (sortCol === 'id') res = Number(a.id || 0) - Number(b.id || 0);
+    else if (sortCol === 'datum') {
+      res = window.bhKaParseDateMs(a.datum) - window.bhKaParseDateMs(b.datum);
+      if (res === 0) res = Number(a.minId || a.id || 0) - Number(b.minId || b.id || 0);
+    } else if (sortCol === 'beleg') res = String(a.beleg_nr || '').localeCompare(String(b.beleg_nr || ''), 'de');
+    else if (sortCol === 'beschreibung') res = String(a.beschreibung || '').localeCompare(String(b.beschreibung || ''), 'de');
+    else if (sortCol === 'gegenkonto') res = String(a.gegenKonto || '').localeCompare(String(b.gegenKonto || ''), 'de');
+    else if (sortCol === 'soll') res = Number(a.sollVal || 0) - Number(b.sollVal || 0);
+    else if (sortCol === 'haben') res = Number(a.habenVal || 0) - Number(b.habenVal || 0);
+    else if (sortCol === 'saldo') res = Number(a.runningBalance || 0) - Number(b.runningBalance || 0);
     return asc ? res : -res;
   });
 
   function sortIndicator(col) {
     if (sortCol === col) {
-      return asc 
-        ? '<i class="fas fa-sort-up ms-1 text-primary"></i>'
-        : '<i class="fas fa-sort-down ms-1 text-primary"></i>';
+      return asc
+        ? '<i class="fas fa-sort-up ms-1 text-primary" aria-hidden="true"></i>'
+        : '<i class="fas fa-sort-down ms-1 text-primary" aria-hidden="true"></i>';
     }
-    return '<i class="fas fa-sort ms-1 text-muted opacity-50"></i>';
+    return '<i class="fas fa-sort ms-1 text-muted opacity-50" aria-hidden="true"></i>';
   }
 
-  // Farbgebung: Die "reduzierende" Seite wird rot dargestellt
-  // Aktiv/Aufwand: Soll = normal (primary), Haben = rot (danger) → Ausgabe/Abnahme
-  // Passiv/Ertrag: Haben = normal (success), Soll = rot (danger) → Abnahme
   const sollColorClass = isAssetOrExpense ? 'text-primary' : 'text-danger';
   const habenColorClass = isAssetOrExpense ? 'text-danger' : 'text-success';
-
   const esc = window.bhEscHtml || (s => String(s ?? ''));
   const escJs = window.bhEscJs || (s => String(s ?? '').replace(/['"\\]/g, ''));
   const fmtDate = window.bhFmtDate || (d => String(d || ''));
+  const fmtCur = (val, ccy = 'CHF') => window.fmtChf ? window.fmtChf(val, ccy) : `CHF ${Number(val || 0).toFixed(2)}`;
 
-  const rowsHtml = computedEntries.map(entry => {
+  const totalColSpan = isBankAccount ? 9 : 8;
+  const colPrefixSpan = isBankAccount ? 5 : 5;
+
+  const renderStmtCompareRow = (st) => {
+    const periodText = (st.effFrom && st.effTo)
+      ? `${fmtDate(st.effFrom)} – ${fmtDate(st.effTo)}`
+      : (st.closingBookedDate ? fmtDate(st.closingBookedDate) : '');
+    const overlapBadge = st.isSubsumed
+      ? `<span class="badge bg-secondary-subtle text-dark border ms-1" title="Teilauszug, vollständig abgedeckt durch ${esc(st.subsumedByLabel)}">Teilauszug (abgedeckt durch ${esc(st.subsumedByLabel)})</span>`
+      : (st.isOverlapping ? '<span class="badge bg-info-subtle text-dark border ms-1">Überlappend</span>' : '');
+    const yearSpanBadge = st.isYearSpanning ? '<span class="badge bg-light text-dark border ms-1">Jahresübergreifend</span>' : '';
+
+    if (st.stmtStatus === 'info_clav_only') {
+      const clavText = st.closingAvailBalance !== null ? fmtCur(st.closingAvailBalance, st.currency) : '–';
+      return `
+        <tr class="bh-ka-stmt-row table-light tk-ignore-export">
+          <td colspan="${totalColSpan}" class="py-2 px-3 small">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+              <div>
+                <i class="fas fa-info-circle text-secondary me-1" aria-hidden="true"></i>
+                <strong>${esc(st.label)}</strong> (${esc(periodText)}) ${overlapBadge}${yearSpanBadge}
+              </div>
+              <div class="d-flex align-items-center gap-2 flex-wrap">
+                <span class="text-muted">Verfügbarer Saldo (CLAV, rein informativ): <strong>${esc(clavText)}</strong></span>
+                <span class="badge bg-secondary text-white"><i class="fas fa-minus-circle me-1" aria-hidden="true"></i>Kein gebuchter CLBD</span>
+              </div>
+            </div>
+          </td>
+        </tr>
+      `;
+    }
+
+    const isOk = st.stmtStatus === 'abgeglichen';
+    const rowCls = isOk ? 'bh-ka-stmt-ok' : 'bh-ka-stmt-diff';
+    const statusBadge = isOk
+      ? `<span class="badge bg-success text-white"><i class="fas fa-check-circle me-1" aria-hidden="true"></i>Abgeglichen · Diff. ${esc(fmtCur(0, st.currency))}</span>`
+      : `<span class="badge bg-danger text-white"><i class="fas fa-exclamation-triangle me-1" aria-hidden="true"></i>Abweichung · Diff. ${esc(fmtCur(st.diff || 0, st.currency))}</span>`;
+    const clavHint = st.closingAvailBalance !== null
+      ? ` <span class="text-muted ms-2">(CLAV informativ: ${esc(fmtCur(st.closingAvailBalance, st.currency))})</span>`
+      : '';
+    const ccyWarn = st.currency !== 'CHF'
+      ? ` <span class="badge bg-warning text-dark ms-1">Fremdwährung ${esc(st.currency)}</span>`
+      : '';
+
+    return `
+      <tr class="bh-ka-stmt-row ${rowCls} tk-ignore-export">
+        <td colspan="${totalColSpan}" class="py-2 px-3 small">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div>
+              <i class="fas fa-university text-primary me-1" aria-hidden="true"></i>
+              <strong>${esc(st.label)}</strong> (${esc(periodText)}, Stichtag ${esc(fmtDate(st.closingBookedDate))}) ${overlapBadge}${yearSpanBadge}${ccyWarn}
+            </div>
+            <div class="d-flex align-items-center gap-3 flex-wrap font-monospace">
+              <span>Saldo laut Bank (CLBD): <strong>${esc(fmtCur(st.closingBookedBalance, st.currency))}</strong></span>
+              <span>Buchsaldo per Stichtag: <strong>${esc(fmtCur(st.bookBalanceAtDate, 'CHF'))}</strong>${clavHint}</span>
+              ${statusBadge}
+            </div>
+          </div>
+        </td>
+      </tr>
+    `;
+  };
+
+  const renderRecBadge = (entry) => {
+    const seqText = Array.isArray(entry.statementSeqNrs) && entry.statementSeqNrs.length > 0
+      ? `Auszug ${entry.statementSeqNrs.map(s => (String(s).startsWith('#') || String(s).includes('.')) ? s : `#${s}`).join(', ')}`
+      : '';
+    if (entry.reconciliationStatus === 'abgeglichen') {
+      return `
+        <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle" title="${esc(entry.matchReasons || 'Über CAMT abgeglichen')}">
+          <i class="fas fa-check-circle me-1" aria-hidden="true"></i>Abgeglichen
+        </span>
+        ${seqText ? `<div class="text-muted font-monospace mt-1" style="font-size:10px;">${esc(seqText)}</div>` : ''}
+      `;
+    }
+    if (entry.reconciliationStatus === 'abweichung') {
+      const diffTxt = entry.reconciliationDiff !== null ? fmtCur(entry.reconciliationDiff) : 'Abweichung';
+      return `
+        <span class="badge bg-danger text-white" title="${esc(entry.matchReasons || 'Abweichung zwischen Bankauszug und Buchungssatz')}">
+          <i class="fas fa-exclamation-triangle me-1" aria-hidden="true"></i>Abweichung (${esc(diffTxt)})
+        </span>
+        ${seqText ? `<div class="text-muted font-monospace mt-1" style="font-size:10px;">${esc(seqText)}</div>` : ''}
+      `;
+    }
+    return `
+      <span class="badge bg-warning-subtle text-dark border border-warning-subtle" title="Noch keinem importierten CAMT-Auszug zugeordnet">
+        <i class="fas fa-clock me-1" aria-hidden="true"></i>Offen
+      </span>
+    `;
+  };
+
+  // Bei chronologischer Datum-Sortierung Auszugssalden inline an ihren Stichtagen platzieren
+  const canInterleaveStmts = isBankAccount && sortCol === 'datum' && visibleStatements.length > 0;
+  const remainingStmts = canInterleaveStmts ? visibleStatements.slice() : [];
+  if (canInterleaveStmts && !asc) {
+    remainingStmts.sort((a, b) => window.bhKaParseDateMs(b.closingBookedDate || b.effTo) - window.bhKaParseDateMs(a.closingBookedDate || a.effTo));
+  }
+
+  const rowsChunks = [];
+  computedEntries.forEach((entry, idx) => {
+    const entryMs = window.bhKaParseDateMs(entry.datum);
+    if (canInterleaveStmts) {
+      while (remainingStmts.length > 0) {
+        const nextStmt = remainingStmts[0];
+        const stmtMs = window.bhKaParseDateMs(nextStmt.closingBookedDate || nextStmt.effTo);
+        const shouldPlaceBefore = asc ? (stmtMs < entryMs) : (stmtMs > entryMs);
+        if (shouldPlaceBefore) {
+          rowsChunks.push(renderStmtCompareRow(remainingStmts.shift()));
+        } else {
+          break;
+        }
+      }
+    }
+
     const belegRaw = entry.beleg_nr || '';
     const belegJs = escJs(belegRaw);
     const belegHtml = belegRaw ? esc(belegRaw) : '–';
     const gegenJs = escJs(entry.gegenKonto || '');
     const gegenHtml = esc(entry.gegenKonto || '');
     const gegenNameHtml = esc(entry.gegenKontoName || '');
+    const groupKey = `${year}|${selectedKonto}|${belegRaw || entry.id}`;
+    const safeDomId = `bh-ka-detail-${idx}-${String(entry.id || idx).replace(/[^a-zA-Z0-9_-]/g, '')}`;
+    const hasDrilldown = isBankAccount && isGrouped && entry.positionsCount > 1;
+    const isExpanded = hasDrilldown && window._bhKontoauszugExpandedGroups.has(groupKey);
 
-    return `
-      <tr class="bh-account-row" onclick="this.classList.toggle('bh-row-selected')" title="Klicken zum dauerhaften Hervorheben dieser Zeile">
-        <td class="font-monospace small text-muted tk-col-id">${esc(entry.id)}</td>
-        <td class="tk-col-datum"><span class="fw-semibold">${esc(fmtDate(entry.datum))}</span></td>
-        <td class="tk-col-beleg"><span class="badge bg-light text-dark border font-monospace" style="font-size:11px;" title="Klicken zum Kopieren" onclick="event.stopPropagation(); navigator.clipboard?.writeText('${belegJs}'); window.showToast ? window.showToast('Beleg-Nr kopiert: ${belegJs}', 'info') : null;">${belegHtml}</span></td>
+    const firstCellHtml = isBankAccount
+      ? (hasDrilldown
+          ? `<td class="tk-col-expand text-center">
+               <button type="button" class="btn btn-sm btn-outline-secondary bh-ka-expand-btn" data-ka-toggle-group="${esc(groupKey)}" aria-expanded="${isExpanded ? 'true' : 'false'}" aria-controls="${safeDomId}" aria-label="Einzelpositionen für Beleg ${belegHtml} ein- oder ausblenden" title="${entry.positionsCount} Einzelpositionen anzeigen">
+                 <i class="fas fa-chevron-${isExpanded ? 'down' : 'right'}" aria-hidden="true"></i>
+               </button>
+             </td>`
+          : `<td class="tk-col-expand text-center text-muted small">·</td>`)
+      : `<td class="font-monospace small text-muted tk-col-id">${esc(entry.id)}</td>`;
+
+    const gegenCellHtml = entry.gegenKonto === 'diverse'
+      ? `<span class="badge bg-info-subtle text-dark border border-info-subtle" title="${esc(entry.gegenKontoName)}">diverse</span>
+         <span class="text-muted ms-1 small d-none d-md-inline">(${entry.distinctGegenkonten.length} Konten)</span>`
+      : `<span class="bh-konto-badge clickable" style="cursor: pointer;" onclick="event.stopPropagation(); bhOpenKontoauszugModal('${gegenJs}')" title="Zu Gegenkonto ${gegenHtml} wechseln">${gegenHtml}</span>
+         <span class="text-muted ms-1 small d-none d-md-inline">${gegenNameHtml}</span>`;
+
+    const valutaHint = entry.valutaDate && entry.valutaDate !== window.bhKaToIsoDate(entry.datum)
+      ? `<div class="text-muted" style="font-size:10px;">Valuta ${esc(fmtDate(entry.valutaDate))}</div>`
+      : '';
+
+    const posBadge = (isBankAccount && entry.positionsCount > 1)
+      ? ` <span class="badge bg-light text-dark border ms-1" style="font-size:10px;">${entry.positionsCount} Pos.</span>`
+      : '';
+
+    rowsChunks.push(`
+      <tr class="bh-account-row" data-group-key="${esc(groupKey)}" onclick="this.classList.toggle('bh-row-selected')" title="Klicken zum dauerhaften Hervorheben dieser Zeile">
+        ${firstCellHtml}
+        <td class="tk-col-datum"><span class="fw-semibold">${esc(fmtDate(entry.datum))}</span>${valutaHint}</td>
+        <td class="tk-col-beleg"><span class="badge bg-light text-dark border font-monospace" style="font-size:11px;" title="Klicken zum Kopieren" onclick="event.stopPropagation(); navigator.clipboard?.writeText('${belegJs}'); window.showToast ? window.showToast('Beleg-Nr kopiert: ${belegJs}', 'info') : null;">${belegHtml}</span>${posBadge}</td>
         <td class="small fw-semibold text-dark tk-col-beschreibung">${esc(entry.beschreibung)}</td>
-        <td class="tk-col-gegenkonto">
-          <span class="bh-konto-badge clickable" style="cursor: pointer;" onclick="event.stopPropagation(); bhOpenKontoauszugModal('${gegenJs}')" title="Zu Gegenkonto ${gegenHtml} wechseln">${gegenHtml}</span>
-          <span class="text-muted ms-1 small d-none d-md-inline">${gegenNameHtml}</span>
-        </td>
-        <td class="text-end fw-semibold ${sollColorClass} tk-col-soll">${entry.sollVal > 0 ? window.fmtChf(entry.sollVal) : '–'}</td>
-        <td class="text-end fw-semibold ${habenColorClass} tk-col-haben">${entry.habenVal > 0 ? window.fmtChf(entry.habenVal) : '–'}</td>
-        <td class="text-end fw-bold text-dark tk-col-saldo">${window.fmtChf(entry.runningBalance)}</td>
+        <td class="tk-col-gegenkonto">${gegenCellHtml}</td>
+        <td class="text-end fw-semibold ${sollColorClass} tk-col-soll">${entry.sollVal > 0 ? esc(fmtCur(entry.sollVal)) : '–'}</td>
+        <td class="text-end fw-semibold ${habenColorClass} tk-col-haben">${entry.habenVal > 0 ? esc(fmtCur(entry.habenVal)) : '–'}</td>
+        <td class="text-end fw-bold text-dark tk-col-saldo">${esc(fmtCur(entry.runningBalance))}</td>
+        ${isBankAccount ? `<td class="tk-col-abgleich">${renderRecBadge(entry)}</td>` : ''}
       </tr>
-    `;
-  }).join('');
+    `);
 
-  // Generate sorting list of all accounts for selector
+    if (hasDrilldown) {
+      const childRowsHtml = (entry.childRows || []).map(ch => {
+        const chGegenJs = escJs(ch.gegenKonto || '');
+        const chGegenHtml = esc(ch.gegenKonto || '');
+        const dedBadge = ch.isCounterDeduction
+          ? ' <span class="badge bg-warning-subtle text-dark border border-warning-subtle ms-1" style="font-size:10px;">Abzug / Rabatt</span>'
+          : '';
+        return `
+          <div class="bh-ka-subrow">
+            <div class="bh-ka-sub-beleg font-monospace small text-muted">${esc(ch.beleg_nr || ch.id)}</div>
+            <div class="bh-ka-sub-desc small">${esc(ch.beschreibung)}${dedBadge}</div>
+            <div class="bh-ka-sub-gegen">
+              <span class="bh-konto-badge clickable" style="cursor: pointer;" onclick="event.stopPropagation(); bhOpenKontoauszugModal('${chGegenJs}')" title="Zu Gegenkonto ${chGegenHtml} wechseln">${chGegenHtml}</span>
+              <span class="text-muted ms-1 small">${esc(ch.gegenKontoName || '')}</span>
+            </div>
+            <div class="bh-ka-sub-soll text-end small ${sollColorClass}">${ch.sollVal > 0 ? esc(fmtCur(ch.sollVal)) : '–'}</div>
+            <div class="bh-ka-sub-haben text-end small ${habenColorClass}">${ch.habenVal > 0 ? esc(fmtCur(ch.habenVal)) : '–'}</div>
+          </div>
+        `;
+      }).join('');
+
+      rowsChunks.push(`
+        <tr id="${safeDomId}" class="bh-ka-detail-row tk-ignore-export ${isExpanded ? '' : 'd-none'}" data-parent-group="${esc(groupKey)}">
+          <td colspan="${totalColSpan}" class="p-0 bg-light">
+            <div class="bh-ka-detail-box p-2 ps-3 ps-md-4 border-start border-3 border-primary">
+              <div class="small text-muted fw-semibold mb-1">
+                Einzelpositionen zu Beleg <code>${belegHtml}</code> (Netto-Bankfluss: <strong>${esc(fmtCur(entry.nettoBankfluss))}</strong>)
+              </div>
+              <div class="bh-ka-subgrid" role="table" aria-label="Einzelpositionen zu Beleg ${belegHtml}">
+                <div class="bh-ka-subhead text-muted small border-bottom fw-semibold">
+                  <div class="bh-ka-sub-beleg">Einzelbeleg</div>
+                  <div class="bh-ka-sub-desc">Position / Text</div>
+                  <div class="bh-ka-sub-gegen">Gegenkonto</div>
+                  <div class="bh-ka-sub-soll text-end">Soll</div>
+                  <div class="bh-ka-sub-haben text-end">Haben</div>
+                </div>
+                ${childRowsHtml}
+              </div>
+            </div>
+          </td>
+        </tr>
+      `);
+    }
+  });
+
+  if (canInterleaveStmts) {
+    while (remainingStmts.length > 0) {
+      rowsChunks.push(renderStmtCompareRow(remainingStmts.shift()));
+    }
+  }
+  const rowsHtml = rowsChunks.join('');
+
   const allAccountsList = (window._bhKontenrahmen || []).slice();
   if (acc && !allAccountsList.some(a => String(a.konto).trim() === selectedKonto)) {
     allAccountsList.push(acc);
   }
   const kontoOptions = allAccountsList
-    .sort((a, b) => parseInt(a.konto) - parseInt(b.konto))
+    .sort((a, b) => parseInt(a.konto, 10) - parseInt(b.konto, 10))
     .map(a => `<option value="${esc(a.konto)}" ${String(a.konto).trim() === selectedKonto ? 'selected' : ''}>${esc(a.konto)} - ${esc(a.bezeichnung)} (${esc(window.bhGetAccountCategory ? window.bhGetAccountCategory(a).main : '')})</option>`)
     .join('');
 
   const isFs = window._bhKontoauszugIsFullscreen;
   const dialogSizeClass = isFs ? 'modal-fullscreen' : 'modal-xl';
+  const rowUnitLabel = (isBankAccount && isGrouped) ? 'Belege' : 'Buchungen';
+
+  const bankControlsHtml = isBankAccount ? `
+    <div class="d-flex flex-wrap align-items-center gap-3 mb-3 p-2 px-3 bg-light border rounded-3">
+      <div class="form-check form-switch mb-0">
+        <input class="form-check-input" type="checkbox" role="switch" id="bha-opt-grouped" ${isGrouped ? 'checked' : ''} onchange="bhToggleKontoauszugOption('grouped', this.checked)">
+        <label class="form-check-label small fw-semibold" for="bha-opt-grouped">Nach Beleg gruppiert (Netto-Bankfluss)</label>
+      </div>
+      <div class="form-check form-switch mb-0">
+        <input class="form-check-input" type="checkbox" role="switch" id="bha-opt-only-bank" ${onlyBankMovements ? 'checked' : ''} onchange="bhToggleKontoauszugOption('onlyBank', this.checked)">
+        <label class="form-check-label small fw-semibold" for="bha-opt-only-bank">Nur Bankbewegungen</label>
+      </div>
+      ${(hiddenSubsumedCount > 0 || showAllStatements) ? `
+      <div class="form-check form-switch mb-0">
+        <input class="form-check-input" type="checkbox" role="switch" id="bha-opt-all-stmts" ${showAllStatements ? 'checked' : ''} onchange="bhToggleKontoauszugOption('allStatements', this.checked)">
+        <label class="form-check-label small fw-semibold" for="bha-opt-all-stmts">Alle Auszüge${hiddenSubsumedCount > 0 ? ` (${hiddenSubsumedCount} überlappende ausgeblendet)` : ''}</label>
+      </div>
+      ` : ''}
+    </div>
+  ` : '';
+
+  const orphanNoticeHtml = (isBankAccount && orphanReconciliations.length > 0)
+    ? `<div class="alert alert-warning py-2 px-3 mb-3 small border-0 shadow-sm" role="status">
+         <div class="fw-bold mb-1"><i class="fas fa-unlink me-1" aria-hidden="true"></i>${orphanReconciliations.length} verwaiste(r) Bankabgleich(e) ohne Journal-Beleggruppe (${year})</div>
+         <div class="mb-1">Diese Abgleichsdatensätze bleiben zur Nachvollziehbarkeit erhalten und werden nicht automatisch gelöscht oder geändert:</div>
+         <ul class="mb-0 ps-3">${orphanReconciliations.map(o => {
+           const dt = o.valuta_date || o.booking_date;
+           const dtTxt = dt ? fmtDate(dt) : 'ohne Datum';
+           const amtTxt = fmtCur(o.signed_amount, o.currency || 'CHF');
+           return `<li><code>${esc(o.base_beleg_nr || '-')}</code> · CAMT ${esc(amtTxt)} (${esc(dtTxt)})${o.party_name ? ` · ${esc(o.party_name)}` : ''}</li>`;
+         }).join('')}</ul>
+       </div>`
+    : '';
+
+  const bankNoticesHtml = [
+    window._bhBankMetaError
+      ? `<div class="alert alert-danger py-2 px-3 mb-3 small" role="alert"><i class="fas fa-exclamation-triangle me-1" aria-hidden="true"></i><strong>Supabase-Fehler bei CAMT-Auszugsdaten:</strong> ${esc(window._bhBankMetaError)}</div>`
+      : '',
+    orphanNoticeHtml,
+    (isBankAccount && hiddenNonBankCount > 0)
+      ? `<div class="alert alert-info py-2 px-3 mb-3 small border-0 shadow-sm"><i class="fas fa-filter me-1" aria-hidden="true"></i><strong>Filter aktiv:</strong> ${hiddenNonBankCount} Buchung(en) ohne direkten Bankfluss ausgeblendet${Math.abs(hiddenNonBankNetImpact) >= 0.01 ? ` (Netto-Einfluss: ${esc(fmtCur(hiddenNonBankNetImpact))})` : ''}. Die Saldospalte zeigt weiterhin den vollständigen Buchsaldo.</div>`
+      : '',
+    (isBankAccount && !canInterleaveStmts && visibleStatements.length > 0)
+      ? `<div class="mb-3 border rounded-3 overflow-hidden"><table class="table table-sm mb-0 exclude-responsive"><tbody>${visibleStatements.map(renderStmtCompareRow).join('')}</tbody></table></div>`
+      : ''
+  ].filter(Boolean).join('');
 
   modalEl.innerHTML = `
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable ${dialogSizeClass}" id="bhModalKontoauszugDialog">
       <div class="modal-content border-0 rounded-4 shadow" style="background: linear-gradient(135deg, rgba(255,255,255,0.98) 0%, rgba(245,248,252,0.98) 100%); backdrop-filter: blur(15px);">
         <div class="modal-header bg-primary text-white border-0 py-2.5 rounded-top-4 d-flex justify-content-between align-items-center">
           <div class="d-flex align-items-center gap-2 flex-wrap">
-            <h5 class="modal-title fw-bold mb-0"><i class="fas fa-file-invoice-dollar me-2"></i>Kontoauszug / Kontoblatt (${window._bhYear})</h5>
-            <span class="badge bg-white text-primary fw-bold" id="bhKontoauszugCountBadge">${computedEntries.length} Buchungen</span>
+            <h5 class="modal-title fw-bold mb-0"><i class="fas fa-file-invoice-dollar me-2" aria-hidden="true"></i>Kontoauszug / Kontoblatt (${year})</h5>
+            <span class="badge bg-white text-primary fw-bold" id="bhKontoauszugCountBadge">${computedEntries.length} ${rowUnitLabel}</span>
           </div>
           <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
         </div>
-        <div class="modal-body p-4">
+        <div class="modal-body p-3 p-md-4">
+          <div id="bhKontoauszugLiveStatus" class="visually-hidden" role="status" aria-live="polite"></div>
           <!-- Account selector & Live-Filter -->
           <div class="row g-3 mb-3 align-items-end">
             <div class="col-lg-5">
-              <label class="form-label fw-bold small text-muted mb-1">Konto auswählen & blättern</label>
+              <label for="bha-konto-select" class="form-label fw-bold small text-muted mb-1">Konto auswählen &amp; blättern</label>
               <div class="input-group">
-                <button class="btn btn-outline-secondary border-2" type="button" onclick="bhNavigateKontoauszug(-1)" title="Vorheriges Konto">
-                  <i class="fas fa-chevron-left"></i>
+                <button class="btn btn-outline-secondary border-2" type="button" onclick="bhNavigateKontoauszug(-1)" aria-label="Vorheriges Konto" title="Vorheriges Konto">
+                  <i class="fas fa-chevron-left" aria-hidden="true"></i>
                 </button>
                 <select class="form-select fw-bold border-2" id="bha-konto-select" onchange="bhOpenKontoauszugModal(this.value)">
                   ${kontoOptions}
                 </select>
-                <button class="btn btn-outline-secondary border-2" type="button" onclick="bhNavigateKontoauszug(1)" title="Nächstes Konto">
-                  <i class="fas fa-chevron-right"></i>
+                <button class="btn btn-outline-secondary border-2" type="button" onclick="bhNavigateKontoauszug(1)" aria-label="Nächstes Konto" title="Nächstes Konto">
+                  <i class="fas fa-chevron-right" aria-hidden="true"></i>
                 </button>
               </div>
             </div>
             <div class="col-lg-4">
-              <label class="form-label fw-bold small text-muted mb-1">Live-Filter / Schnellsuche</label>
+              <label for="bhKontoauszugSearch" class="form-label fw-bold small text-muted mb-1">Live-Filter / Schnellsuche</label>
               <div class="input-group">
-                <span class="input-group-text bg-white border-2"><i class="fas fa-search text-muted"></i></span>
-                <input type="text" id="bhKontoauszugSearch" class="form-control border-2" placeholder="Text, Beleg, Betrag filtern..." oninput="bhFilterKontoauszug(this.value)" autocomplete="off">
+                <span class="input-group-text bg-white border-2"><i class="fas fa-search text-muted" aria-hidden="true"></i></span>
+                <input type="text" id="bhKontoauszugSearch" class="form-control border-2" value="${esc(window._bhKontoauszugSearchQuery || '')}" placeholder="Text, Beleg, Betrag filtern..." oninput="bhFilterKontoauszug(this.value)" autocomplete="off">
               </div>
             </div>
             <div class="col-lg-3 text-lg-end d-flex align-items-center justify-content-lg-end gap-2 flex-wrap">
               <div id="bh-kontoauszug-col-toggle" class="d-inline-block"></div>
               <span class="badge bg-primary px-3 py-2 fs-7 rounded-pill text-wrap">
-                ${acc.klasse} - ${window.bhGetAccountCategory(acc).main}
+                ${esc(acc.klasse)} - ${esc(window.bhGetAccountCategory(acc).main)}
               </span>
             </div>
           </div>
 
+          ${bankControlsHtml}
+          ${bankNoticesHtml}
+
           <!-- KPI Header inside Modal -->
           <div class="row g-3 mb-3">
-            <div class="col-sm-3">
+            <div class="col-6 col-sm-3">
               <div class="p-2.5 bg-white border border-light rounded-3 text-center shadow-sm">
                 <div class="small text-muted fw-semibold" style="font-size: 11px;">Eröffnungssaldo</div>
-                <h5 class="fw-bold mt-1 mb-0 text-dark">${window.fmtChf(opBalance)}</h5>
+                <h5 class="fw-bold mt-1 mb-0 text-dark">${esc(fmtCur(opBalance))}</h5>
               </div>
             </div>
-            <div class="col-sm-3">
+            <div class="col-6 col-sm-3">
               <div class="p-2.5 bg-white border border-light rounded-3 text-center shadow-sm">
                 <div class="small text-muted fw-semibold ${sollColorClass}" style="font-size: 11px;">Total Soll (+)</div>
-                <h5 class="fw-bold mt-1 mb-0 ${sollColorClass}">${window.fmtChf(totalSoll)}</h5>
+                <h5 class="fw-bold mt-1 mb-0 ${sollColorClass}">${esc(fmtCur(totalSoll))}</h5>
               </div>
             </div>
-            <div class="col-sm-3">
+            <div class="col-6 col-sm-3">
               <div class="p-2.5 bg-white border border-light rounded-3 text-center shadow-sm">
                 <div class="small text-muted fw-semibold ${habenColorClass}" style="font-size: 11px;">Total Haben (-)</div>
-                <h5 class="fw-bold mt-1 mb-0 ${habenColorClass}">${window.fmtChf(totalHaben)}</h5>
+                <h5 class="fw-bold mt-1 mb-0 ${habenColorClass}">${esc(fmtCur(totalHaben))}</h5>
               </div>
             </div>
-            <div class="col-sm-3">
+            <div class="col-6 col-sm-3">
               <div class="p-2.5 border rounded-3 text-center shadow-sm" style="background-color: rgba(15,58,93,0.02); border-color: var(--primary) !important;">
-                <div class="small text-muted fw-semibold" style="font-size: 11px;">Endsaldo</div>
-                <h5 class="fw-bold mt-1 mb-0 text-primary">${window.fmtChf(acc._endsaldo)}</h5>
+                <div class="small text-muted fw-semibold" style="font-size: 11px;">Endsaldo (Buchsaldo)</div>
+                <h5 class="fw-bold mt-1 mb-0 text-primary">${esc(fmtCur(trueEndsaldo))}</h5>
               </div>
             </div>
           </div>
 
           <!-- Ledgers Table -->
-          <div class="table-responsive animate__animated animate__fadeIn border rounded-3 shadow-sm bg-white" id="bhKontoauszugTableWrap" tabindex="0" role="region" aria-label="Kontoauszug" style="max-height: ${isFs ? 'calc(100dvh - 330px)' : '480px'}; overflow-y: auto;">
+          <div class="table-responsive animate__animated animate__fadeIn border rounded-3 shadow-sm bg-white" id="bhKontoauszugTableWrap" tabindex="0" role="region" aria-label="Kontoauszug für Konto ${esc(selectedKonto)}" style="max-height: ${isFs ? 'calc(100dvh - 360px)' : 'min(480px, 54dvh)'}; overflow-y: auto;">
             <table id="bh-kontoauszug-modal-table" class="table table-hover align-middle bh-table mb-0 exclude-responsive">
               <thead class="table-light sticky-top" style="z-index: 2;">
                 <tr>
-                  <th class="tk-col-id bh-sort-th" data-col-id="id" data-col-name="ID" tabindex="0" role="button" aria-sort="${sortCol === 'id' ? (asc ? 'ascending' : 'descending') : 'none'}" style="width: 65px; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('id')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('id');}" title="Klicken zum Sortieren nach ID">
-                    ID ${sortIndicator('id')}
-                  </th>
-                  <th class="tk-col-datum bh-sort-th" data-col-id="datum" data-col-name="Datum" tabindex="0" role="button" aria-sort="${sortCol === 'datum' ? (asc ? 'ascending' : 'descending') : 'none'}" style="width: 115px; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('datum')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('datum');}" title="Klicken zum Sortieren nach Datum">
+                  ${isBankAccount
+                    ? '<th class="tk-col-expand text-center" data-col-id="expand" data-col-name="Pos." style="width: 56px; min-width: 56px; white-space: nowrap;">Pos.</th>'
+                    : `<th class="tk-col-id bh-sort-th" data-col-id="id" data-col-name="ID" tabindex="0" role="button" aria-sort="${sortCol === 'id' ? (asc ? 'ascending' : 'descending') : 'none'}" style="width: 65px; min-width: 65px; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('id')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('id');}" title="Klicken zum Sortieren nach ID">ID ${sortIndicator('id')}</th>`
+                  }
+                  <th class="tk-col-datum bh-sort-th" data-col-id="datum" data-col-name="Datum" tabindex="0" role="button" aria-sort="${sortCol === 'datum' ? (asc ? 'ascending' : 'descending') : 'none'}" style="width: 110px; min-width: 105px; white-space: nowrap; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('datum')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('datum');}" title="Klicken zum Sortieren nach Datum">
                     Datum ${sortIndicator('datum')}
                   </th>
-                  <th class="tk-col-beleg bh-sort-th" data-col-id="beleg" data-col-name="Beleg-Nr" tabindex="0" role="button" aria-sort="${sortCol === 'beleg' ? (asc ? 'ascending' : 'descending') : 'none'}" style="width: 130px; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('beleg')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('beleg');}" title="Klicken zum Sortieren nach Beleg-Nr">
+                  <th class="tk-col-beleg bh-sort-th" data-col-id="beleg" data-col-name="Beleg-Nr" tabindex="0" role="button" aria-sort="${sortCol === 'beleg' ? (asc ? 'ascending' : 'descending') : 'none'}" style="width: 155px; min-width: 140px; white-space: nowrap; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('beleg')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('beleg');}" title="Klicken zum Sortieren nach Beleg-Nr">
                     Beleg-Nr ${sortIndicator('beleg')}
                   </th>
-                  <th class="tk-col-beschreibung bh-sort-th" data-col-id="beschreibung" data-col-name="Beschreibung" tabindex="0" role="button" aria-sort="${sortCol === 'beschreibung' ? (asc ? 'ascending' : 'descending') : 'none'}" style="cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('beschreibung')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('beschreibung');}" title="Klicken zum Sortieren nach Beschreibung">
+                  <th class="tk-col-beschreibung bh-sort-th" data-col-id="beschreibung" data-col-name="Beschreibung" tabindex="0" role="button" aria-sort="${sortCol === 'beschreibung' ? (asc ? 'ascending' : 'descending') : 'none'}" style="width: 260px; min-width: 220px; white-space: nowrap; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('beschreibung')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('beschreibung');}" title="Klicken zum Sortieren nach Beschreibung">
                     Beschreibung ${sortIndicator('beschreibung')}
                   </th>
-                  <th class="tk-col-gegenkonto bh-sort-th" data-col-id="gegenkonto" data-col-name="Gegenkonto" tabindex="0" role="button" aria-sort="${sortCol === 'gegenkonto' ? (asc ? 'ascending' : 'descending') : 'none'}" style="width: 220px; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('gegenkonto')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('gegenkonto');}" title="Klicken zum Sortieren nach Gegenkonto">
+                  <th class="tk-col-gegenkonto bh-sort-th" data-col-id="gegenkonto" data-col-name="Gegenkonto" tabindex="0" role="button" aria-sort="${sortCol === 'gegenkonto' ? (asc ? 'ascending' : 'descending') : 'none'}" style="width: 195px; min-width: 165px; white-space: nowrap; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('gegenkonto')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('gegenkonto');}" title="Klicken zum Sortieren nach Gegenkonto">
                     Gegenkonto ${sortIndicator('gegenkonto')}
                   </th>
-                  <th class="text-end tk-col-soll bh-sort-th" data-col-id="soll" data-col-name="Soll" tabindex="0" role="button" aria-sort="${sortCol === 'soll' ? (asc ? 'ascending' : 'descending') : 'none'}" style="width: 120px; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('soll')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('soll');}" title="Klicken zum Sortieren nach Soll">
+                  <th class="text-end tk-col-soll bh-sort-th" data-col-id="soll" data-col-name="Soll" tabindex="0" role="button" aria-sort="${sortCol === 'soll' ? (asc ? 'ascending' : 'descending') : 'none'}" style="width: 115px; min-width: 105px; white-space: nowrap; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('soll')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('soll');}" title="Klicken zum Sortieren nach Soll">
                     Soll ${sortIndicator('soll')}
                   </th>
-                  <th class="text-end tk-col-haben bh-sort-th" data-col-id="haben" data-col-name="Haben" tabindex="0" role="button" aria-sort="${sortCol === 'haben' ? (asc ? 'ascending' : 'descending') : 'none'}" style="width: 120px; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('haben')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('haben');}" title="Klicken zum Sortieren nach Haben">
+                  <th class="text-end tk-col-haben bh-sort-th" data-col-id="haben" data-col-name="Haben" tabindex="0" role="button" aria-sort="${sortCol === 'haben' ? (asc ? 'ascending' : 'descending') : 'none'}" style="width: 115px; min-width: 105px; white-space: nowrap; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('haben')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('haben');}" title="Klicken zum Sortieren nach Haben">
                     Haben ${sortIndicator('haben')}
                   </th>
-                  <th class="text-end tk-col-saldo bh-sort-th" data-col-id="saldo" data-col-name="Saldo" tabindex="0" role="button" aria-sort="${sortCol === 'saldo' ? (asc ? 'ascending' : 'descending') : 'none'}" style="width: 140px; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('saldo')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('saldo');}" title="Klicken zum Sortieren nach Saldo">
+                  <th class="text-end tk-col-saldo bh-sort-th" data-col-id="saldo" data-col-name="Saldo" tabindex="0" role="button" aria-sort="${sortCol === 'saldo' ? (asc ? 'ascending' : 'descending') : 'none'}" style="width: 130px; min-width: 120px; white-space: nowrap; cursor: pointer; user-select: none;" onclick="bhSortKontoauszug('saldo')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();bhSortKontoauszug('saldo');}" title="Klicken zum Sortieren nach Saldo">
                     Saldo ${sortIndicator('saldo')}
                   </th>
+                  ${isBankAccount ? '<th class="tk-col-abgleich" data-col-id="abgleich" data-col-name="Abgleich" style="width: 145px; min-width: 135px; white-space: nowrap;">Abgleich</th>' : ''}
                 </tr>
               </thead>
-              <tbody id="bhKontoauszugTableBody">
-                <tr class="table-light italic">
-                  <td colspan="5" class="fw-bold text-muted small">Eröffnungsbilanz / Saldenvortrag</td>
+              <tbody id="bhKontoauszugTableBody" data-row-unit="${rowUnitLabel}">
+                <tr class="table-light italic tk-ignore-export">
+                  <td colspan="${colPrefixSpan}" class="fw-bold text-muted small">Eröffnungsbilanz / Saldenvortrag</td>
                   <td class="text-end text-muted">–</td>
                   <td class="text-end text-muted">–</td>
-                  <td class="text-end fw-bold text-muted">${window.fmtChf(opBalance)}</td>
+                  <td class="text-end fw-bold text-muted">${esc(fmtCur(opBalance))}</td>
+                  ${isBankAccount ? '<td class="text-muted small">–</td>' : ''}
                 </tr>
-                ${rowsHtml.length > 0 ? rowsHtml : '<tr><td colspan="8" class="text-center text-muted py-4">Keine Buchungen auf diesem Konto im Jahr ' + window._bhYear + ' vorhanden.</td></tr>'}
-                <tr class="bh-main-total-row sticky-bottom bg-white" style="border-top: 2px solid #dee2e6;">
-                  <td colspan="5" class="fw-bold">KUMULIERT / JAHRESSUMME</td>
-                  <td class="text-end fw-bold ${sollColorClass}">${window.fmtChf(totalSoll)}</td>
-                  <td class="text-end fw-bold ${habenColorClass}">${window.fmtChf(totalHaben)}</td>
-                  <td class="text-end fw-bold text-primary">${window.fmtChf(acc._endsaldo)}</td>
+                ${rowsHtml.length > 0 ? rowsHtml : `<tr><td colspan="${totalColSpan}" class="text-center text-muted py-4">Keine Buchungen auf diesem Konto im Jahr ${year} vorhanden.</td></tr>`}
+                <tr class="bh-main-total-row sticky-bottom bg-white tk-ignore-export" style="border-top: 2px solid #dee2e6;">
+                  <td colspan="${colPrefixSpan}" class="fw-bold">KUMULIERT / JAHRESSUMME</td>
+                  <td class="text-end fw-bold ${sollColorClass}">${esc(fmtCur(totalSoll))}</td>
+                  <td class="text-end fw-bold ${habenColorClass}">${esc(fmtCur(totalHaben))}</td>
+                  <td class="text-end fw-bold text-primary">${esc(fmtCur(trueEndsaldo))}</td>
+                  ${isBankAccount ? '<td></td>' : ''}
                 </tr>
               </tbody>
             </table>
@@ -6126,15 +7024,18 @@ window.bhOpenKontoauszugModal = function(kontoCode) {
         </div>
         <div class="modal-footer bg-light border-0 py-2.5 rounded-bottom-4 d-flex justify-content-between align-items-center flex-wrap gap-2">
           <div class="small text-muted">
-            <i class="fas fa-info-circle text-primary me-1"></i>
-            <strong>Tipp:</strong> Klicke auf eine Zeile zum <strong>dauerhaften Markieren</strong>. Spaltentitel zum <strong>Sortieren</strong>.
+            <i class="fas fa-info-circle text-primary me-1" aria-hidden="true"></i>
+            <strong>Tipp:</strong> ${isBankAccount ? 'Klicke auf den Pfeil für Einzelpositionen oder auf eine Zeile zum Markieren.' : 'Klicke auf eine Zeile zum <strong>dauerhaften Markieren</strong>. Spaltentitel zum <strong>Sortieren</strong>.'}
           </div>
-          <div class="d-flex gap-2">
-            <button type="button" class="btn btn-outline-success btn-sm fw-bold px-3 shadow-sm" onclick="bhExportKontoauszugCsv('${escJs(selectedKonto)}')" title="Als CSV für Excel exportieren">
-              <i class="fas fa-file-csv me-1"></i>CSV Export
+          <div class="d-flex flex-wrap gap-2">
+            <button type="button" id="bha-excel-btn" class="btn btn-success btn-sm fw-bold px-3 shadow-sm" onclick="bhExportKontoauszugExcel('${escJs(selectedKonto)}')" title="Gruppiertes Kontoblatt als Excel (.xlsx) exportieren">
+              <i class="fas fa-file-excel me-1" aria-hidden="true"></i>Excel (.xlsx)
+            </button>
+            <button type="button" class="btn btn-outline-success btn-sm fw-bold px-3 shadow-sm" onclick="bhExportKontoauszugCsv('${escJs(selectedKonto)}')" title="Als CSV exportieren">
+              <i class="fas fa-file-csv me-1" aria-hidden="true"></i>CSV Export
             </button>
             <button type="button" class="btn btn-outline-primary btn-sm fw-bold px-3 shadow-sm" onclick="bhPrintKontoauszug()" title="Kontoblatt drucken / als PDF speichern">
-              <i class="fas fa-print me-1"></i>Drucken
+              <i class="fas fa-print me-1" aria-hidden="true"></i>Drucken
             </button>
             <button type="button" class="btn btn-secondary btn-sm fw-bold px-3 shadow-sm" data-bs-dismiss="modal">Schliessen</button>
           </div>
@@ -6146,11 +7047,55 @@ window.bhOpenKontoauszugModal = function(kontoCode) {
   const bootstrapModal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
   bootstrapModal.show();
 
-  if (window.TableKit && typeof window.TableKit.setupColumnToggle === 'function') {
+  const modalBodyEl = modalEl.querySelector('.modal-body');
+  if (modalBodyEl) modalBodyEl.scrollTop = 0;
+
+  if (window.TableKit && typeof window.TableKit.initTable === 'function') {
+    const tkSuffix = isBankAccount ? 'bank' : 'std';
+    window.TableKit.initTable('#bh-kontoauszug-modal-table', {
+      id: `bh_kontoauszug_${tkSuffix}`,
+      storagePrefix: 'bh_ka_',
+      minWidth: 56,
+      resizable: {
+        minWidth: 56,
+        columns: isBankAccount ? {
+          expand: { defaultWidth: 56, minWidth: 56, resizable: false },
+          datum: { defaultWidth: 110, minWidth: 100 },
+          beleg: { defaultWidth: 155, minWidth: 135 },
+          beschreibung: { defaultWidth: 260, minWidth: 220 },
+          gegenkonto: { defaultWidth: 195, minWidth: 160 },
+          soll: { defaultWidth: 115, minWidth: 100 },
+          haben: { defaultWidth: 115, minWidth: 100 },
+          saldo: { defaultWidth: 130, minWidth: 115 },
+          abgleich: { defaultWidth: 145, minWidth: 130 }
+        } : {
+          id: { defaultWidth: 65, minWidth: 60 },
+          datum: { defaultWidth: 110, minWidth: 100 },
+          beleg: { defaultWidth: 155, minWidth: 135 },
+          beschreibung: { defaultWidth: 260, minWidth: 220 },
+          gegenkonto: { defaultWidth: 195, minWidth: 160 },
+          soll: { defaultWidth: 115, minWidth: 100 },
+          haben: { defaultWidth: 115, minWidth: 100 },
+          saldo: { defaultWidth: 130, minWidth: 115 }
+        }
+      },
+      lockedColumns: ['expand', 'id', 'saldo', 'abgleich'],
+      reorderable: { lockedColumns: ['expand', 'id', 'saldo', 'abgleich'] },
+      columnToggle: {
+        container: '#bh-kontoauszug-col-toggle',
+        storageKey: `bh_kontoauszug_cols_${tkSuffix}`
+      },
+      autoSync: true
+    });
+  } else if (window.TableKit && typeof window.TableKit.setupColumnToggle === 'function') {
     window.TableKit.setupColumnToggle('#bh-kontoauszug-modal-table', {
       container: '#bh-kontoauszug-col-toggle',
-      storageKey: 'bh_kontoauszug_cols'
+      storageKey: `bh_kontoauszug_cols_${isBankAccount ? 'bank' : 'std'}`
     });
+  }
+
+  if (window._bhKontoauszugSearchQuery) {
+    window.bhFilterKontoauszug(window._bhKontoauszugSearchQuery);
   }
 };
 

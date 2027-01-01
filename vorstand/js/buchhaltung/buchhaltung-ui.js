@@ -88,12 +88,60 @@ window.ensureBuchhaltungStylesOnce = function () {
     }
 
     /* WCAG 2.2 AA Mindestgroesse fuer kompakte Icon-Buttons (alle Pointer, Desktop unveraendert schlank) */
-    #view-buchhaltung .bh-edit-btn {
+    #view-buchhaltung .bh-edit-btn,
+    #bhModalKontoauszug .bh-ka-expand-btn {
       min-width: 28px;
       min-height: 28px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      padding: 2px 6px;
+    }
+
+    /* Bank-Kontoblatt: Drilldown-Zeilen & CAMT-Auszugssalden */
+    #bhModalKontoauszug .bh-ka-stmt-ok td {
+      background-color: #eef9f2;
+      border-top: 1px solid #b7e4c7;
+      border-bottom: 1px solid #b7e4c7;
+      color: #0f5132;
+    }
+    #bhModalKontoauszug .bh-ka-stmt-diff td {
+      background-color: #fdf1f2;
+      border-top: 1px solid #f5c2c7;
+      border-bottom: 1px solid #f5c2c7;
+      color: #842029;
+    }
+    #bhModalKontoauszug .bh-ka-detail-row > td {
+      background-color: #f8fafc;
+    }
+    #bhModalKontoauszug #bh-kontoauszug-modal-table {
+      min-width: 1220px;
+    }
+    #bhModalKontoauszug .bh-ka-subgrid {
+      display: grid;
+      grid-template-columns: 155px minmax(220px, 1fr) 220px 115px 115px;
+      gap: 0;
+      min-width: 825px;
+    }
+    #bhModalKontoauszug .bh-ka-subhead,
+    #bhModalKontoauszug .bh-ka-subrow {
+      display: contents;
+    }
+    #bhModalKontoauszug .bh-ka-subhead > div,
+    #bhModalKontoauszug .bh-ka-subrow > div {
+      padding: 0.3rem 0.5rem;
+      font-variant-numeric: tabular-nums;
+      border-bottom: 1px solid #e9ecef;
+      display: flex;
+      align-items: center;
+    }
+    #bhModalKontoauszug .bh-ka-subhead > div.text-end,
+    #bhModalKontoauszug .bh-ka-subrow > div.text-end {
+      justify-content: flex-end;
+    }
+    #bhModalKontoauszug .bh-ka-expand-btn:focus-visible {
+      outline: 2px solid var(--primary, #0f3a5d);
+      outline-offset: 2px;
     }
 
     /* Container-Query unterhalb 1200 px Desktop (1200 - 260 Sidebar ≈ 892 px) */
@@ -139,7 +187,7 @@ window.ensureBuchhaltungStylesOnce = function () {
         min-width: 720px;
       }
       #bh-kontoauszug-modal-table {
-        min-width: 780px;
+        min-width: 1120px;
       }
     }
 
@@ -203,8 +251,14 @@ window.ensureBuchhaltungStylesOnce = function () {
       }
       #view-buchhaltung .bh-edit-btn,
       #bhModalPaymentOrders .btn-group .btn,
+      #bhModalKontoauszug .bh-ka-expand-btn,
       ${modalCloseBtns} {
         min-width: 44px;
+        min-height: 44px;
+      }
+      #bhModalKontoauszug .form-check-label {
+        display: inline-flex;
+        align-items: center;
         min-height: 44px;
       }
       ${modalInputs} {
@@ -325,11 +379,21 @@ window.renderBuchhaltung = function () {
       </div>
     </div>
     
+    <!-- Globaler CAMT-Nachhol- & Konflikthinweis (über alle Tabs sichtbar, ohne automatische Synchronisation) -->
+    <div id="bhGlobalPendingCamtSyncBanner">${typeof window.bhBankPendingSyncBannerHTML === 'function' ? window.bhBankPendingSyncBannerHTML() : ''}</div>
+
     <!-- Content Container -->
     <div id="bh-tab-content-container">
       <!-- Tabs werden hier dynamisch gerendert -->
     </div>
   `;
+
+  if (typeof window.bhRestorePendingCamtSyncQueue === 'function') {
+    window.bhRestorePendingCamtSyncQueue();
+  }
+  if (typeof window.bhBankUpdatePendingSyncBanner === 'function') {
+    window.bhBankUpdatePendingSyncBanner();
+  }
 
   // Bei Rückkehr oder Initialisierung: Falls Cache vorhanden, sofort rendern & im Hintergrund mit Supabase synchronisieren
   if (window._bhJournal && window._bhJournal.length > 0 && window._bhKontenrahmen && window._bhKontenrahmen.length > 0) {

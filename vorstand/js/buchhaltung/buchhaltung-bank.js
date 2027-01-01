@@ -276,6 +276,11 @@ window.renderTabBankabgleich = function(container) {
         </div>
       </div>
 
+      <!-- Nachhol-Hinweis bei fehlgeschlagener CAMT-Metadatensynchronisation (nur Fallback, wenn Global-Banner nicht gerendert ist) -->
+      <div id="bhBankPendingCamtSyncBanner">
+        ${(!document.getElementById('bhGlobalPendingCamtSyncBanner') && typeof window.bhBankPendingSyncBannerHTML === 'function') ? window.bhBankPendingSyncBannerHTML() : ''}
+      </div>
+
       <!-- Statistik-Banner -->
       <div id="bhBankStatsBanner">
         ${hasResults ? bhBankStatsBannerHTML() : ''}
@@ -483,8 +488,9 @@ function bhBankBuildJournalGroups(journalHistory) {
 
   (journalHistory || []).forEach(j => {
     const beleg = String(j.beleg_nr || '').trim();
-    if (!beleg) return;
-    const baseBeleg = beleg.replace(/[a-z]$/i, '');
+    const baseBeleg = beleg
+      ? (typeof window.bhGetSplitBaseBeleg === 'function' ? window.bhGetSplitBaseBeleg(beleg) : beleg.replace(/[a-z]{1,2}$/i, ''))
+      : `ROW_${j.id}`;
     const jahr = Number(j.jahr || new Date().getFullYear());
     const datum = j.datum || '';
     const id = j.id || Math.random();
@@ -1420,8 +1426,9 @@ function bhBankRenderResults(filter) {
             ? `<div class="text-success fw-semibold" style="font-size:10px;"><i class="fas fa-check-circle me-1"></i>Abweichung (${diffSign}CHF ${diffAbs.toFixed(2)}) manuell geklärt${r._keepPaymentOrderOpen ? ' · Auftrag bleibt offen' : ''}</div>`
             : `<div class="text-danger fw-bold" style="font-size:10px;"><i class="fas fa-exclamation-triangle me-1"></i>${r.paymentOrderPartial ? 'Teilzahlung' : 'Überzahlung'}: Auftrag CHF ${Number(po.betrag || 0).toFixed(2)} vs. Bank CHF ${Number(r.amount || 0).toFixed(2)} (${diffSign}CHF ${diffAbs.toFixed(2)}) – bitte im Split-Modal klären!</div>`)
         : '';
+      const actualBankKonto = r.konto || bhBankGetAccountForIban(r.accountIban, '');
       const accMismatchHtml = r.paymentOrderAccountMismatch
-        ? `<div class="text-warning-emphasis fw-semibold" style="font-size:10px;"><i class="fas fa-exchange-alt me-1"></i>Konto-Abweichung: Auftrag war ${escHtml(po.konto_haben || '1020')}, Bankauszug ist ${escHtml(bhBankGetAccountForIban(r.accountIban, '1020'))}</div>`
+        ? `<div class="text-warning-emphasis fw-semibold" style="font-size:10px;"><i class="fas fa-exchange-alt me-1"></i>Konto-Abweichung: Auftrag war ${escHtml(po.konto_haben || '1020')}, Bankauszug ist ${escHtml(actualBankKonto || '?')}</div>`
         : '';
       matchContent = `<div class="fw-semibold ${r.paymentOrderAmountMismatch && !r._mismatchResolved ? 'text-danger' : 'text-primary'}" style="font-size:12px;">
         <i class="fas fa-file-export me-1"></i>${escHtml(po.order_nr)}: ${escHtml(po.recipient_name)}
@@ -1736,43 +1743,55 @@ function isBankKontoCode(code) {
   return c.startsWith('102') || c === '1000' || c === '1010';
 }
 
+// Explizit konfigurierte Vereins-Bankkonten (nur vollständige exakte IBANs, keine Präfix-Fallbacks!)
+const BH_EXPLICIT_BANK_IBANS = Object.freeze({
+  CH0680808003633131892: '1020', // Vereinskonto / Zahlungskonto
+  CH2880808005332187861: '1021', // Wirtschaftskonto
+  CH8180808003078851299: '1022'  // Sparkonto
+});
+
 // ---------------------------------------------------------------------
-// Ermittelt das Buchhaltungskonto (z.B. 1020, 1021, 1022) anhand der IBAN aus der XML-Datei
+// Ermittelt das Buchhaltungskonto (1020, 1021, 1022) strikt über exakte IBAN-Zuordnung
+// (niemals stillschweigend 1020 als Fallback!)
 // ---------------------------------------------------------------------
-function bhBankGetAccountForIban(iban, fallbackKonto = '1020') {
+function bhBankGetAccountForIban(iban, fallbackKonto = '') {
   if (!iban) return fallbackKonto;
   const cleanIban = String(iban).replace(/[^A-Z0-9]/gi, '').toUpperCase();
-  if (!cleanIban) return fallbackKonto;
+  if (!cleanIban || cleanIban.length < 15) return fallbackKonto;
 
-  const kontenrahmen = window._bhKontenrahmen || [];
+  // 1. Explizite Session-Zuordnung (falls beim Import explizit bestätigt)
+  const overrides = window._bhBankIbanAccountOverrides || {};
+  if (overrides[cleanIban]) {
+    return String(overrides[cleanIban]).trim();
+  }
 
-  // 1. Suche im geladenen Kontenrahmen nach der IBAN in der Kontobezeichnung
+  // 2. Exakte Suche im geladenen Kontenrahmen (Priorität: Bankkonten 1020–1022, dann übrige 10xx)
+  const kontenrahmen = (window._bhKontenrahmen || []).slice().sort((a, b) => {
+    const aBank = /^102[0-2]$/.test(String(a.konto || '').trim()) ? 0 : 1;
+    const bBank = /^102[0-2]$/.test(String(b.konto || '').trim()) ? 0 : 1;
+    return aBank - bBank;
+  });
+
   for (const acc of kontenrahmen) {
-    const kCode = String(acc.konto).trim();
+    const kCode = String(acc.konto || '').trim();
     if (!kCode.startsWith('10')) continue; // Nur liquide Konten (10xx)
 
-    const cleanBezeichnung = String(acc.bezeichnung || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
-    if (cleanBezeichnung.includes(cleanIban)) {
+    const directAccIban = String(acc.iban || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+    if (directAccIban && directAccIban === cleanIban) {
       return kCode;
     }
-    // Auch Teilvergleich (ohne CH-Ländercode) prüfen
-    if (cleanIban.length >= 12 && cleanBezeichnung.includes(cleanIban.slice(4))) {
+
+    const rawBez = String(acc.bezeichnung || '').toUpperCase();
+    const extractedIbans = (rawBez.match(/\b[A-Z]{2}\d{2}(?:\s*[A-Z0-9]){11,30}\b/g) || [])
+      .map(tok => tok.replace(/[^A-Z0-9]/gi, ''));
+    if (extractedIbans.includes(cleanIban)) {
       return kCode;
     }
   }
 
-  // 2. Bekannte Vereins-Bankkonten als stabiler Fallback
-  // CH28 8080 8005 3321 8786 1 -> 1021 Wirtschaftskonto
-  if (cleanIban.includes('533218786') || cleanIban.startsWith('CH28')) {
-    return '1021';
-  }
-  // CH06 8080 8003 6331 3189 2 -> 1020 Zahlungskonto / Vereinskonto
-  if (cleanIban.includes('36331') || cleanIban.startsWith('CH06')) {
-    return '1020';
-  }
-  // CH81 8080 8003 0788 5129 9 -> 1022 Sparkonto
-  if (cleanIban.includes('07885129') || cleanIban.startsWith('CH81')) {
-    return '1022';
+  // 3. Explizite Konfiguration der bekannten Vereins-Bankkonten (exakte vollständige IBAN)
+  if (BH_EXPLICIT_BANK_IBANS[cleanIban]) {
+    return BH_EXPLICIT_BANK_IBANS[cleanIban];
   }
 
   return fallbackKonto;
@@ -1788,7 +1807,10 @@ function bhBankGetAccountsInfoHTML() {
   if (!accounts.length) return '1 Konto erkannt';
 
   return accounts.map(iban => {
-    const kCode = bhBankGetAccountForIban(iban);
+    const kCode = bhBankGetAccountForIban(iban, '');
+    if (!kCode) {
+      return `<span class="badge bg-danger-subtle text-danger-emphasis border border-danger-subtle px-2 py-1 me-1 shadow-sm"><i class="fas fa-exclamation-triangle me-1"></i><strong>Unbekannt</strong> (${escHtml(iban)})</span>`;
+    }
     const acc = (window._bhKontenrahmen || []).find(a => String(a.konto).trim() === String(kCode).trim());
     const accName = acc ? acc.bezeichnung : '';
     return `<span class="badge bg-white text-dark border px-2 py-1 me-1 shadow-sm" title="${escHtml(accName)}"><i class="fas fa-university text-primary me-1"></i><strong>${escHtml(kCode)}</strong> (${escHtml(iban)})</span>`;
@@ -1809,7 +1831,21 @@ window.bhBankHandleFiles = async function(files) {
     return;
   }
 
+  // Kontenrahmen vorab sicherstellen, damit konfigurierte IBANs beim Parsen exakt erkannt werden
+  if ((!window._bhKontenrahmen || window._bhKontenrahmen.length === 0) && typeof window.loadBuchhaltungData === 'function') {
+    try {
+      await window.loadBuchhaltungData(true);
+    } catch(_) {}
+  }
+  if (!window._bhKontenrahmen || window._bhKontenrahmen.length === 0) {
+    try {
+      const cached = localStorage.getItem('bh_kontenrahmen');
+      if (cached) window._bhKontenrahmen = JSON.parse(cached);
+    } catch(_) {}
+  }
+
   let allParsedTransactions = [];
+  let allParsedStatements = [];
   let processedFilesCount = 0;
   const failedFiles = [];
 
@@ -1830,6 +1866,9 @@ window.bhBankHandleFiles = async function(files) {
         } catch(_) {}
       }
 
+      if (Array.isArray(txs._parsedStatements)) {
+        allParsedStatements.push(...txs._parsedStatements);
+      }
       allParsedTransactions.push(...txs);
       processedFilesCount++;
     } catch(err) {
@@ -1890,13 +1929,31 @@ window.bhBankHandleFiles = async function(files) {
   }
 
   try {
+    const existingStmts = Array.isArray(window._bhBankParsedStatements) ? window._bhBankParsedStatements : [];
+    const mergedStmtsMap = new Map();
+    [...existingStmts, ...allParsedStatements].forEach(s => {
+      if (s && s.statementKey) mergedStmtsMap.set(`${s.konto}|${s.statementKey}`, s);
+    });
+    window._bhBankParsedStatements = Array.from(mergedStmtsMap.values());
     window._bhBankTransactions = uniqueTxs;
     window._bhBankMatchResults = bhBankMatchAll(uniqueTxs);
     window._bhBankSortCol = 'date';
     window._bhBankSortAsc = false; // Neueste Buchungen sofort oben anzeigen
     window._bhBankActiveFilter = (window._bhBankMatchResults.some(t => !t.alreadyBooked)) ? 'offen' : 'all';
 
+    if (typeof window.bhSyncCamtStatementsAndReconciliations === 'function' && (!window.bhCanWrite || window.bhCanWrite())) {
+      const syncRes = await window.bhSyncCamtStatementsAndReconciliations(window._bhBankParsedStatements, window._bhBankMatchResults);
+      if (syncRes && syncRes.error && !syncRes.missingRelation) {
+        showToast(`⚠️ CAMT-Metadaten konnten nicht in Supabase gesichert werden: ${syncRes.error}`, 'warning', 'top-end', 6000);
+      } else if (syncRes && Array.isArray(syncRes.conflicts) && syncRes.conflicts.length > 0) {
+        showToast(`⚠️ ${syncRes.conflicts.length} 1:1-Abgleichkonflikt(e) erkannt (Beleggruppe bereits zugeordnet – bestehende Zuordnung bleibt geschützt).`, 'warning', 'top-end', 7000);
+      } else if (syncRes && syncRes.metaWarning) {
+        showToast(`⚠️ Hinweis beim Nachladen der CAMT-Kontrollansichten: ${syncRes.metaWarning}`, 'warning', 'top-end', 6000);
+      }
+    }
+
     renderTabBankabgleich(document.getElementById('bh-tab-content-container'));
+    if (typeof window.bhBankUpdatePendingSyncBanner === 'function') window.bhBankUpdatePendingSyncBanner();
     showToast(`✅ ${processedFilesCount} Datei(en) eingelesen! Insges. ${uniqueTxs.length} Transaktionen analysiert.`, 'success');
   } catch (err) {
     console.error('[Bankabgleich] Fehler beim Verarbeiten der CAMT-Datei:', err);
@@ -1919,6 +1976,7 @@ window.bhBankClearTransactions = async function() {
     : false;
   if (!ok) return;
   window._bhBankTransactions = [];
+  window._bhBankParsedStatements = [];
   window._bhBankMatchResults = [];
   try {
     localStorage.removeItem('bh_processed_camt_msgids');
@@ -1930,7 +1988,32 @@ window.bhBankClearTransactions = async function() {
   showToast('Bankauszug geleert. Du kannst die CAMT-Datei nun neu einlesen.', 'info');
 };
 
-function bhBankParseCAMT053(xmlText) {
+function bhDeterministicHash128(input) {
+  const str = String(input || '');
+  let h1 = 0x811c9dc5 >>> 0;
+  let h2 = 0x9e3779b9 >>> 0;
+  let h3 = 0x85ebca6b >>> 0;
+  let h4 = 0xc2b2ae35 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
+    h3 = Math.imul(h3 ^ (c << 1), 0xc2b2ae35) >>> 0;
+    h4 = Math.imul(h4 ^ (c ^ (i & 0xff)), 0x27d4eb2f) >>> 0;
+  }
+  const hex = (n) => (n >>> 0).toString(16).padStart(8, '0');
+  return `${hex(h1)}${hex(h2)}${hex(h3)}${hex(h4)}`;
+}
+
+function bhBankCleanIsoRef(val) {
+  const s = String(val || '').trim();
+  if (!s) return '';
+  const up = s.toUpperCase();
+  if (['NOTPROVIDED', 'NONE', 'N/A', 'NA', '-', '/', 'NULL'].includes(up)) return '';
+  return s;
+}
+
+function bhBankParseCAMT053(xmlText, options = {}) {
   const parser = new DOMParser();
   const doc = parser.parseFromString(xmlText, 'application/xml');
   const parseErr = doc.querySelector('parsererror');
@@ -1938,109 +2021,364 @@ function bhBankParseCAMT053(xmlText) {
     throw new Error('Ungültige XML-Struktur (Parserfehler in CAMT.053-Datei).');
   }
 
+  function getDirectChildren(el, tagName) {
+    if (!el || !el.children) return [];
+    const target = String(tagName || '').toLowerCase();
+    const out = [];
+    for (let idx = 0; idx < el.children.length; idx++) {
+      const ch = el.children[idx];
+      const ln = String(ch.localName || ch.nodeName || '').replace(/^[^:]+:/, '').toLowerCase();
+      if (ln === target) out.push(ch);
+    }
+    return out;
+  }
+
+  function getDirectChild(el, tagName) {
+    const list = getDirectChildren(el, tagName);
+    return list.length > 0 ? list[0] : null;
+  }
+
+  function getDirectTagText(el, tagName) {
+    const ch = getDirectChild(el, tagName);
+    return ch ? (ch.textContent || '').trim() : '';
+  }
+
   function getTagText(el, tagName) {
     if (!el) return '';
+    const direct = getDirectChild(el, tagName);
+    if (direct) return (direct.textContent || '').trim();
     const nodes = el.getElementsByTagNameNS('*', tagName);
     return nodes.length > 0 ? (nodes[0].textContent || '').trim() : '';
   }
 
   function getFirstChild(el, tagName) {
     if (!el) return null;
+    const direct = getDirectChild(el, tagName);
+    if (direct) return direct;
     const nodes = el.getElementsByTagNameNS('*', tagName);
     return nodes.length > 0 ? nodes[0] : null;
   }
 
-  const msgIdNode = doc.getElementsByTagNameNS('*', 'MsgId');
-  const fileMsgId = msgIdNode.length > 0 ? (msgIdNode[0].textContent || '').trim() : '';
-
-  // Stammkonto-IBAN & Bankname aus XML auslesen
-  const stmtNode = getFirstChild(doc, 'Stmt');
-  const acctNode = getFirstChild(stmtNode, 'Acct');
-  const accountIban = getTagText(getFirstChild(acctNode, 'Id'), 'IBAN') || getTagText(getFirstChild(acctNode, 'Id'), 'Othr');
-  const accountName = getTagText(acctNode, 'Nm') || getTagText(acctNode, 'Ownr');
-
-  const transactions = [];
-  const entries = doc.getElementsByTagNameNS('*', 'Ntry');
-  const fileOccCounts = new Map();
-
-  for (let i = 0; i < entries.length; i++) {
-    const ntry = entries[i];
-
-    const cdtDbtInd = getTagText(ntry, 'CdtDbtInd'); // 'CRDT' (Eingang) oder 'DBIT' (Ausgang)
-    const isCredit = cdtDbtInd === 'CRDT';
-
-    const amount      = parseFloat(getTagText(ntry, 'Amt') || '0');
-    
-    // Buchungsdatum (BookgDt) & Valutadatum (ValDt) auslesen
-    const bookgDtNode = getFirstChild(ntry, 'BookgDt');
-    const valDtNode   = getFirstChild(ntry, 'ValDt');
-    const rawBookgDt  = getTagText(bookgDtNode, 'Dt') || getTagText(bookgDtNode, 'DtTm');
-    const rawValDt    = getTagText(valDtNode, 'Dt') || getTagText(valDtNode, 'DtTm');
-    const bookingDate = (rawBookgDt || rawValDt || '').split('T')[0];
-    const valutaDate  = (rawValDt || '').split('T')[0];
-
-    const addtlInfo   = getTagText(ntry, 'AddtlNtryInf');
-
-    const txDtls = getFirstChild(ntry, 'TxDtls');
-
-    // Debtor (Zahler) oder Creditor (Empfänger)
-    const partyNode = isCredit
-      ? (getFirstChild(getFirstChild(txDtls, 'UltmtDbtr'), 'Pty') || getFirstChild(getFirstChild(txDtls, 'Dbtr'), 'Pty') || getFirstChild(txDtls, 'UltmtDbtr') || getFirstChild(txDtls, 'Dbtr'))
-      : (getFirstChild(getFirstChild(txDtls, 'UltmtCdtr'), 'Pty') || getFirstChild(getFirstChild(txDtls, 'Cdtr'), 'Pty') || getFirstChild(txDtls, 'UltmtCdtr') || getFirstChild(txDtls, 'Cdtr'));
-
-    const partyAcctNode = isCredit
-      ? getFirstChild(txDtls, 'DbtrAcct')
-      : getFirstChild(txDtls, 'CdtrAcct');
-    const partyIban = getTagText(getFirstChild(partyAcctNode, 'Id'), 'IBAN') || getTagText(getFirstChild(partyAcctNode, 'Id'), 'Othr');
-
-    const refsNode    = getFirstChild(txDtls, 'Refs');
-    const endToEndId  = getTagText(refsNode, 'EndToEndId') || getTagText(refsNode, 'InstrId') || getTagText(refsNode, 'PmtInfId');
-
-    const partyName     = getTagText(partyNode, 'Nm');
-    const pstlAdr       = getFirstChild(partyNode, 'PstlAdr');
-    let partyPLZ        = getTagText(pstlAdr, 'PstCd');
-    const partyCity     = getTagText(pstlAdr, 'TwnNm');
-    const adrLine       = getTagText(pstlAdr, 'AdrLine');
-    if (!partyPLZ) {
-      const matchPlz = ((adrLine || '') + ' ' + (partyCity || '')).match(/\b([1-9]\d{3})\b/);
-      if (matchPlz) partyPLZ = matchPlz[1];
-    }
-
-    const strd       = getFirstChild(getFirstChild(txDtls, 'RmtInf'), 'Strd');
-    const ustrd      = getTagText(getFirstChild(txDtls, 'RmtInf'), 'Ustrd');
-    const addtlRmt   = getTagText(strd, 'AddtlRmtInf');
-    const remittanceInfo = addtlRmt || ustrd || addtlInfo || '';
-
-    const cdtrRefInf = getFirstChild(strd, 'CdtrRefInf');
-    const creditorReference = getTagText(cdtrRefInf, 'Ref');
-
-    const occKey = `${accountIban || ''}_${isCredit ? 'C' : 'D'}_${bookingDate}_${amount}_${(partyName || '').toLowerCase()}_${(remittanceInfo || '').substring(0, 40).toLowerCase()}`;
-    const dupSeq = fileOccCounts.get(occKey) || 0;
-    fileOccCounts.set(occKey, dupSeq + 1);
-
-    transactions.push({
-      _camtOrderIndex: i,
-      _dupSeq: dupSeq,
-      isCredit,
-      amount,
-      bookingDate,
-      valutaDate,
-      partyName,
-      partyIban,
-      partyPLZ,
-      partyCity: partyCity || (adrLine ? adrLine.split(' ').slice(-1)[0] : ''),
-      remittanceInfo,
-      _originalRemittanceInfo: remittanceInfo,
-      ustrd,
-      creditorReference,
-      endToEndId,
-      fileMsgId,
-      accountIban,
-      accountName,
-      alreadyBooked: false
-    });
+  function parseIsoDateOnly(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+    return m ? m[1] : s.split('T')[0];
   }
 
+  function roundByCcy(val, ccy) {
+    const decs = window.bhGetCurrencyDecimals ? window.bhGetCurrencyDecimals(ccy) : 2;
+    const factor = Math.pow(10, decs);
+    return Math.round((Number(val) || 0) * factor) / factor;
+  }
+
+  const rootEl = doc.documentElement;
+  const bkNode = getDirectChild(rootEl, 'BkToCstmrStmt') || getFirstChild(doc, 'BkToCstmrStmt');
+  const grpHdrNode = getDirectChild(bkNode || rootEl, 'GrpHdr') || getFirstChild(doc, 'GrpHdr');
+  const fileMsgId = getDirectTagText(grpHdrNode, 'MsgId') || getTagText(doc, 'MsgId');
+
+  let stmtNodes = bkNode ? getDirectChildren(bkNode, 'Stmt') : [];
+  if (!stmtNodes.length) {
+    stmtNodes = Array.from(doc.getElementsByTagNameNS('*', 'Stmt'));
+  }
+
+  const transactions = [];
+  const parsedStatements = [];
+  let globalOrderIndex = 0;
+
+  for (let sIdx = 0; sIdx < stmtNodes.length; sIdx++) {
+    const stmtNode = stmtNodes[sIdx];
+    const rawStatementId = getDirectTagText(stmtNode, 'Id');
+    const sequenceNumber = getDirectTagText(stmtNode, 'ElctrncSeqNb') || getDirectTagText(stmtNode, 'LglSeqNb');
+
+    const frToDtNode = getDirectChild(stmtNode, 'FrToDt');
+    const dateFrom = parseIsoDateOnly(getDirectTagText(frToDtNode, 'FrDtTm') || getDirectTagText(frToDtNode, 'FrDt'));
+    const dateTo   = parseIsoDateOnly(getDirectTagText(frToDtNode, 'ToDtTm') || getDirectTagText(frToDtNode, 'ToDt'));
+
+    const acctNode = getDirectChild(stmtNode, 'Acct');
+    const acctIdNode = getDirectChild(acctNode, 'Id');
+    const acctOthrNode = getDirectChild(acctIdNode, 'Othr');
+    const accountIban = getDirectTagText(acctIdNode, 'IBAN') || getDirectTagText(acctOthrNode, 'Id') || getTagText(acctIdNode, 'Othr');
+    const accountCcy  = getDirectTagText(acctNode, 'Ccy');
+    const ownrNode    = getDirectChild(acctNode, 'Ownr');
+    const accountName = getDirectTagText(acctNode, 'Nm') || getDirectTagText(ownrNode, 'Nm');
+    const cleanIban   = String(accountIban || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+    const overrideMap = (options && options.ibanAccountOverrides) || window._bhBankIbanAccountOverrides || {};
+    const stmtKonto   = String((cleanIban && overrideMap[cleanIban]) || bhBankGetAccountForIban(accountIban, '') || '').trim();
+    if (!stmtKonto || !/^102[0-2]$/.test(stmtKonto)) {
+      const ibanErr = new Error(
+        `Unbekannte oder nicht konfigurierte IBAN "${accountIban || '(fehlend)'}" in CAMT-Auszug ${sequenceNumber || rawStatementId || (sIdx + 1)}: Import abgebrochen (kein automatischer Fallback auf Konto 1020). Bitte hinterlege die IBAN im Kontenrahmen (1020–1022).`
+      );
+      ibanErr.code = 'UNKNOWN_IBAN';
+      ibanErr.unknownIban = accountIban || '';
+      ibanErr.cleanIban = cleanIban;
+      throw ibanErr;
+    }
+
+    // Alle <Bal>-Elemente auf direkter <Stmt>-Ebene auslesen (CLBD vs. CLAV strikt getrennt!)
+    const balNodes = getDirectChildren(stmtNode, 'Bal');
+    let openingBooked = null;
+    let closingBooked = null;
+    let closingAvailable = null;
+
+    balNodes.forEach(balEl => {
+      const tpNode = getDirectChild(balEl, 'Tp');
+      const cdNode = getDirectChild(tpNode, 'CdOrPrtry');
+      const code = (getDirectTagText(cdNode, 'Cd') || getDirectTagText(cdNode, 'Prtry')).toUpperCase();
+      const amtEl = getDirectChild(balEl, 'Amt');
+      const rawAmt = parseFloat((amtEl ? amtEl.textContent : '') || '0');
+      const balCcy = ((amtEl && amtEl.getAttribute('Ccy')) || accountCcy || 'CHF').trim().toUpperCase();
+      const cdInd = (getDirectTagText(balEl, 'CdtDbtInd') || 'CRDT').toUpperCase();
+      const dtNode = getDirectChild(balEl, 'Dt');
+      const balDate = parseIsoDateOnly(getDirectTagText(dtNode, 'Dt') || getDirectTagText(dtNode, 'DtTm'));
+      const signedBalance = roundByCcy((cdInd === 'DBIT' ? -1 : 1) * Math.abs(rawAmt), balCcy);
+
+      const balObj = { code, signedBalance, cdInd, currency: balCcy, date: balDate };
+      if (code === 'OPBD' || (code === 'PRCD' && !openingBooked)) {
+        if (code === 'OPBD' || !openingBooked) openingBooked = balObj;
+      } else if (code === 'CLBD') {
+        closingBooked = balObj;
+      } else if (code === 'CLAV') {
+        closingAvailable = balObj;
+      }
+    });
+
+    const stmtCurrency = (closingBooked?.currency || openingBooked?.currency || closingAvailable?.currency || accountCcy || 'CHF').toUpperCase();
+    const ntryNodes = getDirectChildren(stmtNode, 'Ntry');
+    const fileOccCounts = new Map();
+    const stmtTransactions = [];
+    const canonicalNtryList = [];
+    let minEntryDate = '';
+    let maxEntryDate = '';
+
+    for (let i = 0; i < ntryNodes.length; i++) {
+      const ntry = ntryNodes[i];
+      const cdtDbtInd = (getDirectTagText(ntry, 'CdtDbtInd') || 'CRDT').toUpperCase();
+      const isCredit = cdtDbtInd === 'CRDT';
+
+      const ntryAmtEl = getDirectChild(ntry, 'Amt');
+      const ntryCcy = ((ntryAmtEl && ntryAmtEl.getAttribute('Ccy')) || stmtCurrency || 'CHF').trim().toUpperCase();
+      const decs = window.bhGetCurrencyDecimals ? window.bhGetCurrencyDecimals(ntryCcy) : 2;
+      const amount = roundByCcy(parseFloat((ntryAmtEl ? ntryAmtEl.textContent : '') || '0'), ntryCcy);
+      const signedAmount = roundByCcy(isCredit ? amount : -amount, ntryCcy);
+
+      const bookgDtNode = getDirectChild(ntry, 'BookgDt');
+      const valDtNode   = getDirectChild(ntry, 'ValDt');
+      const rawBookgDt  = getDirectTagText(bookgDtNode, 'Dt') || getDirectTagText(bookgDtNode, 'DtTm');
+      const rawValDt    = getDirectTagText(valDtNode, 'Dt') || getDirectTagText(valDtNode, 'DtTm');
+      const bookingDate = parseIsoDateOnly(rawBookgDt) || parseIsoDateOnly(rawValDt);
+      const valutaDate  = parseIsoDateOnly(rawValDt);
+
+      if (bookingDate) {
+        if (!minEntryDate || bookingDate < minEntryDate) minEntryDate = bookingDate;
+        if (!maxEntryDate || bookingDate > maxEntryDate) maxEntryDate = bookingDate;
+      }
+
+      const addtlInfo       = getDirectTagText(ntry, 'AddtlNtryInf');
+      const ntryAcctSvcrRef = bhBankCleanIsoRef(getDirectTagText(ntry, 'AcctSvcrRef'));
+      const ntryRef         = bhBankCleanIsoRef(getDirectTagText(ntry, 'NtryRef'));
+
+      // Alle <TxDtls> innerhalb aller <NtryDtls> auslesen (ohne Betragsverwechslung mit <Ntry><Amt>!)
+      const ntryDtlsList = getDirectChildren(ntry, 'NtryDtls');
+      const txDtlsNodes = [];
+      ntryDtlsList.forEach(nd => {
+        txDtlsNodes.push(...getDirectChildren(nd, 'TxDtls'));
+      });
+
+      const txDetails = txDtlsNodes.map(txDtls => {
+        const refsNode = getDirectChild(txDtls, 'Refs');
+        const txAcctSvcrRef = bhBankCleanIsoRef(getDirectTagText(refsNode, 'AcctSvcrRef'));
+        const endToEndId = bhBankCleanIsoRef(
+          getDirectTagText(refsNode, 'EndToEndId') ||
+          getDirectTagText(refsNode, 'InstrId') ||
+          getDirectTagText(refsNode, 'PmtInfId')
+        );
+        const txId = bhBankCleanIsoRef(getDirectTagText(refsNode, 'TxId') || getDirectTagText(refsNode, 'UETR'));
+
+        // Detailbetrag strikt nur aus TxDtls (AmtDtls/TxAmt/Amt oder direktes Amt)
+        const amtDtlsNode = getDirectChild(txDtls, 'AmtDtls');
+        const txAmtNode = getDirectChild(amtDtlsNode, 'TxAmt');
+        const detailAmtEl = getDirectChild(txAmtNode, 'Amt') || getDirectChild(txDtls, 'Amt');
+        const detailCcy = ((detailAmtEl && detailAmtEl.getAttribute('Ccy')) || ntryCcy).trim().toUpperCase();
+        const detailAmount = detailAmtEl ? roundByCcy(parseFloat(detailAmtEl.textContent || '0'), detailCcy) : null;
+        const detailCdInd = (getDirectTagText(txDtls, 'CdtDbtInd') || cdtDbtInd).toUpperCase();
+
+        const rltdPties = getDirectChild(txDtls, 'RltdPties');
+        const partyScope = rltdPties || txDtls;
+        const partyHolder = isCredit
+          ? (getDirectChild(partyScope, 'UltmtDbtr') || getDirectChild(partyScope, 'Dbtr'))
+          : (getDirectChild(partyScope, 'UltmtCdtr') || getDirectChild(partyScope, 'Cdtr'));
+        const partyNode = getDirectChild(partyHolder, 'Pty') || partyHolder;
+
+        const rltdAccts = getDirectChild(txDtls, 'RltdPties') || txDtls;
+        const partyAcctNode = isCredit
+          ? (getDirectChild(rltdAccts, 'DbtrAcct') || getFirstChild(txDtls, 'DbtrAcct'))
+          : (getDirectChild(rltdAccts, 'CdtrAcct') || getFirstChild(txDtls, 'CdtrAcct'));
+        const partyAcctId = getDirectChild(partyAcctNode, 'Id');
+        const partyAcctOthr = getDirectChild(partyAcctId, 'Othr');
+        const partyIban = getDirectTagText(partyAcctId, 'IBAN') || getDirectTagText(partyAcctOthr, 'Id') || getTagText(partyAcctId, 'Othr');
+
+        const partyName = getDirectTagText(partyNode, 'Nm');
+        const pstlAdr   = getDirectChild(partyNode, 'PstlAdr');
+        let partyPLZ    = getDirectTagText(pstlAdr, 'PstCd');
+        const partyCity = getDirectTagText(pstlAdr, 'TwnNm');
+        const adrLine   = getDirectTagText(pstlAdr, 'AdrLine');
+        if (!partyPLZ) {
+          const matchPlz = ((adrLine || '') + ' ' + (partyCity || '')).match(/\b([1-9]\d{3})\b/);
+          if (matchPlz) partyPLZ = matchPlz[1];
+        }
+
+        const rmtInf = getDirectChild(txDtls, 'RmtInf');
+        const strd   = getDirectChild(rmtInf, 'Strd');
+        const ustrdNodes = getDirectChildren(rmtInf, 'Ustrd');
+        const ustrd  = ustrdNodes.map(u => (u.textContent || '').trim()).filter(Boolean).join(' ');
+        const addtlRmt = getDirectTagText(strd, 'AddtlRmtInf');
+        const cdtrRefInf = getDirectChild(strd, 'CdtrRefInf');
+        const creditorReference = bhBankCleanIsoRef(getDirectTagText(cdtrRefInf, 'Ref'));
+        const rmtText = addtlRmt || ustrd || getDirectTagText(txDtls, 'AddtlTxInf') || '';
+
+        return {
+          amount: detailAmount,
+          currency: detailCcy,
+          cdtDbtInd: detailCdInd,
+          endToEndId,
+          txId,
+          acctSvcrRef: txAcctSvcrRef,
+          partyName,
+          partyIban,
+          partyPLZ,
+          partyCity: partyCity || (adrLine ? adrLine.split(' ').slice(-1)[0] : ''),
+          remittanceInfo: rmtText,
+          ustrd,
+          creditorReference
+        };
+      });
+
+      const isBatchEntry = txDetails.length > 1;
+      const firstDtl = txDetails[0] || {};
+      const partyName = isBatchEntry
+        ? (Array.from(new Set(txDetails.map(d => d.partyName).filter(Boolean))).length === 1
+            ? txDetails.find(d => d.partyName).partyName
+            : `Sammelbuchung (${txDetails.length} Details)`)
+        : (firstDtl.partyName || '');
+      const partyIban = isBatchEntry ? '' : (firstDtl.partyIban || '');
+      const partyPLZ  = isBatchEntry ? '' : (firstDtl.partyPLZ || '');
+      const partyCity = isBatchEntry ? '' : (firstDtl.partyCity || '');
+      const ustrd = isBatchEntry
+        ? txDetails.map(d => d.ustrd || d.remittanceInfo).filter(Boolean).slice(0, 5).join(' · ')
+        : (firstDtl.ustrd || '');
+      const remittanceInfo = isBatchEntry
+        ? (addtlInfo || txDetails.map(d => [d.partyName, d.remittanceInfo].filter(Boolean).join(': ')).filter(Boolean).slice(0, 4).join(' | ') || `Sammelbuchung (${txDetails.length} Positionen)`)
+        : (firstDtl.remittanceInfo || addtlInfo || '');
+      const creditorReference = isBatchEntry ? '' : (firstDtl.creditorReference || '');
+      const endToEndId = isBatchEntry
+        ? (txDetails.map(d => d.endToEndId).find(Boolean) || '')
+        : (firstDtl.endToEndId || '');
+      const txAcctSvcrRef = (!isBatchEntry && firstDtl.acctSvcrRef) ? firstDtl.acctSvcrRef : '';
+      const effectiveAcctSvcrRef = txAcctSvcrRef || ntryAcctSvcrRef;
+
+      const occKey = `${accountIban || ''}_${isCredit ? 'C' : 'D'}_${bookingDate}_${amount.toFixed(decs)}_${(partyName || '').toLowerCase()}_${(remittanceInfo || '').substring(0, 40).toLowerCase()}`;
+      const dupSeq = fileOccCounts.get(occKey) || 0;
+      fileOccCounts.set(occKey, dupSeq + 1);
+
+      const contentDigest = bhDeterministicHash128([
+        cleanIban, bookingDate, valutaDate, cdtDbtInd, ntryCcy, amount.toFixed(decs),
+        endToEndId, creditorReference, partyIban, normalizeString(partyName), normalizeString(remittanceInfo),
+        txDetails.length, txDetails.map(d => `${d.txId || ''}:${d.amount ?? ''}:${d.endToEndId || ''}`).join(',')
+      ].join('|'));
+
+      const bankTxKey = effectiveAcctSvcrRef
+        ? `ASR|${cleanIban || stmtKonto}|${effectiveAcctSvcrRef}${isBatchEntry ? `|B${txDetails.length}` : ''}`
+        : `CNT|${cleanIban || stmtKonto}|${bookingDate}|${valutaDate}|${cdtDbtInd}|${ntryCcy}|${amount.toFixed(decs)}|${dupSeq}|${contentDigest.slice(0, 16)}`;
+
+      canonicalNtryList.push(`${bookingDate}|${valutaDate}|${cdtDbtInd}|${ntryCcy}|${amount.toFixed(decs)}|${effectiveAcctSvcrRef || ''}|${contentDigest.slice(0, 16)}`);
+
+      const txObj = {
+        _camtOrderIndex: globalOrderIndex++,
+        _stmtNtryIndex: i,
+        _dupSeq: dupSeq,
+        _bankTxKey: bankTxKey,
+        konto: stmtKonto,
+        isCredit,
+        cdtDbtInd,
+        amount,
+        signedAmount,
+        currency: ntryCcy,
+        bookingDate,
+        valutaDate,
+        partyName,
+        partyIban,
+        partyPLZ,
+        partyCity,
+        remittanceInfo,
+        _originalRemittanceInfo: remittanceInfo,
+        ustrd,
+        creditorReference,
+        endToEndId,
+        ntryAcctSvcrRef,
+        txAcctSvcrRef,
+        ntryRef,
+        isBatchEntry,
+        txDetailsCount: txDetails.length,
+        txDetails,
+        fileMsgId,
+        accountIban,
+        accountName,
+        alreadyBooked: false
+      };
+
+      stmtTransactions.push(txObj);
+      transactions.push(txObj);
+    }
+
+    const effFrom = dateFrom || (openingBooked && openingBooked.date) || minEntryDate || (closingBooked && closingBooked.date) || dateTo || '';
+    const effTo   = dateTo || (closingBooked && closingBooked.date) || maxEntryDate || (openingBooked && openingBooked.date) || dateFrom || '';
+    const stmtYearStr = (closingBooked && closingBooked.date ? closingBooked.date : effTo || effFrom).slice(0, 4);
+    const statementYear = /^\d{4}$/.test(stmtYearStr) ? Number(stmtYearStr) : Number(window._bhYear || new Date().getFullYear());
+
+    const canonicalStmtPayload = [
+      stmtKonto,
+      cleanIban,
+      stmtCurrency,
+      effFrom,
+      effTo,
+      openingBooked ? `${openingBooked.code}:${openingBooked.cdInd}:${openingBooked.signedBalance}:${openingBooked.date}` : 'NO_OPEN',
+      closingBooked ? `${closingBooked.code}:${closingBooked.cdInd}:${closingBooked.signedBalance}:${closingBooked.date}` : 'NO_CLBD',
+      closingAvailable ? `CLAV:${closingAvailable.cdInd}:${closingAvailable.signedBalance}:${closingAvailable.date}` : 'NO_CLAV',
+      canonicalNtryList.slice().sort().join(';')
+    ].join('||');
+
+    const statementKey = `STMT|${cleanIban || stmtKonto}|${bhDeterministicHash128(canonicalStmtPayload)}`;
+
+    const stmtMeta = {
+      konto: stmtKonto,
+      statementYear,
+      statementKey,
+      rawStatementId: rawStatementId || null,
+      sequenceNumber: sequenceNumber || null,
+      msgId: fileMsgId || null,
+      accountIban: accountIban || '',
+      accountName: accountName || '',
+      currency: stmtCurrency,
+      dateFrom: dateFrom || null,
+      dateTo: dateTo || null,
+      minEntryDate: minEntryDate || null,
+      maxEntryDate: maxEntryDate || null,
+      openingBooked,
+      closingBooked,
+      closingAvailable,
+      entryCount: stmtTransactions.length
+    };
+
+    stmtTransactions.forEach(t => {
+      t._statementKey = statementKey;
+      t._statementSeqNr = sequenceNumber || rawStatementId || (effTo ? formatSwissDate(effTo) : '');
+    });
+
+    parsedStatements.push({ ...stmtMeta, transactions: stmtTransactions });
+  }
+
+  transactions._parsedStatements = parsedStatements;
   return transactions;
 }
 
@@ -2059,7 +2397,8 @@ function bhBankApplyInvoicePositionsToTx(tx, inv, positions) {
   window._invoicePositionsCache[invId] = positions;
 
   const isCredit = Boolean(tx.isCredit);
-  const txBankKonto = isBankKontoCode(tx.suggestedSoll) ? tx.suggestedSoll : bhBankGetAccountForIban(tx.accountIban, '1020');
+  const txBankKonto = String(tx.konto || (isBankKontoCode(tx.suggestedSoll) ? tx.suggestedSoll : bhBankGetAccountForIban(tx.accountIban, '')) || '').trim();
+  if (!txBankKonto) return;
   
   // Relevante Positionen mit Betrag != 0 filtern
   const validPositions = positions.filter(p => Math.abs(Number(p.amount !== undefined ? p.amount : (p.betrag !== undefined ? p.betrag : 0))) >= 0.01);
@@ -2211,7 +2550,8 @@ function bhBankApplyJbPositionsToTx(tx) {
   if (tx.isSplit && Array.isArray(tx.splitRows) && tx.splitRows.length > 0) return;
 
   const activeYear = Number(window._bhYear || new Date().getFullYear());
-  const txBankKonto = isBankKontoCode(tx.suggestedSoll) ? tx.suggestedSoll : bhBankGetAccountForIban(tx.accountIban, '1020');
+  const txBankKonto = String(tx.konto || (isBankKontoCode(tx.suggestedSoll) ? tx.suggestedSoll : bhBankGetAccountForIban(tx.accountIban, '')) || '').trim();
+  if (!txBankKonto) return;
 
   if (!tx.matchedBeitrag && (tx.matchedMember?.PersonNumber || tx.matchedInvoice?.PersonNumber)) {
     const pn = tx.matchedMember?.PersonNumber || tx.matchedInvoice?.PersonNumber;
@@ -2271,7 +2611,39 @@ function bhBankMatchAll(transactions) {
   const journalGroups = bhBankBuildJournalGroups(journalHistory);
   const usedJournalIds = new Set();
   const usedGroupKeys = new Set();
+  const usedLedgerGroupKeys = new Set(); // Strikte 1:1-Kardinalität: jahr|konto|base_beleg_nr
   const usedExecutedOrderIds = new Set();
+
+  const resolveLedgerGroupScope = (jEntry, fallbackBankKonto) => {
+    if (!jEntry) return null;
+    const rawBeleg = String(jEntry.beleg_nr || '').trim();
+    const base = rawBeleg
+      ? (typeof window.bhGetSplitBaseBeleg === 'function' ? window.bhGetSplitBaseBeleg(rawBeleg) : rawBeleg.replace(/[a-z]{1,2}$/i, ''))
+      : `ROW_${jEntry.id}`;
+    const jahr = Number(jEntry.jahr || window._bhYear || new Date().getFullYear());
+    const konto = String(
+      fallbackBankKonto || (isBankKontoCode(jEntry.konto_soll) ? jEntry.konto_soll : (isBankKontoCode(jEntry.konto_haben) ? jEntry.konto_haben : ''))
+    ).trim();
+    return {
+      base,
+      jahr,
+      konto,
+      grpKey: `${jahr}_${base}`,
+      ledgerKey: `${jahr}|${konto}|${base}`
+    };
+  };
+
+  const markJournalEntryAndGroupConsumed = (jEntry, fallbackBankKonto) => {
+    if (!jEntry) return;
+    if (jEntry.id !== undefined && jEntry.id !== null) usedJournalIds.add(jEntry.id);
+    const scope = resolveLedgerGroupScope(jEntry, fallbackBankKonto);
+    if (!scope) return;
+    usedGroupKeys.add(scope.grpKey);
+    if (scope.konto) usedLedgerGroupKeys.add(scope.ledgerKey);
+    if (journalGroups.has(scope.grpKey)) {
+      journalGroups.get(scope.grpKey).entryIds.forEach(id => usedJournalIds.add(id));
+    }
+  };
 
   // Hilfsfunktionen für strikte Eindeutigkeit beim Zahlungsauftrag-Abgleich
   const poOrdersAll = Array.isArray(window._bhPaymentOrders) ? window._bhPaymentOrders : [];
@@ -2290,9 +2662,9 @@ function bhBankMatchAll(transactions) {
   };
   const txMatchesTxSamePayment = (txA, txB) => {
     if (Math.abs(Number(txA.amount || 0) - Number(txB.amount || 0)) >= 0.01) return false;
-    const bankA = bhBankGetAccountForIban(txA.accountIban, '1020');
-    const bankB = bhBankGetAccountForIban(txB.accountIban, '1020');
-    if (bankA !== bankB) return false;
+    const bankA = String(txA.konto || bhBankGetAccountForIban(txA.accountIban, '') || '').trim();
+    const bankB = String(txB.konto || bhBankGetAccountForIban(txB.accountIban, '') || '').trim();
+    if (!bankA || !bankB || bankA !== bankB) return false;
     if (bhBankDaysDiff(txA.bookingDate, txB.bookingDate) > 10) return false;
     const ibanA = String(txA.partyIban || '').replace(/\s+/g, '').toUpperCase();
     const ibanB = String(txB.partyIban || '').replace(/\s+/g, '').toUpperCase();
@@ -2346,6 +2718,8 @@ function bhBankMatchAll(transactions) {
     let alreadyBooked = Boolean(tx.alreadyBooked);
     let bookedDate = tx.bookedDate || '';
     let matchedJournalEntry = tx.matchedJournalEntry || null;
+    let _matchedVia = tx._matchedVia || '';
+    let consumedThisTxGroup = false;
 
     let isInvoice = false;
     let matchedInvoice = null;
@@ -2368,8 +2742,25 @@ function bhBankMatchAll(transactions) {
     let matchRuleName = '';
     let matchRulePrefix = '';
 
-    // Bank-Konto dynamisch anhand der erkannten XML-IBAN ermitteln (z.B. 1021 für Wirtschaftskonto, 1020 für Vereinskonto, 1022 für Sparkonto)
-    const txBankKonto = bhBankGetAccountForIban(tx.accountIban, '1020');
+    // Bank-Konto dynamisch und strikt anhand der erkannten XML-IBAN ermitteln (1020, 1021, 1022 – kein stiller 1020-Fallback)
+    const txBankKonto = String(tx.konto || bhBankGetAccountForIban(tx.accountIban, '') || '').trim();
+    if (!txBankKonto || !/^102[0-2]$/.test(txBankKonto)) {
+      return {
+        ...tx,
+        konto: '',
+        isInvoice: false,
+        isJahresbeitrag: false,
+        matchType: 'unknown',
+        matchScore: 0,
+        matchLabel: `Unbekannte IBAN "${tx.accountIban || '(fehlend)'}" – Konto nicht zuordenbar`,
+        suggestedSoll: '',
+        suggestedHaben: '',
+        alreadyBooked: false,
+        bookedDate: '',
+        matchedJournalEntry: null,
+        _unknownIbanError: true
+      };
+    }
 
     let suggestedSoll = tx._customSollEdited ? tx.suggestedSoll : (tx.isCredit ? txBankKonto : '');
     let suggestedHaben = tx._customHabenEdited ? tx.suggestedHaben : (tx.isCredit ? '' : txBankKonto);
@@ -2789,13 +3180,8 @@ function bhBankMatchAll(transactions) {
       const markExecutedOrderConsumed = (o, linkedJ) => {
         usedExecutedOrderIds.add(o.id);
         if (linkedJ) {
-          usedJournalIds.add(linkedJ.id);
-          const base = window.bhGetSplitBaseBeleg ? window.bhGetSplitBaseBeleg(linkedJ.beleg_nr) : String(linkedJ.beleg_nr || '').trim();
-          const grpKey = `${linkedJ.jahr || ''}_${base}`;
-          if (journalGroups.has(grpKey)) {
-            usedGroupKeys.add(grpKey);
-            journalGroups.get(grpKey).entryIds.forEach(id => usedJournalIds.add(id));
-          }
+          markJournalEntryAndGroupConsumed(linkedJ, txBankKonto);
+          consumedThisTxGroup = true;
         }
       };
 
@@ -2886,6 +3272,7 @@ function bhBankMatchAll(transactions) {
         alreadyBooked = true;
         bookedDate = bookedDate || formatSwissDate(alreadyExecutedLinkedJ?.datum || alreadyExecutedOrder.executed_at || tx.bookingDate);
         matchType = 'journal';
+        _matchedVia = 'payment_order';
         matchScore = 4;
         matchLabel = alreadyExecutedMatchReason;
         if (alreadyExecutedLinkedJ) matchedJournalEntry = alreadyExecutedLinkedJ;
@@ -2977,13 +3364,7 @@ function bhBankMatchAll(transactions) {
     // Greift nur als Sicherheitsnetz, falls keine spezifischere Benutzerregel in Stufe 2 gematcht hat
     if (!paymentOrderAmbiguous && !isJahresbeitrag && !isInvoice && matchType === 'unknown') {
       const cleanPartyIban = String(tx.partyIban || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
-      const isOwnPartyIban = Boolean(
-        cleanPartyIban && (
-          cleanPartyIban.includes('533218786') || cleanPartyIban.startsWith('CH28') || // 1021 Wirtschaftskonto
-          cleanPartyIban.includes('36331')     || cleanPartyIban.startsWith('CH06') || // 1020 Zahlungskonto
-          cleanPartyIban.includes('07885129')  || cleanPartyIban.startsWith('CH81')    // 1022 Sparkonto
-        )
-      );
+      const isOwnPartyIban = Boolean(cleanPartyIban && bhBankGetAccountForIban(cleanPartyIban, ''));
 
       // Eigenname des Vereins als Zahler/Empfänger bedeutet immer interner Eigenübertrag!
       const isOwnClubParty = (
@@ -3138,8 +3519,9 @@ function bhBankMatchAll(transactions) {
           matchedJournalEntry = best.grp.entries[0];
           bookedDate = bookedDate || formatSwissDate(best.grp.datum || tx.bookingDate);
           matchLabel = `Im Journal gebucht (${best.grp.belegNr})`;
-          usedGroupKeys.add(best.grpKey);
-          best.grp.entryIds.forEach(id => usedJournalIds.add(id));
+          _matchedVia = _matchedVia || 'journal_group_text';
+          markJournalEntryAndGroupConsumed(best.grp.entries[0], txBankKonto);
+          consumedThisTxGroup = true;
         }
       }
 
@@ -3148,6 +3530,8 @@ function bhBankMatchAll(transactions) {
         const singleCandidates = journalHistory
           .filter(j => {
             if (usedJournalIds.has(j.id) || isJournalBlockedByPrePass(j.id)) return false;
+            const sc = resolveLedgerGroupScope(j, txBankKonto);
+            if (sc && (usedGroupKeys.has(sc.grpKey) || isGroupBlockedByPrePass(sc.grpKey) || usedLedgerGroupKeys.has(sc.ledgerKey))) return false;
             const amtDiff = Math.abs(Number(j.betrag || 0) - tx.amount);
             if (amtDiff >= 0.05) return false;
 
@@ -3177,7 +3561,9 @@ function bhBankMatchAll(transactions) {
           matchedJournalEntry = matchedSingle;
           bookedDate = bookedDate || formatSwissDate(matchedSingle.datum || tx.bookingDate);
           matchLabel = `Im Journal gebucht (${matchedSingle.beleg_nr || 'Kassabuch'})`;
-          usedJournalIds.add(matchedSingle.id);
+          _matchedVia = _matchedVia || 'journal_single_text';
+          markJournalEntryAndGroupConsumed(matchedSingle, txBankKonto);
+          consumedThisTxGroup = true;
         }
       }
 
@@ -3185,6 +3571,8 @@ function bhBankMatchAll(transactions) {
       if (!alreadyBooked || !matchedJournalEntry) {
         for (const [grpKey, grp] of journalGroups.entries()) {
           if (usedGroupKeys.has(grpKey) || isGroupBlockedByPrePass(grpKey)) continue;
+          const scGrp = grp.entries?.[0] ? resolveLedgerGroupScope(grp.entries[0], txBankKonto) : null;
+          if (scGrp && usedLedgerGroupKeys.has(scGrp.ledgerKey)) continue;
           const netGrp = getGroupNetBankAmount(grp, tx.isCredit, txBankKonto);
           if (Math.abs(netGrp - tx.amount) < 0.05) {
             const days = bhBankDaysDiff(grp.datum, tx.bookingDate);
@@ -3216,8 +3604,9 @@ function bhBankMatchAll(transactions) {
               matchedJournalEntry = grp.entries[0];
               bookedDate = bookedDate || formatSwissDate(grp.datum || tx.bookingDate);
               matchLabel = `Im Journal gebucht (${grp.belegNr})`;
-              usedGroupKeys.add(grpKey);
-              grp.entryIds.forEach(id => usedJournalIds.add(id));
+              _matchedVia = _matchedVia || 'fallback_4d_group';
+              markJournalEntryAndGroupConsumed(grp.entries[0], txBankKonto);
+              consumedThisTxGroup = true;
               break;
             }
           }
@@ -3228,6 +3617,8 @@ function bhBankMatchAll(transactions) {
       if (!alreadyBooked) {
         const fallbackSingle = journalHistory.find(j => {
           if (usedJournalIds.has(j.id) || isJournalBlockedByPrePass(j.id)) return false;
+          const sc = resolveLedgerGroupScope(j, txBankKonto);
+          if (sc && (usedGroupKeys.has(sc.grpKey) || isGroupBlockedByPrePass(sc.grpKey) || usedLedgerGroupKeys.has(sc.ledgerKey))) return false;
           const amtDiff = Math.abs(Number(j.betrag || 0) - tx.amount);
           if (amtDiff >= 0.05) return false;
 
@@ -3263,8 +3654,23 @@ function bhBankMatchAll(transactions) {
           matchedJournalEntry = fallbackSingle;
           bookedDate = bookedDate || formatSwissDate(fallbackSingle.datum || tx.bookingDate);
           matchLabel = `Im Journal gebucht (${fallbackSingle.beleg_nr || 'Kassabuch'})`;
-          usedJournalIds.add(fallbackSingle.id);
+          _matchedVia = _matchedVia || 'fallback_4d_single';
+          markJournalEntryAndGroupConsumed(fallbackSingle, txBankKonto);
+          consumedThisTxGroup = true;
         }
+      }
+    }
+
+    // Abschliessender 1:1-Schutz: Keine zweite CAMT-Transaktion auf dieselbe (jahr, konto, base_beleg_nr)-Gruppe abgleichen
+    if (alreadyBooked && matchedJournalEntry && !consumedThisTxGroup) {
+      const scFinal = resolveLedgerGroupScope(matchedJournalEntry, txBankKonto);
+      if (scFinal && usedLedgerGroupKeys.has(scFinal.ledgerKey)) {
+        alreadyBooked = false;
+        matchedJournalEntry = null;
+        _matchedVia = '';
+        matchLabel = `1:1-Konflikt (${scFinal.base} bereits anderer Bankbewegung zugeordnet)`;
+      } else {
+        markJournalEntryAndGroupConsumed(matchedJournalEntry, txBankKonto);
       }
     }
 
@@ -3361,6 +3767,7 @@ function bhBankMatchAll(transactions) {
       alreadyBooked: tx.alreadyBooked || alreadyBooked,
       bookedDate: tx.bookedDate || bookedDate,
       matchedJournalEntry: tx.matchedJournalEntry || matchedJournalEntry,
+      _matchedVia: _matchedVia || (isInvoice ? 'invoice_ref' : (isJahresbeitrag ? 'jb_match' : matchType)),
       isInvoice,
       matchedInvoice,
       alreadyPaidInvoice,
@@ -3529,11 +3936,15 @@ function bhCalculateProjectedBankBelegNrs(allRows, year) {
   // 4. Fortlaufende Nummern von oben nach unten vergeben
   const runningSeqs = { ...maxSeqs };
   unbooked.forEach(r => {
-    const txBankKonto = isBankKontoCode(r.suggestedSoll) 
-      ? r.suggestedSoll 
-      : (isBankKontoCode(r.suggestedHaben) 
-          ? r.suggestedHaben 
-          : bhBankGetAccountForIban(r.accountIban, '1020'));
+    const txBankKonto = isBankKontoCode(r.suggestedSoll)
+      ? r.suggestedSoll
+      : (isBankKontoCode(r.suggestedHaben)
+          ? r.suggestedHaben
+          : String(r.konto || bhBankGetAccountForIban(r.accountIban, '') || '').trim());
+    if (!txBankKonto) {
+      r._projectedBelegNr = '';
+      return;
+    }
     const pfxRaw = getBankBelegPrefix(txBankKonto);
     const pfxKey = pfxRaw.toUpperCase();
     runningSeqs[pfxKey] = (runningSeqs[pfxKey] || 0) + 1;
@@ -3595,7 +4006,7 @@ window.bhBankPrepareBookingItem = function(txIdx, customBelegNr, isBatch = false
   }
 
   // AUTOMATISCHER SICHERHEITS-CHECK: Verhindern, dass Bankkonto auf der falschen Seite gebucht wird!
-  const defaultBankKonto = tx.accountIban ? bhBankGetAccountForIban(tx.accountIban, '1020') : '1020';
+  const defaultBankKonto = String(tx.konto || (tx.accountIban ? bhBankGetAccountForIban(tx.accountIban, '') : '') || '').trim();
   if (!tx.isCredit) {
     // Belastung: Bank muss im Haben stehen
     if (isBankKontoCode(kontoSoll) && !isBankKontoCode(kontoHaben)) {
@@ -3604,6 +4015,10 @@ window.bhBankPrepareBookingItem = function(txIdx, customBelegNr, isBatch = false
       kontoHaben = tempKonto;
     }
     if (!isBankKontoCode(kontoHaben)) {
+      if (!defaultBankKonto) {
+        if (!isBatch && window.bhAlert) window.bhAlert('Unbekanntes Bankkonto', 'Die IBAN dieser Transaktion konnte keinem Bankkonto (1020–1022) zugeordnet werden.', 'warning');
+        throw new Error('Unbekanntes Bankkonto (IBAN nicht zugeordnet).');
+      }
       kontoHaben = defaultBankKonto;
     }
   } else {
@@ -3614,6 +4029,10 @@ window.bhBankPrepareBookingItem = function(txIdx, customBelegNr, isBatch = false
       kontoHaben = tempKonto;
     }
     if (!isBankKontoCode(kontoSoll)) {
+      if (!defaultBankKonto) {
+        if (!isBatch && window.bhAlert) window.bhAlert('Unbekanntes Bankkonto', 'Die IBAN dieser Transaktion konnte keinem Bankkonto (1020–1022) zugeordnet werden.', 'warning');
+        throw new Error('Unbekanntes Bankkonto (IBAN nicht zugeordnet).');
+      }
       kontoSoll = defaultBankKonto;
     }
   }
@@ -3690,7 +4109,10 @@ window.bhBankPrepareBookingItem = function(txIdx, customBelegNr, isBatch = false
   }
 
   const year = Number(window._bhYear || new Date().getFullYear());
-  const txBankKonto = isBankKontoCode(kontoSoll) ? kontoSoll : (isBankKontoCode(kontoHaben) ? kontoHaben : (tx.accountIban ? bhBankGetAccountForIban(tx.accountIban) : '1020'));
+  const txBankKonto = isBankKontoCode(kontoSoll) ? kontoSoll : (isBankKontoCode(kontoHaben) ? kontoHaben : defaultBankKonto);
+  if (!txBankKonto) {
+    throw new Error('Unbekanntes Bankkonto (IBAN nicht zugeordnet).');
+  }
   const belegNr = customBelegNr || tx._batchBelegNr || tx._projectedBelegNr || bhGetNextBankBelegNr(year, txBankKonto);
   const bookingDate = tx.bookingDate || new Date().toISOString().split('T')[0];
 
@@ -4126,7 +4548,10 @@ window.bhBankBookOne = async function(txIdx, customBelegNr, isBatch = false) {
   });
 
   if (unbookedPrior.length > 0) {
-    const plannedBeleg = tx._projectedBelegNr || bhGetNextBankBelegNr(Number(window._bhYear || new Date().getFullYear()), isBankKontoCode(tx.suggestedSoll) ? tx.suggestedSoll : (isBankKontoCode(tx.suggestedHaben) ? tx.suggestedHaben : bhBankGetAccountForIban(tx.accountIban, '1020')));
+    const priorKonto = isBankKontoCode(tx.suggestedSoll)
+      ? tx.suggestedSoll
+      : (isBankKontoCode(tx.suggestedHaben) ? tx.suggestedHaben : String(tx.konto || bhBankGetAccountForIban(tx.accountIban, '') || '').trim());
+    const plannedBeleg = tx._projectedBelegNr || (priorKonto ? bhGetNextBankBelegNr(Number(window._bhYear || new Date().getFullYear()), priorKonto) : 'B_Zahl');
     const proceed = window.bhConfirm
       ? await window.bhConfirm(
           'Belegnummern-Chronologie beachten',
@@ -4247,7 +4672,10 @@ async function _bhBankBookOneInternal(txIdx, customBelegNr, isBatch = false) {
     if (sb) {
       const txBankKontoForSeq = isBankKontoCode(tx.suggestedSoll)
         ? tx.suggestedSoll
-        : (isBankKontoCode(tx.suggestedHaben) ? tx.suggestedHaben : bhBankGetAccountForIban(tx.accountIban, '1020'));
+        : (isBankKontoCode(tx.suggestedHaben) ? tx.suggestedHaben : String(tx.konto || bhBankGetAccountForIban(tx.accountIban, '') || '').trim());
+      if (!txBankKontoForSeq) {
+        throw new Error('Unbekanntes Bankkonto (IBAN nicht zugeordnet): Einzelbuchung abgebrochen.');
+      }
       const bankPrefix = getBankBelegPrefix(txBankKontoForSeq);
       const txYear = parseInt(entries[0]?.jahr || new Date().getFullYear(), 10);
 
@@ -4311,6 +4739,13 @@ async function _bhBankBookOneInternal(txIdx, customBelegNr, isBatch = false) {
     // Sofort lokal im Kassabuch-Journal registrieren für 100%ige Sofort-Sperre
     window._bhJournal = window._bhJournal || [];
     createdEntries.forEach(entry => window._bhJournal.push(entry));
+
+    if (typeof window.bhSyncBookedCamtReconciliations === 'function') {
+      const recSyncRes = await window.bhSyncBookedCamtReconciliations([prepared], createdEntries, sb);
+      if (typeof window.bhCollectCamtSyncWarnings === 'function') {
+        window.bhCollectCamtSyncWarnings(recSyncRes, linkWarnings);
+      }
+    }
 
     if (bookBtn) {
       bookBtn.className = 'badge bg-light text-secondary border px-2 py-1.5';
@@ -4445,7 +4880,10 @@ window.bhBankBookAll = async function() {
         ? r.suggestedSoll
         : (isBankKontoCode(r.suggestedHaben)
             ? r.suggestedHaben
-            : bhBankGetAccountForIban(r.accountIban, '1020'));
+            : String(r.konto || bhBankGetAccountForIban(r.accountIban, '') || '').trim());
+      if (!txBankKonto) {
+        throw new Error(`Unbekanntes Bankkonto bei "${r.partyName || r.accountIban || 'CAMT-Zeile'}": Sammelbuchung abgebrochen.`);
+      }
       const pfxRaw = getBankBelegPrefix(txBankKonto);
       if (!prefixBuckets.has(pfxRaw)) prefixBuckets.set(pfxRaw, []);
       prefixBuckets.get(pfxRaw).push(item);
@@ -4543,11 +4981,18 @@ window.bhBankBookAll = async function() {
     window._bhJournal = window._bhJournal || [];
     createdBatchEntries.forEach(entry => window._bhJournal.push(entry));
 
+    const linkWarnings = [];
+    if (typeof window.bhSyncBookedCamtReconciliations === 'function') {
+      const recSyncRes = await window.bhSyncBookedCamtReconciliations(preparedList, createdBatchEntries, sb);
+      if (typeof window.bhCollectCamtSyncWarnings === 'function') {
+        window.bhCollectCamtSyncWarnings(recSyncRes, linkWarnings);
+      }
+    }
+
     // 4. Nachgelagerte Modul-Aktualisierungen (RechnungsCore + PDF, Vermietung + Logs, Jahresbeiträge, pain.001)
     const linkTaskResults = await Promise.allSettled(
       preparedList.map(item => _bhProcessLinkedModulesAfterBankBooking(item, createdBatchEntries, sb))
     );
-    const linkWarnings = [];
     linkTaskResults.forEach(res => {
       if (res.status === 'fulfilled' && Array.isArray(res.value)) {
         linkWarnings.push(...res.value);
@@ -4719,11 +5164,14 @@ window.bhBankBookSelected = async function() {
 
     const runningSeqs = { ...maxSeqs };
     toBook.forEach(({ r }) => {
-      const txBankKonto = isBankKontoCode(r.suggestedSoll) 
-        ? r.suggestedSoll 
-        : (isBankKontoCode(r.suggestedHaben) 
-            ? r.suggestedHaben 
-            : bhBankGetAccountForIban(r.accountIban, '1020'));
+      const txBankKonto = isBankKontoCode(r.suggestedSoll)
+        ? r.suggestedSoll
+        : (isBankKontoCode(r.suggestedHaben)
+            ? r.suggestedHaben
+            : String(r.konto || bhBankGetAccountForIban(r.accountIban, '') || '').trim());
+      if (!txBankKonto) {
+        throw new Error(`Unbekanntes Bankkonto bei "${r.partyName || r.accountIban || 'CAMT-Zeile'}": Buchung abgebrochen.`);
+      }
       const pfxRaw = getBankBelegPrefix(txBankKonto);
       const pfxKey = pfxRaw.toUpperCase();
       runningSeqs[pfxKey] = (runningSeqs[pfxKey] || 0) + 1;
@@ -4816,11 +5264,18 @@ window.bhBankBookSelected = async function() {
     window._bhJournal = window._bhJournal || [];
     createdBatchEntries.forEach(entry => window._bhJournal.push(entry));
 
+    const linkWarnings = [];
+    if (typeof window.bhSyncBookedCamtReconciliations === 'function') {
+      const recSyncRes = await window.bhSyncBookedCamtReconciliations(preparedList, createdBatchEntries, sb);
+      if (typeof window.bhCollectCamtSyncWarnings === 'function') {
+        window.bhCollectCamtSyncWarnings(recSyncRes, linkWarnings);
+      }
+    }
+
     // 4. Nachgelagerte Modul-Aktualisierungen (RechnungsCore + PDF, Vermietung + Logs, Jahresbeiträge, pain.001)
     const linkTaskResults = await Promise.allSettled(
       preparedList.map(item => _bhProcessLinkedModulesAfterBankBooking(item, createdBatchEntries, sb))
     );
-    const linkWarnings = [];
     linkTaskResults.forEach(res => {
       if (res.status === 'fulfilled' && Array.isArray(res.value)) {
         linkWarnings.push(...res.value);
@@ -5450,7 +5905,11 @@ window.bhBankOpenSplitModal = async function(txIdx) {
   const isCredit = tx.isCredit;
   const partyOrInfo = (tx.partyName || tx.remittanceInfo || 'Abrechnung Wettschiessen').trim();
 
-  const txBankKonto = bhBankGetAccountForIban(tx.accountIban, '1020');
+  const txBankKonto = String(tx.konto || bhBankGetAccountForIban(tx.accountIban, '') || '').trim();
+  if (!txBankKonto) {
+    if (window.bhAlert) window.bhAlert('Unbekanntes Bankkonto', 'Die IBAN dieser Transaktion konnte keinem Bankkonto (1020–1022) zugeordnet werden.', 'warning');
+    return;
+  }
   const activeYear = Number(window._bhYear || (tx.bookingDate ? tx.bookingDate.split('-')[0] : new Date().getFullYear()));
   if (!tx._batchBelegNr) {
     tx._batchBelegNr = tx._projectedBelegNr || bhGetNextBankBelegNr(activeYear, txBankKonto);
@@ -5517,7 +5976,11 @@ function bhBankCleanKonto(val) {
 function bhBankCalcSplitBalance(tx, splitRows) {
   const totalAmount = Number(tx.amount || 0);
   const isCredit = Boolean(tx.isCredit);
-  const txBankKonto = bhBankGetAccountForIban(tx.accountIban, '1020');
+  const txBankKonto = String(tx.konto || bhBankGetAccountForIban(tx.accountIban, '') || '').trim();
+  if (!txBankKonto) {
+    if (window.bhAlert) window.bhAlert('Unbekanntes Bankkonto', 'Die IBAN dieser Transaktion konnte keinem Bankkonto (1020–1022) zugeordnet werden.', 'warning');
+    return;
+  }
 
   let bankSollSum = 0;
   let bankHabenSum = 0;
@@ -5836,7 +6299,11 @@ window.bhBankAddSplitRow = function() {
   const txs = window._bhBankMatchResults || [];
   const tx = txs[window._bhSplitCurrentTxIndex];
   const isCredit = tx ? tx.isCredit : false;
-  const txBankKonto = tx ? bhBankGetAccountForIban(tx.accountIban, '1020') : '1020';
+  const txBankKonto = tx ? String(tx.konto || bhBankGetAccountForIban(tx.accountIban, '') || '').trim() : '';
+  if (!txBankKonto) {
+    if (window.bhAlert) window.bhAlert('Unbekanntes Bankkonto', 'Die IBAN dieser Transaktion konnte keinem Bankkonto (1020–1022) zugeordnet werden.', 'warning');
+    return;
+  }
 
   (window._bhSplitCurrentRows = window._bhSplitCurrentRows || []).push({
     beschreibung: (tx ? (tx.partyName || tx.remittanceInfo || 'Split-Position') : 'Split-Position'),
@@ -5901,7 +6368,11 @@ window.bhBankSaveSplitBooking = async function(txIdx, andPrint = false) {
     return;
   }
 
-  const txBankKonto = bhBankGetAccountForIban(tx.accountIban, '1020');
+  const txBankKonto = String(tx.konto || bhBankGetAccountForIban(tx.accountIban, '') || '').trim();
+  if (!txBankKonto) {
+    if (window.bhAlert) window.bhAlert('Unbekanntes Bankkonto', 'Die IBAN dieser Transaktion konnte keinem Bankkonto (1020–1022) zugeordnet werden.', 'warning');
+    return;
+  }
   const activeYear = Number(window._bhYear || (tx.bookingDate ? tx.bookingDate.split('-')[0] : new Date().getFullYear()));
   if (!tx._batchBelegNr) {
     tx._batchBelegNr = tx._projectedBelegNr || bhGetNextBankBelegNr(activeYear, txBankKonto);
@@ -6237,7 +6708,11 @@ window.bhBankApplyJbAssignment = function(txIdx, personNumber) {
   tx.matchLabel = tx.alreadyBooked ? `Jahresbeitrag ${jbYr} bezahlt (${mem.FirstName} ${mem.LastName})` : `Jahresbeitrag ${jbYr} (${mem.FirstName} ${mem.LastName})`;
   tx.matchScore = 2;
 
-  const txBankKonto = tx.accountIban ? bhBankGetAccountForIban(tx.accountIban, '1020') : '1020';
+  const txBankKonto = String(tx.konto || (tx.accountIban ? bhBankGetAccountForIban(tx.accountIban, '') : '') || '').trim();
+  if (!txBankKonto) {
+    if (window.bhAlert) window.bhAlert('Unbekanntes Bankkonto', 'Die IBAN dieser Transaktion konnte keinem Bankkonto (1020–1022) zugeordnet werden.', 'warning');
+    return;
+  }
   if (!tx._customSollEdited) tx.suggestedSoll = txBankKonto;
   if (!tx._customHabenEdited) tx.suggestedHaben = '3410';
 
@@ -6330,7 +6805,11 @@ window.bhBankApplyInvoiceAssignment = function(txIdx, invoiceId) {
   tx.matchLabel = tx.alreadyBooked ? `Rechnung ${inv.id} bezahlt (${inv.name})` : `Rechnung ${inv.id} (${inv.type || 'Diverse'}): ${inv.name}`;
   tx.matchScore = 2;
 
-  const txBankKonto = tx.accountIban ? bhBankGetAccountForIban(tx.accountIban, '1020') : '1020';
+  const txBankKonto = String(tx.konto || (tx.accountIban ? bhBankGetAccountForIban(tx.accountIban, '') : '') || '').trim();
+  if (!txBankKonto) {
+    if (window.bhAlert) window.bhAlert('Unbekanntes Bankkonto', 'Die IBAN dieser Transaktion konnte keinem Bankkonto (1020–1022) zugeordnet werden.', 'warning');
+    return;
+  }
   if (!tx._customSollEdited) tx.suggestedSoll = txBankKonto;
 
   bhBankApplyInvoicePositionsToTx(tx, inv);
@@ -6580,3 +7059,1997 @@ window.bhBankOpenAssignModal = function(txIdx, initialTab = 'auto') {
     if (searchInp && initialTab === 'member') searchInp.focus();
   }, 300);
 };
+
+// ---------------------------------------------------------------------
+// Persistente lokale CAMT-Sync-Warteschlange (Version 1) & Hilfsfunktionen
+// ---------------------------------------------------------------------
+const BH_CAMT_SYNC_QUEUE_STORAGE_KEY = 'bh_pending_camt_rec_sync_v1';
+const BH_CAMT_CONFLICT_ACK_LOG_KEY = 'bh_camt_conflict_ack_log_v1';
+const BH_CAMT_SYNC_QUEUE_VERSION = 1;
+
+window._bhPendingCamtRecSyncQueue = Array.isArray(window._bhPendingCamtRecSyncQueue) ? window._bhPendingCamtRecSyncQueue : [];
+window._bhLastCamtSyncError = window._bhLastCamtSyncError || '';
+window._bhCamtQueueStorageOk = window._bhCamtQueueStorageOk !== false;
+window._bhCamtQueueStorageError = window._bhCamtQueueStorageError || '';
+window._bhCamtRetryInFlight = Boolean(window._bhCamtRetryInFlight);
+window._bhCamtConflictAckLog = Array.isArray(window._bhCamtConflictAckLog) ? window._bhCamtConflictAckLog : [];
+
+function bhChunkArray(arr, chunkSize = 100) {
+  const out = [];
+  for (let i = 0; i < arr.length; i += chunkSize) {
+    out.push(arr.slice(i, i + chunkSize));
+  }
+  return out;
+}
+
+function bhResolveBaseBelegForCamt(belegNr, fallbackId) {
+  const raw = String(belegNr || '').trim();
+  if (!raw) return fallbackId ? `ROW_${fallbackId}` : '';
+  return typeof window.bhGetSplitBaseBeleg === 'function'
+    ? window.bhGetSplitBaseBeleg(raw)
+    : raw.replace(/[a-z]{1,2}$/i, '');
+}
+
+function bhBuildCamtSyncQueueKey(item) {
+  const rawKonto = String(item?.konto || bhBankGetAccountForIban(item?.accountIban, '') || '').trim();
+  const cleanIban = String(item?.accountIban || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+  const scopeKonto = /^102[0-2]$/.test(rawKonto)
+    ? rawKonto
+    : (cleanIban ? `IBAN_${cleanIban}` : 'INVALID_KONTO');
+  const txKey = String(item?._bankTxKey || item?.bank_tx_key || '').trim();
+  const j = item?.matchedJournalEntry || {};
+  const jahr = Number(j.jahr || item?.jahr || item?.txYear || window._bhYear || 0);
+  const baseBeleg = String(
+    item?.base_beleg_nr || bhResolveBaseBelegForCamt(j.beleg_nr || item?.belegNr, j.id) || ''
+  ).trim();
+  return `${scopeKonto}|${txKey}|${jahr}|${baseBeleg}`;
+}
+
+function bhSanitizeTxDetails(details) {
+  if (!Array.isArray(details)) return [];
+  return details.map(d => ({
+    endToEndId: String(d?.endToEndId || ''),
+    txAcctSvcrRef: String(d?.txAcctSvcrRef || ''),
+    amount: Number.isFinite(Number(d?.amount)) ? Number(d.amount) : 0,
+    partyName: String(d?.partyName || ''),
+    partyIban: String(d?.partyIban || ''),
+    remittanceInfo: String(d?.remittanceInfo || '')
+  }));
+}
+
+function bhNormalizeCamtSyncQueueItem(rawItem, existingItem = null) {
+  const base = rawItem && typeof rawItem === 'object' ? rawItem : {};
+  const prev = existingItem && typeof existingItem === 'object' ? existingItem : {};
+  const jRaw = base.matchedJournalEntry || prev.matchedJournalEntry || null;
+  const matchedJournalEntry = jRaw && typeof jRaw === 'object' ? {
+    id: jRaw.id !== undefined && jRaw.id !== null ? Number(jRaw.id) : null,
+    jahr: Number(jRaw.jahr || base.txYear || prev.txYear || 0),
+    datum: String(jRaw.datum || ''),
+    beleg_nr: String(jRaw.beleg_nr || ''),
+    konto_soll: String(jRaw.konto_soll || '').trim(),
+    konto_haben: String(jRaw.konto_haben || '').trim(),
+    betrag: Number(jRaw.betrag || 0)
+  } : null;
+
+  const konto = String(base.konto || prev.konto || '').trim();
+  const accountIban = String(base.accountIban || prev.accountIban || '').trim();
+  const bankTxKey = String(base._bankTxKey || prev._bankTxKey || '').trim();
+  const bookingDate = String(base.bookingDate || prev.bookingDate || '').trim();
+  const valutaDate = String(base.valutaDate || prev.valutaDate || '').trim();
+  const rawCdtDbt = String(base.cdtDbtInd || prev.cdtDbtInd || '').trim().toUpperCase();
+  const hasBoolCredit = typeof base.isCredit === 'boolean' || typeof prev.isCredit === 'boolean';
+  const isCredit = typeof base.isCredit === 'boolean'
+    ? base.isCredit
+    : (typeof prev.isCredit === 'boolean' ? prev.isCredit : (rawCdtDbt === 'CRDT'));
+  const cdtDbtInd = (rawCdtDbt === 'CRDT' || rawCdtDbt === 'DBIT')
+    ? rawCdtDbt
+    : (hasBoolCredit ? (isCredit ? 'CRDT' : 'DBIT') : '');
+  const amount = Number.isFinite(Number(base.amount))
+    ? Number(base.amount)
+    : (Number.isFinite(Number(prev.amount)) ? Number(prev.amount) : NaN);
+  const signedAmount = Number.isFinite(Number(base.signedAmount))
+    ? Number(base.signedAmount)
+    : (Number.isFinite(Number(prev.signedAmount))
+      ? Number(prev.signedAmount)
+      : (Number.isFinite(amount) && cdtDbtInd ? (cdtDbtInd === 'CRDT' ? amount : -amount) : NaN));
+  const currency = String(base.currency || prev.currency || '').trim().toUpperCase();
+  const txYear = Number(base.txYear || prev.txYear || matchedJournalEntry?.jahr || 0);
+  const txDetails = bhSanitizeTxDetails(base.txDetails !== undefined ? base.txDetails : prev.txDetails);
+
+  const belegNr = String(base.belegNr || prev.belegNr || base.base_beleg_nr || prev.base_beleg_nr || matchedJournalEntry?.beleg_nr || '').trim();
+  const baseBeleg = String(
+    base.base_beleg_nr || prev.base_beleg_nr || bhResolveBaseBelegForCamt(belegNr, matchedJournalEntry?.id) || ''
+  ).trim();
+
+  const normalized = {
+    version: BH_CAMT_SYNC_QUEUE_VERSION,
+    queueKey: '',
+    status: (base.status === 'conflict' || prev.status === 'conflict') && base.status !== 'pending' ? 'conflict' : 'pending',
+    createdAt: String(base.createdAt || prev.createdAt || new Date().toISOString()),
+    lastAttemptAt: base.lastAttemptAt !== undefined ? String(base.lastAttemptAt || '') : String(prev.lastAttemptAt || ''),
+    attempts: Number.isFinite(Number(base.attempts)) ? Number(base.attempts) : (Number.isFinite(Number(prev.attempts)) ? Number(prev.attempts) : 0),
+    lastError: base.lastError !== undefined ? String(base.lastError || '') : String(prev.lastError || ''),
+    conflictReason: base.conflictReason !== undefined ? String(base.conflictReason || '') : String(prev.conflictReason || ''),
+    conflictType: base.conflictType !== undefined ? String(base.conflictType || '') : String(prev.conflictType || ''),
+    conflictDetails: base.conflictDetails !== undefined ? base.conflictDetails : (prev.conflictDetails || null),
+    konto,
+    accountIban,
+    _bankTxKey: bankTxKey,
+    txYear,
+    belegNr,
+    base_beleg_nr: baseBeleg,
+    bookingDate,
+    valutaDate,
+    cdtDbtInd,
+    isCredit,
+    currency,
+    amount,
+    signedAmount,
+    ntryAcctSvcrRef: String(base.ntryAcctSvcrRef || prev.ntryAcctSvcrRef || ''),
+    txAcctSvcrRef: String(base.txAcctSvcrRef || prev.txAcctSvcrRef || ''),
+    ntryRef: String(base.ntryRef || prev.ntryRef || ''),
+    endToEndId: String(base.endToEndId || prev.endToEndId || ''),
+    partyName: String(base.partyName || prev.partyName || ''),
+    partyIban: String(base.partyIban || prev.partyIban || ''),
+    remittanceInfo: String(base.remittanceInfo || prev.remittanceInfo || ''),
+    txDetailsCount: Number(base.txDetailsCount !== undefined ? base.txDetailsCount : (prev.txDetailsCount || txDetails.length)),
+    txDetails,
+    alreadyBooked: true,
+    _matchedVia: String(base._matchedVia || prev._matchedVia || 'camt_direct_booking'),
+    matchedJournalEntry,
+    _fromRetryQueue: true
+  };
+  normalized.queueKey = String(base.queueKey || prev.queueKey || bhBuildCamtSyncQueueKey(normalized));
+  return normalized;
+}
+
+// Strenge Validierung kanonischer Banktransaktionsdaten vor kontrolliertem Nachschreiben (Präzisierung B)
+function bhValidateCanonicalBankTxForBackfill(item) {
+  const konto = String(item?.konto || '').trim();
+  if (!/^102[0-2]$/.test(konto)) {
+    return { valid: false, reason: `Ungültiges oder fehlendes Bankkonto ("${konto || '-'}") – kein Nachschreiben ohne gültige Kontozuordnung (1020–1022).` };
+  }
+  if (item?.accountIban) {
+    const ibanMapped = bhBankGetAccountForIban(item.accountIban, '');
+    if (!ibanMapped || ibanMapped !== konto) {
+      return { valid: false, reason: `Kontozuordnung stimmt nicht mehr (IBAN ${item.accountIban} gehört zu Konto ${ibanMapped || 'unbekannt'}, Auftrag führt Konto ${konto}).` };
+    }
+  }
+  const bankTxKey = String(item?._bankTxKey || '').trim();
+  if (!bankTxKey || bankTxKey.length < 4) {
+    return { valid: false, reason: 'Fehlender kanonischer Transaktionsschlüssel (_bankTxKey).' };
+  }
+  const bookingDate = String(item?.bookingDate || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(bookingDate)) {
+    return { valid: false, reason: 'Fehlendes oder ungültiges Buchungsdatum (YYYY-MM-DD) für kanonische Banktransaktion.' };
+  }
+  const valutaDateRaw = String(item?.valutaDate || '').trim();
+  if (valutaDateRaw && !/^\d{4}-\d{2}-\d{2}$/.test(valutaDateRaw)) {
+    return { valid: false, reason: 'Ungültiges Valutadatum (YYYY-MM-DD) im gespeicherten Auftrag.' };
+  }
+  const cdtDbtInd = String(item?.cdtDbtInd || '').trim().toUpperCase();
+  if (cdtDbtInd !== 'CRDT' && cdtDbtInd !== 'DBIT') {
+    return { valid: false, reason: 'Fehlende Soll/Haben-Richtung (CRDT/DBIT) im gespeicherten Auftrag.' };
+  }
+  const currency = String(item?.currency || '').trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(currency)) {
+    return { valid: false, reason: 'Fehlende oder ungültige Währung (ISO 4217) im gespeicherten Auftrag.' };
+  }
+  const ntryAmount = Number(item?.amount);
+  const signedAmount = Number(item?.signedAmount);
+  if (!Number.isFinite(ntryAmount) || ntryAmount <= 0 || !Number.isFinite(signedAmount) || signedAmount === 0) {
+    return { valid: false, reason: 'Ungültiger oder fehlender Transaktionsbetrag im gespeicherten Auftrag.' };
+  }
+  if ((cdtDbtInd === 'CRDT' && signedAmount < 0) || (cdtDbtInd === 'DBIT' && signedAmount > 0)) {
+    return { valid: false, reason: 'Vorzeichen von signedAmount widerspricht cdtDbtInd.' };
+  }
+  if (Math.abs(Math.abs(signedAmount) - ntryAmount) >= 0.005) {
+    return { valid: false, reason: 'Inkonsistente Betragsdaten (signedAmount vs. ntry_amount).' };
+  }
+  const hasOriginEvidence = Boolean(
+    String(item?.ntryAcctSvcrRef || '').trim() ||
+    String(item?.txAcctSvcrRef || '').trim() ||
+    String(item?.ntryRef || '').trim() ||
+    String(item?.endToEndId || '').trim() ||
+    String(item?.partyName || '').trim() ||
+    String(item?.partyIban || '').trim() ||
+    String(item?.remittanceInfo || '').trim() ||
+    (Array.isArray(item?.txDetails) && item.txDetails.length > 0)
+  );
+  if (!hasOriginEvidence) {
+    return { valid: false, reason: 'Keine kanonischen CAMT-Referenz- oder Parteiangaben im Auftrag vorhanden.' };
+  }
+
+  return {
+    valid: true,
+    row: {
+      konto,
+      bank_tx_key: bankTxKey,
+      booking_date: bookingDate,
+      valuta_date: valutaDateRaw || null,
+      cdt_dbt_ind: cdtDbtInd,
+      currency,
+      signed_amount: signedAmount,
+      ntry_amount: ntryAmount,
+      ntry_acct_svcr_ref: String(item.ntryAcctSvcrRef || '').trim() || null,
+      tx_acct_svcr_ref: String(item.txAcctSvcrRef || '').trim() || null,
+      ntry_ref: String(item.ntryRef || '').trim() || null,
+      end_to_end_id: String(item.endToEndId || '').trim() || null,
+      party_name: String(item.partyName || ''),
+      party_iban: String(item.partyIban || ''),
+      remittance_info: String(item.remittanceInfo || ''),
+      tx_details_count: Number(item.txDetailsCount || (Array.isArray(item.txDetails) ? item.txDetails.length : 0)),
+      tx_details: Array.isArray(item.txDetails) ? item.txDetails : []
+    }
+  };
+}
+
+window.bhSavePendingCamtSyncQueue = function() {
+  const rawQueue = Array.isArray(window._bhPendingCamtRecSyncQueue) ? window._bhPendingCamtRecSyncQueue : [];
+  const normalizedMap = new Map();
+  rawQueue.forEach(item => {
+    const norm = bhNormalizeCamtSyncQueueItem(item);
+    const existing = normalizedMap.get(norm.queueKey);
+    normalizedMap.set(norm.queueKey, existing ? bhNormalizeCamtSyncQueueItem(norm, existing) : norm);
+  });
+  const deduped = Array.from(normalizedMap.values());
+  window._bhPendingCamtRecSyncQueue = deduped;
+
+  try {
+    if (typeof localStorage === 'undefined') {
+      throw new Error('Browser-Speicher (localStorage) ist nicht verfügbar.');
+    }
+    if (deduped.length === 0) {
+      localStorage.removeItem(BH_CAMT_SYNC_QUEUE_STORAGE_KEY);
+    } else {
+      const payload = {
+        version: BH_CAMT_SYNC_QUEUE_VERSION,
+        updatedAt: new Date().toISOString(),
+        items: deduped
+      };
+      localStorage.setItem(BH_CAMT_SYNC_QUEUE_STORAGE_KEY, JSON.stringify(payload));
+    }
+    window._bhCamtQueueStorageOk = true;
+    window._bhCamtQueueStorageError = '';
+    return { ok: true, count: deduped.length };
+  } catch (err) {
+    const msg = err?.message || 'Speichern in localStorage fehlgeschlagen.';
+    window._bhCamtQueueStorageOk = false;
+    window._bhCamtQueueStorageError = msg;
+    console.error('[CAMT Sync Queue] Persistenzfehler in localStorage:', err);
+    return { ok: false, error: msg, count: deduped.length };
+  }
+};
+
+window.bhRestorePendingCamtSyncQueue = function() {
+  const restoredMap = new Map();
+  const inMemory = Array.isArray(window._bhPendingCamtRecSyncQueue) ? window._bhPendingCamtRecSyncQueue : [];
+  inMemory.forEach(item => {
+    const norm = bhNormalizeCamtSyncQueueItem(item);
+    restoredMap.set(norm.queueKey, norm);
+  });
+
+  try {
+    if (typeof localStorage === 'undefined') {
+      throw new Error('Browser-Speicher (localStorage) ist nicht verfügbar.');
+    }
+    const raw = localStorage.getItem(BH_CAMT_SYNC_QUEUE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const list = Array.isArray(parsed)
+        ? parsed
+        : (parsed && Number(parsed.version) === BH_CAMT_SYNC_QUEUE_VERSION && Array.isArray(parsed.items) ? parsed.items : []);
+      list.forEach(entry => {
+        if (!entry || typeof entry !== 'object') return;
+        const norm = bhNormalizeCamtSyncQueueItem(entry);
+        if (!norm._bankTxKey) return;
+        const prev = restoredMap.get(norm.queueKey);
+        restoredMap.set(norm.queueKey, prev ? bhNormalizeCamtSyncQueueItem(prev, norm) : norm);
+      });
+    }
+
+    const ackRaw = localStorage.getItem(BH_CAMT_CONFLICT_ACK_LOG_KEY);
+    if (ackRaw) {
+      const ackParsed = JSON.parse(ackRaw);
+      if (Array.isArray(ackParsed)) {
+        window._bhCamtConflictAckLog = ackParsed;
+      }
+    }
+    window._bhCamtQueueStorageOk = true;
+    window._bhCamtQueueStorageError = '';
+  } catch (err) {
+    const msg = err?.message || 'Wiederherstellung aus localStorage fehlgeschlagen.';
+    window._bhCamtQueueStorageOk = false;
+    window._bhCamtQueueStorageError = msg;
+    console.warn('[CAMT Sync Queue] Fehler beim Laden aus localStorage:', err);
+  }
+
+  window._bhPendingCamtRecSyncQueue = Array.from(restoredMap.values());
+  if (typeof window.bhBankUpdatePendingSyncBanner === 'function') {
+    window.bhBankUpdatePendingSyncBanner();
+  }
+  return window._bhPendingCamtRecSyncQueue;
+};
+
+function bhUpsertCamtSyncQueueItems(itemsToUpsert) {
+  const map = new Map();
+  (Array.isArray(window._bhPendingCamtRecSyncQueue) ? window._bhPendingCamtRecSyncQueue : []).forEach(it => {
+    const norm = bhNormalizeCamtSyncQueueItem(it);
+    map.set(norm.queueKey, norm);
+  });
+  (itemsToUpsert || []).forEach(it => {
+    const preKey = it?.queueKey || bhBuildCamtSyncQueueKey(it);
+    const existing = map.get(preKey) || null;
+    const norm = bhNormalizeCamtSyncQueueItem(it, existing);
+    map.set(norm.queueKey, norm);
+  });
+  window._bhPendingCamtRecSyncQueue = Array.from(map.values());
+  return window.bhSavePendingCamtSyncQueue();
+}
+
+// ---------------------------------------------------------------------
+// Additive CAMT.053-Auszugs- & Abgleich-Persistenz (idempotent, ohne Eingriff in accounting_journal)
+// ---------------------------------------------------------------------
+window.bhSyncCamtStatementsAndReconciliations = async function(parsedStatements, matchResults, supaClient) {
+  const sb = supaClient || (window.getBuchhaltungSupabaseClient ? window.getBuchhaltungSupabaseClient() : null);
+  if (!sb) return { error: 'Keine Supabase-Verbindung verfügbar.' };
+  if (window.bhCanWrite && !window.bhCanWrite()) return { readOnly: true };
+
+  const stmts = Array.isArray(parsedStatements) ? parsedStatements : [];
+  const results = Array.isArray(matchResults) ? matchResults : [];
+  if (!stmts.length && !results.length) return { ok: true, syncedKeys: [], conflicts: [], failedItems: [] };
+
+  const calcGroupNetAmount = (jahr, konto, baseBeleg) => {
+    let net = 0;
+    (window._bhJournal || []).forEach(j => {
+      if (Number(j.jahr) !== Number(jahr)) return;
+      const jb = bhResolveBaseBelegForCamt(j.beleg_nr, j.id);
+      if (jb !== baseBeleg) return;
+      const amt = Number(j.betrag || 0);
+      if (String(j.konto_soll || '').trim() === konto) net += amt;
+      if (String(j.konto_haben || '').trim() === konto) net -= amt;
+    });
+    return Math.round(net * 100) / 100;
+  };
+
+  try {
+    // 0. Vorgelagerte Konto-Integritätsprüfung VOR jedem DB-Schreibzugriff (verhindert Teil-Imports)
+    for (const s of stmts) {
+      const stmtKonto = String(s?.konto || '').trim();
+      if (!/^102[0-2]$/.test(stmtKonto)) {
+        return {
+          error: `Konto-Integritätsfehler: Ungültiges oder fehlendes Auszugskonto ("${stmtKonto || '-'}") – erlaubt sind nur 1020–1022.`
+        };
+      }
+      for (const t of (s.transactions || [])) {
+        const txKonto = String(t?.konto || bhBankGetAccountForIban(t?.accountIban, '') || '').trim();
+        if (!/^102[0-2]$/.test(txKonto) || txKonto !== stmtKonto) {
+          return {
+            error: `Konto-Integritätsfehler: Auszugskonto (${stmtKonto}) weicht von Transaktionskonto (${txKonto || 'unbekannt'}) ab. Gesamter Sync vor DB-Schreiben abgebrochen.`
+          };
+        }
+      }
+    }
+
+    const stmtIdByKey = new Map();
+    const txIdByKey = new Map();
+
+    // 1. Statements idempotent speichern (CLBD und CLAV strikt getrennt)
+    if (stmts.length > 0) {
+      const stmtRows = stmts.map(s => ({
+        konto: s.konto,
+        statement_year: Number(s.statementYear || new Date().getFullYear()),
+        statement_key: s.statementKey,
+        raw_statement_id: s.rawStatementId || null,
+        sequence_number: s.sequenceNumber || null,
+        msg_id: s.msgId || null,
+        account_iban: s.accountIban || '',
+        currency: s.currency || 'CHF',
+        date_from: s.dateFrom || null,
+        date_to: s.dateTo || null,
+        min_entry_date: s.minEntryDate || null,
+        max_entry_date: s.maxEntryDate || null,
+        opening_booked_balance: s.openingBooked ? s.openingBooked.signedBalance : null,
+        opening_booked_cd_ind: s.openingBooked ? s.openingBooked.cdInd : null,
+        opening_balance_code: s.openingBooked ? (s.openingBooked.code === 'PRCD' ? 'PRCD' : 'OPBD') : null,
+        opening_booked_date: s.openingBooked?.date || null,
+        closing_booked_balance: s.closingBooked ? s.closingBooked.signedBalance : null,
+        closing_booked_cd_ind: s.closingBooked ? s.closingBooked.cdInd : null,
+        closing_balance_code: s.closingBooked ? 'CLBD' : null,
+        closing_booked_date: s.closingBooked?.date || null,
+        closing_available_balance: s.closingAvailable ? s.closingAvailable.signedBalance : null,
+        closing_available_cd_ind: s.closingAvailable ? s.closingAvailable.cdInd : null,
+        closing_available_date: s.closingAvailable?.date || null,
+        entry_count: Number(s.entryCount || (s.transactions ? s.transactions.length : 0))
+      }));
+
+      const { data: savedStmts, error: stmtErr } = await sb
+        .from('accounting_bank_statements')
+        .upsert(stmtRows, { onConflict: 'konto,statement_key' })
+        .select('id, konto, statement_key');
+
+      if (stmtErr) {
+        if (window.bhIsMissingRelationError && window.bhIsMissingRelationError(stmtErr)) {
+          return { missingRelation: true };
+        }
+        return { error: stmtErr.message || String(stmtErr) };
+      }
+
+      (savedStmts || []).forEach(r => {
+        if (r && r.id && r.konto && r.statement_key) {
+          stmtIdByKey.set(`${String(r.konto).trim()}|${String(r.statement_key).trim()}`, r.id);
+        }
+      });
+
+      const missingStmts = stmts.filter(s => !stmtIdByKey.has(`${String(s.konto || '').trim()}|${s.statementKey}`));
+      if (missingStmts.length > 0) {
+        const missingStmtKeys = Array.from(new Set(missingStmts.map(s => s.statementKey)));
+        for (const keyChunk of bhChunkArray(missingStmtKeys, 100)) {
+          const { data: verifyStmts, error: verifyStmtErr } = await sb
+            .from('accounting_bank_statements')
+            .select('id, konto, statement_key')
+            .in('statement_key', keyChunk);
+          if (verifyStmtErr) {
+            if (window.bhIsMissingRelationError && window.bhIsMissingRelationError(verifyStmtErr)) {
+              return { missingRelation: true };
+            }
+            return { error: `Verifikation der gespeicherten CAMT-Auszüge fehlgeschlagen: ${verifyStmtErr.message || String(verifyStmtErr)}` };
+          }
+          (verifyStmts || []).forEach(r => {
+            if (r && r.id && r.konto && r.statement_key) {
+              stmtIdByKey.set(`${String(r.konto).trim()}|${String(r.statement_key).trim()}`, r.id);
+            }
+          });
+        }
+        const stillMissingStmts = stmts.filter(s => !stmtIdByKey.has(`${String(s.konto || '').trim()}|${s.statementKey}`));
+        if (stillMissingStmts.length > 0) {
+          return { error: `Unvollständige Server-Rückgabe beim Speichern der CAMT-Auszüge (${stillMissingStmts.length} Auszug/Auszüge ohne bestätigte ID).` };
+        }
+      }
+
+      // 2. Kanonische Banktransaktionen (1 pro Ntry) idempotent speichern
+      const txMap = new Map();
+      const stmtTxPairs = [];
+      for (const s of stmts) {
+        const stmtKonto = String(s.konto || '').trim();
+        const stmtUuid = stmtIdByKey.get(`${stmtKonto}|${s.statementKey}`);
+        if (!stmtUuid) {
+          return { error: `Unvollständige Auszugs-ID für ${stmtKonto}/${s.statementKey} – Herkunftszuordnung abgebrochen.` };
+        }
+        const stmtTxs = s.transactions || [];
+        for (let tIdx = 0; tIdx < stmtTxs.length; tIdx++) {
+          const t = stmtTxs[tIdx];
+          const txKonto = String(t.konto || stmtKonto).trim();
+          const mapKey = `${txKonto}|${t._bankTxKey}`;
+          if (!txMap.has(mapKey)) {
+            txMap.set(mapKey, {
+              konto: txKonto,
+              bank_tx_key: t._bankTxKey,
+              booking_date: t.bookingDate || null,
+              valuta_date: t.valutaDate || null,
+              cdt_dbt_ind: t.cdtDbtInd || (t.isCredit ? 'CRDT' : 'DBIT'),
+              currency: t.currency || 'CHF',
+              signed_amount: Number(t.signedAmount !== undefined ? t.signedAmount : (t.isCredit ? t.amount : -t.amount)),
+              ntry_amount: Number(t.amount || 0),
+              ntry_acct_svcr_ref: t.ntryAcctSvcrRef || null,
+              tx_acct_svcr_ref: t.txAcctSvcrRef || null,
+              ntry_ref: t.ntryRef || null,
+              end_to_end_id: t.endToEndId || null,
+              party_name: t.partyName || '',
+              party_iban: t.partyIban || '',
+              remittance_info: t.remittanceInfo || '',
+              tx_details_count: Number(t.txDetailsCount || 0),
+              tx_details: Array.isArray(t.txDetails) ? t.txDetails : []
+            });
+          }
+          stmtTxPairs.push({
+            statement_id: stmtUuid,
+            konto: stmtKonto,
+            mapKey,
+            ntry_index: t._stmtNtryIndex !== undefined ? Number(t._stmtNtryIndex) : tIdx
+          });
+        }
+      }
+
+      const txRows = Array.from(txMap.values());
+      if (txRows.length > 0) {
+        const { data: savedTxs, error: txErr } = await sb
+          .from('accounting_bank_transactions')
+          .upsert(txRows, { onConflict: 'konto,bank_tx_key' })
+          .select('id, konto, bank_tx_key');
+
+        if (txErr) {
+          if (window.bhIsMissingRelationError && window.bhIsMissingRelationError(txErr)) {
+            return { missingRelation: true };
+          }
+          return { error: txErr.message || String(txErr) };
+        }
+
+        (savedTxs || []).forEach(r => {
+          if (r && r.id && r.konto && r.bank_tx_key) {
+            txIdByKey.set(`${String(r.konto).trim()}|${String(r.bank_tx_key).trim()}`, r.id);
+          }
+        });
+
+        const missingSavedTxs = txRows.filter(row => !txIdByKey.has(`${String(row.konto).trim()}|${row.bank_tx_key}`));
+        if (missingSavedTxs.length > 0) {
+          const missingKeys = Array.from(new Set(missingSavedTxs.map(r => r.bank_tx_key)));
+          for (const keyChunk of bhChunkArray(missingKeys, 100)) {
+            const { data: verifyTxs, error: verifyTxErr } = await sb
+              .from('accounting_bank_transactions')
+              .select('id, konto, bank_tx_key')
+              .in('bank_tx_key', keyChunk);
+            if (verifyTxErr) {
+              if (window.bhIsMissingRelationError && window.bhIsMissingRelationError(verifyTxErr)) {
+                return { missingRelation: true };
+              }
+              return { error: `Verifikation der gespeicherten CAMT-Transaktionen fehlgeschlagen: ${verifyTxErr.message || String(verifyTxErr)}` };
+            }
+            (verifyTxs || []).forEach(r => {
+              if (r && r.id && r.konto && r.bank_tx_key) {
+                txIdByKey.set(`${String(r.konto).trim()}|${String(r.bank_tx_key).trim()}`, r.id);
+              }
+            });
+          }
+          const stillMissingTxs = txRows.filter(row => !txIdByKey.has(`${String(row.konto).trim()}|${row.bank_tx_key}`));
+          if (stillMissingTxs.length > 0) {
+            return { error: `Unvollständige Server-Rückgabe beim Speichern der CAMT-Transaktionen (${stillMissingTxs.length} Transaktion(en) ohne bestätigte ID).` };
+          }
+        }
+
+        // 3. M:N-Herkunftszuordnung (accounting_bank_statement_transactions) inkl. Konto-FK erhalten & prüfen
+        const linkMap = new Map();
+        for (const p of stmtTxPairs) {
+          const txUuid = txIdByKey.get(p.mapKey);
+          if (!p.statement_id || !txUuid) {
+            return { error: `Fehlende Transaktions-ID für M:N-Herkunftszuordnung (${p.mapKey}).` };
+          }
+          linkMap.set(`${p.statement_id}|${txUuid}`, {
+            statement_id: p.statement_id,
+            bank_transaction_id: txUuid,
+            konto: p.konto,
+            ntry_index: p.ntry_index
+          });
+        }
+        const linkRows = Array.from(linkMap.values());
+        if (linkRows.length > 0) {
+          const { data: savedLinks, error: linkErr } = await sb
+            .from('accounting_bank_statement_transactions')
+            .upsert(linkRows, { onConflict: 'statement_id,bank_transaction_id' })
+            .select('statement_id, bank_transaction_id');
+          if (linkErr) {
+            const code = String(linkErr.code || '');
+            const msg = linkErr.message || String(linkErr);
+            if (code === '23503' || msg.includes('fk_acc_bank_stmt_tx_')) {
+              return { error: `Konto-Integritätsfehler in M:N-Auszugsverknüpfung (${msg}).` };
+            }
+            return { error: msg };
+          }
+          const savedLinkSet = new Set((savedLinks || []).map(l => `${l.statement_id}|${l.bank_transaction_id}`));
+          const missingLinks = linkRows.filter(l => !savedLinkSet.has(`${l.statement_id}|${l.bank_transaction_id}`));
+          if (missingLinks.length > 0) {
+            const stmtIdsForVerify = Array.from(new Set(missingLinks.map(l => l.statement_id)));
+            for (const stmtChunk of bhChunkArray(stmtIdsForVerify, 100)) {
+              const { data: verifyLinks, error: verifyLinkErr } = await sb
+                .from('accounting_bank_statement_transactions')
+                .select('statement_id, bank_transaction_id')
+                .in('statement_id', stmtChunk);
+              if (verifyLinkErr) {
+                return { error: `Verifikation der M:N-Herkunftszuordnung fehlgeschlagen: ${verifyLinkErr.message || String(verifyLinkErr)}` };
+              }
+              (verifyLinks || []).forEach(l => savedLinkSet.add(`${l.statement_id}|${l.bank_transaction_id}`));
+            }
+            const stillMissingLinks = linkRows.filter(l => !savedLinkSet.has(`${l.statement_id}|${l.bank_transaction_id}`));
+            if (stillMissingLinks.length > 0) {
+              return { error: `Unvollständige Server-Rückgabe in M:N-Herkunftszuordnung (${stillMissingLinks.length} Verknüpfung(en) nicht bestätigt).` };
+            }
+          }
+        }
+      }
+    }
+
+    // 4. Abgleich-Zuordnungen für alreadyBooked-Treffer strikt 1:1 synchronisieren
+    const conflicts = [];
+    const failedItems = [];
+    const syncedKeys = new Set();
+    const bookedMatches = results.filter(r => r && r.alreadyBooked && r.matchedJournalEntry && r._bankTxKey);
+
+    if (bookedMatches.length > 0) {
+      // 4a. Bestehende Banktransaktionen aus DB nachladen (J1: explizite Fehlerprüfung!)
+      const missingTxEntries = [];
+      const seenMissingScope = new Set();
+      bookedMatches.forEach(r => {
+        const konto = String(r.konto || bhBankGetAccountForIban(r.accountIban, '') || '').trim();
+        const key = String(r._bankTxKey || '').trim();
+        if (!konto || !/^102[0-2]$/.test(konto) || !key) return;
+        const mapKey = `${konto}|${key}`;
+        if (!txIdByKey.has(mapKey) && !seenMissingScope.has(mapKey)) {
+          seenMissingScope.add(mapKey);
+          missingTxEntries.push({ mapKey, konto, key, item: r });
+        }
+      });
+
+      if (missingTxEntries.length > 0) {
+        const keyList = Array.from(new Set(missingTxEntries.map(k => k.key)));
+        for (const keyChunk of bhChunkArray(keyList, 100)) {
+          const { data: existingTxs, error: existingTxErr } = await sb
+            .from('accounting_bank_transactions')
+            .select('id, konto, bank_tx_key')
+            .in('bank_tx_key', keyChunk);
+
+          if (existingTxErr) {
+            if (window.bhIsMissingRelationError && window.bhIsMissingRelationError(existingTxErr)) {
+              return { missingRelation: true };
+            }
+            const errMsg = `Fehler beim Laden bestehender Banktransaktionen: ${existingTxErr.message || String(existingTxErr)}`;
+            return {
+              error: errMsg,
+              syncedKeys: [],
+              conflicts,
+              failedItems: bookedMatches.map(r => ({
+                queueKey: r.queueKey || bhBuildCamtSyncQueueKey(r),
+                bank_tx_key: r._bankTxKey,
+                reason: errMsg
+              }))
+            };
+          }
+          (existingTxs || []).forEach(r => {
+            if (r && r.id && r.konto && r.bank_tx_key) {
+              txIdByKey.set(`${String(r.konto).trim()}|${String(r.bank_tx_key).trim()}`, r.id);
+            }
+          });
+        }
+
+        // Präzisierung B: Fehlende Banktransaktionen nur dann kontrolliert nachschreiben,
+        // wenn vollständige, validierte kanonische Daten vorhanden sind (keine Ersatzwerte!).
+        const stillMissing = missingTxEntries.filter(m => !txIdByKey.has(m.mapKey));
+        if (stillMissing.length > 0) {
+          const validatedRows = [];
+          const validationRejects = new Map();
+          stillMissing.forEach(m => {
+            const check = bhValidateCanonicalBankTxForBackfill(m.item);
+            if (check.valid) {
+              validatedRows.push(check.row);
+            } else {
+              validationRejects.set(m.mapKey, check.reason);
+            }
+          });
+
+          if (validatedRows.length > 0) {
+            const { data: backfilledTxs, error: backfillErr } = await sb
+              .from('accounting_bank_transactions')
+              .upsert(validatedRows, { onConflict: 'konto,bank_tx_key' })
+              .select('id, konto, bank_tx_key');
+
+            if (backfillErr) {
+              if (window.bhIsMissingRelationError && window.bhIsMissingRelationError(backfillErr)) {
+                return { missingRelation: true };
+              }
+              const errMsg = `Fehler beim Nachschreiben validierter Banktransaktionen: ${backfillErr.message || String(backfillErr)}`;
+              return {
+                error: errMsg,
+                syncedKeys: [],
+                conflicts,
+                failedItems: bookedMatches.map(r => ({
+                  queueKey: r.queueKey || bhBuildCamtSyncQueueKey(r),
+                  bank_tx_key: r._bankTxKey,
+                  reason: errMsg
+                }))
+              };
+            }
+            (backfilledTxs || []).forEach(r => {
+              if (r && r.id && r.konto && r.bank_tx_key) {
+                txIdByKey.set(`${String(r.konto).trim()}|${String(r.bank_tx_key).trim()}`, r.id);
+              }
+            });
+          }
+
+          // Abgelehnte Backfill-Kandidaten merken, damit sie klar als Fehler protokolliert werden
+          bookedMatches.forEach(r => {
+            const konto = String(r.konto || bhBankGetAccountForIban(r.accountIban, '') || '').trim();
+            const mapKey = `${konto}|${r._bankTxKey}`;
+            if (validationRejects.has(mapKey)) {
+              r._backfillRejectReason = validationRejects.get(mapKey);
+            }
+          });
+        }
+      }
+
+      const candidateRecs = [];
+      const seenTxUuids = new Set();
+      const seenBelegKeys = new Set();
+      bookedMatches.forEach(r => {
+        const konto = String(r.konto || bhBankGetAccountForIban(r.accountIban, '') || '').trim();
+        const j = r.matchedJournalEntry;
+        const jJahr = Number(j.jahr || r.txYear || window._bhYear || new Date().getFullYear());
+        const baseBeleg = bhResolveBaseBelegForCamt(j.beleg_nr, j.id);
+        const queueKey = r.queueKey || bhBuildCamtSyncQueueKey(r);
+
+        if (!baseBeleg) {
+          failedItems.push({
+            queueKey,
+            jahr: jJahr,
+            konto: konto || 'unbekannt',
+            base_beleg_nr: '',
+            bank_tx_key: r._bankTxKey,
+            reason: 'Fehlende Belegnummer für Abgleichzuordnung.'
+          });
+          return;
+        }
+
+        // Konto-Integrität & IBAN-Konsistenz (kein Fallback auf 1020 oder Ersatzkonto!)
+        if (!konto || !/^102[0-2]$/.test(konto)) {
+          conflicts.push({
+            queueKey,
+            jahr: jJahr,
+            konto: konto || 'unbekannt',
+            base_beleg_nr: baseBeleg,
+            bank_transaction_id: null,
+            bank_tx_key: r._bankTxKey,
+            conflictType: 'invalid_account',
+            reason: `Konto-Integritätskonflikt: Kein gültiges Bankkonto (1020–1022) für CAMT-Transaktion ermittelt (IBAN: ${r.accountIban || '-'}).`
+          });
+          return;
+        }
+        if (r.accountIban) {
+          const ibanKonto = bhBankGetAccountForIban(r.accountIban, '');
+          if (!ibanKonto || ibanKonto !== konto) {
+            conflicts.push({
+              queueKey,
+              jahr: jJahr,
+              konto,
+              base_beleg_nr: baseBeleg,
+              bank_transaction_id: null,
+              bank_tx_key: r._bankTxKey,
+              conflictType: 'account_mismatch',
+              reason: `Konto-Integritätskonflikt: IBAN ${r.accountIban} gehört zu Konto ${ibanKonto || 'unbekannt'}, Auftrag verweist aber auf Konto ${konto}. Abbruch ohne Ersatzzuordnung.`
+            });
+            return;
+          }
+        }
+
+        // Konto-Konsistenzprüfung gegenüber Journalzeile (spiegelt fk_acc_bank_rec_tx_konto)
+        const jSoll = String(j.konto_soll || '').trim();
+        const jHaben = String(j.konto_haben || '').trim();
+        if (jSoll !== konto && jHaben !== konto) {
+          conflicts.push({
+            queueKey,
+            jahr: jJahr,
+            konto,
+            base_beleg_nr: baseBeleg,
+            bank_transaction_id: txIdByKey.get(`${konto}|${r._bankTxKey}`) || null,
+            bank_tx_key: r._bankTxKey,
+            conflictType: 'account_mismatch',
+            reason: `Konto-Integritätskonflikt: Journalzeile (${jSoll || '-'}/${jHaben || '-'}) gehört nicht zu Transaktionskonto ${konto}.`
+          });
+          return;
+        }
+
+        // Prüfen, ob Journalbeleg bei geladenem Journal noch existiert (verhindert verwaiste Reconciliations nach Löschung)
+        if (Array.isArray(window._bhJournal) && window._bhJournal.length > 0) {
+          const journalStillExists = window._bhJournal.some(je => (
+            Number(je.jahr) === jJahr &&
+            bhResolveBaseBelegForCamt(je.beleg_nr, je.id) === baseBeleg &&
+            (String(je.konto_soll || '').trim() === konto || String(je.konto_haben || '').trim() === konto)
+          ));
+          if (!journalStillExists) {
+            conflicts.push({
+              queueKey,
+              jahr: jJahr,
+              konto,
+              base_beleg_nr: baseBeleg,
+              bank_transaction_id: txIdByKey.get(`${konto}|${r._bankTxKey}`) || null,
+              bank_tx_key: r._bankTxKey,
+              conflictType: 'journal_missing',
+              reason: `Journalbeleg ${baseBeleg} (${jJahr}, Konto ${konto}) existiert nicht mehr im Journal.`
+            });
+            return;
+          }
+        }
+
+        const txUuid = txIdByKey.get(`${konto}|${r._bankTxKey}`);
+        if (!txUuid) {
+          failedItems.push({
+            queueKey,
+            jahr: jJahr,
+            konto,
+            base_beleg_nr: baseBeleg,
+            bank_tx_key: r._bankTxKey,
+            reason: r._backfillRejectReason || `CAMT-Transaktion (${r._bankTxKey}) existiert nicht in accounting_bank_transactions.`
+          });
+          return;
+        }
+
+        if (seenTxUuids.has(txUuid)) {
+          conflicts.push({
+            queueKey,
+            jahr: jJahr,
+            konto,
+            base_beleg_nr: baseBeleg,
+            bank_transaction_id: txUuid,
+            bank_tx_key: r._bankTxKey,
+            conflictType: 'duplicate_tx_in_batch',
+            reason: `Striktes 1:1-Limit: CAMT-Transaktion ${txUuid} im selben Lauf bereits verarbeitet.`
+          });
+          return;
+        }
+
+        const jahr = jJahr;
+        const belegScopeKey = `${jahr}|${konto}|${baseBeleg}`;
+        if (seenBelegKeys.has(belegScopeKey)) {
+          conflicts.push({
+            queueKey,
+            jahr,
+            konto,
+            base_beleg_nr: baseBeleg,
+            bank_transaction_id: txUuid,
+            bank_tx_key: r._bankTxKey,
+            conflictType: 'duplicate_beleg_in_batch',
+            reason: `Striktes 1:1-Limit: Buchungsgruppe ${baseBeleg} im selben Lauf bereits einer anderen CAMT-Transaktion zugeordnet.`
+          });
+          return;
+        }
+
+        seenTxUuids.add(txUuid);
+        seenBelegKeys.add(belegScopeKey);
+
+        const bookNet = calcGroupNetAmount(jahr, konto, baseBeleg);
+        const ccy = String(r.currency || 'CHF').toUpperCase();
+        const bankSigned = Number(r.signedAmount !== undefined ? r.signedAmount : (r.isCredit ? r.amount : -r.amount));
+        const isDeviation = ccy !== 'CHF' || Math.abs(bankSigned - bookNet) >= 0.01;
+        const status = isDeviation ? 'abweichung' : 'abgeglichen';
+        const matchedVia = String(r._matchedVia || 'camt_match');
+        const matchReason = isDeviation
+          ? `CAMT ${ccy} ${bankSigned.toFixed(2)} vs. Buchung CHF ${bookNet.toFixed(2)} (${baseBeleg})`
+          : `CAMT ${r._bankTxKey.slice(0, 24)} ↔ ${baseBeleg} (CHF ${bookNet.toFixed(2)})`;
+
+        candidateRecs.push({
+          jahr,
+          konto,
+          base_beleg_nr: baseBeleg,
+          bank_transaction_id: txUuid,
+          _bankTxKey: r._bankTxKey,
+          _queueKey: queueKey,
+          status,
+          book_net_amount_snapshot: bookNet,
+          matched_via: matchedVia,
+          match_reason: matchReason
+        });
+      });
+
+      let lastFatalError = '';
+      let lastConstraintError = '';
+
+      if (candidateRecs.length > 0) {
+        // 4b. Bestehende aktive Abgleiche abfragen (J1: beide Queries auf error prüfen!)
+        const txIds = candidateRecs.map(c => c.bank_transaction_id);
+        const belegs = Array.from(new Set(candidateRecs.map(c => c.base_beleg_nr)));
+        const existingByTx = [];
+        const existingByBeleg = [];
+
+        for (const txChunk of bhChunkArray(txIds, 100)) {
+          const { data, error } = await sb
+            .from('accounting_bank_reconciliations')
+            .select('*')
+            .neq('status', 'aufgehoben')
+            .in('bank_transaction_id', txChunk);
+          if (error) {
+            if (window.bhIsMissingRelationError && window.bhIsMissingRelationError(error)) {
+              return { missingRelation: true };
+            }
+            const errMsg = `Fehler beim Laden aktiver Abgleiche (Transaktion): ${error.message || String(error)}`;
+            return {
+              error: errMsg,
+              syncedKeys: [],
+              conflicts,
+              failedItems: candidateRecs.map(c => ({
+                queueKey: c._queueKey,
+                jahr: c.jahr,
+                konto: c.konto,
+                base_beleg_nr: c.base_beleg_nr,
+                bank_tx_key: c._bankTxKey,
+                reason: errMsg
+              }))
+            };
+          }
+          if (Array.isArray(data)) existingByTx.push(...data);
+        }
+
+        for (const belegChunk of bhChunkArray(belegs, 100)) {
+          const { data, error } = await sb
+            .from('accounting_bank_reconciliations')
+            .select('*')
+            .neq('status', 'aufgehoben')
+            .in('base_beleg_nr', belegChunk);
+          if (error) {
+            if (window.bhIsMissingRelationError && window.bhIsMissingRelationError(error)) {
+              return { missingRelation: true };
+            }
+            const errMsg = `Fehler beim Laden aktiver Abgleiche (Beleggruppe): ${error.message || String(error)}`;
+            return {
+              error: errMsg,
+              syncedKeys: [],
+              conflicts,
+              failedItems: candidateRecs.map(c => ({
+                queueKey: c._queueKey,
+                jahr: c.jahr,
+                konto: c.konto,
+                base_beleg_nr: c.base_beleg_nr,
+                bank_tx_key: c._bankTxKey,
+                reason: errMsg
+              }))
+            };
+          }
+          if (Array.isArray(data)) existingByBeleg.push(...data);
+        }
+
+        const byTxMap = new Map(existingByTx.map(x => [x.bank_transaction_id, x]));
+        const byBelegMap = new Map(existingByBeleg.map(x => [`${x.jahr}|${x.konto}|${x.base_beleg_nr}`, x]));
+
+        const toInsert = [];
+        const toUpdate = [];
+        candidateRecs.forEach(c => {
+          const { _bankTxKey, _queueKey, ...recRow } = c;
+          const curByTx = byTxMap.get(c.bank_transaction_id);
+          const curByBeleg = byBelegMap.get(`${c.jahr}|${c.konto}|${c.base_beleg_nr}`);
+          if (curByBeleg && curByBeleg.bank_transaction_id !== c.bank_transaction_id) {
+            conflicts.push({
+              queueKey: _queueKey,
+              jahr: c.jahr,
+              konto: c.konto,
+              base_beleg_nr: c.base_beleg_nr,
+              bank_transaction_id: c.bank_transaction_id,
+              bank_tx_key: _bankTxKey,
+              existing_bank_transaction_id: curByBeleg.bank_transaction_id,
+              conflictType: 'already_reconciled_beleg',
+              reason: `Striktes 1:1-Limit: Buchungsgruppe ${c.base_beleg_nr} bereits CAMT-Transaktion ${curByBeleg.bank_transaction_id} zugeordnet.`
+            });
+            return;
+          }
+          if (curByTx) {
+            if (curByTx.base_beleg_nr !== c.base_beleg_nr || Number(curByTx.jahr) !== Number(c.jahr)) {
+              const targetExisting = byBelegMap.get(`${c.jahr}|${c.konto}|${c.base_beleg_nr}`);
+              if (targetExisting && targetExisting.id !== curByTx.id) {
+                conflicts.push({
+                  queueKey: _queueKey,
+                  jahr: c.jahr,
+                  konto: c.konto,
+                  base_beleg_nr: c.base_beleg_nr,
+                  bank_transaction_id: c.bank_transaction_id,
+                  bank_tx_key: _bankTxKey,
+                  existing_bank_transaction_id: targetExisting.bank_transaction_id,
+                  conflictType: 'already_reconciled_beleg',
+                  reason: `Striktes 1:1-Limit: Ziel-Beleggruppe ${c.base_beleg_nr} bereits belegt.`
+                });
+                return;
+              }
+            }
+            const changed = (
+              Number(curByTx.jahr) !== Number(c.jahr) ||
+              curByTx.base_beleg_nr !== c.base_beleg_nr ||
+              curByTx.status !== c.status ||
+              Math.abs(Number(curByTx.book_net_amount_snapshot) - Number(c.book_net_amount_snapshot)) >= 0.01 ||
+              curByTx.matched_via !== c.matched_via ||
+              curByTx.match_reason !== c.match_reason
+            );
+            if (changed) {
+              toUpdate.push({ id: curByTx.id, _queueKey, _bankTxKey, ...recRow });
+            } else if (curByTx.id) {
+              // Bereits identisch und aktiv in Supabase bestätigt
+              syncedKeys.add(_queueKey);
+            } else {
+              failedItems.push({
+                queueKey: _queueKey,
+                jahr: c.jahr,
+                konto: c.konto,
+                base_beleg_nr: c.base_beleg_nr,
+                bank_tx_key: _bankTxKey,
+                reason: 'Vorhandener Abgleichsdatensatz ohne gültige Server-ID.'
+              });
+            }
+          } else {
+            toInsert.push({ _queueKey, _bankTxKey, ...recRow });
+          }
+        });
+
+        const verifySavedRecMatch = (candidate, returnedRows) => {
+          const rows = Array.isArray(returnedRows) ? returnedRows : (returnedRows ? [returnedRows] : []);
+          return rows.some(row => (
+            row &&
+            String(row.bank_transaction_id || '') === String(candidate.bank_transaction_id) &&
+            String(row.base_beleg_nr || '') === String(candidate.base_beleg_nr) &&
+            String(row.konto || '').trim() === String(candidate.konto).trim() &&
+            Number(row.jahr) === Number(candidate.jahr) &&
+            String(row.status || '') !== 'aufgehoben'
+          ));
+        };
+
+        const classifyDbMutationError = (item, err) => {
+          const code = String(err?.code || '');
+          const msg = err?.message || String(err);
+          if (code === '23505' || msg.includes('uq_acc_bank_rec_active_')) {
+            const reason = `Striktes 1:1-Limit verletzt: Eine Beleggruppe oder CAMT-Transaktion ist bereits aktiv abgeglichen (${msg}).`;
+            conflicts.push({
+              queueKey: item._queueKey,
+              jahr: item.jahr,
+              konto: item.konto,
+              base_beleg_nr: item.base_beleg_nr,
+              bank_transaction_id: item.bank_transaction_id,
+              bank_tx_key: item._bankTxKey,
+              conflictType: 'db_unique_1_to_1',
+              reason
+            });
+            lastConstraintError = reason;
+          } else if (code === '23503' || msg.includes('fk_acc_bank_rec_tx_konto')) {
+            const reason = `Konto-Integritätsfehler (fk_acc_bank_rec_tx_konto): Konto des Abgleichs stimmt nicht mit Konto der Banktransaktion überein (${msg}).`;
+            conflicts.push({
+              queueKey: item._queueKey,
+              jahr: item.jahr,
+              konto: item.konto,
+              base_beleg_nr: item.base_beleg_nr,
+              bank_transaction_id: item.bank_transaction_id,
+              bank_tx_key: item._bankTxKey,
+              conflictType: 'fk_account_mismatch',
+              reason
+            });
+            lastConstraintError = reason;
+          } else {
+            failedItems.push({
+              queueKey: item._queueKey,
+              jahr: item.jahr,
+              konto: item.konto,
+              base_beleg_nr: item.base_beleg_nr,
+              bank_tx_key: item._bankTxKey,
+              reason: msg
+            });
+            lastFatalError = msg;
+          }
+        };
+
+        if (toInsert.length > 0) {
+          const insertPayloads = toInsert.map(({ _queueKey, _bankTxKey, ...row }) => row);
+          const { data: insertedRows, error: insErr } = await sb
+            .from('accounting_bank_reconciliations')
+            .insert(insertPayloads)
+            .select('id, jahr, konto, base_beleg_nr, bank_transaction_id, status');
+
+          if (!insErr) {
+            toInsert.forEach(item => {
+              if (verifySavedRecMatch(item, insertedRows)) {
+                syncedKeys.add(item._queueKey);
+              } else {
+                const reason = `Serverseitige Bestätigung für gespeicherten Abgleich (${item.base_beleg_nr}) fehlt.`;
+                failedItems.push({
+                  queueKey: item._queueKey,
+                  jahr: item.jahr,
+                  konto: item.konto,
+                  base_beleg_nr: item.base_beleg_nr,
+                  bank_tx_key: item._bankTxKey,
+                  reason
+                });
+                lastFatalError = lastFatalError || reason;
+              }
+            });
+          } else {
+            const code = String(insErr.code || '');
+            const msg = insErr.message || String(insErr);
+            const isConstraintErr = code === '23505' || code === '23503' || msg.includes('uq_acc_bank_rec_active_') || msg.includes('fk_acc_bank_rec_tx_konto');
+            if (isConstraintErr && toInsert.length > 1) {
+              // Bei Batch-Constraint-Kollision jeden Eintrag einzeln verarbeiten, damit gültige Einträge gespeichert bleiben
+              for (const item of toInsert) {
+                const { _queueKey, _bankTxKey, ...singleRow } = item;
+                const { data: singleData, error: singleErr } = await sb
+                  .from('accounting_bank_reconciliations')
+                  .insert([singleRow])
+                  .select('id, jahr, konto, base_beleg_nr, bank_transaction_id, status');
+                if (!singleErr) {
+                  if (verifySavedRecMatch(item, singleData)) {
+                    syncedKeys.add(item._queueKey);
+                  } else {
+                    const reason = `Serverseitige Bestätigung für gespeicherten Abgleich (${item.base_beleg_nr}) fehlt.`;
+                    failedItems.push({
+                      queueKey: item._queueKey,
+                      jahr: item.jahr,
+                      konto: item.konto,
+                      base_beleg_nr: item.base_beleg_nr,
+                      bank_tx_key: item._bankTxKey,
+                      reason
+                    });
+                    lastFatalError = lastFatalError || reason;
+                  }
+                } else {
+                  classifyDbMutationError(item, singleErr);
+                }
+              }
+            } else {
+              toInsert.forEach(item => classifyDbMutationError(item, insErr));
+            }
+          }
+        }
+
+        for (const upd of toUpdate) {
+          const { id, _queueKey, _bankTxKey, ...payload } = upd;
+          const { data: updData, error: updErr } = await sb
+            .from('accounting_bank_reconciliations')
+            .update(payload)
+            .eq('id', id)
+            .select('id, jahr, konto, base_beleg_nr, bank_transaction_id, status');
+          if (!updErr) {
+            if (verifySavedRecMatch(upd, updData)) {
+              syncedKeys.add(_queueKey);
+            } else {
+              const reason = `Serverseitige Bestätigung für aktualisierten Abgleich (${upd.base_beleg_nr}) fehlt.`;
+              failedItems.push({
+                queueKey: _queueKey,
+                jahr: upd.jahr,
+                konto: upd.konto,
+                base_beleg_nr: upd.base_beleg_nr,
+                bank_tx_key: _bankTxKey,
+                reason
+              });
+              lastFatalError = lastFatalError || reason;
+            }
+          } else {
+            classifyDbMutationError(upd, updErr);
+          }
+        }
+      }
+
+      let metaWarning = '';
+      if (typeof window.bhLoadBankStatementAndLedgerMeta === 'function') {
+        const metaRes = await window.bhLoadBankStatementAndLedgerMeta(sb);
+        if (metaRes && metaRes.error) {
+          metaWarning = metaRes.error;
+        }
+      }
+
+      const syncedList = Array.from(syncedKeys);
+      if (lastFatalError || lastConstraintError || failedItems.length > 0) {
+        return {
+          error: lastFatalError || lastConstraintError || failedItems[0]?.reason || 'CAMT-Abgleich teilweise fehlgeschlagen.',
+          syncedKeys: syncedList,
+          conflicts,
+          failedItems,
+          metaWarning
+        };
+      }
+      return {
+        ok: true,
+        syncedKeys: syncedList,
+        conflicts,
+        failedItems: [],
+        metaWarning
+      };
+    }
+
+    let metaWarning = '';
+    if (typeof window.bhLoadBankStatementAndLedgerMeta === 'function') {
+      const metaRes = await window.bhLoadBankStatementAndLedgerMeta(sb);
+      if (metaRes && metaRes.error) metaWarning = metaRes.error;
+    }
+    return { ok: true, syncedKeys: [], conflicts, failedItems: [], metaWarning };
+  } catch (err) {
+    console.warn('[CAMT Sync] Fehler:', err);
+    return { error: err?.message || String(err), syncedKeys: [], conflicts: [], failedItems: [] };
+  }
+};
+
+// Aufheben einer Abgleichszuordnung ohne DELETE (erhält Historie in accounting_bank_reconciliations)
+window.bhUnlinkBankReconciliation = async function(reconciliationId, unlinkReason, supaClient) {
+  const sb = supaClient || (window.getBuchhaltungSupabaseClient ? window.getBuchhaltungSupabaseClient() : null);
+  if (!sb) return { error: 'Keine Supabase-Verbindung verfügbar.' };
+  if (window.bhCanWrite && !window.bhCanWrite()) return { error: 'Keine Berechtigung zum Aufheben eines Abgleichs.', readOnly: true };
+  if (!reconciliationId) return { error: 'Fehlende Abgleichs-ID.' };
+
+  const { data, error } = await sb
+    .from('accounting_bank_reconciliations')
+    .update({
+      status: 'aufgehoben',
+      unlink_reason: String(unlinkReason || 'Zuordnung aufgehoben').trim()
+    })
+    .eq('id', reconciliationId)
+    .select('id, status, audit_history')
+    .single();
+
+  if (error) return { error: error.message || String(error) };
+  if (typeof window.bhLoadBankStatementAndLedgerMeta === 'function') {
+    await window.bhLoadBankStatementAndLedgerMeta(sb);
+  }
+  return { ok: true, data };
+};
+
+window.bhBankPendingSyncBannerHTML = function() {
+  const queue = Array.isArray(window._bhPendingCamtRecSyncQueue) ? window._bhPendingCamtRecSyncQueue : [];
+  if (!queue.length) return '';
+
+  const canWrite = window.bhCanWrite ? window.bhCanWrite() : true;
+  const pendingItems = queue.filter(it => it && it.status !== 'conflict');
+  const conflictItems = queue.filter(it => it && it.status === 'conflict');
+  const isRetrying = Boolean(window._bhCamtRetryInFlight);
+  const storageOk = window._bhCamtQueueStorageOk !== false;
+  const storageErr = String(window._bhCamtQueueStorageError || '').trim();
+  const fmtChfFn = (typeof window.UIFormatKit?.formatCurrency === 'function')
+    ? window.UIFormatKit.formatCurrency
+    : (v => `CHF ${Number(v || 0).toFixed(2)}`);
+  const fmtDateFn = (typeof window.UIFormatKit?.formatDate === 'function')
+    ? window.UIFormatKit.formatDate
+    : (d => String(d || ''));
+
+  const parts = [];
+
+  if (!storageOk) {
+    parts.push(`
+      <div class="alert alert-danger d-flex align-items-start gap-2 py-2 px-3 mb-2 small shadow-sm" role="alert">
+        <i class="fas fa-exclamation-circle mt-1" aria-hidden="true"></i>
+        <div>
+          <strong>Nicht dauerhaft gesichert:</strong> Der lokale Browser-Speicher (<code>localStorage</code>) ist nicht verfügbar oder voll${storageErr ? ` (${escHtml(storageErr)})` : ''}.
+          Die untenstehenden Aufträge liegen aktuell nur im Arbeitsspeicher und gehen beim Schliessen oder Neuladen verloren. Bitte synchronisiere sofort oder notiere dir die Belegnummern.
+        </div>
+      </div>
+    `);
+  }
+
+  if (pendingItems.length > 0) {
+    const errText = window._bhLastCamtSyncError ? ` (${escHtml(window._bhLastCamtSyncError)})` : '';
+    const storageNotice = storageOk
+      ? 'Hinweis: Diese ausstehenden Aufträge sind nur <strong>lokal in diesem Browser</strong> zwischengespeichert (überstehen einen Reload, gehen aber bei Browser-/Gerätewechsel oder Löschen der Browserdaten verloren).'
+      : 'Achtung: Aufträge sind aktuell <strong>nicht</strong> lokal gespeichert.';
+    const retryBtnAttrs = (isRetrying || !canWrite) ? 'disabled' : '';
+    const retryBtnContent = isRetrying
+      ? '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Synchronisiert...'
+      : '<i class="fas fa-sync-alt me-1" aria-hidden="true"></i>CAMT-Sync wiederholen';
+    parts.push(`
+      <div class="alert alert-warning d-flex align-items-center justify-content-between gap-2 flex-wrap py-2 px-3 mb-2 small shadow-sm" role="alert">
+        <div class="text-dark">
+          <i class="fas fa-exclamation-triangle me-1" aria-hidden="true"></i>
+          <strong>${pendingItems.length} ausstehende CAMT-Abgleichssynchronisation(en):</strong>
+          Die Journalbuchungen wurden gespeichert, die CAMT-Abgleichsmetadaten stehen noch aus${errText}.
+          <div class="mt-1">${storageNotice}</div>
+        </div>
+        ${canWrite ? `
+          <button type="button" class="btn btn-sm btn-warning fw-bold text-dark" id="bhBtnRetryCamtSync" data-camt-action="retry" ${retryBtnAttrs}>
+            ${retryBtnContent}
+          </button>
+        ` : ''}
+      </div>
+    `);
+  }
+
+  if (conflictItems.length > 0) {
+    const listHtml = conflictItems.map(c => {
+      const qKey = String(c.queueKey || bhBuildCamtSyncQueueKey(c));
+      const beleg = String(c.matchedJournalEntry?.beleg_nr || c.base_beleg_nr || '-');
+      const jahr = Number(c.matchedJournalEntry?.jahr || c.txYear || 0) || '-';
+      const konto = String(c.konto || '-');
+      const amtStr = Number.isFinite(Number(c.amount)) ? fmtChfFn(Number(c.amount)) : '-';
+      const dateStr = c.bookingDate ? fmtDateFn(c.bookingDate) : '-';
+      const reason = String(c.conflictReason || c.lastError || 'Abgleichskonflikt – automatische Zuordnung nicht möglich.');
+      return `
+        <li class="list-group-item bg-transparent border-danger-subtle px-0 py-2 d-flex justify-content-between align-items-start gap-2 flex-wrap">
+          <div class="small text-dark">
+            <div>
+              <strong>Beleg ${escHtml(beleg)}</strong> (Jahr ${escHtml(String(jahr))}, Konto <code>${escHtml(konto)}</code>, ${escHtml(dateStr)}, ${escHtml(amtStr)})
+            </div>
+            <div class="text-danger-emphasis mt-1">
+              <i class="fas fa-ban me-1" aria-hidden="true"></i><strong>Konfliktgrund (nicht synchronisiert):</strong> ${escHtml(reason)}
+            </div>
+          </div>
+          ${canWrite ? `
+            <div class="d-flex gap-2 flex-wrap">
+              <button type="button" class="btn btn-sm btn-outline-dark fw-semibold" data-camt-action="retry" ${isRetrying ? 'disabled' : ''}>
+                <i class="fas fa-sync-alt me-1" aria-hidden="true"></i>Erneut prüfen
+              </button>
+              <button type="button" class="btn btn-sm btn-outline-danger fw-semibold" data-camt-action="ack" data-queue-key="${escHtml(qKey)}" ${isRetrying ? 'disabled' : ''}>
+                <i class="fas fa-clipboard-check me-1" aria-hidden="true"></i>Konflikt lokal vermerken &amp; ausblenden
+              </button>
+            </div>
+          ` : ''}
+        </li>
+      `;
+    }).join('');
+
+    parts.push(`
+      <div class="alert alert-danger py-2 px-3 mb-2 small shadow-sm" role="alert">
+        <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+          <div class="fw-bold text-danger-emphasis">
+            <i class="fas fa-exclamation-triangle me-1" aria-hidden="true"></i>
+            ${conflictItems.length} ungelöste(r) CAMT-Abgleichskonflikt(e) – kein Abgleich gespeichert
+          </div>
+          ${(canWrite && pendingItems.length === 0) ? `
+            <button type="button" class="btn btn-sm btn-outline-danger fw-bold" id="bhBtnRetryCamtSync" data-camt-action="retry" ${isRetrying ? 'disabled' : ''}>
+              ${isRetrying
+                ? '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Prüft...'
+                : '<i class="fas fa-sync-alt me-1" aria-hidden="true"></i>Konflikte erneut prüfen'}
+            </button>
+          ` : ''}
+        </div>
+        <div class="text-dark mt-1">
+          Diese Aufträge wurden <strong>nicht</strong> in Supabase als Abgleich gespeichert. Eine Bestätigung legt lediglich eine <strong>lokale Browser-Notiz</strong> (<code>localStorage</code>, kein serverseitiges Audit-Protokoll) an und wertet den Eintrag niemals als synchronisiert.
+        </div>
+        <ul class="list-group list-group-flush mt-2 mb-0">
+          ${listHtml}
+        </ul>
+      </div>
+    `);
+  }
+
+  return parts.join('');
+};
+
+window.bhBindCamtSyncBannerEvents = function(el) {
+  if (!el || el.dataset.camtBannerBound === '1') return;
+  el.dataset.camtBannerBound = '1';
+  el.addEventListener('click', (evt) => {
+    const btn = evt.target && evt.target.closest ? evt.target.closest('[data-camt-action]') : null;
+    if (!btn) return;
+    const action = btn.getAttribute('data-camt-action');
+    if (action === 'retry') {
+      evt.preventDefault();
+      if (typeof window.bhRetryPendingCamtSync === 'function') {
+        window.bhRetryPendingCamtSync();
+      }
+    } else if (action === 'ack') {
+      evt.preventDefault();
+      const qKey = btn.getAttribute('data-queue-key') || '';
+      if (qKey && typeof window.bhAcknowledgeCamtConflict === 'function') {
+        window.bhAcknowledgeCamtConflict(qKey);
+      }
+    }
+  });
+};
+
+window.bhBankUpdatePendingSyncBanner = function() {
+  const globalEl = document.getElementById('bhGlobalPendingCamtSyncBanner');
+  const tabEl = document.getElementById('bhBankPendingCamtSyncBanner');
+  if (globalEl) {
+    globalEl.innerHTML = window.bhBankPendingSyncBannerHTML();
+    window.bhBindCamtSyncBannerEvents(globalEl);
+    if (tabEl) tabEl.innerHTML = '';
+    return;
+  }
+  if (tabEl) {
+    tabEl.innerHTML = window.bhBankPendingSyncBannerHTML();
+    window.bhBindCamtSyncBannerEvents(tabEl);
+  }
+};
+
+window.bhCollectCamtSyncWarnings = function(recSyncRes, targetWarnings) {
+  if (!recSyncRes || !Array.isArray(targetWarnings)) return;
+  if (recSyncRes.error && !recSyncRes.missingRelation) {
+    targetWarnings.push(
+      `CAMT-Abgleichsdaten konnten nicht synchronisiert werden (Journalbuchung bleibt gespeichert): ${recSyncRes.error}. Du kannst den Vorgang über «CAMT-Sync wiederholen» nachholen.`
+    );
+  }
+  if (Array.isArray(recSyncRes.conflicts) && recSyncRes.conflicts.length > 0) {
+    const details = recSyncRes.conflicts
+      .map(c => `${c.base_beleg_nr || '-'}: ${c.reason || '1:1-/Kontokonflikt'}`)
+      .join(' | ');
+    targetWarnings.push(
+      `${recSyncRes.conflicts.length} CAMT-Abgleichskonflikt(e) (nicht synchronisiert): ${details}`
+    );
+  }
+  if (recSyncRes.metaWarning) {
+    targetWarnings.push(
+      `Hinweis beim Nachladen der CAMT-Kontrollansichten: ${recSyncRes.metaWarning}`
+    );
+  }
+  if (recSyncRes.storageError) {
+    targetWarnings.push(
+      `Warnung zur lokalen Sicherung: Der Browser-Speicher (localStorage) ist nicht verfügbar oder voll (${recSyncRes.storageError}).`
+    );
+  }
+};
+
+window.bhAcknowledgeCamtConflict = async function(queueKey) {
+  if (window.bhCanWrite && !window.bhCanWrite()) {
+    if (window.bhAlert) await window.bhAlert('Keine Berechtigung', 'Du hast keine Berechtigung zum lokalen Vermerken von CAMT-Konflikten.', 'warning');
+    return { acknowledged: false, readOnly: true };
+  }
+  const queue = Array.isArray(window._bhPendingCamtRecSyncQueue) ? window._bhPendingCamtRecSyncQueue : [];
+  const idx = queue.findIndex(it => (it.queueKey || bhBuildCamtSyncQueueKey(it)) === queueKey && it.status === 'conflict');
+  if (idx === -1) return { acknowledged: false, notFound: true };
+
+  const item = queue[idx];
+  const beleg = String(item.matchedJournalEntry?.beleg_nr || item.belegNr || item.base_beleg_nr || '-');
+  const jahr = Number(item.matchedJournalEntry?.jahr || item.txYear || 0) || '-';
+  const konto = String(item.konto || '-');
+  const reason = String(item.conflictReason || item.lastError || 'Unbekannter Konfliktgrund');
+  const amtText = Number.isFinite(Number(item.amount))
+    ? (typeof window.UIFormatKit?.formatCurrency === 'function' ? window.UIFormatKit.formatCurrency(item.amount) : `CHF ${Number(item.amount).toFixed(2)}`)
+    : '-';
+
+  const confirmMsg = `
+    <div class="text-start small">
+      <p class="mb-2">Möchtest du diesen Konflikt als lokale Browser-Notiz vermerken und aus deiner lokalen Nachhol-Liste ausblenden?</p>
+      <div class="border rounded-2 bg-light p-2 mb-2">
+        <div><strong>Beleggruppe:</strong> ${escHtml(beleg)} (Jahr ${escHtml(String(jahr))})</div>
+        <div><strong>Konto:</strong> ${escHtml(konto)} &middot; <strong>Betrag:</strong> ${escHtml(amtText)}</div>
+        <div><strong>CAMT-Schlüssel:</strong> <code>${escHtml(String(item._bankTxKey || '-'))}</code></div>
+        <div class="text-danger mt-1"><strong>Konfliktgrund:</strong> ${escHtml(reason)}</div>
+      </div>
+      <p class="mb-0 text-danger fw-semibold">
+        Wichtig: Diese Bestätigung legt nur eine <strong>lokale Browser-Notiz</strong> (<code>localStorage</code>) an und ist <strong>kein serverseitiges Audit-Protokoll</strong>. Sie speichert keinen Abgleich in Supabase und wertet eine fehlende oder falsche Kontozuordnung niemals als erfolgreich synchronisiert.
+      </p>
+    </div>
+  `.trim();
+
+  const confirmed = window.UIConfirmKit && typeof window.UIConfirmKit.confirm === 'function'
+    ? await window.UIConfirmKit.confirm({
+        title: 'CAMT-Konflikt prüfen & lokal vermerken',
+        message: confirmMsg,
+        type: 'danger',
+        confirmText: 'Als lokale Browser-Notiz vermerken & ausblenden',
+        cancelText: 'Abbrechen',
+        focusCancel: true
+      })
+    : false;
+  if (!confirmed) return { acknowledged: false, cancelled: true };
+
+  const currentUser = (typeof window.currentUser === 'string' && window.currentUser)
+    ? window.currentUser
+    : String(window.currentUser?.email || window.currentUserEmail || 'vorstand');
+
+  const localNoteEntry = {
+    version: BH_CAMT_SYNC_QUEUE_VERSION,
+    noteType: 'local_browser_note_no_server_audit',
+    acknowledgedAt: new Date().toISOString(),
+    acknowledgedBy: currentUser,
+    queueKey,
+    jahr: Number(item.matchedJournalEntry?.jahr || item.txYear || 0),
+    konto,
+    baseBelegNr: bhResolveBaseBelegForCamt(beleg, item.matchedJournalEntry?.id),
+    bankTxKey: String(item._bankTxKey || ''),
+    conflictType: String(item.conflictType || 'conflict'),
+    conflictReason: reason,
+    synced: false,
+    resultStatus: 'unmatched_acknowledged_not_synced'
+  };
+
+  // Transaktionsähnliche lokale Sicherung:
+  // 1. Erst bestehendes lokales Notiz-Log unverändert aus localStorage laden (kein stilles Kürzen älterer Einträge!)
+  // 2. Neue lokale Browser-Notiz speichern – bei Fehler Abbruch & Konflikt bleibt in Queue!
+  // 3. Erst danach Konflikt aus Queue entfernen und Queue speichern – bei Queue-Speicherfehler Rollback!
+  const prevQueueSnapshot = window._bhPendingCamtRecSyncQueue.map(x => ({ ...x }));
+  const prevLastSyncError = window._bhLastCamtSyncError;
+  let prevAckRaw = null;
+  let existingAckLog = Array.isArray(window._bhCamtConflictAckLog) ? [...window._bhCamtConflictAckLog] : [];
+
+  try {
+    if (typeof localStorage === 'undefined') {
+      throw new Error('Browser-Speicher (localStorage) ist nicht verfügbar.');
+    }
+    prevAckRaw = localStorage.getItem(BH_CAMT_CONFLICT_ACK_LOG_KEY);
+    if (prevAckRaw) {
+      const parsedLog = JSON.parse(prevAckRaw);
+      if (Array.isArray(parsedLog)) existingAckLog = parsedLog;
+    }
+    const nextAckLog = [...existingAckLog, localNoteEntry];
+    localStorage.setItem(BH_CAMT_CONFLICT_ACK_LOG_KEY, JSON.stringify(nextAckLog));
+    window._bhCamtConflictAckLog = nextAckLog;
+  } catch (err) {
+    const errMsg = err?.message || 'Speichern der lokalen Browser-Notiz in localStorage fehlgeschlagen.';
+    window._bhCamtQueueStorageOk = false;
+    window._bhCamtQueueStorageError = errMsg;
+    window.bhBankUpdatePendingSyncBanner();
+    console.error('[CAMT Conflict Ack] Lokale Browser-Notiz konnte nicht gespeichert werden:', err);
+    if (window.bhAlert) {
+      await window.bhAlert(
+        'Speichern fehlgeschlagen – Konflikt bleibt erhalten',
+        `Die lokale Browser-Notiz konnte nicht im Browser-Speicher (localStorage) abgelegt werden (${errMsg}). Der Konflikt bleibt deshalb sicherheitshalber in deiner Liste bestehen.`,
+        'danger'
+      );
+    } else if (typeof showToast === 'function') {
+      showToast(`❌ Konflikt nicht entfernt – Speicherfehler: ${errMsg}`, 'error', 'top-end', 6000);
+    }
+    return { acknowledged: false, synced: false, persisted: false, error: errMsg };
+  }
+
+  window._bhPendingCamtRecSyncQueue.splice(idx, 1);
+  if (!window._bhPendingCamtRecSyncQueue.length) window._bhLastCamtSyncError = '';
+  const persistRes = window.bhSavePendingCamtSyncQueue();
+
+  if (!persistRes.ok) {
+    // Rollback: Queue und lokales Notiz-Log wieder auf den Zustand vor der Bestätigung zurücksetzen
+    window._bhPendingCamtRecSyncQueue = prevQueueSnapshot;
+    window._bhLastCamtSyncError = prevLastSyncError;
+    window._bhCamtConflictAckLog = existingAckLog;
+    try {
+      if (prevAckRaw === null) localStorage.removeItem(BH_CAMT_CONFLICT_ACK_LOG_KEY);
+      else localStorage.setItem(BH_CAMT_CONFLICT_ACK_LOG_KEY, prevAckRaw);
+    } catch (_) {}
+    window.bhBankUpdatePendingSyncBanner();
+    if (window.bhAlert) {
+      await window.bhAlert(
+        'Queue-Speicherung fehlgeschlagen – Konflikt bleibt erhalten',
+        `Die aktualisierte Nachhol-Liste konnte nicht im Browser-Speicher (localStorage) gesichert werden (${persistRes.error}). Die Bestätigung wurde zurückgerollt und der Konflikt bleibt bestehen.`,
+        'danger'
+      );
+    } else if (typeof showToast === 'function') {
+      showToast(`❌ Queue-Speicherfehler – Konflikt bleibt erhalten: ${persistRes.error}`, 'error', 'top-end', 6000);
+    }
+    return { acknowledged: false, synced: false, persisted: false, error: persistRes.error };
+  }
+
+  window.bhBankUpdatePendingSyncBanner();
+
+  if (typeof showToast === 'function') {
+    showToast(`ℹ️ Konflikt für ${beleg} als lokale Browser-Notiz vermerkt (kein Server-Audit-Protokoll, nicht als synchronisiert gewertet).`, 'warning', 'bottom-end', 5000);
+  }
+  return { acknowledged: true, synced: false, localNoteEntry, auditEntry: localNoteEntry, persisted: true };
+};
+
+window.bhRetryPendingCamtSync = async function(supaClient) {
+  if (window.bhCanWrite && !window.bhCanWrite()) {
+    if (window.bhAlert) await window.bhAlert('Keine Berechtigung', 'Du hast keine Berechtigung zur CAMT-Nachsynchronisation.', 'warning');
+    return { ok: false, readOnly: true };
+  }
+  // Schutz gegen parallele Retry-Aufrufe (Präzisierung D)
+  if (window._bhCamtRetryInFlight) {
+    return { ok: false, inProgress: true, skippedConcurrent: true };
+  }
+
+  const run = async () => {
+    window._bhCamtRetryInFlight = true;
+    window.bhBankUpdatePendingSyncBanner();
+
+    try {
+      if (!Array.isArray(window._bhPendingCamtRecSyncQueue) || !window._bhPendingCamtRecSyncQueue.length) {
+        window.bhRestorePendingCamtSyncQueue();
+      }
+      const rawQueue = Array.isArray(window._bhPendingCamtRecSyncQueue) ? window._bhPendingCamtRecSyncQueue : [];
+      const queue = rawQueue.map(it => bhNormalizeCamtSyncQueueItem(it));
+      if (!queue.length) {
+        window._bhLastCamtSyncError = '';
+        window.bhSavePendingCamtSyncQueue();
+        window.bhBankUpdatePendingSyncBanner();
+        return { ok: true, retried: 0, syncedCount: 0, conflictCount: 0, pendingCount: 0 };
+      }
+
+      const sb = supaClient || (window.getBuchhaltungSupabaseClient ? window.getBuchhaltungSupabaseClient() : null);
+      if (!sb) {
+        const msg = 'Keine Supabase-Verbindung verfügbar.';
+        window._bhLastCamtSyncError = msg;
+        window.bhBankUpdatePendingSyncBanner();
+        if (typeof showToast === 'function') {
+          showToast(`⚠️ CAMT-Sync Wiederholung fehlgeschlagen: ${msg}`, 'warning', 'top-end', 6000);
+        }
+        return { ok: false, error: msg, syncedCount: 0, conflictCount: 0, pendingCount: queue.length };
+      }
+
+      const nowIso = new Date().toISOString();
+
+      // 1. Live-Prüfung, ob zugehörige Journalbelege noch existieren
+      const uniqueYears = Array.from(new Set(
+        queue.map(q => Number(q.matchedJournalEntry?.jahr || q.txYear || 0)).filter(y => Number.isInteger(y) && y > 0)
+      ));
+      const liveJournalRows = [];
+      if (uniqueYears.length > 0) {
+        for (const yrChunk of bhChunkArray(uniqueYears, 20)) {
+          const { data: jRows, error: jnlErr } = await sb
+            .from('accounting_journal')
+            .select('id, jahr, beleg_nr, konto_soll, konto_haben, betrag')
+            .in('jahr', yrChunk);
+          if (jnlErr) {
+            const msg = `Journalprüfung fehlgeschlagen: ${jnlErr.message || String(jnlErr)}`;
+            window._bhLastCamtSyncError = msg;
+            window._bhPendingCamtRecSyncQueue = queue.map(it => ({
+              ...it,
+              attempts: Number(it.attempts || 0) + 1,
+              lastAttemptAt: nowIso,
+              lastError: it.status === 'conflict' ? it.lastError : msg
+            }));
+            window.bhSavePendingCamtSyncQueue();
+            window.bhBankUpdatePendingSyncBanner();
+            if (typeof showToast === 'function') {
+              showToast(`⚠️ CAMT-Sync Wiederholung fehlgeschlagen: ${msg}`, 'warning', 'top-end', 6000);
+            }
+            return { ok: false, error: msg, syncedCount: 0, conflictCount: 0, pendingCount: queue.length };
+          }
+          if (Array.isArray(jRows)) liveJournalRows.push(...jRows);
+        }
+      }
+
+      const journalMatchExists = (item) => {
+        const j = item.matchedJournalEntry || {};
+        const jahr = Number(j.jahr || item.txYear || 0);
+        const konto = String(item.konto || '').trim();
+        const baseBeleg = bhResolveBaseBelegForCamt(j.beleg_nr, j.id);
+        if (!jahr || !baseBeleg || !/^102[0-2]$/.test(konto)) return false;
+        return liveJournalRows.some(row => (
+          Number(row.jahr) === jahr &&
+          bhResolveBaseBelegForCamt(row.beleg_nr, row.id) === baseBeleg &&
+          (String(row.konto_soll || '').trim() === konto || String(row.konto_haben || '').trim() === konto)
+        ));
+      };
+
+      const updatedQueueMap = new Map();
+      const runnableItems = [];
+
+      queue.forEach(it => {
+        const nextItem = {
+          ...it,
+          attempts: Number(it.attempts || 0) + 1,
+          lastAttemptAt: nowIso
+        };
+        const konto = String(it.konto || '').trim();
+        if (!/^102[0-2]$/.test(konto)) {
+          nextItem.status = 'conflict';
+          nextItem.conflictType = 'invalid_account';
+          nextItem.conflictReason = `Ungültiges Bankkonto ("${konto || '-'}") – Abbruch ohne Ersatzzuordnung.`;
+          updatedQueueMap.set(nextItem.queueKey, nextItem);
+          return;
+        }
+        if (!it.matchedJournalEntry) {
+          const fallbackBase = String(it.base_beleg_nr || bhResolveBaseBelegForCamt(it.belegNr, null) || '').trim();
+          const jahr = Number(it.txYear || 0);
+          const matchedFromLive = (jahr && fallbackBase)
+            ? liveJournalRows.find(row => (
+                Number(row.jahr) === jahr &&
+                bhResolveBaseBelegForCamt(row.beleg_nr, row.id) === fallbackBase &&
+                (String(row.konto_soll || '').trim() === konto || String(row.konto_haben || '').trim() === konto)
+              ))
+            : null;
+          if (!matchedFromLive) {
+            nextItem.status = 'conflict';
+            nextItem.conflictType = 'missing_matched_row';
+            nextItem.conflictReason = `Keine zugehörige Journalzeile (matchedRow) für Beleg "${fallbackBase || '-'}" (${jahr || '-'}, Konto ${konto}) gefunden.`;
+            updatedQueueMap.set(nextItem.queueKey, nextItem);
+            return;
+          }
+          nextItem.matchedJournalEntry = {
+            id: matchedFromLive.id !== undefined && matchedFromLive.id !== null ? Number(matchedFromLive.id) : null,
+            jahr: Number(matchedFromLive.jahr),
+            datum: String(matchedFromLive.datum || ''),
+            beleg_nr: String(matchedFromLive.beleg_nr || ''),
+            konto_soll: String(matchedFromLive.konto_soll || '').trim(),
+            konto_haben: String(matchedFromLive.konto_haben || '').trim(),
+            betrag: Number(matchedFromLive.betrag || 0)
+          };
+        }
+        if (!journalMatchExists(nextItem)) {
+          const baseBeleg = bhResolveBaseBelegForCamt(nextItem.matchedJournalEntry?.beleg_nr, nextItem.matchedJournalEntry?.id);
+          const jahr = Number(nextItem.matchedJournalEntry?.jahr || nextItem.txYear || 0);
+          nextItem.status = 'conflict';
+          nextItem.conflictType = 'journal_missing';
+          nextItem.conflictReason = `Zugehöriger Journalbeleg ${baseBeleg || '-'} (${jahr}, Konto ${konto}) wurde zwischenzeitlich gelöscht oder ist nicht mehr auf Konto ${konto} gebucht.`;
+          updatedQueueMap.set(nextItem.queueKey, nextItem);
+          return;
+        }
+        updatedQueueMap.set(nextItem.queueKey, nextItem);
+        runnableItems.push(nextItem);
+      });
+
+      let res = { ok: true, syncedKeys: [], conflicts: [], failedItems: [] };
+      if (runnableItems.length > 0) {
+        res = await window.bhSyncCamtStatementsAndReconciliations(window._bhBankParsedStatements || [], runnableItems, sb);
+        if (res && res.missingRelation) {
+          const msg = 'CAMT-Abgleichstabellen sind in Supabase noch nicht eingerichtet.';
+          window._bhLastCamtSyncError = msg;
+          window._bhPendingCamtRecSyncQueue = Array.from(updatedQueueMap.values());
+          window.bhSavePendingCamtSyncQueue();
+          window.bhBankUpdatePendingSyncBanner();
+          return { ok: false, missingRelation: true, error: msg, syncedCount: 0, conflictCount: 0, pendingCount: runnableItems.length };
+        }
+      }
+
+      const syncedSet = new Set(Array.isArray(res?.syncedKeys) ? res.syncedKeys : []);
+      const conflictByKey = new Map();
+      (Array.isArray(res?.conflicts) ? res.conflicts : []).forEach(c => {
+        const ck = c.queueKey || `${c.konto}|${c.bank_tx_key}|${c.jahr}|${c.base_beleg_nr}`;
+        conflictByKey.set(ck, c);
+      });
+      const failedByKey = new Map();
+      (Array.isArray(res?.failedItems) ? res.failedItems : []).forEach(f => {
+        if (f && f.queueKey) failedByKey.set(f.queueKey, f);
+      });
+
+      let syncedCount = 0;
+      const nextQueue = [];
+      updatedQueueMap.forEach((item, qKey) => {
+        if (syncedSet.has(qKey)) {
+          // Nur entfernen, wenn serverseitig nachweislich gespeichert oder identisch bestätigt
+          syncedCount++;
+          return;
+        }
+        if (conflictByKey.has(qKey)) {
+          const c = conflictByKey.get(qKey);
+          nextQueue.push({
+            ...item,
+            status: 'conflict',
+            conflictType: c.conflictType || item.conflictType || 'conflict',
+            conflictReason: c.reason || item.conflictReason || '1:1- oder Kontokonflikt erkannt.',
+            conflictDetails: c,
+            lastError: ''
+          });
+          return;
+        }
+        if (item.status === 'conflict') {
+          nextQueue.push(item);
+          return;
+        }
+        const f = failedByKey.get(qKey);
+        nextQueue.push({
+          ...item,
+          status: 'pending',
+          lastError: String(f?.reason || res?.error || item.lastError || 'Abgleich wurde serverseitig nicht bestätigt.')
+        });
+      });
+
+      window._bhPendingCamtRecSyncQueue = nextQueue;
+      const remainingConflicts = nextQueue.filter(it => it.status === 'conflict');
+      const remainingPending = nextQueue.filter(it => it.status !== 'conflict');
+      window._bhLastCamtSyncError = remainingPending.length > 0
+        ? String(res?.error || remainingPending[0].lastError || '')
+        : '';
+
+      const persistRes = window.bhSavePendingCamtSyncQueue();
+      const allResolved = remainingConflicts.length === 0 && remainingPending.length === 0 && !res?.error;
+
+      if (typeof showToast === 'function') {
+        if (allResolved && syncedCount > 0) {
+          showToast(`✅ ${syncedCount} ausstehende(r) CAMT-Abgleichsdatensatz/-sätze erfolgreich nachsynchronisiert.`, 'success', 'bottom-end', 3500);
+          if (res?.metaWarning) {
+            showToast(`⚠️ Hinweis beim Nachladen der CAMT-Kontrollansichten: ${res.metaWarning}`, 'warning', 'top-end', 6000);
+          }
+        } else if (syncedCount > 0 && (remainingConflicts.length > 0 || remainingPending.length > 0)) {
+          showToast(`⚠️ ${syncedCount} Abgleich(e) nachsynchronisiert, aber ${remainingConflicts.length} Konflikt(e) und ${remainingPending.length} Fehler bleiben ungeklärt.`, 'warning', 'top-end', 6500);
+        } else if (remainingConflicts.length > 0) {
+          showToast(`⚠️ Nachsynchronisation ohne Erfolg: ${remainingConflicts.length} CAMT-Konflikt(e) bleiben ungeklärt (siehe Banner).`, 'warning', 'top-end', 6500);
+        } else if (remainingPending.length > 0) {
+          showToast(`⚠️ CAMT-Sync Wiederholung fehlgeschlagen: ${window._bhLastCamtSyncError || 'Unbekannter Fehler'}`, 'warning', 'top-end', 6000);
+        }
+      }
+
+      return {
+        ok: allResolved,
+        retried: queue.length,
+        syncedCount,
+        conflictCount: remainingConflicts.length,
+        pendingCount: remainingPending.length,
+        conflicts: remainingConflicts.map(c => c.conflictDetails || {
+          queueKey: c.queueKey,
+          jahr: c.matchedJournalEntry?.jahr || c.txYear,
+          konto: c.konto,
+          base_beleg_nr: bhResolveBaseBelegForCamt(c.matchedJournalEntry?.beleg_nr, c.matchedJournalEntry?.id),
+          bank_tx_key: c._bankTxKey,
+          reason: c.conflictReason
+        }),
+        error: allResolved ? '' : (window._bhLastCamtSyncError || (remainingConflicts[0]?.conflictReason || '')),
+        metaWarning: res?.metaWarning || '',
+        persisted: persistRes.ok,
+        storageError: persistRes.error || ''
+      };
+    } finally {
+      window._bhCamtRetryInFlight = false;
+      window.bhBankUpdatePendingSyncBanner();
+    }
+  };
+
+  if (document.getElementById('bhBtnRetryCamtSync') && window.UIButtonKit && typeof window.UIButtonKit.withLoading === 'function') {
+    let out;
+    await window.UIButtonKit.withLoading('#bhBtnRetryCamtSync', async () => { out = await run(); });
+    return out;
+  }
+  return await run();
+};
+
+window.bhSyncBookedCamtReconciliations = async function(preparedList, createdEntries, supaClient) {
+  if (!Array.isArray(preparedList) || !preparedList.length) return { ok: true, syncedCount: 0, conflictCount: 0, pendingCount: 0 };
+  const fakeMatchResults = [];
+  const directConflicts = [];
+  const directFailedItems = [];
+  const usedCreatedBelegs = new Set();
+
+  preparedList.forEach(item => {
+    const tx = item?.tx;
+    if (!tx) return;
+    const baseBeleg = String(item.belegNr || '').trim();
+    const konto = String(tx.konto || bhBankGetAccountForIban(tx.accountIban, '') || '').trim();
+    const fallbackJahr = Number(tx.txYear || window._bhYear || 0);
+
+    if (!tx._bankTxKey) {
+      const reason = `Fehlender CAMT-Transaktionsschlüssel (_bankTxKey) bei Direktbuchung (Beleg ${baseBeleg || '-'}).`;
+      directFailedItems.push({
+        queueKey: bhBuildCamtSyncQueueKey({ ...tx, konto, belegNr: baseBeleg }),
+        jahr: fallbackJahr,
+        konto: konto || 'unbekannt',
+        base_beleg_nr: baseBeleg,
+        bank_tx_key: '',
+        reason
+      });
+      return;
+    }
+
+    const matchedRow = (createdEntries || []).find(ce => {
+      const ceBase = bhResolveBaseBelegForCamt(ce.beleg_nr, ce.id);
+      return baseBeleg && ceBase === baseBeleg;
+    }) || item.entries?.[0];
+
+    if (!matchedRow) {
+      const reason = `Keine zugehörige Journalzeile (matchedRow) für CAMT-Transaktion ${tx._bankTxKey} (Beleg ${baseBeleg || '-'}) gefunden.`;
+      const failedItem = bhNormalizeCamtSyncQueueItem({
+        ...tx,
+        konto,
+        belegNr: baseBeleg,
+        base_beleg_nr: baseBeleg,
+        status: 'pending',
+        matchedJournalEntry: null,
+        lastError: reason,
+        attempts: 1,
+        lastAttemptAt: new Date().toISOString()
+      });
+      directFailedItems.push({
+        queueKey: failedItem.queueKey,
+        jahr: fallbackJahr,
+        konto: konto || 'unbekannt',
+        base_beleg_nr: baseBeleg,
+        bank_tx_key: tx._bankTxKey,
+        reason,
+        _queueItem: failedItem
+      });
+      return;
+    }
+
+    const resolvedBase = bhResolveBaseBelegForCamt(matchedRow.beleg_nr, matchedRow.id);
+    const jahr = Number(matchedRow.jahr || tx.txYear || 0);
+    const scopeKey = `${jahr}|${konto}|${resolvedBase}`;
+    if (resolvedBase && usedCreatedBelegs.has(scopeKey)) {
+      const reason = `Striktes 1:1-Limit: Beleggruppe ${resolvedBase} (${jahr}, Konto ${konto || '-'}) wurde in derselben Direktbuchung mehrfach zugewiesen.`;
+      const conflictItem = bhNormalizeCamtSyncQueueItem({
+        ...tx,
+        konto,
+        belegNr: resolvedBase,
+        base_beleg_nr: resolvedBase,
+        status: 'conflict',
+        conflictType: 'duplicate_beleg_in_batch',
+        conflictReason: reason,
+        matchedJournalEntry: matchedRow,
+        _matchedVia: 'camt_direct_booking',
+        attempts: 1,
+        lastAttemptAt: new Date().toISOString()
+      });
+      directConflicts.push({
+        queueKey: conflictItem.queueKey,
+        jahr,
+        konto: konto || 'unbekannt',
+        base_beleg_nr: resolvedBase,
+        bank_transaction_id: null,
+        bank_tx_key: tx._bankTxKey,
+        conflictType: 'duplicate_beleg_in_batch',
+        reason,
+        _queueItem: conflictItem
+      });
+      return;
+    }
+    if (resolvedBase) usedCreatedBelegs.add(scopeKey);
+
+    const normalized = bhNormalizeCamtSyncQueueItem({
+      ...tx,
+      alreadyBooked: true,
+      matchedJournalEntry: matchedRow,
+      _matchedVia: 'camt_direct_booking'
+    });
+    fakeMatchResults.push(normalized);
+  });
+
+  if (!fakeMatchResults.length && !directConflicts.length && !directFailedItems.length) {
+    return { ok: true, syncedCount: 0, conflictCount: 0, pendingCount: 0 };
+  }
+
+  let syncRes = { ok: true, syncedKeys: [], conflicts: [], failedItems: [], metaWarning: '' };
+  if (fakeMatchResults.length > 0) {
+    syncRes = await window.bhSyncCamtStatementsAndReconciliations([], fakeMatchResults, supaClient);
+    if (syncRes && syncRes.missingRelation) {
+      return syncRes;
+    }
+  }
+
+  const syncedSet = new Set(Array.isArray(syncRes?.syncedKeys) ? syncRes.syncedKeys : []);
+  const allConflicts = [
+    ...directConflicts.map(({ _queueItem, ...c }) => c),
+    ...(Array.isArray(syncRes?.conflicts) ? syncRes.conflicts : [])
+  ];
+  const conflictByKey = new Map();
+  allConflicts.forEach(c => {
+    const ck = c.queueKey || `${c.konto}|${c.bank_tx_key}|${c.jahr}|${c.base_beleg_nr}`;
+    conflictByKey.set(ck, c);
+  });
+  const failedByKey = new Map();
+  (Array.isArray(syncRes?.failedItems) ? syncRes.failedItems : []).forEach(f => {
+    if (f && f.queueKey) failedByKey.set(f.queueKey, f);
+  });
+
+  const nowIso = new Date().toISOString();
+  const toQueue = [];
+
+  directConflicts.forEach(dc => {
+    if (dc._queueItem) {
+      toQueue.push({
+        ...dc._queueItem,
+        conflictDetails: {
+          queueKey: dc.queueKey,
+          jahr: dc.jahr,
+          konto: dc.konto,
+          base_beleg_nr: dc.base_beleg_nr,
+          bank_tx_key: dc.bank_tx_key,
+          conflictType: dc.conflictType,
+          reason: dc.reason
+        }
+      });
+    }
+  });
+
+  directFailedItems.forEach(df => {
+    if (df._queueItem) toQueue.push(df._queueItem);
+  });
+
+  fakeMatchResults.forEach(item => {
+    if (syncedSet.has(item.queueKey)) return;
+    if (conflictByKey.has(item.queueKey)) {
+      const c = conflictByKey.get(item.queueKey);
+      toQueue.push({
+        ...item,
+        status: 'conflict',
+        conflictType: c.conflictType || 'conflict',
+        conflictReason: c.reason || '1:1- oder Kontokonflikt erkannt.',
+        conflictDetails: c,
+        lastAttemptAt: nowIso,
+        attempts: 1,
+        lastError: ''
+      });
+    } else {
+      const f = failedByKey.get(item.queueKey);
+      toQueue.push({
+        ...item,
+        status: 'pending',
+        lastAttemptAt: nowIso,
+        attempts: 1,
+        lastError: String(f?.reason || syncRes?.error || 'CAMT-Abgleich wurde serverseitig nicht bestätigt.')
+      });
+    }
+  });
+
+  // Erfolgreich synchronisierte Einträge entfernen, unbestätigte/konfliktbehaftete persistent einreihen
+  const nextQueue = (Array.isArray(window._bhPendingCamtRecSyncQueue) ? window._bhPendingCamtRecSyncQueue : [])
+    .map(it => bhNormalizeCamtSyncQueueItem(it))
+    .filter(it => !syncedSet.has(it.queueKey));
+  window._bhPendingCamtRecSyncQueue = nextQueue;
+
+  let persistRes = { ok: true, count: nextQueue.length };
+  if (toQueue.length > 0) {
+    persistRes = bhUpsertCamtSyncQueueItems(toQueue);
+    const pendingErrItems = toQueue.filter(it => it.status !== 'conflict');
+    window._bhLastCamtSyncError = pendingErrItems.length > 0
+      ? String(syncRes?.error || pendingErrItems[0].lastError || '')
+      : '';
+  } else {
+    persistRes = window.bhSavePendingCamtSyncQueue();
+    if (!window._bhPendingCamtRecSyncQueue.some(it => it.status !== 'conflict')) {
+      window._bhLastCamtSyncError = '';
+    }
+  }
+
+  window.bhBankUpdatePendingSyncBanner();
+
+  const firstFailureError = directFailedItems[0]?.reason || syncRes?.error || (toQueue.find(it => it.status !== 'conflict')?.lastError || '');
+  const hasFailuresOrConflicts = toQueue.length > 0 || directFailedItems.length > 0 || Boolean(syncRes?.error);
+  return {
+    ok: !hasFailuresOrConflicts,
+    error: firstFailureError,
+    conflicts: allConflicts,
+    failedItems: [
+      ...directFailedItems.map(({ _queueItem, ...f }) => f),
+      ...(Array.isArray(syncRes?.failedItems) ? syncRes.failedItems : [])
+    ],
+    metaWarning: syncRes?.metaWarning || '',
+    syncedCount: syncedSet.size,
+    conflictCount: toQueue.filter(it => it.status === 'conflict').length,
+    pendingCount: toQueue.filter(it => it.status !== 'conflict').length,
+    totalPendingQueue: window._bhPendingCamtRecSyncQueue.length,
+    persisted: persistRes.ok,
+    storageError: persistRes.error || ''
+  };
+};
+
+// Lokale Queue direkt beim Laden wiederherstellen (ohne automatische Synchronisation!)
+window.bhRestorePendingCamtSyncQueue();

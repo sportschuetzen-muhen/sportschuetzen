@@ -5,6 +5,9 @@
 // Globale State-Variablen für Buchhaltung
 window._bhJournal = [];
 window._bhYearClosings = [];
+window._bhBankStatements = [];
+window._bhBankLedgerMeta = {};
+window._bhBankStatementsSupported = true;
 try {
   const cachedKonten = localStorage.getItem('bh_kontenrahmen');
   window._bhKontenrahmen = cachedKonten ? JSON.parse(cachedKonten) : [];
@@ -192,15 +195,25 @@ window._bhKontenSortAsc = true;
 // Pro Memoria Gewehre Zähler
 window._bhProMemoriaGewehreCount = 0;
 
+// Währungsabhängige Dezimalstellen nach ISO 4217 (0 / 2 / 3)
+window.bhGetCurrencyDecimals = function(currency) {
+  const ccy = String(currency || 'CHF').trim().toUpperCase();
+  if (['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND'].includes(ccy)) return 3;
+  if (['BIF', 'CLP', 'DJF', 'GNF', 'ISK', 'JPY', 'KMF', 'KRW', 'PYG', 'RWF', 'UGX', 'VND', 'VUV', 'XAF', 'XOF', 'XPF'].includes(ccy)) return 0;
+  return 2;
+};
+
 // Währungsformatierungs-Hilfsfunktion (delegiert zentral an UIFormatKit)
-window.fmtChf = function(val) {
+window.fmtChf = function(val, currency = 'CHF') {
+  const ccy = String(currency || 'CHF').trim().toUpperCase() || 'CHF';
+  const decimals = window.bhGetCurrencyDecimals ? window.bhGetCurrencyDecimals(ccy) : 2;
   if (window.UIFormatKit && typeof window.UIFormatKit.formatCurrency === 'function') {
-    return window.UIFormatKit.formatCurrency(val, { fallback: 'CHF 0.00' });
+    return window.UIFormatKit.formatCurrency(val, { fallback: `${ccy} ${(0).toFixed(decimals)}`, currency: ccy, decimals });
   }
   const num = Number(val || 0);
-  const fixed = Math.abs(num).toFixed(2).split('.');
+  const fixed = Math.abs(num).toFixed(decimals).split('.');
   fixed[0] = fixed[0].replace(/\B(?=(\d{3})+(?!\d))/g, "'");
-  return (num < 0 ? '- CHF ' : 'CHF ') + fixed.join('.');
+  return (num < 0 ? `- ${ccy} ` : `${ccy} `) + fixed.join('.');
 };
 
 // CSS dynamisch für Buchhaltung injizieren
@@ -400,6 +413,84 @@ function getBuchhaltungSupabaseClient() {
 }
 window.getBuchhaltungSupabaseClient = getBuchhaltungSupabaseClient;
 
+// Prüft ob ein Supabase-Fehler auf noch nicht eingespielte CAMT-Views hinweist
+window.bhIsMissingRelationError = function(err) {
+  if (!err) return false;
+  const code = String(err.code || '').toUpperCase();
+  const msg = String(err.message || '').toLowerCase();
+  return code === '42P01' || code === 'PGRST205' || msg.includes('does not exist') || msg.includes('could not find the table');
+};
+
+// Lädt CAMT-Auszugsköpfe und gruppierte Bank-Abgleichsdaten (read-only über RBAC-Views)
+window.bhLoadBankStatementAndLedgerMeta = async function(supaClient) {
+  const supa = supaClient || getBuchhaltungSupabaseClient();
+  if (!supa) return { supported: false, error: 'Keine Supabase-Verbindung verfügbar.' };
+
+  window._bhBankMetaError = null;
+  try {
+    const [stmtRes, ledgerRes, orphanRes] = await Promise.all([
+      supa.from('v_accounting_bank_statements').select('*').order('eff_date_to', { ascending: true }),
+      supa.from('v_accounting_bank_ledger').select('*'),
+      supa.from('v_accounting_bank_reconciliation_orphans').select('*').order('updated_at', { ascending: false })
+    ]);
+
+    if (stmtRes.error || ledgerRes.error) {
+      const err = stmtRes.error || ledgerRes.error;
+      if (window.bhIsMissingRelationError(err)) {
+        window._bhBankStatementsSupported = false;
+        window._bhBankStatements = [];
+        window._bhBankLedgerMeta = {};
+        window._bhBankReconciliationOrphans = [];
+        return { supported: false, missingRelation: true };
+      }
+      window._bhBankMetaError = err.message || String(err);
+      console.warn('⚠️ Fehler beim Laden der CAMT-Auszugsmetadaten:', err);
+      return { supported: true, error: window._bhBankMetaError };
+    }
+
+    window._bhBankStatementsSupported = true;
+    window._bhBankStatements = Array.isArray(stmtRes.data) ? stmtRes.data : [];
+
+    const metaMap = {};
+    (ledgerRes.data || []).forEach(row => {
+      const key = `${Number(row.jahr)}|${String(row.konto || '').trim()}|${String(row.base_beleg_nr || '').trim()}`;
+      metaMap[key] = row;
+    });
+    window._bhBankLedgerMeta = metaMap;
+
+    let orphanError = '';
+    if (orphanRes && orphanRes.error) {
+      if (window.bhIsMissingRelationError(orphanRes.error)) {
+        window._bhBankReconciliationOrphans = [];
+      } else {
+        orphanError = orphanRes.error.message || String(orphanRes.error);
+        window._bhBankMetaError = orphanError;
+        window._bhBankReconciliationOrphans = [];
+      }
+    } else {
+      window._bhBankReconciliationOrphans = Array.isArray(orphanRes?.data) ? orphanRes.data : [];
+    }
+
+    return {
+      supported: true,
+      statementsCount: window._bhBankStatements.length,
+      orphansCount: window._bhBankReconciliationOrphans.length,
+      ...(orphanError ? { error: orphanError, orphanError } : {})
+    };
+  } catch (err) {
+    if (window.bhIsMissingRelationError(err)) {
+      window._bhBankStatementsSupported = false;
+      window._bhBankStatements = [];
+      window._bhBankLedgerMeta = {};
+      window._bhBankReconciliationOrphans = [];
+      return { supported: false, missingRelation: true };
+    }
+    window._bhBankMetaError = err?.message || String(err);
+    console.warn('⚠️ Ausnahme beim Laden der CAMT-Auszugsmetadaten:', err);
+    return { supported: true, error: window._bhBankMetaError };
+  }
+};
+
 // Lädt alle Buchhaltungsdaten aus Supabase (Single Source of Truth)
 window.loadBuchhaltungData = async function(silent = false, forceReload = false) {
   const hasCachedData = window._bhJournal && window._bhJournal.length > 0 && window._bhKontenrahmen && window._bhKontenrahmen.length > 0;
@@ -449,6 +540,7 @@ window.loadBuchhaltungData = async function(silent = false, forceReload = false)
         supa.from('rental_requests').select('id, booking_number, salutation, first_name, last_name, street, post_code, city, email, phone, start_date, status, deposit_amount_chf').order('start_date', { ascending: false }).limit(250).then(r => r).catch(() => ({ data: [], error: null })),
         supa.from('accounting_year_closings').select('*').order('closed_at', { ascending: false }).then(r => r).catch(() => ({ data: [], error: null }))
       ]);
+      await window.bhLoadBankStatementAndLedgerMeta(supa);
 
       if (!accRes.error && !jnlRes.error && Array.isArray(accRes.data)) {
         window._bhKontenrahmen = accRes.data.map((a, idx) => ({
@@ -574,6 +666,9 @@ window.loadBuchhaltungData = async function(silent = false, forceReload = false)
   if (typeof window.bhUpdateClosingToolbarButton === 'function') {
     window.bhUpdateClosingToolbarButton();
   }
+  if (typeof window.bhRestorePendingCamtSyncQueue === 'function') {
+    window.bhRestorePendingCamtSyncQueue();
+  }
   
   const content = document.getElementById('bh-tab-content-container');
   if (content) {
@@ -584,6 +679,9 @@ window.loadBuchhaltungData = async function(silent = false, forceReload = false)
     } else {
       renderActiveAccountingTab();
     }
+  }
+  if (typeof window.bhBankUpdatePendingSyncBanner === 'function') {
+    window.bhBankUpdatePendingSyncBanner();
   }
 };
 
