@@ -15,10 +15,14 @@
     sonstiges: 'Sonstiges'
   };
   const ALLOWED_MIME = ['application/pdf', 'image/png', 'image/jpeg'];
+  const FIRST_TAX_YEAR = 2025; // ältestes erfassbares Steuerjahr im Dropdown
+  const LIMIT_LEVELS = { bund: 'Bund', kanton: 'Kanton' };
+  const isHeicFile = f => /\.(heic|heif)$/i.test(f.name || '') || /image\/hei(c|f)/i.test(f.type || '');
   const MAX_FILE_BYTES = 25 * 1024 * 1024;
 
   let _rows = [];
   let _docs = [];
+  let _limits = [];
   let _refYear = null;
 
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -82,14 +86,23 @@
   async function loadTaxData() {
     const sb = getSb();
     if (!sb) throw new Error('Keine Datenbankverbindung verfügbar.');
-    const [a, d] = await Promise.all([
+    const [a, d, l] = await Promise.all([
       sb.from('tax_assessments').select('*').order('steuerjahr', { ascending: false }),
-      sb.from('tax_assessment_documents').select('*').order('created_at', { ascending: false })
+      sb.from('tax_assessment_documents').select('*').order('created_at', { ascending: false }),
+      sb.from('tax_exemption_limits').select('*').order('gueltig_ab', { ascending: false })
     ]);
+    if (l.error) throw new Error(l.error.message || 'Freigrenzen konnten nicht geladen werden.');
+    _limits = l.data || [];
     if (a.error) throw new Error(a.error.message || 'Veranlagungen konnten nicht geladen werden.');
     if (d.error) throw new Error(d.error.message || 'Steuer-Dokumente konnten nicht geladen werden.');
     _rows = a.data || [];
     _docs = d.data || [];
+  }
+
+  // Freigrenze einer Ebene für ein Steuerjahr: Eintrag mit grösstem gueltig_ab <= Steuerjahr
+  function limitFor(ebene, year) {
+    const hit = _limits.filter(x => x.ebene === ebene && x.gueltig_ab <= year).sort((a, b) => b.gueltig_ab - a.gueltig_ab)[0];
+    return hit ? num(hit.freigrenze) : null;
   }
 
   function defaultRefYear() {
@@ -153,6 +166,7 @@
         <td class="fw-bold">${esc(r.steuerjahr)}</td>
         <td>${r.status === 'provisorisch' ? '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Provisorisch</span>' : '<span class="badge bg-success-subtle text-success border border-success-subtle">Definitiv</span>'}</td>
         <td>${r.veranlagungsdatum ? esc(UIFormatKit.formatDate(r.veranlagungsdatum)) : '–'}</td>
+        <td class="text-end font-monospace">${esc(chf(r.steuerbarer_gewinn_bund))}</td>
         <td class="text-end font-monospace">${esc(chf(r.steuerbarer_gewinn))}</td>
         <td class="text-end font-monospace">${num(r.verlust_entstanden) > 0 ? esc(chf(r.verlust_entstanden)) : '–'}</td>
         <td class="text-end font-monospace">${num(r.verlust_verrechnet) > 0 ? esc(chf(r.verlust_verrechnet)) : '–'}</td>
@@ -223,15 +237,95 @@
         <div class="table-responsive rounded-3 border" tabindex="0" role="region" aria-label="Steuerveranlagungen">
           <table class="table table-hover table-sm align-middle mb-0 exclude-responsive" id="bh-tax-table">
             <thead class="table-light"><tr>
-              <th>Steuerjahr</th><th>Status</th><th>Veranlagung</th><th class="text-end">Steuerbarer Gewinn</th>
+              <th>Steuerjahr</th><th>Status</th><th>Veranlagung</th><th class="text-end">Gewinn Bund</th><th class="text-end">Gewinn Kanton</th>
               <th class="text-end">Verlust entstanden</th><th class="text-end">Verlust verrechnet</th>
               <th class="text-end">Steuer total</th><th class="text-center">Scans</th><th class="text-end">Aktionen</th>
             </tr></thead>
-            <tbody>${assessRows || '<tr><td colspan="9" class="text-center text-muted py-4">Noch keine Veranlagungen erfasst. Mit «Steuerjahr erfassen» legst du das erste Jahr an.</td></tr>'}</tbody>
+            <tbody>${assessRows || '<tr><td colspan="10" class="text-center text-muted py-4">Noch keine Veranlagungen erfasst. Mit «Steuerjahr erfassen» legst du das erste Jahr an.</td></tr>'}</tbody>
           </table>
         </div>
+      </div>
+
+      ${limitsCardHtml(write)}`;
+  }
+
+  // ----------------------------------------------------------------------------
+  // Freigrenzen (pflegbar)
+  // ----------------------------------------------------------------------------
+  function limitsCardHtml(write) {
+    const rows = _limits.slice().sort((a, b) => a.ebene.localeCompare(b.ebene) || b.gueltig_ab - a.gueltig_ab).map(x => `
+      <tr>
+        <td class="fw-bold">${esc(LIMIT_LEVELS[x.ebene] || x.ebene)}</td>
+        <td>ab Steuerjahr ${esc(x.gueltig_ab)}</td>
+        <td class="text-end font-monospace">${esc(chf(x.freigrenze))}</td>
+        <td class="text-end">${write ? `<button type="button" class="btn btn-sm btn-outline-danger" onclick="bhDeleteTaxLimit('${esc(x.id)}')" aria-label="Freigrenze löschen"><i class="fas fa-trash" aria-hidden="true"></i></button>` : ''}</td>
+      </tr>`).join('');
+    return `
+      <div class="card border-0 shadow-sm p-3 mt-4">
+        <h5 class="fw-bold mb-1"><i class="fas fa-sliders-h me-2 text-primary" aria-hidden="true"></i>Freigrenzen (steuerfreier Gewinn)</h5>
+        <div class="small text-muted mb-2">Bis zu diesem steuerbaren Gewinn fällt keine Steuer an. Es gilt der Eintrag mit dem höchsten «ab Steuerjahr», der nicht nach dem Steuerjahr liegt.</div>
+        <div class="table-responsive rounded-3 border" tabindex="0" role="region" aria-label="Freigrenzen">
+          <table class="table table-sm align-middle mb-0 exclude-responsive">
+            <thead class="table-light"><tr><th>Ebene</th><th>Gültig</th><th class="text-end">Freigrenze</th><th class="text-end">Aktionen</th></tr></thead>
+            <tbody>${rows || '<tr><td colspan="4" class="text-center text-muted py-3">Keine Freigrenzen erfasst.</td></tr>'}</tbody>
+          </table>
+        </div>
+        ${write ? `
+        <div class="d-flex flex-wrap align-items-end gap-2 mt-3">
+          <div><label for="bh-lim-ebene" class="form-label small fw-bold mb-1">Ebene</label>
+            <select id="bh-lim-ebene" class="form-select form-select-sm">${Object.entries(LIMIT_LEVELS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+          <div><label for="bh-lim-ab" class="form-label small fw-bold mb-1">Gültig ab Steuerjahr</label>
+            <input type="number" id="bh-lim-ab" class="form-control form-control-sm" step="1" min="1990" max="2100" value="${FIRST_TAX_YEAR}"></div>
+          <div><label for="bh-lim-betrag" class="form-label small fw-bold mb-1">Freigrenze (CHF)</label>
+            <input type="number" id="bh-lim-betrag" class="form-control form-control-sm" step="0.01" min="0"></div>
+          <button type="button" id="bh-lim-save-btn" class="btn btn-sm btn-outline-primary fw-bold" onclick="bhSaveTaxLimit()"><i class="fas fa-save me-1" aria-hidden="true"></i> Speichern</button>
+        </div>
+        <div class="form-text small">Gleiche Ebene und gleiches «ab Steuerjahr» überschreiben den bestehenden Eintrag.</div>` : ''}
       </div>`;
   }
+
+  window.bhSaveTaxLimit = async function () {
+    const ebene = document.getElementById('bh-lim-ebene').value;
+    const ab = parseInt(document.getElementById('bh-lim-ab').value, 10);
+    const raw = document.getElementById('bh-lim-betrag').value;
+    const betrag = num(raw);
+    if (!ab || ab < 1990 || ab > 2100 || raw === '' || betrag < 0) {
+      await UIConfirmKit.alert({ title: 'Angaben unvollständig', message: 'Gib ein Steuerjahr zwischen 1990 und 2100 und einen Betrag von 0 oder mehr ein.', type: 'warning' });
+      return;
+    }
+    await UIButtonKit.withLoading('#bh-lim-save-btn', async () => {
+      try {
+        const sb = getSb();
+        if (!sb) throw new Error('Keine Datenbankverbindung verfügbar.');
+        const { data: u } = await sb.auth.getUser();
+        const { error } = await sb.from('tax_exemption_limits').upsert(
+          { ebene, gueltig_ab: ab, freigrenze: betrag, updated_by: u && u.user ? u.user.id : null, updated_at: new Date().toISOString() },
+          { onConflict: 'ebene,gueltig_ab' });
+        if (error) throw new Error(error.message || 'Speichern fehlgeschlagen.');
+        await refresh();
+      } catch (e) {
+        await UIConfirmKit.alert({ title: 'Speichern fehlgeschlagen', message: e.message, type: 'danger' });
+      }
+    });
+  };
+
+  window.bhDeleteTaxLimit = async function (id) {
+    const x = _limits.find(l => l.id === id);
+    if (!x) return;
+    const ok = await UIConfirmKit.confirm({
+      title: 'Freigrenze löschen?',
+      message: `Die Freigrenze ${LIMIT_LEVELS[x.ebene] || x.ebene} ab Steuerjahr ${x.gueltig_ab} (${chf(x.freigrenze)}) wird gelöscht.`,
+      type: 'danger', confirmText: 'Löschen', cancelText: 'Abbrechen'
+    });
+    if (!ok) return;
+    try {
+      const { error } = await getSb().from('tax_exemption_limits').delete().eq('id', id);
+      if (error) throw new Error(error.message || 'Löschen fehlgeschlagen.');
+      await refresh();
+    } catch (e) {
+      await UIConfirmKit.alert({ title: 'Löschen fehlgeschlagen', message: e.message, type: 'danger' });
+    }
+  };
 
   window.bhTaxChangeRefYear = function (y) {
     _refYear = Number(y);
@@ -276,7 +370,7 @@
     const ro = opts.disabled ? ' disabled' : '';
     return `<div class="${opts.col || 'col-md-4'}">
       <label for="${id}" class="form-label small fw-bold mb-1">${label}</label>
-      <input type="${type}" id="${id}" class="form-control form-control-sm" value="${esc(value)}"${step}${ro}>
+      <input type="${type}" id="${id}" class="form-control form-control-sm" value="${esc(value)}"${step}${ro}${opts.attrs ? ' ' + opts.attrs : ''}>
       ${opts.help ? `<div class="form-text small">${opts.help}</div>` : ''}
     </div>`;
   }
@@ -319,8 +413,8 @@
           </select>
         </div>
         <div>
-          <label for="bh-tax-doc-file" class="form-label small fw-bold mb-1">Datei (PDF, JPG oder PNG, max. 25 MB)</label>
-          <input type="file" id="bh-tax-doc-file" class="form-control form-control-sm" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg">
+          <label for="bh-tax-doc-file" class="form-label small fw-bold mb-1">Datei (PDF, JPG, PNG oder HEIC, max. 25 MB)</label>
+          <input type="file" id="bh-tax-doc-file" class="form-control form-control-sm" accept=".pdf,.png,.jpg,.jpeg,.heic,.heif,application/pdf,image/png,image/jpeg,image/heic,image/heif">
         </div>
         <button type="button" id="bh-tax-doc-upload-btn" class="btn btn-sm btn-outline-primary fw-bold" onclick="bhUploadTaxDocument('${esc(r.id)}')"><i class="fas fa-upload me-1" aria-hidden="true"></i> Hochladen</button>
       </div>` : ''}` : `
@@ -328,7 +422,7 @@
 
     document.getElementById(MODAL_ID + '-body').innerHTML = `
       <div class="row g-3">
-        ${field('bh-tax-jahr', 'Steuerjahr', r ? r.steuerjahr : new Date().getFullYear() - 1, { disabled: dis || !!r, help: r ? 'Das Steuerjahr kann nicht geändert werden.' : '' }).replace('step="0.01"', 'step="1"')}
+        ${yearSelectHtml(r, dis)}
         <div class="col-md-4">
           <label for="bh-tax-status" class="form-label small fw-bold mb-1">Status der Veranlagung</label>
           <select id="bh-tax-status" class="form-select form-select-sm" ${dis ? 'disabled' : ''}>
@@ -337,15 +431,16 @@
           </select>
         </div>
         ${field('bh-tax-vdatum', 'Veranlagungsdatum', r && r.veranlagungsdatum ? r.veranlagungsdatum : '', { type: 'date', disabled: dis })}
-        ${field('bh-tax-gewinn', 'Steuerbarer Gewinn (nach Verlustverrechnung)', r ? r.steuerbarer_gewinn : 0, { disabled: dis })}
-        ${field('bh-tax-kapital', 'Steuerbares Kapital', r ? r.steuerbares_kapital : 0, { disabled: dis })}
-        <div class="col-md-4"></div>
+        ${field('bh-tax-gewinn-bund', 'Steuerbarer Gewinn Bund (nach Verlustverrechnung, CHF)', r ? r.steuerbarer_gewinn_bund : 0, { disabled: dis, attrs: 'oninput="bhTaxUpdatePreview()"', help: 'Bemessungsgrundlage für die direkte Bundessteuer. Kann vom Kanton abweichen.' })}
+        ${field('bh-tax-gewinn', 'Steuerbarer Gewinn Kanton/Gemeinde (nach Verlustverrechnung, CHF)', r ? r.steuerbarer_gewinn : 0, { disabled: dis, attrs: 'oninput="bhTaxUpdatePreview()"', help: 'Bemessungsgrundlage für Staats- und Gemeindesteuer. Massgebend für den Verlustvortrag.' })}
+        ${field('bh-tax-kapital', 'Steuerbares Kapital (CHF)', r ? r.steuerbares_kapital : 0, { disabled: dis })}
+        <div class="col-12"><div id="bh-tax-preview" class="alert alert-info small py-2 mb-0" role="status"></div></div>
         ${field('bh-tax-v-entst', 'Verlust entstanden in diesem Jahr', r ? r.verlust_entstanden : 0, { disabled: dis, help: 'Positiver Betrag. Nur ausfüllen, wenn das Jahr mit Verlust abschliesst.' })}
         ${field('bh-tax-v-verr', 'Verlust verrechnet in diesem Jahr', r ? r.verlust_verrechnet : 0, { disabled: dis, help: 'Betrag, den die Steuerverwaltung aus Vorjahren abgezogen hat.' })}
         <div class="col-md-4"></div>
-        ${field('bh-tax-bund', 'Steuer Bund', r ? r.steuer_bund : 0, { disabled: dis })}
-        ${field('bh-tax-kanton', 'Steuer Kanton', r ? r.steuer_kanton : 0, { disabled: dis })}
-        ${field('bh-tax-gemeinde', 'Steuer Gemeinde', r ? r.steuer_gemeinde : 0, { disabled: dis })}
+        ${field('bh-tax-bund', 'Steuerbetrag Bund (laut Veranlagung, CHF)', r ? r.steuer_bund : 0, { disabled: dis, help: TAX_HELP })}
+        ${field('bh-tax-kanton', 'Steuerbetrag Kanton (laut Veranlagung, CHF)', r ? r.steuer_kanton : 0, { disabled: dis, help: TAX_HELP })}
+        ${field('bh-tax-gemeinde', 'Steuerbetrag Gemeinde (laut Veranlagung, CHF)', r ? r.steuer_gemeinde : 0, { disabled: dis, help: TAX_HELP })}
         <div class="col-12">
           <label for="bh-tax-bem" class="form-label small fw-bold mb-1">Bemerkung</label>
           <textarea id="bh-tax-bem" class="form-control form-control-sm" rows="2" ${dis ? 'disabled' : ''}>${esc(r ? r.bemerkung || '' : '')}</textarea>
@@ -354,7 +449,51 @@
       ${write ? `<div class="text-end mt-3"><button type="button" id="bh-tax-save-btn" class="btn btn-primary btn-sm fw-bold" onclick="bhSaveTaxAssessment('${r ? esc(r.id) : ''}')"><i class="fas fa-save me-1" aria-hidden="true"></i> Speichern</button></div>` : ''}
       ${docSection}`;
 
+    bhTaxUpdatePreview();
     bootstrap.Modal.getOrCreateInstance(el).show();
+  };
+
+  const TAX_HELP = 'Betrag laut Steuerrechnung. 0, wenn unter der Freigrenze.';
+
+  // Steuerjahr-Dropdown: aktuelles Jahr + 1 bis FIRST_TAX_YEAR, aktuelles Jahr vorausgewählt
+  function yearSelectHtml(r, dis) {
+    const cur = new Date().getFullYear();
+    const taken = new Set(_rows.map(x => x.steuerjahr));
+    const years = [];
+    for (let y = cur + 1; y >= FIRST_TAX_YEAR; y--) years.push(y);
+    if (r && !years.includes(r.steuerjahr)) years.push(r.steuerjahr);
+    const preset = r ? r.steuerjahr : (!taken.has(cur) ? cur : (years.find(y => !taken.has(y)) || cur));
+    const opts = years.map(y => `<option value="${y}" ${y === preset ? 'selected' : ''} ${!r && taken.has(y) ? 'disabled' : ''}>${y}${!r && taken.has(y) ? ' (bereits erfasst)' : ''}</option>`).join('');
+    return `<div class="col-md-4">
+      <label for="bh-tax-jahr" class="form-label small fw-bold mb-1">Steuerjahr</label>
+      <select id="bh-tax-jahr" class="form-select form-select-sm" ${dis || r ? 'disabled' : ''} onchange="bhTaxUpdatePreview()">${opts}</select>
+      <div class="form-text small">${r ? 'Das Steuerjahr kann nicht geändert werden.' : 'Vorausgewählt ist das laufende Jahr.'}</div>
+    </div>`;
+  }
+
+  // Live-Vorschau: bis zu welchem Gewinn fällt keine Steuer an?
+  window.bhTaxUpdatePreview = function () {
+    const box = document.getElementById('bh-tax-preview');
+    const sel = document.getElementById('bh-tax-jahr');
+    if (!box || !sel) return;
+    const year = parseInt(sel.value, 10);
+    const part = (ebene, inputId) => {
+      const lim = limitFor(ebene, year);
+      const label = LIMIT_LEVELS[ebene];
+      if (lim === null) return `<li><strong>${label}:</strong> Keine Freigrenze für ${esc(year)} hinterlegt.</li>`;
+      const raw = document.getElementById(inputId).value;
+      let verdict = '';
+      if (raw !== '') {
+        const g = num(raw);
+        verdict = g <= lim
+          ? ` <span class="badge bg-success">Gewinn ${esc(chf(g))} liegt unter der Freigrenze, keine Steuer zu erwarten</span>`
+          : ` <span class="badge bg-warning text-dark">Gewinn ${esc(chf(g))} liegt über der Freigrenze, Steuer fällt an</span>`;
+      }
+      return `<li><strong>${label}:</strong> steuerfrei bis ${esc(chf(lim))} Gewinn.${verdict}</li>`;
+    };
+    box.innerHTML = `<div class="fw-bold mb-1"><i class="fas fa-info-circle me-1" aria-hidden="true"></i>Freigrenzen Steuerjahr ${esc(year)}</div>
+      <ul class="mb-1 ps-3">${part('bund', 'bh-tax-gewinn-bund')}${part('kanton', 'bh-tax-gewinn')}</ul>
+      <div class="text-muted">Angaben ohne Gewähr, massgebend ist die Veranlagung. Freigrenzen pflegst du im Tab «Steuern» unten.</div>`;
   };
 
   window.bhSaveTaxAssessment = async function (id) {
@@ -383,6 +522,7 @@
     const payload = {
       status: document.getElementById('bh-tax-status').value,
       veranlagungsdatum: document.getElementById('bh-tax-vdatum').value || null,
+      steuerbarer_gewinn_bund: num(document.getElementById('bh-tax-gewinn-bund').value),
       steuerbarer_gewinn: num(document.getElementById('bh-tax-gewinn').value),
       steuerbares_kapital: num(document.getElementById('bh-tax-kapital').value),
       verlust_entstanden: entst,
@@ -453,14 +593,28 @@
   window.bhUploadTaxDocument = async function (assessmentId) {
     const r = _rows.find(x => x.id === assessmentId);
     const input = document.getElementById('bh-tax-doc-file');
-    const file = input && input.files && input.files[0];
+    let file = input && input.files && input.files[0];
     if (!r || !file) {
       await UIConfirmKit.alert({ title: 'Keine Datei', message: 'Wähle zuerst eine Datei aus.', type: 'warning' });
       return;
     }
-    if (!ALLOWED_MIME.includes(file.type)) {
-      await UIConfirmKit.alert({ title: 'Dateityp nicht erlaubt', message: 'Erlaubt sind PDF, JPG und PNG.', type: 'warning' });
+    if (!ALLOWED_MIME.includes(file.type) && !isHeicFile(file)) {
+      await UIConfirmKit.alert({ title: 'Dateityp nicht erlaubt', message: 'Erlaubt sind PDF, JPG, PNG und HEIC.', type: 'warning' });
       return;
+    }
+    if (isHeicFile(file)) {
+      // iPhone-Foto: im Browser zu JPEG umwandeln (Anzeige in jedem Browser möglich)
+      try {
+        if (!window.ImageKit || typeof ImageKit.normalizeFile !== 'function') throw new Error('Bildkonvertierung nicht verfügbar.');
+        file = await ImageKit.normalizeFile(file);
+      } catch (e) {
+        await UIConfirmKit.alert({ title: 'HEIC-Konvertierung fehlgeschlagen', message: e.message, type: 'danger' });
+        return;
+      }
+      if (!ALLOWED_MIME.includes(file.type)) {
+        await UIConfirmKit.alert({ title: 'HEIC-Konvertierung fehlgeschlagen', message: 'Das Foto konnte nicht in JPEG umgewandelt werden.', type: 'danger' });
+        return;
+      }
     }
     if (file.size > MAX_FILE_BYTES) {
       await UIConfirmKit.alert({ title: 'Datei zu gross', message: 'Die Datei darf maximal 25 MB gross sein.', type: 'warning' });
@@ -542,6 +696,7 @@
       steuerjahr: r.steuerjahr,
       status: r.status,
       veranlagung: r.veranlagungsdatum ? UIFormatKit.formatDate(r.veranlagungsdatum) : '',
+      gewinnBund: num(r.steuerbarer_gewinn_bund),
       gewinn: num(r.steuerbarer_gewinn),
       kapital: num(r.steuerbares_kapital),
       entstanden: num(r.verlust_entstanden),
@@ -553,8 +708,8 @@
       bemerkung: r.bemerkung || ''
     }));
     UIExportKit.dataToExcel(data, {
-      headers: { steuerjahr: 'Steuerjahr', status: 'Status', veranlagung: 'Veranlagung', gewinn: 'Steuerbarer Gewinn', kapital: 'Steuerbares Kapital', entstanden: 'Verlust entstanden', verrechnet: 'Verlust verrechnet', bund: 'Steuer Bund', kanton: 'Steuer Kanton', gemeinde: 'Steuer Gemeinde', total: 'Steuer total', bemerkung: 'Bemerkung' },
-      columnWidths: [11, 13, 13, 18, 18, 16, 16, 13, 13, 15, 13, 30],
+      headers: { steuerjahr: 'Steuerjahr', status: 'Status', veranlagung: 'Veranlagung', gewinnBund: 'Steuerbarer Gewinn Bund', gewinn: 'Steuerbarer Gewinn Kanton/Gemeinde', kapital: 'Steuerbares Kapital', entstanden: 'Verlust entstanden', verrechnet: 'Verlust verrechnet', bund: 'Steuer Bund', kanton: 'Steuer Kanton', gemeinde: 'Steuer Gemeinde', total: 'Steuer total', bemerkung: 'Bemerkung' },
+      columnWidths: [11, 13, 13, 18, 22, 18, 16, 16, 13, 13, 15, 13, 30],
       sheetName: 'Steuern',
       filename: 'Steuerveranlagungen'
     });

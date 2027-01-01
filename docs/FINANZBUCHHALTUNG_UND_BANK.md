@@ -1,4 +1,4 @@
-# Fachdokumentation: Finanzbuchhaltung (FiBu) & Bankabgleich
+﻿# Fachdokumentation: Finanzbuchhaltung (FiBu) & Bankabgleich
 
 > **Status:** PRODUKTIV (Supabase Single Source of Truth)  
 > **Stand:** November 2026  
@@ -171,6 +171,7 @@ Die Finanzbuchhaltung verwaltet das Rechnungswesen, die doppelte Buchführung un
 
 ### 2.20 Tab «Steuern»: Veranlagungen, Scans & 7-Jahres-Verlustvortrag (Dezember 2026, Migration `20261231_tax_assessments.sql`)
 * **Datenmodell & Rechte:** `public.tax_assessments` (pro Steuerjahr: Status, Veranlagungsdatum, steuerbarer Gewinn/Kapital, `verlust_entstanden`, `verlust_verrechnet`, Steuer Bund/Kanton/Gemeinde, generierte `steuer_total`) und `public.tax_assessment_documents` (Scans je Veranlagung). RLS: `SELECT` für `buchhaltung.view|manage`, Schreiben nur `buchhaltung.manage` (`admin` Superuser). Die Scans liegen im **privaten** Bucket `accounting-documents` (Pfad `steuern/<Steuerjahr>/...`, PDF/JPG/PNG, max. 25 MB) und sind damit nur für Buchhaltungs-Berechtigte lesbar (nicht über das allgemeine Vorstandsarchiv).
+* **Gewinn Bund/Kanton, Freigrenzen & HEIC (Januar 2027, Migration `20270101_tax_gewinn_bund_and_freigrenzen.sql`):** Der steuerbare Gewinn wird getrennt erfasst: `steuerbarer_gewinn_bund` (Bund) und `steuerbarer_gewinn` (Kanton/Gemeinde, Basis des Verlustvortrags). Die steuerfreien Freigrenzen (Initial Bund 5'000 / Kanton 20'000 ab Steuerjahr 2025) liegen pflegbar in `public.tax_exemption_limits` (gilt: höchstes `gueltig_ab` <= Steuerjahr) und speisen die Live-Vorschau im Erfassungsmodal. Das Steuerjahr ist ein Dropdown (2025 bis laufendes Jahr + 1). HEIC-Uploads werden im Browser via `ImageKit.normalizeFile` zu JPEG konvertiert, der Bucket bleibt unverändert.
 * **Verlustvortrag (FIFO, 7 Jahre):** `bhComputeTaxLossPools` (`buchhaltung-steuern.js`) verrechnet erfasste Verlustverrechnungen jeweils zuerst mit dem ältesten noch nutzbaren Verlust; ein Verlust aus dem Jahr Y ist bis zum Steuerjahr Y+7 verrechenbar und verfällt danach. Der Tab zeigt den verrechenbaren Vortrag für ein wählbares Steuerjahr, den nächsten Verfall, bereits verfallene Beträge und eine Plausibilitätswarnung, wenn mehr Verlust verrechnet wurde als verfügbar war. Paperless-ngx (CT 119) wird dafür nicht mehr verwendet.
 
 ---
