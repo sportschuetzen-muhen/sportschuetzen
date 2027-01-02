@@ -3288,7 +3288,20 @@ window.bhPrintJournalBeleg = function(entriesOrIds, customTitle, recipientData) 
     const bases = Array.from(new Set(entries.map(e => window.bhGetSplitBaseBeleg(e.beleg_nr)).filter(Boolean)));
     if (bases.length === 1 && bases[0] && bases[0] !== entries[0].beleg_nr) {
       const suffixes = entries.map(e => String(e.beleg_nr).slice(bases[0].length)).filter(Boolean);
-      belegNrDisplay = `${bases[0]} (${suffixes.join(', ')})`;
+      const alphaToNum = (s) => {
+        const clean = String(s || '').toLowerCase();
+        if (!/^[a-z]{1,2}$/.test(clean)) return null;
+        let val = 0;
+        for (let i = 0; i < clean.length; i++) {
+          val = val * 26 + (clean.charCodeAt(i) - 96);
+        }
+        return val;
+      };
+      const nums = suffixes.map(alphaToNum);
+      const isContiguous = suffixes.length >= 3 && nums.every(n => n !== null) && nums.every((n, i) => i === 0 || n === nums[i - 1] + 1);
+      belegNrDisplay = isContiguous
+        ? `${bases[0]} (${suffixes[0]}\u2013${suffixes[suffixes.length - 1]})`
+        : `${bases[0]} (${suffixes.join(', ')})`;
     }
   }
   
@@ -3396,10 +3409,62 @@ window.bhPrintJournalBeleg = function(entriesOrIds, customTitle, recipientData) 
   }
 
   const kontenrahmen = window._bhKontenrahmen || [];
-  function getKontoLabel(code) {
-    const matched = kontenrahmen.find(k => String(k.konto).trim() === String(code).trim());
-    return matched ? `${matched.konto} ${matched.bezeichnung}` : String(code || '–');
+  const ibanRegex = /\s*\(?(CH\d{2}(?:\s?[0-9A-Z]){17})\)?/i;
+  const bankIbansMap = new Map();
+
+  function getKontoParts(code) {
+    const cleanCode = String(code || '').trim();
+    const matched = kontenrahmen.find(k => String(k.konto).trim() === cleanCode);
+    const full = matched ? `${matched.konto} ${matched.bezeichnung}` : (cleanCode || '–');
+    const ibanMatch = full.match(ibanRegex);
+    let shortLabel = full;
+    if (ibanMatch) {
+      const extractedIban = ibanMatch[1].replace(/\s+/g, ' ').trim();
+      shortLabel = full.replace(ibanRegex, '').replace(/\s{2,}/g, ' ').trim() || cleanCode;
+      if (cleanCode && !bankIbansMap.has(cleanCode)) {
+        bankIbansMap.set(cleanCode, { code: cleanCode, shortLabel, iban: extractedIban });
+      }
+    }
+    return { full, shortLabel };
   }
+
+  // Gemeinsamen Text-Präfix bei Sammel-/Splitbelegen automatisch in den Betreff ziehen
+  let sharedRawPrefix = '';
+  let sharedPrefixTitle = '';
+  if (entries.length > 1) {
+    const descs = entries.map(e => String(e.beschreibung || '').trim());
+    if (descs.every(Boolean)) {
+      let lcp = descs[0];
+      for (let i = 1; i < descs.length; i++) {
+        const cur = descs[i];
+        let j = 0;
+        while (j < lcp.length && j < cur.length && lcp[j] === cur[j]) j++;
+        lcp = lcp.slice(0, j);
+        if (!lcp) break;
+      }
+      let cutEnd = -1;
+      [': ', ' - ', ' \u2013 '].forEach(sep => {
+        const idx = lcp.lastIndexOf(sep);
+        if (idx >= 6) {
+          const candidateEnd = idx + sep.length;
+          if (candidateEnd > cutEnd) cutEnd = candidateEnd;
+        }
+      });
+      if (cutEnd > 0) {
+        const candidate = lcp.slice(0, cutEnd);
+        if (descs.every(d => d.slice(candidate.length).trim().length > 0)) {
+          sharedRawPrefix = candidate;
+          sharedPrefixTitle = candidate.replace(/[:\-\u2013\s]+$/, '').trim();
+        }
+      }
+    }
+  }
+
+  const compactTitle = sharedPrefixTitle
+    ? (customTitle && !String(customTitle).includes(sharedPrefixTitle)
+        ? `${customTitle} \u00b7 ${sharedPrefixTitle}`
+        : `${sharedPrefixTitle} (${entries.length} Pos.)`)
+    : title;
 
   const isSingle = (entries.length === 1);
 
@@ -3423,17 +3488,33 @@ window.bhPrintJournalBeleg = function(entriesOrIds, customTitle, recipientData) 
     );
     const sign = isAbzug ? '- ' : '';
     const amtColor = isAbzug ? '#dc3545' : '#212529';
+    const fullDesc = String(e.beschreibung || '').trim();
+    const compactDesc = sharedRawPrefix ? fullDesc.slice(sharedRawPrefix.length).trim() : fullDesc;
+    const sollParts = getKontoParts(e.konto_soll);
+    const habenParts = getKontoParts(e.konto_haben);
+
     return `
     <tr>
-      <td style="text-align: center; font-weight: bold; width: 35px;">${idx + 1}</td>
-      <td style="font-family: monospace; font-size: 11px; width: 130px;">${escapeHtml(e.beleg_nr || '–')}</td>
-      <td><strong>${escapeHtml(e.beschreibung || '')}</strong>${isAbzug ? ' <span style="font-size:10px; color:#dc3545; font-weight:bold;">(Abzug / Minderung)</span>' : ''}</td>
-      <td style="font-size: 11.5px;">${escapeHtml(getKontoLabel(e.konto_soll))}</td>
-      <td style="font-size: 11.5px;">${escapeHtml(getKontoLabel(e.konto_haben))}</td>
-      <td style="text-align: right; font-weight: bold; white-space: nowrap; width: 110px; color: ${amtColor};">${sign}${formatMoney(e.betrag)}</td>
+      <td class="col-idx">${idx + 1}</td>
+      <td class="col-beleg">${escapeHtml(e.beleg_nr || '–')}</td>
+      <td class="col-desc">
+        <span class="compact-only"><strong>${escapeHtml(compactDesc)}</strong>${isAbzug ? ' <span class="abzug-badge">(Abzug)</span>' : ''}</span>
+        <span class="detailed-only"><strong>${escapeHtml(fullDesc)}</strong>${isAbzug ? ' <span class="abzug-badge">(Abzug / Minderung)</span>' : ''}</span>
+      </td>
+      <td class="col-konto">
+        <span class="compact-only">${escapeHtml(sollParts.shortLabel)}</span>
+        <span class="detailed-only">${escapeHtml(sollParts.full)}</span>
+      </td>
+      <td class="col-konto">
+        <span class="compact-only">${escapeHtml(habenParts.shortLabel)}</span>
+        <span class="detailed-only">${escapeHtml(habenParts.full)}</span>
+      </td>
+      <td class="col-amt" style="color: ${amtColor};">${sign}${formatMoney(e.betrag)}</td>
     </tr>
   `;
   }).join('');
+
+  const bankIbansList = Array.from(bankIbansMap.values());
 
   const printWindow = window.open('', '_blank', 'width=950,height=800');
   if (!printWindow) {
@@ -3447,7 +3528,7 @@ window.bhPrintJournalBeleg = function(entriesOrIds, customTitle, recipientData) 
     <html lang="de">
     <head>
       <meta charset="utf-8">
-      <title>${belegType}_${(typeof window.bhGetSplitBaseBeleg === 'function' ? window.bhGetSplitBaseBeleg(belegNrs[0]) : belegNrs[0]) || 'Druck'}</title>
+      <title>${escapeHtml(belegType)}_${escapeHtml((typeof window.bhGetSplitBaseBeleg === 'function' ? window.bhGetSplitBaseBeleg(belegNrs[0]) : belegNrs[0]) || 'Druck')}</title>
       <style>
         * { box-sizing: border-box; }
         body {
@@ -3459,6 +3540,30 @@ window.bhPrintJournalBeleg = function(entriesOrIds, customTitle, recipientData) 
           font-size: 13px;
           line-height: 1.4;
         }
+        body.is-compact {
+          max-width: 210mm;
+          margin: 0 auto;
+          padding: 14px 18px;
+          font-size: 11px;
+          line-height: 1.28;
+        }
+        body.is-compact .detailed-only { display: none !important; }
+        body:not(.is-compact) .compact-only { display: none !important; }
+
+        .no-print {
+          margin-bottom: 16px;
+          display: flex;
+          gap: 10px;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          background: #e7f1ff;
+          border: 1px solid #b6d4fe;
+          padding: 8px 14px;
+          border-radius: 8px;
+        }
+        body.is-compact .no-print { margin-bottom: 12px; }
+
         .header-container {
           display: flex;
           justify-content: space-between;
@@ -3466,6 +3571,11 @@ window.bhPrintJournalBeleg = function(entriesOrIds, customTitle, recipientData) 
           border-bottom: 2px solid #0d6efd;
           padding-bottom: 12px;
           margin-bottom: 20px;
+          gap: 12px;
+        }
+        body.is-compact .header-container {
+          padding-bottom: 7px;
+          margin-bottom: 10px;
         }
         .club-title {
           font-size: 20px;
@@ -3474,20 +3584,28 @@ window.bhPrintJournalBeleg = function(entriesOrIds, customTitle, recipientData) 
           margin: 0 0 4px 0;
           letter-spacing: 0.5px;
         }
+        body.is-compact .club-title {
+          font-size: 17px;
+          margin-bottom: 2px;
+        }
         .club-sub {
           font-size: 12px;
           color: #6c757d;
           margin: 0;
         }
-        .doc-title-badge {
-          text-align: right;
-        }
+        body.is-compact .club-sub { font-size: 10.5px; }
+
+        .doc-title-badge { text-align: right; }
         .doc-title {
           font-size: 18px;
           font-weight: 800;
           margin: 0 0 4px 0;
           color: #212529;
           text-transform: uppercase;
+        }
+        body.is-compact .doc-title {
+          font-size: 14.5px;
+          margin-bottom: 2px;
         }
         .beleg-badge {
           display: inline-block;
@@ -3500,6 +3618,11 @@ window.bhPrintJournalBeleg = function(entriesOrIds, customTitle, recipientData) 
           font-size: 13px;
           border: 1px solid #b6d4fe;
         }
+        body.is-compact .beleg-badge {
+          padding: 2px 8px;
+          font-size: 11px;
+        }
+
         .recipient-box {
           margin-bottom: 20px;
           background: #f8faff;
@@ -3512,6 +3635,12 @@ window.bhPrintJournalBeleg = function(entriesOrIds, customTitle, recipientData) 
           align-items: flex-start;
           gap: 15px;
         }
+        body.is-compact .recipient-box {
+          margin-bottom: 8px;
+          padding: 7px 11px;
+          gap: 10px;
+        }
+
         .meta-box {
           display: flex;
           gap: 20px;
@@ -3521,7 +3650,12 @@ window.bhPrintJournalBeleg = function(entriesOrIds, customTitle, recipientData) 
           padding: 12px 16px;
           margin-bottom: 20px;
         }
-        .meta-item { flex: 1; }
+        body.is-compact .meta-box {
+          gap: 12px;
+          padding: 6px 11px;
+          margin-bottom: 8px;
+        }
+        .meta-item { flex: 1; min-width: 0; }
         .meta-label {
           font-size: 10px;
           text-transform: uppercase;
@@ -3529,15 +3663,45 @@ window.bhPrintJournalBeleg = function(entriesOrIds, customTitle, recipientData) 
           font-weight: bold;
           margin-bottom: 2px;
         }
+        body.is-compact .meta-label {
+          font-size: 8.5px;
+          margin-bottom: 1px;
+        }
         .meta-value {
           font-size: 14px;
           font-weight: 600;
           color: #212529;
         }
+        body.is-compact .meta-value { font-size: 11.5px; }
+        .meta-total {
+          color: #0b5ed7;
+          font-size: 16px;
+          font-variant-numeric: tabular-nums;
+        }
+        body.is-compact .meta-total { font-size: 13.5px; }
+
+        .bank-info-strip {
+          background: #f8f9fa;
+          border: 1px solid #dee2e6;
+          border-radius: 5px;
+          padding: 4px 10px;
+          margin-bottom: 8px;
+          font-size: 10px;
+          color: #495057;
+          display: flex;
+          flex-wrap: wrap;
+          gap: 12px;
+        }
+
         table.beleg-table {
           width: 100%;
           border-collapse: collapse;
-          margin-bottom: 20px;
+          margin-bottom: 14px;
+        }
+        table.beleg-table thead { display: table-header-group; }
+        table.beleg-table tr {
+          break-inside: avoid;
+          page-break-inside: avoid;
         }
         table.beleg-table th {
           background: #f1f4f9;
@@ -3547,37 +3711,89 @@ window.bhPrintJournalBeleg = function(entriesOrIds, customTitle, recipientData) 
           font-size: 11px;
           text-transform: uppercase;
           letter-spacing: 0.5px;
+          text-align: left;
+        }
+        body.is-compact table.beleg-table th {
+          padding: 4px 6px;
+          font-size: 9.5px;
+          letter-spacing: 0.3px;
         }
         table.beleg-table td {
           border: 1px solid #dee2e6;
           padding: 8px 10px;
+          vertical-align: top;
         }
+        body.is-compact table.beleg-table td {
+          padding: 3.5px 6px;
+          font-size: 10.5px;
+          line-height: 1.25;
+        }
+
+        td.col-idx, th.col-idx { text-align: center; width: 35px; font-weight: bold; }
+        body.is-compact td.col-idx, body.is-compact th.col-idx { width: 26px; }
+
+        td.col-beleg { font-family: monospace; font-size: 11px; width: 130px; }
+        th.col-beleg { width: 130px; }
+        body.is-compact td.col-beleg { font-size: 9.5px; white-space: nowrap; width: 106px; }
+        body.is-compact th.col-beleg { width: 106px; }
+
+        td.col-konto { font-size: 11.5px; }
+        body.is-compact td.col-konto { font-size: 10px; width: 140px; }
+        body.is-compact th.col-konto { width: 140px; }
+
+        td.col-amt, th.col-amt {
+          text-align: right;
+          font-weight: bold;
+          white-space: nowrap;
+          width: 110px;
+          font-variant-numeric: tabular-nums;
+        }
+        body.is-compact td.col-amt, body.is-compact th.col-amt { width: 88px; }
+
+        .abzug-badge {
+          font-size: 10px;
+          color: #dc3545;
+          font-weight: bold;
+          white-space: nowrap;
+        }
+        body.is-compact .abzug-badge { font-size: 9.5px; }
+
         .total-row td {
           background: #f8f9fa;
           border-top: 2px solid #0d6efd;
           font-size: 15px;
           font-weight: 800;
         }
+        body.is-compact .total-row td {
+          padding: 5px 6px;
+          font-size: 12px;
+        }
+
         @media print {
           .no-print { display: none !important; }
-          body { padding: 5px; font-size: 12px; }
-          @page { size: A4 portrait; margin: 15mm; }
+          body { margin: 0; padding: 0; max-width: none; font-size: 12px; }
+          body.is-compact { margin: 0; padding: 0; max-width: none; font-size: 10.5px; }
+          @page { size: A4 portrait; margin: 10mm; }
         }
       </style>
     </head>
-    <body>
+    <body class="is-compact">
       <!-- Aktionen im Browserfenster (wird beim Ausdrucken ausgeblendet) -->
-      <div class="no-print" style="margin-bottom: 20px; display: flex; gap: 10px; align-items: center; justify-content: space-between; background: #e7f1ff; border: 1px solid #b6d4fe; padding: 10px 16px; border-radius: 8px;">
-        <div style="font-size: 13px; font-weight: 600; color: #0b5ed7;">
-          <i class="fas fa-file-invoice me-1"></i> Beleganzeige: <strong>${escapeHtml(belegType)}</strong> (${escapeHtml(belegNrDisplay)})
+      <div class="no-print">
+        <div style="font-size: 12.5px; font-weight: 600; color: #0b5ed7;">
+          Beleganzeige: <strong>${escapeHtml(belegType)}</strong> (${escapeHtml(belegNrDisplay)})
         </div>
-        <div style="display: flex; gap: 8px;">
+        <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+          <label style="display: flex; align-items: center; gap: 5px; cursor: pointer; font-size: 12px; color: #212529; font-weight: 500; user-select: none;">
+            <input type="checkbox" id="toggle-compact-mode" checked onchange="toggleCompactMode(this.checked)">
+            Sparsame Ansicht (weniger Seiten)
+          </label>
           ${(isBank && !isEinnahme && recipientData && recipientData.iban) ? `
-            <button type="button" onclick="downloadPain001Xml()" style="background: #198754; color: #fff; border: none; padding: 6px 14px; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 12px;">
+            <button type="button" onclick="downloadPain001Xml()" style="background: #198754; color: #fff; border: none; padding: 6px 12px; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 12px;">
               📥 ISO 20022 XML (pain.001) herunterladen
             </button>
           ` : ''}
-          <button type="button" onclick="window.print()" style="background: #0d6efd; color: #fff; border: none; padding: 6px 14px; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 12px;">
+          <button type="button" onclick="window.print()" style="background: #0d6efd; color: #fff; border: none; padding: 6px 12px; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 12px;">
             🖨️ Beleg drucken
           </button>
         </div>
@@ -3597,20 +3813,20 @@ window.bhPrintJournalBeleg = function(entriesOrIds, customTitle, recipientData) 
       ${(!isEinnahme && recipientData && recipientData.name) ? `
       <div class="recipient-box">
         <div>
-          <div style="font-size: 10px; text-transform: uppercase; color: #0d6efd; font-weight: bold; margin-bottom: 3px;">Begünstigte Person / Empfänger</div>
-          <div style="font-size: 15px; font-weight: 800; color: #212529;">
+          <div style="font-size: 10px; text-transform: uppercase; color: #0d6efd; font-weight: bold; margin-bottom: 2px;">Begünstigte Person / Empfänger</div>
+          <div style="font-size: 14px; font-weight: 800; color: #212529;">
             ${escapeHtml(recipientData.name)}
             ${recipientData.personNumber ? `<span style="font-size: 11px; font-weight: normal; color: #6c757d; font-family: monospace;">(#${escapeHtml(recipientData.personNumber)})</span>` : ''}
           </div>
-          ${recipientData.address ? `<div style="font-size: 12px; color: #495057; margin-top: 2px;">${escapeHtml(recipientData.address)}</div>` : ''}
+          ${recipientData.address ? `<div style="font-size: 11.5px; color: #495057; margin-top: 1px;">${escapeHtml(recipientData.address)}</div>` : ''}
         </div>
         <div style="text-align: right;">
-          <div style="font-size: 10px; text-transform: uppercase; color: #6c757d; font-weight: bold; margin-bottom: 3px;">Zahlungsweg &amp; Verbindung</div>
+          <div style="font-size: 10px; text-transform: uppercase; color: #6c757d; font-weight: bold; margin-bottom: 2px;">Zahlungsweg &amp; Verbindung</div>
           ${recipientData.iban ? `
-            <div style="font-family: monospace; font-size: 13px; font-weight: bold; color: #0b5ed7;">${escapeHtml(recipientData.iban)}</div>
-            <div style="font-size: 11px; color: #6c757d; margin-top: 1px;">${escapeHtml(paymentMethodLabel)}</div>
+            <div style="font-family: monospace; font-size: 12.5px; font-weight: bold; color: #0b5ed7;">${escapeHtml(recipientData.iban)}</div>
+            <div style="font-size: 10.5px; color: #6c757d; margin-top: 1px;">${escapeHtml(paymentMethodLabel)}</div>
           ` : `
-            <div style="font-size: 12px; font-weight: bold; color: #212529;">${escapeHtml(paymentMethodLabel)}</div>
+            <div style="font-size: 11.5px; font-weight: bold; color: #212529;">${escapeHtml(paymentMethodLabel)}</div>
           `}
         </div>
       </div>
@@ -3619,45 +3835,57 @@ window.bhPrintJournalBeleg = function(entriesOrIds, customTitle, recipientData) 
       <div class="meta-box">
         <div class="meta-item">
           <div class="meta-label">Belegdatum</div>
-          <div class="meta-value">${belegDatum}</div>
+          <div class="meta-value">${escapeHtml(belegDatum)}</div>
         </div>
         ${(isEinnahme && recipientData && recipientData.name) ? `
         <div class="meta-item">
           <div class="meta-label">Zahler / Mitglied</div>
-          <div class="meta-value">${escapeHtml(recipientData.name)}${recipientData.personNumber ? ` <span style="font-size: 11px; font-weight: normal; color: #6c757d; font-family: monospace;">(#${escapeHtml(recipientData.personNumber)})</span>` : ''}</div>
+          <div class="meta-value">${escapeHtml(recipientData.name)}${recipientData.personNumber ? ` <span style="font-size: 10.5px; font-weight: normal; color: #6c757d; font-family: monospace;">(#${escapeHtml(recipientData.personNumber)})</span>` : ''}</div>
         </div>
         ` : ''}
         <div class="meta-item" style="flex: 2;">
           <div class="meta-label">Betreff / Verwendungszweck</div>
-          <div class="meta-value">${escapeHtml(title)}</div>
+          <div class="meta-value">
+            <span class="compact-only">${escapeHtml(compactTitle)}</span>
+            <span class="detailed-only">${escapeHtml(title)}</span>
+          </div>
         </div>
         <div class="meta-item" style="text-align: right;">
           <div class="meta-label">Total Betrag</div>
-          <div class="meta-value" style="color: #0b5ed7; font-size: 16px;">${formatMoney(totalAmount)}</div>
+          <div class="meta-value meta-total">${formatMoney(totalAmount)}</div>
         </div>
       </div>
+
+      ${bankIbansList.length > 0 ? `
+      <div class="bank-info-strip compact-only">
+        ${bankIbansList.map(b => `<span><strong>${escapeHtml(b.shortLabel)}:</strong> <span style="font-family: monospace;">${escapeHtml(b.iban)}</span></span>`).join('')}
+      </div>
+      ` : ''}
 
       <table class="beleg-table">
         <thead>
           <tr>
-            <th style="width: 35px; text-align: center;">#</th>
-            <th style="width: 130px;">Beleg-Nr</th>
+            <th class="col-idx">#</th>
+            <th class="col-beleg">Beleg-Nr</th>
             <th>Beschreibung / Buchungstext</th>
-            <th>Soll-Konto</th>
-            <th>Haben-Konto</th>
-            <th style="text-align: right; width: 110px;">Betrag</th>
+            <th class="col-konto">Soll-Konto</th>
+            <th class="col-konto">Haben-Konto</th>
+            <th class="col-amt">Betrag</th>
           </tr>
         </thead>
         <tbody>
           ${tableRowsHtml}
           <tr class="total-row">
             <td colspan="5" style="text-align: right; text-transform: uppercase;">${escapeHtml(belegTypeRowLabel)}</td>
-            <td style="text-align: right; color: #0b5ed7;">${formatMoney(totalAmount)}</td>
+            <td class="col-amt" style="color: #0b5ed7;">${formatMoney(totalAmount)}</td>
           </tr>
         </tbody>
       </table>
 
       <script>
+        function toggleCompactMode(enabled) {
+          document.body.classList.toggle('is-compact', !!enabled);
+        }
         function downloadPain001Xml() {
           if (window.opener && typeof window.opener.bhDownloadPain001Xml === 'function') {
             window.opener.bhDownloadPain001Xml(${JSON.stringify(entries).replace(/<\//g, '<\\/')}, ${JSON.stringify(recipientData).replace(/<\//g, '<\\/')});
