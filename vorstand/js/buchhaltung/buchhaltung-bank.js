@@ -292,7 +292,7 @@ window.renderTabBankabgleich = function(container) {
           <i class="fas fa-hourglass-half me-1"></i>Offen (${results.filter(r => !r.alreadyBooked).length})
         </button>
         <button class="btn btn-sm btn-outline-secondary" id="bhBankFilterBooked" onclick="bhBankFilter('booked')">
-          <i class="fas fa-check-double me-1"></i>Bereits gebucht (${results.filter(r => r.alreadyBooked).length})
+          <i class="fas fa-check-double me-1"></i>${results.some(r => r.isZeroClosingNotice) ? 'Gebucht / Erledigt' : 'Bereits gebucht'} (${results.filter(r => r.alreadyBooked).length})
         </button>
         <button class="btn btn-sm btn-outline-dark" id="bhBankFilterAll" onclick="bhBankFilter('all')">
           Alle (${results.length})
@@ -347,7 +347,8 @@ function bhBankStatsBannerHTML() {
   const jbRows = results.filter(r => r.isJahresbeitrag || r.isInvoice);
   const ruleRows = results.filter(r => !r.isJahresbeitrag && !r.isInvoice && (r.matchType === 'rule' || r.matchType === 'journal' || r.matchType === 'heuristic'));
   const unklarRows = results.filter(r => !r.isJahresbeitrag && !r.isInvoice && !r.isSplit && r.matchType !== 'rule' && r.matchType !== 'journal' && r.matchType !== 'heuristic' && r.matchType !== 'payment_order' && !r.alreadyBooked);
-  const bookedRows = results.filter(r => r.alreadyBooked);
+  const bookedRows = results.filter(r => r.alreadyBooked && !r.isZeroClosingNotice);
+  const zeroClosingRows = results.filter(r => r.isZeroClosingNotice);
   const openRows = results.filter(r => !r.alreadyBooked);
 
   const totalIn  = results.filter(r => r.isCredit).reduce((s, r) => s + r.amount, 0);
@@ -380,7 +381,7 @@ function bhBankStatsBannerHTML() {
         <div class="card border-0 shadow-sm p-3 border-start border-4 border-warning bg-light">
           <div class="small text-muted">Offen im Kassabuch</div>
           <div class="fs-5 fw-bold text-dark">${openRows.length} offen</div>
-          <div class="text-muted small">${bookedRows.length} gebucht · <span class="text-warning fw-semibold">${unklarRows.length} noch unklar</span></div>
+          <div class="text-muted small">${bookedRows.length} gebucht${zeroClosingRows.length > 0 ? ` · ${zeroClosingRows.length} erledigt (0.00)` : ''} · <span class="text-warning fw-semibold">${unklarRows.length} noch unklar</span></div>
         </div>
       </div>
     </div>
@@ -1267,11 +1268,12 @@ function bhBankRenderResults(filter) {
   const unklarCount = rows.filter(r => !r.isJahresbeitrag && !r.isInvoice && !r.isSplit && r.matchType !== 'rule' && r.matchType !== 'journal' && r.matchType !== 'heuristic' && r.matchType !== 'payment_order' && !r.alreadyBooked).length;
   const offenCount = rows.filter(r => !r.alreadyBooked).length;
   const bookedCount = rows.filter(r => r.alreadyBooked).length;
+  const hasZeroClosing = rows.some(r => r.isZeroClosingNotice);
 
   const btnOffen = document.getElementById('bhBankFilterOffen');
   if (btnOffen) btnOffen.innerHTML = `<i class="fas fa-hourglass-half me-1"></i>Offen (${offenCount})`;
   const btnBooked = document.getElementById('bhBankFilterBooked');
-  if (btnBooked) btnBooked.innerHTML = `<i class="fas fa-check-double me-1"></i>Bereits gebucht (${bookedCount})`;
+  if (btnBooked) btnBooked.innerHTML = `<i class="fas fa-check-double me-1"></i>${hasZeroClosing ? 'Gebucht / Erledigt' : 'Bereits gebucht'} (${bookedCount})`;
   const btnAll = document.getElementById('bhBankFilterAll');
   if (btnAll) btnAll.innerHTML = `Alle (${rows.length})`;
   const btnJb = document.getElementById('bhBankFilterJb');
@@ -1366,6 +1368,8 @@ function bhBankRenderResults(filter) {
 
     if (r.isWrongYear) {
       statusBadge = `<span class="badge bg-secondary opacity-75" title="🔒 FALSCHES BUCHUNGSJAHR: Diese Transaktion stammt aus ${r.txYear}, oben ist Buchhaltungsjahr ${window._bhYear} gewählt. Bitte oben Jahr umschalten!"><i class="fas fa-calendar-times me-1"></i>Jahr ${r.txYear}</span>`;
+    } else if (r.isZeroClosingNotice) {
+      statusBadge = `<span class="badge bg-light text-secondary border" title="Abschlussbetreffnis mit CHF 0.00 – rein informativ, keine Buchung erforderlich (erledigt)."><i class="fas fa-check-circle text-success me-1"></i>Erledigt (0.00)</span>`;
     } else if (r.alreadyBooked) {
       statusBadge = `<span class="badge bg-light text-secondary border" title="🔒 Transaktion wurde am ${escHtml(r.bookedDate || 'früher')} im Kassabuch erfasst."><i class="fas fa-check-double text-success me-1"></i>Gebucht</span>`;
     } else if (r.alreadyPaidInvoice) {
@@ -1507,6 +1511,10 @@ function bhBankRenderResults(filter) {
           <i class="fas fa-tag"></i>
         </button>
       `;
+    } else if (r.isZeroClosingNotice) {
+      actionButtons = `
+        <span id="bh-status-badge-${realI}" class="badge bg-light text-secondary border px-2 py-1.5" title="Abschlussbetreffnis CHF 0.00 – keine Buchung nötig (erledigt)."><i class="fas fa-check me-1 text-success"></i>Erledigt</span>
+      `;
     } else if (r.alreadyBooked) {
       let printBtn = '';
       const jEntry = r.matchedJournalEntry || (window._bhJournal || []).find(j => {
@@ -1535,11 +1543,13 @@ function bhBankRenderResults(filter) {
         <td data-col-id="date" class="small tk-col-date" style="white-space:nowrap;">
           <span class="fw-bold">${formatSwissDate(r.bookingDate)}</span>
           ${r.accountIban ? `<br><span class="badge bg-light text-muted border" style="font-size:9px;" title="Konto: ${escHtml(r.accountIban)}">${escHtml(r.accountIban.slice(-8))}</span>` : ''}
-          ${r.alreadyBooked ? `
+          ${r.isZeroClosingNotice ? `
+            <div class="mt-1"><span class="badge bg-light text-secondary border font-monospace" style="font-size:10px;" title="Abschlussbetreffnis CHF 0.00 – keine Buchung nötig (erledigt)"><i class="fas fa-check-circle text-success me-1"></i>CHF 0.00</span></div>
+          ` : (r.alreadyBooked ? `
             <div class="mt-1"><span class="badge bg-success-subtle text-success border border-success-subtle font-monospace" style="font-size:10px;" title="Verbuchte Belegnummer im Journal"><i class="fas fa-check-circle me-1"></i>${escHtml(r.matchedJournalEntry?.beleg_nr || 'Gebucht')}</span></div>
           ` : (r._projectedBelegNr ? `
             <div class="mt-1"><span class="badge bg-light text-secondary border font-monospace" style="font-size:10px;" title="Voraussichtliche Belegnummer (chronologisch von oben nach unten)"><i class="fas fa-receipt me-1 opacity-50"></i>${escHtml(r._projectedBelegNr)}</span></div>
-          ` : '')}
+          ` : ''))}
         </td>
         <td data-col-id="party" class="tk-col-party">
           <span class="fw-bold">${escHtml(r.partyName || '–')}</span>
@@ -2597,6 +2607,30 @@ function bhBankApplyJbPositionsToTx(tx) {
 }
 window.bhBankApplyJbPositionsToTx = bhBankApplyJbPositionsToTx;
 
+// Erkennt rein informative Bank-Abschlussbetreffnisse mit Betrag CHF 0.00 (keine Journalbuchung nötig)
+function bhIsZeroClosingNoticeTx(tx) {
+  if (!tx) return false;
+  const amt = Math.abs(Number(tx.amount || 0));
+  if (!Number.isFinite(amt) || amt >= 0.005) return false;
+  const info = `${tx.remittanceInfo || ''} ${tx._originalRemittanceInfo || ''} ${tx.addtlInfo || ''}`.toLowerCase();
+  return /abschlussbetreffnis|zinsabschluss|kontoabschluss|abschluss/i.test(info);
+}
+
+function bhExtractTxYear(bookingDate) {
+  let txYear = Number(window._bhYear || new Date().getFullYear());
+  if (bookingDate) {
+    const isoMatch = String(bookingDate).trim().match(/^(\d{4})-/);
+    const chMatch = String(bookingDate).trim().match(/^\d{1,2}\.\d{1,2}\.(\d{4})$/);
+    if (isoMatch) txYear = parseInt(isoMatch[1], 10);
+    else if (chMatch) txYear = parseInt(chMatch[1], 10);
+    else {
+      const parsedDt = new Date(bookingDate);
+      if (!isNaN(parsedDt.getTime())) txYear = parsedDt.getFullYear();
+    }
+  }
+  return txYear;
+}
+
 // ---------------------------------------------------------------------
 // Matching Engine (Jahresbeiträge + Rules + Journal History + Duplikats-Schutz)
 // ---------------------------------------------------------------------
@@ -2765,6 +2799,49 @@ function bhBankMatchAll(transactions) {
     let suggestedSoll = tx._customSollEdited ? tx.suggestedSoll : (tx.isCredit ? txBankKonto : '');
     let suggestedHaben = tx._customHabenEdited ? tx.suggestedHaben : (tx.isCredit ? '' : txBankKonto);
     let matchLabel = 'Manuelle Buchung';
+
+    if (bhIsZeroClosingNoticeTx(tx)) {
+      const txYear = bhExtractTxYear(tx.bookingDate);
+      const activeYear = Number(window._bhYear || new Date().getFullYear());
+      return {
+        ...tx,
+        _customMatchOverride: tx._customMatchOverride,
+        txYear,
+        isWrongYear: txYear !== activeYear,
+        isVerbandsschiessen: false,
+        splitHint: '',
+        isZeroClosingNotice: true,
+        alreadyBooked: true,
+        bookedDate: tx.bookingDate ? formatSwissDate(tx.bookingDate) : '',
+        matchedJournalEntry: null,
+        _matchedVia: 'zero_closing_notice',
+        isInvoice: false,
+        matchedInvoice: null,
+        alreadyPaidInvoice: false,
+        isJahresbeitrag: false,
+        matchScore: 0,
+        matchedMember: null,
+        matchedBeitrag: null,
+        alreadyPaidJb: false,
+        matchedPaymentOrder: null,
+        paymentOrderAmountMismatch: false,
+        paymentOrderExpectedAmount: null,
+        paymentOrderDiff: 0,
+        paymentOrderPartial: false,
+        paymentOrderOverpaid: false,
+        paymentOrderAccountMismatch: false,
+        paymentOrderAmbiguous: false,
+        paymentOrderAmbiguousReason: '',
+        matchType: 'zero_closing',
+        matchRuleName: '',
+        matchRulePrefix: '',
+        isSplit: false,
+        splitRows: null,
+        suggestedSoll: '',
+        suggestedHaben: '',
+        matchLabel: 'Abschlussbetreffnis (CHF 0.00 – erledigt)'
+      };
+    }
 
     // 0b. STUFE: Prüfung auf manuelle Benutzer-Übersteuerung (Status / Zuordnung manuell geändert)
     let hasCustomOverride = false;
@@ -3736,17 +3813,7 @@ function bhBankMatchAll(transactions) {
       }
     }
 
-    let txYear = Number(window._bhYear || new Date().getFullYear());
-    if (tx.bookingDate) {
-      const isoMatch = String(tx.bookingDate).trim().match(/^(\d{4})-/);
-      const chMatch = String(tx.bookingDate).trim().match(/^\d{1,2}\.\d{1,2}\.(\d{4})$/);
-      if (isoMatch) txYear = parseInt(isoMatch[1], 10);
-      else if (chMatch) txYear = parseInt(chMatch[1], 10);
-      else {
-        const parsedDt = new Date(tx.bookingDate);
-        if (!isNaN(parsedDt.getTime())) txYear = parsedDt.getFullYear();
-      }
-    }
+    const txYear = bhExtractTxYear(tx.bookingDate);
     const activeYear = Number(window._bhYear || new Date().getFullYear());
     const isWrongYear = txYear !== activeYear;
 
