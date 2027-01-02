@@ -1123,6 +1123,9 @@ window.renderTabGVExport = function(container) {
             </div>
 
             <div class="d-flex align-items-center flex-wrap" style="gap: 10px;">
+              <button type="button" class="btn btn-sm btn-outline-dark fw-bold px-3 py-2 shadow-sm" onclick="bhOpenRevisorenberichtModal()" style="border-radius: 6px;" title="Automatisierten Revisorenbericht als Word (.docx) &amp; PDF erstellen und per Mail an die Revisoren senden">
+                <i class="fas fa-file-word me-1.5 text-primary"></i>Revisorenbericht (Word &amp; PDF / Mail)
+              </button>
               <button type="button" class="btn btn-sm btn-outline-primary fw-bold px-3 py-2 shadow-sm" onclick="bhPrintGVReport()" style="border-radius: 6px;">
                 <i class="fas fa-print me-1.5"></i>Bericht drucken (A4 / PDF)
               </button>
@@ -1149,7 +1152,7 @@ window.renderTabGVExport = function(container) {
           </div>
 
           <!-- Abschnitte / Optionen & Unterschriften -->
-          ${showSignatoryBox ? `
+          ${(window._bhActiveExportView === 'gv_auswertung' && gvData && docMeta) || window._bhActiveExportView === 'bank_cash_audit' ? `
             <div class="mt-3 p-3 bg-white rounded-3 border">
               ${window._bhActiveExportView === 'gv_auswertung' ? `
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 pb-2 mb-3 border-bottom">
@@ -1169,98 +1172,96 @@ window.renderTabGVExport = function(container) {
                     </div>
                   </div>
                 </div>
+
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                  <span class="small fw-bold text-dark"><i class="fas fa-signature text-primary me-1.5"></i>Unterschriftenblock <span class="text-muted fw-normal">(Änderungen gelten nur für dieses Exportdokument)</span></span>
+                  <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size: 11px;" onclick="bhResetGvDocMeta()" title="Kassier und Revisoren des Geschäftsjahrs ${selectedYear} neu aus den Mitgliedern laden">
+                    <i class="fas fa-sync-alt me-1"></i>Aus Mitgliedern laden
+                  </button>
+                </div>
+
+                ${gvData.signatories.hint ? `
+                  <div class="alert ${gvData.signatories.hasMissingRevisoren ? 'alert-warning' : 'alert-info'} py-2 px-3 mb-2 small border-0 d-flex align-items-start gap-2">
+                    <i class="fas ${gvData.signatories.hasMissingRevisoren ? 'fa-exclamation-triangle' : 'fa-info-circle'} mt-0.5"></i>
+                    <span>${esc(gvData.signatories.hint)}</span>
+                  </div>
+                ` : ''}
+
+                <div class="row g-2">
+                  <div class="col-md-3">
+                    <label class="form-label small text-muted fw-semibold mb-1">Ort &amp; Datum</label>
+                    <input type="text" class="form-control form-control-sm" value="${esc(docMeta.ortDatum)}" oninput="bhUpdateGvDocMeta('ortDatum', this.value)">
+                  </div>
+                  <div class="col-md-3">
+                    <label class="form-label small text-muted fw-semibold mb-1">Kassier</label>
+                    <input type="text" class="form-control form-control-sm" value="${esc(docMeta.kassier)}" placeholder="Leer für Unterschriftslinie" oninput="bhUpdateGvDocMeta('kassier', this.value)">
+                  </div>
+                  <div class="col-md-3">
+                    <label class="form-label small text-muted fw-semibold mb-1">Revisor 1</label>
+                    <input type="text" class="form-control form-control-sm" value="${esc(docMeta.revisor1)}" placeholder="Leer für Unterschriftslinie" oninput="bhUpdateGvDocMeta('revisor1', this.value)">
+                  </div>
+                  <div class="col-md-3">
+                    <label class="form-label small text-muted fw-semibold mb-1">Revisor 2</label>
+                    <input type="text" class="form-control form-control-sm" value="${esc(docMeta.revisor2)}" placeholder="Leer für Unterschriftslinie" oninput="bhUpdateGvDocMeta('revisor2', this.value)">
+                  </div>
+                </div>
+
+                ${gvData.signatories.ersatzrevisoren && gvData.signatories.ersatzrevisoren.length > 0 ? `
+                  <div class="small text-muted mt-2 d-flex align-items-center flex-wrap gap-2">
+                    <span><i class="fas fa-user-shield me-1"></i>Ersatzrevisoren (${selectedYear}, nicht automatisch eingetragen):</span>
+                    ${gvData.signatories.ersatzrevisoren.map(er => `
+                      <span class="badge bg-light text-dark border">
+                        ${esc(er.name)}
+                        <a href="#" class="ms-1 text-primary text-decoration-none" title="Für dieses Dokument als Revisor 1 übernehmen" onclick="event.preventDefault(); bhApplyErsatzrevisorToDoc('${escJs(er.name)}', 1);">→R1</a>
+                        <a href="#" class="ms-1 text-primary text-decoration-none" title="Für dieses Dokument als Revisor 2 übernehmen" onclick="event.preventDefault(); bhApplyErsatzrevisorToDoc('${escJs(er.name)}', 2);">→R2</a>
+                      </span>
+                    `).join('')}
+                  </div>
+                ` : ''}
               ` : `
-                <div class="pb-3 mb-3 border-bottom">
-                  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-                    <span class="small fw-bold text-dark"><i class="fas fa-landmark text-primary me-1.5"></i>Konten für den Revisoren-Auszug:</span>
-                    <div class="d-flex align-items-center flex-wrap gap-3">
-                      ${window.bhGetLiquidAuditAccounts().map(acc => {
-                        const code = String(acc.konto).trim();
-                        const checked = (window._bhBankCashAuditOpts?.accounts || []).includes(code);
-                        const shortTitle = String(acc.bezeichnung || '').split(/\s+CH\d{2}/)[0].trim();
-                        return `
-                          <div class="form-check form-check-inline mb-0">
-                            <input class="form-check-input" type="checkbox" id="bh-bca-acc-${esc(code)}" ${checked ? 'checked' : ''} onchange="bhToggleBankCashAccount('${escJs(code)}', this.checked)">
-                            <label class="form-check-label small fw-semibold" for="bh-bca-acc-${esc(code)}"><span class="font-monospace">${esc(code)}</span> ${esc(shortTitle)}</label>
-                          </div>`;
-                      }).join('')}
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                  <span class="small fw-bold text-dark"><i class="fas fa-landmark text-primary me-1.5"></i>Konten für den Revisoren-Auszug:</span>
+                  <div class="d-flex align-items-center flex-wrap gap-3">
+                    ${window.bhGetLiquidAuditAccounts().map(acc => {
+                      const code = String(acc.konto).trim();
+                      const checked = (window._bhBankCashAuditOpts?.accounts || []).includes(code);
+                      const shortTitle = String(acc.bezeichnung || '').split(/\s+CH\d{2}/)[0].trim();
+                      return `
+                        <div class="form-check form-check-inline mb-0">
+                          <input class="form-check-input" type="checkbox" id="bh-bca-acc-${esc(code)}" ${checked ? 'checked' : ''} onchange="bhToggleBankCashAccount('${escJs(code)}', this.checked)">
+                          <label class="form-check-label small fw-semibold" for="bh-bca-acc-${esc(code)}"><span class="font-monospace">${esc(code)}</span> ${esc(shortTitle)}</label>
+                        </div>`;
+                    }).join('')}
+                  </div>
+                </div>
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 pt-2 border-top">
+                  <div class="d-flex align-items-center flex-wrap gap-3">
+                    <div class="form-check form-switch mb-0">
+                      <input class="form-check-input" type="checkbox" id="bh-bca-grouped" ${window._bhBankCashAuditOpts?.grouped !== false ? 'checked' : ''} onchange="bhToggleBankCashOpt('grouped', this.checked)">
+                      <label class="form-check-label small fw-semibold" for="bh-bca-grouped">Gruppiert (1 Zeile je Bank-/Kassenbewegung)</label>
+                    </div>
+                    <div class="form-check form-switch mb-0">
+                      <input class="form-check-input" type="checkbox" id="bh-bca-saldo" ${window._bhBankCashAuditOpts?.showRunningBalance !== false ? 'checked' : ''} onchange="bhToggleBankCashOpt('showRunningBalance', this.checked)">
+                      <label class="form-check-label small fw-semibold" for="bh-bca-saldo">Laufenden Banksaldo rechts anzeigen</label>
+                    </div>
+                    <div class="form-check form-switch mb-0">
+                      <input class="form-check-input" type="checkbox" id="bh-bca-shorten" ${window._bhBankCashAuditOpts?.shortenText !== false ? 'checked' : ''} onchange="bhToggleBankCashOpt('shortenText', this.checked)">
+                      <label class="form-check-label small fw-semibold" for="bh-bca-shorten">Lange Texte sinnvoll kürzen</label>
+                    </div>
+                    <div class="form-check form-switch mb-0">
+                      <input class="form-check-input" type="checkbox" id="bh-bca-pagebreak" ${window._bhBankCashAuditOpts?.pageBreakPerAccount ? 'checked' : ''} onchange="bhToggleBankCashOpt('pageBreakPerAccount', this.checked)">
+                      <label class="form-check-label small fw-semibold" for="bh-bca-pagebreak">Jedes Konto auf neuer Seite</label>
                     </div>
                   </div>
-                  <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 pt-2">
-                    <div class="d-flex align-items-center flex-wrap gap-3">
-                      <div class="form-check form-switch mb-0">
-                        <input class="form-check-input" type="checkbox" id="bh-bca-grouped" ${window._bhBankCashAuditOpts?.grouped !== false ? 'checked' : ''} onchange="bhToggleBankCashOpt('grouped', this.checked)">
-                        <label class="form-check-label small fw-semibold" for="bh-bca-grouped">Gruppiert (1 Zeile je Bank-/Kassenbewegung)</label>
-                      </div>
-                      <div class="form-check form-switch mb-0">
-                        <input class="form-check-input" type="checkbox" id="bh-bca-saldo" ${window._bhBankCashAuditOpts?.showRunningBalance !== false ? 'checked' : ''} onchange="bhToggleBankCashOpt('showRunningBalance', this.checked)">
-                        <label class="form-check-label small fw-semibold" for="bh-bca-saldo">Laufenden Banksaldo rechts anzeigen</label>
-                      </div>
-                      <div class="form-check form-switch mb-0">
-                        <input class="form-check-input" type="checkbox" id="bh-bca-shorten" ${window._bhBankCashAuditOpts?.shortenText !== false ? 'checked' : ''} onchange="bhToggleBankCashOpt('shortenText', this.checked)">
-                        <label class="form-check-label small fw-semibold" for="bh-bca-shorten">Lange Texte sinnvoll kürzen</label>
-                      </div>
-                      <div class="form-check form-switch mb-0">
-                        <input class="form-check-input" type="checkbox" id="bh-bca-pagebreak" ${window._bhBankCashAuditOpts?.pageBreakPerAccount ? 'checked' : ''} onchange="bhToggleBankCashOpt('pageBreakPerAccount', this.checked)">
-                        <label class="form-check-label small fw-semibold" for="bh-bca-pagebreak">Jedes Konto auf neuer Seite</label>
-                      </div>
-                    </div>
-                    <div class="d-flex align-items-center gap-2">
-                      <label for="bh-bca-orient" class="small fw-semibold text-muted mb-0">Druckformat:</label>
-                      <select id="bh-bca-orient" class="form-select form-select-sm" style="width:auto;" onchange="bhToggleBankCashOpt('landscape', this.value === 'landscape')">
-                        <option value="landscape" ${window._bhBankCashAuditOpts?.landscape !== false ? 'selected' : ''}>A4 Querformat (papiersparend)</option>
-                        <option value="portrait" ${window._bhBankCashAuditOpts?.landscape === false ? 'selected' : ''}>A4 Hochformat</option>
-                      </select>
-                    </div>
+                  <div class="d-flex align-items-center gap-2">
+                    <label for="bh-bca-orient" class="small fw-semibold text-muted mb-0">Druckformat:</label>
+                    <select id="bh-bca-orient" class="form-select form-select-sm" style="width:auto;" onchange="bhToggleBankCashOpt('landscape', this.value === 'landscape')">
+                      <option value="landscape" ${window._bhBankCashAuditOpts?.landscape !== false ? 'selected' : ''}>A4 Querformat (papiersparend)</option>
+                      <option value="portrait" ${window._bhBankCashAuditOpts?.landscape === false ? 'selected' : ''}>A4 Hochformat</option>
+                    </select>
                   </div>
                 </div>
               `}
-
-              <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-                <span class="small fw-bold text-dark"><i class="fas fa-signature text-primary me-1.5"></i>Unterschriftenblock <span class="text-muted fw-normal">(Änderungen gelten nur für dieses Exportdokument)</span></span>
-                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size: 11px;" onclick="bhResetGvDocMeta()" title="Kassier und Revisoren des Geschäftsjahrs ${selectedYear} neu aus den Mitgliedern laden">
-                  <i class="fas fa-sync-alt me-1"></i>Aus Mitgliedern laden
-                </button>
-              </div>
-
-              ${activeSignatories.hint ? `
-                <div class="alert ${activeSignatories.hasMissingRevisoren ? 'alert-warning' : 'alert-info'} py-2 px-3 mb-2 small border-0 d-flex align-items-start gap-2">
-                  <i class="fas ${activeSignatories.hasMissingRevisoren ? 'fa-exclamation-triangle' : 'fa-info-circle'} mt-0.5"></i>
-                  <span>${esc(activeSignatories.hint)}</span>
-                </div>
-              ` : ''}
-
-              <div class="row g-2">
-                <div class="col-md-3">
-                  <label class="form-label small text-muted fw-semibold mb-1">Ort &amp; Datum</label>
-                  <input type="text" class="form-control form-control-sm" value="${esc(docMeta.ortDatum)}" oninput="bhUpdateGvDocMeta('ortDatum', this.value)">
-                </div>
-                <div class="col-md-3">
-                  <label class="form-label small text-muted fw-semibold mb-1">Kassier</label>
-                  <input type="text" class="form-control form-control-sm" value="${esc(docMeta.kassier)}" placeholder="Leer für Unterschriftslinie" oninput="bhUpdateGvDocMeta('kassier', this.value)">
-                </div>
-                <div class="col-md-3">
-                  <label class="form-label small text-muted fw-semibold mb-1">Revisor 1</label>
-                  <input type="text" class="form-control form-control-sm" value="${esc(docMeta.revisor1)}" placeholder="Leer für Unterschriftslinie" oninput="bhUpdateGvDocMeta('revisor1', this.value)">
-                </div>
-                <div class="col-md-3">
-                  <label class="form-label small text-muted fw-semibold mb-1">Revisor 2</label>
-                  <input type="text" class="form-control form-control-sm" value="${esc(docMeta.revisor2)}" placeholder="Leer für Unterschriftslinie" oninput="bhUpdateGvDocMeta('revisor2', this.value)">
-                </div>
-              </div>
-
-              ${activeSignatories.ersatzrevisoren && activeSignatories.ersatzrevisoren.length > 0 ? `
-                <div class="small text-muted mt-2 d-flex align-items-center flex-wrap gap-2">
-                  <span><i class="fas fa-user-shield me-1"></i>Ersatzrevisoren (${selectedYear}, nicht automatisch eingetragen):</span>
-                  ${activeSignatories.ersatzrevisoren.map(er => `
-                    <span class="badge bg-light text-dark border">
-                      ${esc(er.name)}
-                      <a href="#" class="ms-1 text-primary text-decoration-none" title="Für dieses Dokument als Revisor 1 übernehmen" onclick="event.preventDefault(); bhApplyErsatzrevisorToDoc('${escJs(er.name)}', 1);">→R1</a>
-                      <a href="#" class="ms-1 text-primary text-decoration-none" title="Für dieses Dokument als Revisor 2 übernehmen" onclick="event.preventDefault(); bhApplyErsatzrevisorToDoc('${escJs(er.name)}', 2);">→R2</a>
-                    </span>
-                  `).join('')}
-                </div>
-              ` : ''}
             </div>
           ` : ''}
 
@@ -3415,9 +3416,6 @@ window.bhBuildBankCashAuditPrintHTML = function(auditData, opts, docMeta, layout
     `;
   }).join('');
 
-  const kassierLine = meta.kassier ? esc(meta.kassier) : '&nbsp;';
-  const rev1Line = meta.revisor1 ? esc(meta.revisor1) : 'Revisor 1';
-  const rev2Line = meta.revisor2 ? esc(meta.revisor2) : 'Revisor 2';
   const docTitle = ov.singleAccountTitle ? ov.singleAccountTitle : `Bank- & Kassenauszug für Revisoren (${year})`;
 
   return `<!DOCTYPE html>
@@ -3451,13 +3449,6 @@ window.bhBuildBankCashAuditPrintHTML = function(auditData, opts, docMeta, layout
     .pos { color: #15803d; font-weight: 600; }
     .neg { color: #b91c1c; font-weight: 600; }
     .total-row td { background: #f8fafc; font-weight: 700; border-top: 1.2px solid #475569; border-bottom: 1.2px solid #475569; padding: 3.5px 4px; }
-    .signature-section { margin-top: 16px; break-inside: avoid; page-break-inside: avoid; }
-    .signature-grid { display: flex; justify-content: space-between; gap: 36px; margin-top: 18px; }
-    .signature-col { width: 48%; }
-    .signature-title { font-weight: bold; margin-bottom: 26px; }
-    .signature-line { border-top: 1px solid #333; padding-top: 4px; text-align: center; }
-    .revisor-lines { display: flex; gap: 16px; }
-    .revisor-lines .signature-line { flex: 1; }
     @page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: 1.0cm; }
     @media print { body { padding: 0; } }
   </style>
@@ -3487,24 +3478,6 @@ window.bhBuildBankCashAuditPrintHTML = function(auditData, opts, docMeta, layout
     </div>
   ` : ''}
   ${sectionsHtml}
-  ${!ov.hideSignatures ? `
-    <div class="signature-section">
-      <p><strong>${esc(meta.ortDatum || 'Muhen')}</strong></p>
-      <div class="signature-grid">
-        <div class="signature-col">
-          <div class="signature-title">Der Kassier:</div>
-          <div class="signature-line">${kassierLine}</div>
-        </div>
-        <div class="signature-col">
-          <div class="signature-title">Die Geschäftsprüfungskommission (Revisoren):</div>
-          <div class="revisor-lines">
-            <div class="signature-line">${rev1Line}</div>
-            <div class="signature-line">${rev2Line}</div>
-          </div>
-        </div>
-      </div>
-    </div>
-  ` : ''}
   <script>window.onload = function() { setTimeout(function() { window.print(); }, 350); };</script>
 </body>
 </html>`;
@@ -3531,9 +3504,7 @@ window.bhPrintGVReport = function() {
       }
       return;
     }
-    const sig = typeof window.bhGetGVSignatoriesForYear === 'function' ? window.bhGetGVSignatoriesForYear(selectedYear) : { kassier: [], revisoren: [], ersatzrevisoren: [] };
-    const docMeta = window.bhGetGvDocMeta(selectedYear, sig);
-    htmlDoc = window.bhBuildBankCashAuditPrintHTML(auditData, auditOpts, docMeta);
+    htmlDoc = window.bhBuildBankCashAuditPrintHTML(auditData, auditOpts, null);
   } else {
     const isRevisoren = window._bhActiveExportView === 'revisoren_journal';
     const reportTitle = isRevisoren ? `Revisoren-Journal (${selectedYear})` : `Kassabuch-Journal (${selectedYear})`;
@@ -3644,4 +3615,851 @@ window.bhPrintGVReport = function() {
   printWindow.document.write(htmlDoc);
   printWindow.document.close();
 };
+
+// =====================================================================
+// AUTOMATISIERTER REVISORENBERICHT (.DOCX & .PDF) + MAILVERSAND AN REVISOREN
+// =====================================================================
+
+window._bhGvDatesByYear = window._bhGvDatesByYear || {};
+window._bhRevisorenberichtFormByYear = window._bhRevisorenberichtFormByYear || {};
+
+window.bhFetchGvDateForYear = async function(year) {
+  const yr = Number(year || window._bhYear);
+  if (window._bhGvDatesByYear[yr] !== undefined) return window._bhGvDatesByYear[yr];
+
+  const supa = (typeof window.getBuchhaltungSupabaseClient === 'function')
+    ? window.getBuchhaltungSupabaseClient()
+    : ((typeof window.getSupabaseClient === 'function') ? window.getSupabaseClient() : null);
+  if (!supa) return '';
+
+  try {
+    const { data, error } = await supa
+      .from('gv_instances')
+      .select('year, datum')
+      .in('year', [yr, yr + 1])
+      .order('year', { ascending: true });
+    if (error || !Array.isArray(data)) return '';
+
+    const exact = data.find(r => Number(r.year) === yr && r.datum) || data.find(r => Number(r.year) === yr + 1 && r.datum);
+    const iso = exact && exact.datum ? String(exact.datum).slice(0, 10) : '';
+    const formatted = iso && window.bhFmtDate ? window.bhFmtDate(iso) : (iso ? iso.split('-').reverse().join('.') : '');
+    window._bhGvDatesByYear[yr] = formatted;
+    return formatted;
+  } catch (_) {
+    return '';
+  }
+};
+
+window.bhBuildRevisorenberichtData = function(year, overrides = null) {
+  const yr = Number(year || window._bhYear);
+  const round2 = v => Math.round((Number(v) || 0) * 100) / 100;
+  const gvData = typeof window.bhBuildGVReportData === 'function' ? window.bhBuildGVReportData(yr) : null;
+  const sig = gvData && gvData.signatories
+    ? gvData.signatories
+    : (typeof window.bhGetGVSignatoriesForYear === 'function' ? window.bhGetGVSignatoriesForYear(yr) : { kassier: [], revisoren: [], ersatzrevisoren: [] });
+  const docMeta = typeof window.bhGetGvDocMeta === 'function' ? window.bhGetGvDocMeta(yr, sig) : { ortDatum: '', kassier: '', revisor1: '', revisor2: '' };
+
+  let einnahmen = 0;
+  let ausgaben = 0;
+  let ergebnis = 0;
+  let fluessigeMittel = 0;
+  let totalAktiven = 0;
+  let fremdkapital = 0;
+
+  if (gvData) {
+    einnahmen = round2(gvData.erfolgsrechnung.ertrag.totals.istY);
+    ausgaben = round2(gvData.erfolgsrechnung.aufwand.totals.istY);
+    ergebnis = round2(gvData.erfolgsrechnung.resultTotals.istY);
+    totalAktiven = round2(gvData.bilanz.aktiven.currTotal);
+
+    (gvData.bilanz.aktiven.groups || []).forEach(g => {
+      (g.details || []).forEach(d => {
+        if (d.title === 'Flüssige Mittel') {
+          fluessigeMittel = round2(fluessigeMittel + Number(d.currTotal || 0));
+        }
+      });
+    });
+
+    (gvData.bilanz.passiven.groups || []).forEach(g => {
+      if (g.title !== 'Eigenkapital') {
+        fremdkapital = round2(fremdkapital + Number(g.currTotal || 0));
+      }
+    });
+  }
+
+  const uebrigeAktiven = round2(totalAktiven - fluessigeMittel);
+  const gesamtvermoegen = round2(fluessigeMittel + uebrigeAktiven - fremdkapital);
+
+  const todayDisplay = window.bhFmtDate
+    ? window.bhFmtDate(new Date().toISOString().slice(0, 10))
+    : new Date().toLocaleDateString('de-CH');
+  const ortDatumMatch = String(docMeta.ortDatum || '').match(/(\d{2}\.\d{2}\.\d{4})/);
+  const defaultDatumRevision = ortDatumMatch ? ortDatumMatch[1] : todayDisplay;
+  const defaultDatumGv = window._bhGvDatesByYear[yr] || `[Datum GV ${yr + 1}]`;
+
+  const ov = overrides || window._bhRevisorenberichtFormByYear[yr] || {};
+  const steuerwert = ov.steuerwert !== undefined && ov.steuerwert !== '' && !isNaN(Number(ov.steuerwert))
+    ? round2(Number(ov.steuerwert))
+    : 394199.00;
+
+  return {
+    year: yr,
+    einnahmen,
+    ausgaben,
+    ergebnis,
+    fluessigeMittel,
+    uebrigeAktiven,
+    fremdkapital,
+    gesamtvermoegen,
+    steuerwert,
+    datumRevision: String(ov.datumRevision !== undefined ? ov.datumRevision : defaultDatumRevision).trim() || defaultDatumRevision,
+    datumGv: String(ov.datumGv !== undefined ? ov.datumGv : defaultDatumGv).trim() || defaultDatumGv,
+    kassierName: String(ov.kassierName !== undefined ? ov.kassierName : (docMeta.kassier || sig.kassier?.[0]?.name || 'Daniel Hunziker')).trim(),
+    revisor1Name: String(ov.revisor1Name !== undefined ? ov.revisor1Name : (docMeta.revisor1 || sig.revisoren?.[0]?.name || 'Revisor 1')).trim(),
+    revisor2Name: String(ov.revisor2Name !== undefined ? ov.revisor2Name : (docMeta.revisor2 || sig.revisoren?.[1]?.name || 'Revisor 2')).trim(),
+    signatories: sig
+  };
+};
+
+// Minimale, standardkonforme Store-ZIP-Erzeugung (keine externe Abhängigkeit nötig)
+function _bhCrc32Bytes(bytes) {
+  let crc = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i++) {
+    crc ^= bytes[i];
+    for (let j = 0; j < 8; j++) {
+      crc = (crc >>> 1) ^ (0xEDB88320 & -(crc & 1));
+    }
+  }
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
+window.bhCreateZipStoreBytes = function(fileEntries) {
+  const enc = new TextEncoder();
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+
+  fileEntries.forEach(entry => {
+    const nameBytes = enc.encode(String(entry.name || ''));
+    const dataBytes = entry.data instanceof Uint8Array ? entry.data : enc.encode(String(entry.data || ''));
+    const crc = _bhCrc32Bytes(dataBytes);
+
+    const localHeader = new Uint8Array(30 + nameBytes.length);
+    const lv = new DataView(localHeader.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(6, 0x0800, true); // UTF-8
+    lv.setUint16(8, 0, true); // Store (keine Kompression)
+    lv.setUint16(10, 0, true);
+    lv.setUint16(12, 0x5421, true);
+    lv.setUint32(14, crc, true);
+    lv.setUint32(18, dataBytes.length, true);
+    lv.setUint32(22, dataBytes.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    lv.setUint16(28, 0, true);
+    localHeader.set(nameBytes, 30);
+
+    const centralHeader = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(centralHeader.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0x0800, true);
+    cv.setUint16(10, 0, true);
+    cv.setUint16(12, 0, true);
+    cv.setUint16(14, 0x5421, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, dataBytes.length, true);
+    cv.setUint32(24, dataBytes.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint16(30, 0, true);
+    cv.setUint16(32, 0, true);
+    cv.setUint16(34, 0, true);
+    cv.setUint16(36, 0, true);
+    cv.setUint32(38, 0, true);
+    cv.setUint32(42, offset, true);
+    centralHeader.set(nameBytes, 46);
+
+    localParts.push(localHeader, dataBytes);
+    centralParts.push(centralHeader);
+    offset += localHeader.length + dataBytes.length;
+  });
+
+  const centralSize = centralParts.reduce((s, p) => s + p.length, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(4, 0, true);
+  ev.setUint16(6, 0, true);
+  ev.setUint16(8, fileEntries.length, true);
+  ev.setUint16(10, fileEntries.length, true);
+  ev.setUint32(12, centralSize, true);
+  ev.setUint32(16, offset, true);
+  ev.setUint16(20, 0, true);
+
+  const totalLen = offset + centralSize + eocd.length;
+  const out = new Uint8Array(totalLen);
+  let pos = 0;
+  localParts.forEach(p => { out.set(p, pos); pos += p.length; });
+  centralParts.forEach(p => { out.set(p, pos); pos += p.length; });
+  out.set(eocd, pos);
+  return out;
+};
+
+function _bhBytesToBase64(bytes) {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    const sub = bytes.subarray(i, i + chunk);
+    for (let j = 0; j < sub.length; j++) binary += String.fromCharCode(sub[j]);
+  }
+  return btoa(binary);
+}
+
+window.bhBuildRevisorenberichtDocxBytes = function(report) {
+  const xmlEsc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const fmtNum = v => {
+    const num = Number(v || 0);
+    const fixed = Math.abs(num).toFixed(2).split('.');
+    fixed[0] = fixed[0].replace(/\B(?=(\d{3})+(?!\d))/g, "'");
+    return (num < 0 ? '-' : '') + fixed.join('.');
+  };
+
+  const ergebnisLabel = report.ergebnis >= 0 ? 'Es ergibt sich ein Gewinn von' : 'Es ergibt sich ein Verlust von';
+  const ergebnisVal = Math.abs(report.ergebnis);
+
+  const para = (text, opts = {}) => {
+    const sz = opts.size ? `<w:sz w:val="${opts.size}"/><w:szCs w:val="${opts.size}"/>` : '<w:sz w:val="22"/><w:szCs w:val="22"/>';
+    const bold = opts.bold ? '<w:b/>' : '';
+    const color = opts.color ? `<w:color w:val="${opts.color}"/>` : '<w:color w:val="1E293B"/>';
+    const spaceAfter = opts.after !== undefined ? opts.after : 140;
+    const align = opts.align ? `<w:jc w:val="${opts.align}"/>` : '';
+    const indent = opts.indentLeft ? `<w:ind w:left="${opts.indentLeft}"/>` : '';
+    return `<w:p><w:pPr><w:spacing w:before="${opts.before || 0}" w:after="${spaceAfter}" w:line="276" w:lineRule="auto"/>${align}${indent}</w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>${bold}${color}${sz}</w:rPr><w:t xml:space="preserve">${xmlEsc(text)}</w:t></w:r></w:p>`;
+  };
+
+  const bulletPara = (text) => `<w:p><w:pPr><w:spacing w:before="0" w:after="90" w:line="276" w:lineRule="auto"/><w:ind w:left="420" w:hanging="240"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:color w:val="0F3A5D"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr><w:t xml:space="preserve">&#x2022; </w:t></w:r><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:color w:val="1E293B"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr><w:t xml:space="preserve">${xmlEsc(text)}</w:t></w:r></w:p>`;
+
+  const amountTable = (rows) => {
+    const trs = rows.map(r => {
+      const bTag = r.bold ? '<w:b/>' : '';
+      const borderTop = r.topBorder ? '<w:top w:val="single" w:sz="6" w:space="0" w:color="334155"/>' : '<w:top w:val="none"/>';
+      const borderBot = r.doubleBottom
+        ? '<w:bottom w:val="double" w:sz="6" w:space="0" w:color="0F3A5D"/>'
+        : (r.bottomBorder ? '<w:bottom w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>' : '<w:bottom w:val="none"/>');
+      const tcBorders = `<w:tcBorders>${borderTop}<w:left w:val="none"/>${borderBot}<w:right w:val="none"/></w:tcBorders>`;
+      const rPr = `<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>${bTag}<w:color w:val="1E293B"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>`;
+      return `<w:tr>
+        <w:tc><w:tcPr><w:tcW w:w="5700" w:type="dxa"/>${tcBorders}</w:tcPr><w:p><w:pPr><w:spacing w:before="40" w:after="60"/></w:pPr><w:r>${rPr}<w:t xml:space="preserve">${xmlEsc(r.label)}</w:t></w:r></w:p></w:tc>
+        <w:tc><w:tcPr><w:tcW w:w="900" w:type="dxa"/>${tcBorders}</w:tcPr><w:p><w:pPr><w:spacing w:before="40" w:after="60"/><w:jc w:val="right"/></w:pPr><w:r>${rPr}<w:t>CHF</w:t></w:r></w:p></w:tc>
+        <w:tc><w:tcPr><w:tcW w:w="2400" w:type="dxa"/>${tcBorders}</w:tcPr><w:p><w:pPr><w:spacing w:before="40" w:after="60"/><w:jc w:val="right"/></w:pPr><w:r>${rPr}<w:t xml:space="preserve">${xmlEsc(fmtNum(r.amount))}</w:t></w:r></w:p></w:tc>
+      </w:tr>`;
+    }).join('');
+    return `<w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/><w:tblBorders><w:top w:val="none"/><w:left w:val="none"/><w:bottom w:val="none"/><w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="5700"/><w:gridCol w:w="900"/><w:gridCol w:w="2400"/></w:tblGrid>${trs}</w:tbl>`;
+  };
+
+  const signTable = `<w:tbl>
+    <w:tblPr><w:tblW w:w="9000" w:type="dxa"/><w:tblBorders><w:top w:val="none"/><w:left w:val="none"/><w:bottom w:val="none"/><w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/></w:tblBorders></w:tblPr>
+    <w:tblGrid><w:gridCol w:w="4200"/><w:gridCol w:w="2400"/><w:gridCol w:w="2400"/></w:tblGrid>
+    <w:tr>
+      <w:tc><w:tcPr><w:tcW w:w="4200" w:type="dxa"/></w:tcPr>${para(`Muhen, ${report.datumGv}`, { after: 60 })}</w:tc>
+      <w:tc><w:tcPr><w:tcW w:w="4800" w:type="dxa"/><w:gridSpan w:val="2"/></w:tcPr>${para('Die Revisoren', { bold: true, after: 60 })}</w:tc>
+    </w:tr>
+    <w:tr>
+      <w:tc><w:tcPr><w:tcW w:w="4200" w:type="dxa"/></w:tcPr>${para('', { before: 420, after: 20 })}</w:tc>
+      <w:tc><w:tcPr><w:tcW w:w="2400" w:type="dxa"/></w:tcPr>${para(report.revisor1Name, { before: 420, after: 20 })}</w:tc>
+      <w:tc><w:tcPr><w:tcW w:w="2400" w:type="dxa"/></w:tcPr>${para(report.revisor2Name, { before: 420, after: 20 })}</w:tc>
+    </w:tr>
+  </w:tbl>`;
+
+  const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    ${para('Sportschützen Muhen', { size: 20, bold: true, color: '475569', after: 40 })}
+    ${para('Revisorenbericht', { size: 36, bold: true, color: '0F3A5D', after: 240 })}
+    ${para(`Die beiden unterzeichnenden Revisoren haben am ${report.datumRevision}, die Jahresrechnung der Sportschützen Muhen für das Geschäftsjahr ${report.year}, umfassend den Zeitraum vom 01. Januar bis 31. Dezember ${report.year}, geprüft und in allen Teilen für richtig befunden.`, { after: 160 })}
+    ${para('Alle Buchungen wurden mit den Belegen abgestimmt. Es wurden keine Differenzen festgestellt. Die ausgewiesenen liquiden Mittel sind aufgrund der Saldomeldungen von Post und Banken vorhanden.', { after: 200 })}
+    ${amountTable([
+      { label: `Die Einnahmen im Geschäftsjahr ${report.year} betragen`, amount: report.einnahmen },
+      { label: 'die Ausgaben', amount: report.ausgaben },
+      { label: ergebnisLabel, amount: ergebnisVal, bold: true, topBorder: true, doubleBottom: true }
+    ])}
+    ${para('', { after: 120 })}
+    ${para('Das Vereinsvermögen setzt sich wie folgt zusammen:', { bold: true, after: 120 })}
+    ${amountTable([
+      { label: 'Flüssige Mittel', amount: report.fluessigeMittel },
+      { label: 'Mobiliar / Debitoren / Transit', amount: report.uebrigeAktiven },
+      { label: 'Kreditoren / Verbindlichkeiten', amount: report.fremdkapital },
+      { label: 'Gesamtvermögen', amount: report.gesamtvermoegen, bold: true, topBorder: true, doubleBottom: true },
+      { label: '+ Steuerwert Schützenhaus/Schiessanlage', amount: report.steuerwert }
+    ])}
+    ${para('', { after: 180 })}
+    ${para(`Wir beantragen der Generalversammlung vom ${report.datumGv}:`, { bold: true, after: 120 })}
+    ${bulletPara(`Die Jahresrechnung ${report.year} zu genehmigen`)}
+    ${bulletPara(`Dem Kassier ${report.kassierName}, sowie dem gesamten Vorstand Decharge zu erteilen.`)}
+    ${bulletPara('Der Vereinsleitung und dem Kassier für die geleistete gute Arbeit zu danken.')}
+    ${para('', { after: 240 })}
+    ${signTable}
+    <w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1300" w:right="1300" w:bottom="1200" w:left="1440"/></w:sectPr>
+  </w:body>
+</w:document>`;
+
+  const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>`;
+
+  const relsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`;
+
+  const docRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>`;
+
+  return window.bhCreateZipStoreBytes([
+    { name: '[Content_Types].xml', data: contentTypesXml },
+    { name: '_rels/.rels', data: relsXml },
+    { name: 'word/_rels/document.xml.rels', data: docRelsXml },
+    { name: 'word/document.xml', data: docXml }
+  ]);
+};
+
+window.bhBuildRevisorenberichtPdfResult = async function(report) {
+  if (!window.VendorLoader || typeof window.VendorLoader.ensureJsPdf !== 'function') {
+    throw new Error('PDF-Bibliothek (VendorLoader.ensureJsPdf) ist nicht verfügbar.');
+  }
+  const jspdfNs = await window.VendorLoader.ensureJsPdf();
+  const { jsPDF } = jspdfNs;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+
+  const fmtNum = v => {
+    const num = Number(v || 0);
+    const fixed = Math.abs(num).toFixed(2).split('.');
+    fixed[0] = fixed[0].replace(/\B(?=(\d{3})+(?!\d))/g, "'");
+    return (num < 0 ? '-' : '') + fixed.join('.');
+  };
+
+  const left = 22;
+  const right = 188;
+  const chfX = 148;
+  let y = 24;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(71, 85, 105);
+  doc.text('SPORTSCHÜTZEN MUHEN', left, y);
+  y += 8;
+
+  doc.setFontSize(20);
+  doc.setTextColor(15, 58, 93);
+  doc.text('Revisorenbericht', left, y);
+  y += 3;
+  doc.setDrawColor(15, 58, 93);
+  doc.setLineWidth(0.6);
+  doc.line(left, y, right, y);
+  y += 10;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10.5);
+  doc.setTextColor(30, 41, 59);
+  const p1 = `Die beiden unterzeichnenden Revisoren haben am ${report.datumRevision}, die Jahresrechnung der Sportschützen Muhen für das Geschäftsjahr ${report.year}, umfassend den Zeitraum vom 01. Januar bis 31. Dezember ${report.year}, geprüft und in allen Teilen für richtig befunden.`;
+  const p1Lines = doc.splitTextToSize(p1, right - left);
+  doc.text(p1Lines, left, y);
+  y += p1Lines.length * 5.2 + 4;
+
+  const p2 = 'Alle Buchungen wurden mit den Belegen abgestimmt. Es wurden keine Differenzen festgestellt. Die ausgewiesenen liquiden Mittel sind aufgrund der Saldomeldungen von Post und Banken vorhanden.';
+  const p2Lines = doc.splitTextToSize(p2, right - left);
+  doc.text(p2Lines, left, y);
+  y += p2Lines.length * 5.2 + 7;
+
+  const drawFigureRow = (label, amount, opts = {}) => {
+    if (opts.topLine) {
+      doc.setDrawColor(100, 116, 139);
+      doc.setLineWidth(0.3);
+      doc.line(left, y - 4.2, right, y - 4.2);
+    }
+    doc.setFont('helvetica', opts.bold ? 'bold' : 'normal');
+    doc.text(label, left, y);
+    doc.text('CHF', chfX, y, { align: 'right' });
+    doc.text(fmtNum(amount), right, y, { align: 'right' });
+    if (opts.doubleBottom) {
+      doc.setDrawColor(15, 58, 93);
+      doc.setLineWidth(0.3);
+      doc.line(left, y + 1.8, right, y + 1.8);
+      doc.line(left, y + 2.8, right, y + 2.8);
+      y += 2;
+    }
+    y += 6.5;
+  };
+
+  drawFigureRow(`Die Einnahmen im Geschäftsjahr ${report.year} betragen`, report.einnahmen);
+  drawFigureRow('die Ausgaben', report.ausgaben);
+  drawFigureRow(report.ergebnis >= 0 ? 'Es ergibt sich ein Gewinn von' : 'Es ergibt sich ein Verlust von', Math.abs(report.ergebnis), { bold: true, topLine: true, doubleBottom: true });
+
+  y += 5;
+  doc.setFont('helvetica', 'bold');
+  doc.text('Das Vereinsvermögen setzt sich wie folgt zusammen:', left, y);
+  y += 7;
+
+  drawFigureRow('Flüssige Mittel', report.fluessigeMittel);
+  drawFigureRow('Mobiliar / Debitoren / Transit', report.uebrigeAktiven);
+  drawFigureRow('Kreditoren / Verbindlichkeiten', report.fremdkapital);
+  drawFigureRow('Gesamtvermögen', report.gesamtvermoegen, { bold: true, topLine: true, doubleBottom: true });
+  drawFigureRow('+ Steuerwert Schützenhaus/Schiessanlage', report.steuerwert);
+
+  y += 7;
+  doc.setFont('helvetica', 'bold');
+  doc.text(`Wir beantragen der Generalversammlung vom ${report.datumGv}:`, left, y);
+  y += 7;
+
+  doc.setFont('helvetica', 'normal');
+  const bullets = [
+    `Die Jahresrechnung ${report.year} zu genehmigen`,
+    `Dem Kassier ${report.kassierName}, sowie dem gesamten Vorstand Decharge zu erteilen.`,
+    'Der Vereinsleitung und dem Kassier für die geleistete gute Arbeit zu danken.'
+  ];
+  bullets.forEach(b => {
+    const bLines = doc.splitTextToSize(b, right - left - 6);
+    doc.text('•', left + 1.5, y);
+    doc.text(bLines, left + 6, y);
+    y += bLines.length * 5.2 + 2;
+  });
+
+  y += 14;
+  doc.setFont('helvetica', 'normal');
+  doc.text(`Muhen, ${report.datumGv}`, left, y);
+  doc.setFont('helvetica', 'bold');
+  doc.text('Die Revisoren', 112, y);
+
+  y += 22;
+  doc.setFont('helvetica', 'normal');
+  doc.setDrawColor(100, 116, 139);
+  doc.setLineWidth(0.3);
+  doc.line(112, y - 4, 146, y - 4);
+  doc.line(154, y - 4, right, y - 4);
+  doc.text(report.revisor1Name, 112, y);
+  doc.text(report.revisor2Name, 154, y);
+
+  doc.setFontSize(8);
+  doc.setTextColor(100, 116, 139);
+  doc.line(left, 277, right, 277);
+  doc.text('Sportschützen Muhen (gegründet 1919) · Schiessanlage Rüteli, 5037 Muhen · www.sportschuetzen-muhen.ch · info@sportschuetzen-muhen.ch', 105, 282, { align: 'center' });
+
+  const arrayBuf = doc.output('arraybuffer');
+  const bytes = new Uint8Array(arrayBuf);
+  const blob = new Blob([bytes], { type: 'application/pdf' });
+  const base64 = _bhBytesToBase64(bytes);
+  const filename = `Revisorenbericht_${report.year}_Sportschuetzen_Muhen.pdf`;
+  return { blob, bytes, base64, filename };
+};
+
+window.bhBuildBankCashAuditExcelAttachment = function(year, opts) {
+  if (typeof XLSX === 'undefined') {
+    throw new Error('Excel-Bibliothek (XLSX) ist nicht geladen.');
+  }
+  const auditData = window.bhBuildBankCashAuditData(year, opts);
+  if (!auditData || !auditData.sections.length) {
+    throw new Error('Keine Bank- oder Kassenkonten für den Auszug ausgewählt.');
+  }
+  const wb = XLSX.utils.book_new();
+  const appendSheet = (name, rows, colWidths) => {
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    Object.keys(ws).forEach(addr => {
+      if (addr.startsWith('!')) return;
+      const cell = ws[addr];
+      if (cell && cell.t === 'n' && typeof cell.v === 'number') cell.z = '#,##0.00';
+    });
+    ws['!cols'] = colWidths.map(w => ({ wch: w }));
+    XLSX.utils.book_append_sheet(wb, ws, name.slice(0, 31));
+  };
+
+  const ovRows = [['Konto', 'Bezeichnung', 'Bewegungen', 'Anfangssaldo (CHF)', 'Eingänge + (CHF)', 'Ausgänge - (CHF)', 'Endsaldo 31.12. (CHF)']];
+  auditData.sections.forEach(s => ovRows.push([s.konto, s.bezeichnung, s.movementsCount, s.opBalance, s.totalInflow, s.totalOutflow, s.trueEndsaldo]));
+  ovRows.push(['TOTAL', 'Flüssige Mittel', auditData.totals.movementsCount, auditData.totals.opBalance, auditData.totals.inflow, auditData.totals.outflow, auditData.totals.endsaldo]);
+  appendSheet('Übersicht', ovRows, [10, 42, 12, 18, 18, 18, 20]);
+
+  auditData.sections.forEach(sec => {
+    const rows = [['Datum', 'Beleg-Nr', 'Bezeichnung (vollständig)', 'Gegenkonto', 'Gegenkonto-Bezeichnung', 'Betrag +/- (CHF)', sec.isBankAccount ? 'Banksaldo (CHF)' : 'Bestand (CHF)']];
+    rows.push([`01.01.${year}`, '–', 'Anfangssaldo / Saldenvortrag', '', '', '', sec.opBalance]);
+    sec.rows.forEach(r => rows.push([isoToDisplay(r.datum), r.beleg_nr, r.fullDesc, r.gegenKonto, r.gegenKontoName, r.signedAmount, r.runningBalance]));
+    rows.push([`31.12.${year}`, 'TOTAL', 'Netto-Veränderung / Endsaldo', '', '', sec.netChange, sec.trueEndsaldo]);
+    appendSheet(`Konto ${sec.konto}`, rows, [12, 18, 56, 12, 30, 16, 18]);
+  });
+
+  const base64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
+  return {
+    filename: `Bank_Kassenauszug_Revisoren_${year}_Sportschuetzen_Muhen.xlsx`,
+    contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    contentBase64: base64
+  };
+};
+
+function _bhDownloadBlobFile(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => { try { URL.revokeObjectURL(url); } catch (_) {} }, 30000);
+}
+
+function _bhReadRevisorenberichtFormFromDom(year) {
+  const getVal = id => document.getElementById(id)?.value ?? '';
+  const form = {
+    datumRevision: getVal('bh-rb-datum-rev').trim(),
+    datumGv: getVal('bh-rb-datum-gv').trim(),
+    steuerwert: getVal('bh-rb-steuerwert').trim(),
+    kassierName: getVal('bh-rb-kassier').trim(),
+    revisor1Name: getVal('bh-rb-rev1').trim(),
+    revisor2Name: getVal('bh-rb-rev2').trim(),
+    mailSubject: getVal('bh-rb-mail-subject').trim(),
+    mailBody: getVal('bh-rb-mail-body').trim(),
+    extraEmail: getVal('bh-rb-mail-extra').trim()
+  };
+  window._bhRevisorenberichtFormByYear[Number(year)] = form;
+  return form;
+}
+
+window.bhDownloadRevisorenberichtDocx = async function(btnOrSelector) {
+  const yr = Number(window._bhYear);
+  const run = async () => {
+    const form = _bhReadRevisorenberichtFormFromDom(yr);
+    const report = window.bhBuildRevisorenberichtData(yr, form);
+    const bytes = window.bhBuildRevisorenberichtDocxBytes(report);
+    const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+    _bhDownloadBlobFile(blob, `Revisorenbericht_${yr}_Sportschuetzen_Muhen.docx`);
+    if (typeof showToast === 'function') showToast(`Word-Bericht (${yr}) heruntergeladen.`, 'success');
+  };
+  if (btnOrSelector && window.UIButtonKit && typeof window.UIButtonKit.withLoading === 'function') {
+    await window.UIButtonKit.withLoading(btnOrSelector, run);
+  } else {
+    await run();
+  }
+};
+
+window.bhDownloadRevisorenberichtPdf = async function(btnOrSelector) {
+  const yr = Number(window._bhYear);
+  const run = async () => {
+    const form = _bhReadRevisorenberichtFormFromDom(yr);
+    const report = window.bhBuildRevisorenberichtData(yr, form);
+    const pdfRes = await window.bhBuildRevisorenberichtPdfResult(report);
+    _bhDownloadBlobFile(pdfRes.blob, pdfRes.filename);
+    if (typeof showToast === 'function') showToast(`PDF-Bericht (${yr}) heruntergeladen.`, 'success');
+  };
+  const runSafe = async () => {
+    try {
+      await run();
+    } catch (err) {
+      console.error('Fehler beim PDF-Download Revisorenbericht:', err);
+      if (window.bhAlert) await window.bhAlert('PDF-Fehler', String(err.message || err), 'danger');
+    }
+  };
+  if (btnOrSelector && window.UIButtonKit && typeof window.UIButtonKit.withLoading === 'function') {
+    await window.UIButtonKit.withLoading(btnOrSelector, runSafe);
+  } else {
+    await runSafe();
+  }
+};
+
+window.bhSendRevisorenberichtMail = async function(btnOrSelector) {
+  const yr = Number(window._bhYear);
+  const run = async () => {
+    if (typeof window.sendMailViaEngine !== 'function') {
+      await window.bhAlert('Mail-Engine fehlt', 'Die zentrale Mail-Engine (sendMailViaEngine) ist nicht geladen.', 'danger');
+      return;
+    }
+
+    const form = _bhReadRevisorenberichtFormFromDom(yr);
+    const report = window.bhBuildRevisorenberichtData(yr, form);
+
+    const toSet = new Set();
+    const ccSet = new Set();
+    document.querySelectorAll('#bhModalRevisorenbericht .bh-rb-to-cb:checked').forEach(cb => {
+      const em = String(cb.value || '').trim();
+      if (em) toSet.add(em);
+    });
+    document.querySelectorAll('#bhModalRevisorenbericht .bh-rb-cc-cb:checked').forEach(cb => {
+      const em = String(cb.value || '').trim();
+      if (em) ccSet.add(em);
+    });
+    if (form.extraEmail) {
+      form.extraEmail.split(/[,;]/).forEach(part => {
+        const clean = part.trim();
+        if (clean) toSet.add(clean);
+      });
+    }
+
+    const toList = Array.from(toSet);
+    const ccList = Array.from(ccSet);
+    if (toList.length === 0) {
+      await window.bhAlert('Empfänger fehlt', 'Bitte wähle mindestens eine Revisoren-E-Mail-Adresse aus oder trage eine zusätzliche Adresse ein.', 'warning');
+      return;
+    }
+
+    const attachDocx = Boolean(document.getElementById('bh-rb-att-docx')?.checked);
+    const attachPdf = Boolean(document.getElementById('bh-rb-att-pdf')?.checked);
+    const attachXlsx = Boolean(document.getElementById('bh-rb-att-xlsx')?.checked);
+    if (!attachDocx && !attachPdf && !attachXlsx) {
+      await window.bhAlert('Anhang fehlt', 'Bitte wähle mindestens einen Dateianhang aus.', 'warning');
+      return;
+    }
+
+    const attachments = [];
+    if (attachDocx) {
+      const docxBytes = window.bhBuildRevisorenberichtDocxBytes(report);
+      attachments.push({
+        filename: `Revisorenbericht_${yr}_Sportschuetzen_Muhen.docx`,
+        contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        contentBase64: _bhBytesToBase64(docxBytes)
+      });
+    }
+    if (attachPdf) {
+      const pdfRes = await window.bhBuildRevisorenberichtPdfResult(report);
+      attachments.push({
+        filename: pdfRes.filename,
+        contentType: 'application/pdf',
+        contentBase64: pdfRes.base64
+      });
+    }
+    if (attachXlsx) {
+      const xlsxAtt = window.bhBuildBankCashAuditExcelAttachment(yr, window._bhBankCashAuditOpts || {});
+      attachments.push(xlsxAtt);
+    }
+
+    const esc = s => (typeof window.bhEscHtml === 'function' ? window.bhEscHtml(s) : String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+    const bodyPlain = form.mailBody || `Hallo,\n\nim Anhang findest du den Revisorenbericht ${yr} (Word & PDF) sowie den Bank- & Kassenauszug zur Prüfung.\n\nFreundliche Grüsse\n${report.kassierName || 'Kassier Sportschützen Muhen'}`;
+    const bodyHtmlInner = `<p>${esc(bodyPlain).replace(/\n/g, '<br>')}</p>`;
+    const htmlPayload = typeof window.renderClubEmailHtml === 'function'
+      ? window.renderClubEmailHtml({
+          title: `Revisorenbericht ${yr}`,
+          subtitle: 'Kassenprüfung Sportschützen Muhen',
+          contentHtml: bodyHtmlInner
+        })
+      : `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"></head><body style="font-family:Arial,Helvetica,sans-serif;color:#1e293b;">${bodyHtmlInner}</body></html>`;
+
+    const subject = form.mailSubject || `Revisorenbericht & Bank-/Kassenauszug ${yr} – Sportschützen Muhen`;
+
+    const confirmed = await window.bhConfirm(
+      'E-Mail an Revisoren senden',
+      `Möchtest du <strong>${attachments.length} Anhang/Anhänge</strong> an <strong>${esc(toList.join(', '))}</strong>${ccList.length ? ` (CC: ${esc(ccList.join(', '))})` : ''} senden?`,
+      { type: 'primary', confirmText: 'Jetzt senden', cancelText: 'Abbrechen' }
+    );
+    if (!confirmed) return;
+
+    const res = await window.sendMailViaEngine({
+      to: toList,
+      cc: ccList.length ? ccList : undefined,
+      subject,
+      text: bodyPlain,
+      html: htmlPayload,
+      attachments,
+      moduleRef: 'buchhaltung',
+      recordId: `REVISORENBERICHT-${yr}`
+    });
+
+    if (res && res.success) {
+      await window.bhAlert('E-Mail gesendet', `Der Revisorenbericht ${yr} wurde erfolgreich an <strong>${esc(toList.join(', '))}</strong> gesendet.`, 'success');
+    } else {
+      await window.bhAlert('Versand fehlgeschlagen', `Fehler beim Mailversand: ${esc(res?.error || 'Unbekannter Fehler')}`, 'danger');
+    }
+  };
+
+  if (btnOrSelector && window.UIButtonKit && typeof window.UIButtonKit.withLoading === 'function') {
+    await window.UIButtonKit.withLoading(btnOrSelector, run);
+  } else {
+    await run();
+  }
+};
+
+window.bhOpenRevisorenberichtModal = async function() {
+  const yr = Number(window._bhYear);
+
+  // Sicherstellen, dass Funktionsträger inkl. E-Mails und GV-Datum frisch geladen sind
+  if (typeof window.bhLoadFunctionariesForGV === 'function') {
+    const cache = window._bhFunctionariesCache || [];
+    const missingEmails = cache.length === 0 || cache.some(f => /revisor|kassier/i.test(String(f.official_function_category || '')) && !f.primary_email && !f.additional_email);
+    if (missingEmails) {
+      await window.bhLoadFunctionariesForGV(true);
+    }
+  }
+  await window.bhFetchGvDateForYear(yr);
+
+  const report = window.bhBuildRevisorenberichtData(yr);
+  const esc = s => (typeof window.bhEscHtml === 'function' ? window.bhEscHtml(s) : String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'));
+  const fmt = v => (typeof window.fmtChf === 'function' ? window.fmtChf(v) : `CHF ${Number(v || 0).toFixed(2)}`);
+
+  let modalEl = document.getElementById('bhModalRevisorenbericht');
+  if (!modalEl) {
+    modalEl = document.createElement('div');
+    modalEl.id = 'bhModalRevisorenbericht';
+    modalEl.className = 'modal fade';
+    modalEl.tabIndex = -1;
+    modalEl.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(modalEl);
+  }
+
+  const sig = report.signatories || { kassier: [], revisoren: [], ersatzrevisoren: [] };
+  const revisorenWithMail = [...(sig.revisoren || [])];
+  const ersatzWithMail = [...(sig.ersatzrevisoren || [])];
+  const kassierWithMail = [...(sig.kassier || [])];
+
+  const firstNames = revisorenWithMail.map(p => String(p.name || '').split(' ')[0]).filter(Boolean);
+  const greeting = firstNames.length === 2
+    ? `Hallo ${firstNames[0]} und ${firstNames[1]},`
+    : (firstNames.length === 1 ? `Hallo ${firstNames[0]},` : 'Hallo zusammen,');
+  const savedForm = window._bhRevisorenberichtFormByYear[yr] || {};
+  const defaultSubject = savedForm.mailSubject || `Revisorenbericht & Kassenunterlagen ${yr} – Sportschützen Muhen`;
+  const defaultBody = savedForm.mailBody || `${greeting}\n\nim Anhang findet ihr den vorbereiteten Revisorenbericht für das Geschäftsjahr ${yr} (als Word .docx und PDF) sowie den aktuellen Bank- & Kassenauszug (.xlsx) zur Prüfung.\n\nVielen Dank für eure Prüfung und liebe Grüsse\n${report.kassierName || 'Kassier'}`;
+
+  modalEl.innerHTML = `
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content border-0 rounded-4 shadow">
+        <div class="modal-header bg-primary text-white border-0 py-3 rounded-top-4">
+          <h5 class="modal-title fw-bold mb-0">
+            <i class="fas fa-file-word me-2"></i>Revisorenbericht ${yr} (Word &amp; PDF / Mail)
+          </h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Schliessen"></button>
+        </div>
+        <div class="modal-body p-4">
+          <div class="alert alert-light border small py-2 px-3 mb-3">
+            <strong>Automatische Buchhaltungszahlen (${yr}):</strong>
+            Einnahmen <strong>${esc(fmt(report.einnahmen))}</strong> &middot;
+            Ausgaben <strong>${esc(fmt(report.ausgaben))}</strong> &middot;
+            ${report.ergebnis >= 0 ? 'Gewinn' : 'Verlust'} <strong class="${report.ergebnis >= 0 ? 'text-success' : 'text-danger'}">${esc(fmt(Math.abs(report.ergebnis)))}</strong><br>
+            Flüssige Mittel <strong>${esc(fmt(report.fluessigeMittel))}</strong> &middot;
+            Mobiliar/Debitoren/Transit <strong>${esc(fmt(report.uebrigeAktiven))}</strong> &middot;
+            Kreditoren <strong>${esc(fmt(report.fremdkapital))}</strong> &middot;
+            Gesamtvermögen <strong>${esc(fmt(report.gesamtvermoegen))}</strong>
+          </div>
+
+          <div class="row g-3 mb-4">
+            <div class="col-sm-4">
+              <label for="bh-rb-datum-rev" class="form-label small fw-semibold mb-1">Datum Revision (aus Unterschriftenblock)</label>
+              <input type="text" id="bh-rb-datum-rev" class="form-control form-control-sm" value="${esc(report.datumRevision)}">
+            </div>
+            <div class="col-sm-4">
+              <label for="bh-rb-datum-gv" class="form-label small fw-semibold mb-1">Datum Generalversammlung</label>
+              <input type="text" id="bh-rb-datum-gv" class="form-control form-control-sm" value="${esc(report.datumGv)}">
+            </div>
+            <div class="col-sm-4">
+              <label for="bh-rb-steuerwert" class="form-label small fw-semibold mb-1">Steuerwert Schützenhaus (CHF)</label>
+              <input type="number" step="0.01" id="bh-rb-steuerwert" class="form-control form-control-sm" value="${Number(report.steuerwert).toFixed(2)}">
+            </div>
+            <div class="col-sm-4">
+              <label for="bh-rb-kassier" class="form-label small fw-semibold mb-1">Kassier (Decharge)</label>
+              <input type="text" id="bh-rb-kassier" class="form-control form-control-sm" value="${esc(report.kassierName)}">
+            </div>
+            <div class="col-sm-4">
+              <label for="bh-rb-rev1" class="form-label small fw-semibold mb-1">Revisor 1</label>
+              <input type="text" id="bh-rb-rev1" class="form-control form-control-sm" value="${esc(report.revisor1Name)}">
+            </div>
+            <div class="col-sm-4">
+              <label for="bh-rb-rev2" class="form-label small fw-semibold mb-1">Revisor 2</label>
+              <input type="text" id="bh-rb-rev2" class="form-control form-control-sm" value="${esc(report.revisor2Name)}">
+            </div>
+          </div>
+
+          <div class="border-top pt-3">
+            <h6 class="fw-bold text-dark mb-2"><i class="fas fa-paper-plane text-primary me-1.5"></i>Direkter Mailversand (E-Mail-Adressen aus Datenbank)</h6>
+            <div class="mb-2">
+              <div class="small fw-semibold text-muted mb-1">Empfänger (An):</div>
+              <div class="d-flex flex-wrap gap-3">
+                ${revisorenWithMail.map((p, idx) => `
+                  <div class="form-check">
+                    <input class="form-check-input bh-rb-to-cb" type="checkbox" id="bh-rb-to-${idx}" value="${esc(p.email)}" ${p.email ? 'checked' : 'disabled'}>
+                    <label class="form-check-label small" for="bh-rb-to-${idx}">
+                      <strong>${esc(p.name)}</strong> <span class="text-muted">(${esc(p.email || 'keine E-Mail hinterlegt')})</span>
+                    </label>
+                  </div>
+                `).join('') || '<span class="small text-warning">Keine aktiven Revisoren in member_functions gefunden.</span>'}
+                ${ersatzWithMail.map((p, idx) => `
+                  <div class="form-check">
+                    <input class="form-check-input bh-rb-to-cb" type="checkbox" id="bh-rb-to-er-${idx}" value="${esc(p.email)}" ${p.email ? '' : 'disabled'}>
+                    <label class="form-check-label small text-muted" for="bh-rb-to-er-${idx}">
+                      Ersatzrevisor: ${esc(p.name)} (${esc(p.email || 'keine E-Mail')})
+                    </label>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+
+            ${kassierWithMail.some(k => k.email) ? `
+              <div class="mb-2">
+                <div class="d-flex flex-wrap gap-3">
+                  ${kassierWithMail.filter(k => k.email).map((k, idx) => `
+                    <div class="form-check">
+                      <input class="form-check-input bh-rb-cc-cb" type="checkbox" id="bh-rb-cc-${idx}" value="${esc(k.email)}">
+                      <label class="form-check-label small text-muted" for="bh-rb-cc-${idx}">
+                        CC an Kassier: ${esc(k.name)} (${esc(k.email)})
+                      </label>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            ` : ''}
+
+            <div class="row g-2 mb-2">
+              <div class="col-md-5">
+                <label for="bh-rb-mail-extra" class="form-label small fw-semibold mb-1">Zusätzliche E-Mail (optional, Komma-getrennt)</label>
+                <input type="text" id="bh-rb-mail-extra" class="form-control form-control-sm" placeholder="z. B. praesident@..." value="${esc(savedForm.extraEmail || '')}">
+              </div>
+              <div class="col-md-7">
+                <label for="bh-rb-mail-subject" class="form-label small fw-semibold mb-1">Betreff</label>
+                <input type="text" id="bh-rb-mail-subject" class="form-control form-control-sm" value="${esc(defaultSubject)}">
+              </div>
+            </div>
+
+            <div class="mb-2">
+              <label for="bh-rb-mail-body" class="form-label small fw-semibold mb-1">Kurzer E-Mail-Text</label>
+              <textarea id="bh-rb-mail-body" class="form-control form-control-sm" rows="4">${esc(defaultBody)}</textarea>
+            </div>
+
+            <div class="p-2.5 bg-light rounded-3 border">
+              <div class="small fw-semibold text-dark mb-1.5"><i class="fas fa-paperclip me-1 text-primary"></i>Mitgesendete Anhänge:</div>
+              <div class="d-flex flex-wrap gap-3">
+                <div class="form-check mb-0">
+                  <input class="form-check-input" type="checkbox" id="bh-rb-att-docx" checked>
+                  <label class="form-check-label small font-monospace" for="bh-rb-att-docx">Revisorenbericht_${yr}_Sportschuetzen_Muhen.docx</label>
+                </div>
+                <div class="form-check mb-0">
+                  <input class="form-check-input" type="checkbox" id="bh-rb-att-pdf" checked>
+                  <label class="form-check-label small font-monospace" for="bh-rb-att-pdf">Revisorenbericht_${yr}_Sportschuetzen_Muhen.pdf</label>
+                </div>
+                <div class="form-check mb-0">
+                  <input class="form-check-input" type="checkbox" id="bh-rb-att-xlsx" checked>
+                  <label class="form-check-label small font-monospace" for="bh-rb-att-xlsx">Bank_Kassenauszug_Revisoren_${yr}_Sportschuetzen_Muhen.xlsx</label>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer bg-light border-0 py-2.5 rounded-bottom-4 d-flex justify-content-between flex-wrap gap-2">
+          <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-outline-primary btn-sm fw-bold px-3" onclick="bhDownloadRevisorenberichtDocx(this)">
+              <i class="fas fa-file-word me-1"></i>Word (.docx)
+            </button>
+            <button type="button" class="btn btn-outline-danger btn-sm fw-bold px-3" onclick="bhDownloadRevisorenberichtPdf(this)">
+              <i class="fas fa-file-pdf me-1"></i>PDF (.pdf)
+            </button>
+          </div>
+          <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-secondary btn-sm fw-bold px-3" data-bs-dismiss="modal">Schliessen</button>
+            <button type="button" class="btn btn-success btn-sm fw-bold px-3 shadow-sm" onclick="bhSendRevisorenberichtMail(this)">
+              <i class="fas fa-paper-plane me-1"></i>Per E-Mail senden
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const bsModal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
+  bsModal.show();
+};
+
 

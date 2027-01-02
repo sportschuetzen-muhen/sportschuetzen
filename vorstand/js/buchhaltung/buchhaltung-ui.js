@@ -21,6 +21,7 @@ window.ensureBuchhaltungStylesOnce = function () {
     '#bhModalYearClosing',
     '#bhModalRuleEditor',
     '#bhModalManageRules',
+    '#bhModalRevisorenbericht',
     '#bhBankSplitModal',
     '#bhModalAssign'
   ];

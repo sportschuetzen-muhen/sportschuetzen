@@ -834,6 +834,8 @@ window.bhLoadFunctionariesForGV = async function(forceReload = false) {
           person_number: Number(pn),
           first_name: m ? (m.FirstName || m.first_name || '') : '',
           last_name: m ? (m.LastName || m.last_name || '') : '',
+          primary_email: m ? (m.PrimaryEmail || m.primary_email || m.Email || m.email || '') : '',
+          additional_email: m ? (m.AdditionalEmail || m.additional_email || '') : '',
           official_function_category: f.OfficialFunctionCategory || f.official_function_category || '',
           official_function_entry_date: f.OfficialFunctionEntryDate || f.official_function_entry_date || null,
           official_function_exit_date: f.OfficialFunctionExitDate || f.official_function_exit_date || null,
@@ -851,7 +853,7 @@ window.bhLoadFunctionariesForGV = async function(forceReload = false) {
 
   const [fnRes, memRes] = await Promise.all([
     supa.from('member_functions').select('id, person_number, official_function_category, official_function_entry_date, official_function_exit_date, official_function_remark, import_quelle'),
-    supa.from('members').select('person_number, first_name, last_name')
+    supa.from('members').select('person_number, first_name, last_name, primary_email, additional_email')
   ]);
 
   if (fnRes.error) {
@@ -866,7 +868,9 @@ window.bhLoadFunctionariesForGV = async function(forceReload = false) {
     return {
       ...f,
       first_name: m ? (m.first_name || '') : '',
-      last_name: m ? (m.last_name || '') : ''
+      last_name: m ? (m.last_name || '') : '',
+      primary_email: m ? (m.primary_email || '') : '',
+      additional_email: m ? (m.additional_email || '') : ''
     };
   });
   window._bhFunctionariesCache = merged;
@@ -923,9 +927,11 @@ window.bhGetGVSignatoriesForYear = function(reportYear, customFunctions = null) 
 
   const toPerson = (f) => {
     const name = `${f.first_name || ''} ${f.last_name || ''}`.trim() || `Person #${f.person_number}`;
+    const email = String(f.primary_email || f.additional_email || '').trim();
     return {
       person_number: Number(f.person_number),
       name,
+      email,
       category: String(f.official_function_category || f.OfficialFunctionCategory || '').trim(),
       entry_date: toIso(f.official_function_entry_date || f.OfficialFunctionEntryDate) || null,
       exit_date: toIso(f.official_function_exit_date || f.OfficialFunctionExitDate) || null,
