@@ -162,6 +162,12 @@ window.ensureBuchhaltungStylesOnce = function () {
       .bh-toolbar-actions {
         width: 100%;
       }
+      #view-buchhaltung .bh-export-view-group {
+        flex-wrap: wrap;
+      }
+      #view-buchhaltung .bh-export-view-group > .btn {
+        flex: 1 1 45%;
+      }
       #bh-journal-table {
         min-width: 880px;
       }

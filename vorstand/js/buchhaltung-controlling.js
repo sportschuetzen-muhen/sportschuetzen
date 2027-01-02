@@ -798,6 +798,183 @@ window.renderTabCockpit = function(container) {
 window._bhGvSections = window._bhGvSections || { bilanz: true, er: true, transit: true };
 window._bhGvDocMetaByYear = window._bhGvDocMetaByYear || {};
 window._bhGvFnLoading = false;
+window._bhBankCashAuditOpts = window._bhBankCashAuditOpts || {
+  grouped: true,
+  showRunningBalance: true,
+  shortenText: true,
+  pageBreakPerAccount: false,
+  landscape: true,
+  accounts: ['1020', '1021', '1022', '1000']
+};
+
+window.bhGetLiquidAuditAccounts = function() {
+  const preferredOrder = ['1020', '1021', '1022', '1000'];
+  const list = (window._bhKontenrahmen || []).filter(a => {
+    const c = String(a.konto || '').trim();
+    if (!c) return false;
+    if (c === '1000') return true;
+    return /^102\d$/.test(c) && c !== '1026';
+  });
+  return list.sort((a, b) => {
+    const ca = String(a.konto).trim();
+    const cb = String(b.konto).trim();
+    const ia = preferredOrder.indexOf(ca);
+    const ib = preferredOrder.indexOf(cb);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return ca.localeCompare(cb, 'de', { numeric: true });
+  });
+};
+
+window.bhShortenLedgerDescription = function(row, maxLen = 88, shortenEnabled = true) {
+  let rawDesc = String(row?.beschreibung || '').trim();
+  const isSplitGroup = Boolean(row && row.isGroupRow && Number(row.positionsCount || 1) > 1 && Array.isArray(row.childRows) && row.childRows.length > 0);
+  let posSuffix = '';
+
+  if (isSplitGroup) {
+    const firstDesc = String(row.childRows[0]?.beschreibung || '').trim();
+    const colonIdx = firstDesc.indexOf(':');
+    if (colonIdx > 3 && colonIdx <= 75) {
+      rawDesc = firstDesc.slice(0, colonIdx).trim();
+    } else {
+      rawDesc = firstDesc;
+    }
+    posSuffix = ` [${row.positionsCount} Pos.]`;
+  }
+
+  let text = rawDesc.replace(/\s{2,}/g, ' ').trim();
+  if (!shortenEnabled) {
+    return `${text}${posSuffix}`.trim();
+  }
+
+  text = text
+    .replace(/^Zahlungseingang\s+/i, 'ZE ')
+    .replace(/^Auszahlung\s+/i, 'AZ ')
+    .replace(/\bRechnungsnummer\b/gi, 'Rg.')
+    .replace(/\bAargauer Schiesssport-Verband\b/gi, 'AGSV')
+    .replace(/\bGutschrift Gruppengewinn:\s*/gi, 'Gruppengewinn: ')
+    .replace(/\bVermietung Schützenhaus\b/gi, 'Vermietung SH')
+    .replace(/\bBeitrag Unterhalt\/Erneuerungen\b/gi, 'Unterhalt/Erneuerung')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  const effectiveLimit = Math.max(24, Number(maxLen || 88) - posSuffix.length);
+  if (text.length > effectiveLimit) {
+    let cut = text.slice(0, effectiveLimit - 1);
+    const lastSpace = cut.lastIndexOf(' ');
+    if (lastSpace > Math.floor(effectiveLimit * 0.55)) {
+      cut = cut.slice(0, lastSpace);
+    }
+    text = cut.replace(/[,;:\-–/\s]+$/, '') + '…';
+  }
+  return `${text}${posSuffix}`.trim();
+};
+
+window.bhBuildBankCashAuditData = function(reportYear, optsOverride = null) {
+  const year = Number(reportYear || window._bhYear);
+  const round2 = v => Math.round((Number(v) || 0) * 100) / 100;
+  const opts = { ...(window._bhBankCashAuditOpts || {}), ...(optsOverride || {}) };
+  const availableAccounts = window.bhGetLiquidAuditAccounts();
+  const selectedSet = new Set(Array.isArray(opts.accounts) && opts.accounts.length > 0
+    ? opts.accounts.map(c => String(c).trim())
+    : availableAccounts.map(a => String(a.konto).trim()));
+
+  const maxLen = opts.landscape === false ? 56 : 88;
+  const searchQ = String(opts.searchQuery || '').toLowerCase().trim();
+  const fmtDate = window.bhFmtDate || (d => String(d || ''));
+
+  const accountSections = [];
+  availableAccounts.forEach(acc => {
+    const code = String(acc.konto).trim();
+    if (!selectedSet.has(code)) return;
+    if (typeof window.bhBuildKontoauszugViewModel !== 'function') return;
+
+    const vm = window.bhBuildKontoauszugViewModel(code, year, {
+      groupByBeleg: Boolean(opts.grouped),
+      onlyBankMovements: Boolean(opts.onlyBankMovements),
+      showAllStatements: false
+    });
+    if (!vm) return;
+
+    let rows = vm.filteredRows.slice();
+    if (searchQ) {
+      rows = rows.filter(r => {
+        const childTxt = (r.childRows || []).map(c => `${c.beleg_nr} ${c.beschreibung} ${c.gegenKonto} ${c.gegenKontoName}`).join(' ');
+        const txt = `${r.id || ''} ${fmtDate(r.datum)} ${r.beleg_nr} ${r.beschreibung} ${r.gegenKonto} ${r.gegenKontoName} ${childTxt}`.toLowerCase();
+        return txt.includes(searchQ);
+      });
+    }
+
+    const mappedRows = rows.map(r => {
+      const signedAmount = round2(Number(r.sollVal || 0) - Number(r.habenVal || 0));
+      const fullDesc = String(r.beschreibung || '').trim();
+      const shortDesc = window.bhShortenLedgerDescription(r, maxLen, opts.shortenText !== false);
+      return {
+        datum: r.datum,
+        beleg_nr: r.beleg_nr || '',
+        fullDesc,
+        shortDesc,
+        gegenKonto: r.gegenKonto || '',
+        gegenKontoName: r.gegenKontoName || '',
+        signedAmount,
+        runningBalance: Number(r.runningBalance || 0),
+        positionsCount: Number(r.positionsCount || 1),
+        reconciliationStatus: r.reconciliationStatus || 'offen'
+      };
+    });
+
+    const totalInflow = round2(mappedRows.reduce((s, r) => s + (r.signedAmount > 0 ? r.signedAmount : 0), 0));
+    const totalOutflow = round2(mappedRows.reduce((s, r) => s + (r.signedAmount < 0 ? Math.abs(r.signedAmount) : 0), 0));
+    const netChange = round2(totalInflow - totalOutflow);
+
+    accountSections.push({
+      konto: vm.selectedKonto,
+      bezeichnung: vm.acc.bezeichnung || acc.bezeichnung || '',
+      isBankAccount: vm.isBankAccount,
+      opBalance: round2(vm.opBalance),
+      totalInflow,
+      totalOutflow,
+      netChange,
+      trueEndsaldo: round2(vm.trueEndsaldo),
+      movementsCount: mappedRows.length,
+      rows: mappedRows,
+      statements: vm.visibleStatements || []
+    });
+  });
+
+  return {
+    year,
+    availableAccounts,
+    sections: accountSections,
+    totals: {
+      opBalance: round2(accountSections.reduce((s, a) => s + a.opBalance, 0)),
+      inflow: round2(accountSections.reduce((s, a) => s + a.totalInflow, 0)),
+      outflow: round2(accountSections.reduce((s, a) => s + a.totalOutflow, 0)),
+      netChange: round2(accountSections.reduce((s, a) => s + a.netChange, 0)),
+      endsaldo: round2(accountSections.reduce((s, a) => s + a.trueEndsaldo, 0)),
+      movementsCount: accountSections.reduce((s, a) => s + a.movementsCount, 0)
+    }
+  };
+};
+
+window.bhToggleBankCashOpt = function(key, val) {
+  window._bhBankCashAuditOpts = window._bhBankCashAuditOpts || {};
+  window._bhBankCashAuditOpts[key] = val;
+  const content = document.getElementById('bh-tab-content-container');
+  if (content && window.renderTabGVExport) window.renderTabGVExport(content);
+};
+
+window.bhToggleBankCashAccount = function(konto, checked) {
+  window._bhBankCashAuditOpts = window._bhBankCashAuditOpts || { accounts: [] };
+  const code = String(konto || '').trim();
+  const current = new Set(Array.isArray(window._bhBankCashAuditOpts.accounts) ? window._bhBankCashAuditOpts.accounts : []);
+  if (checked) current.add(code);
+  else current.delete(code);
+  window._bhBankCashAuditOpts.accounts = Array.from(current);
+  const content = document.getElementById('bh-tab-content-container');
+  if (content && window.renderTabGVExport) window.renderTabGVExport(content);
+};
 
 window.bhGetGvDocMeta = function(year, signatories) {
   const yr = Number(year || window._bhYear);
@@ -914,12 +1091,24 @@ window.renderTabGVExport = function(container) {
     docMeta = window.bhGetGvDocMeta(selectedYear, sig);
     reportTitle = 'Revisoren-Journal';
     reportHtml = renderRevisorenJournalReport(filteredJournal, window._bhRevisorenHideTransit);
+  } else if (window._bhActiveExportView === 'bank_cash_audit') {
+    const sig = typeof window.bhGetGVSignatoriesForYear === 'function' ? window.bhGetGVSignatoriesForYear(selectedYear) : { kassier: [], revisoren: [], ersatzrevisoren: [] };
+    docMeta = window.bhGetGvDocMeta(selectedYear, sig);
+    const auditOpts = window._bhBankCashAuditOpts || {};
+    const auditData = window.bhBuildBankCashAuditData(selectedYear, auditOpts);
+    reportTitle = `Bank- & Kassenauszug für Revisoren (${selectedYear})`;
+    reportHtml = renderBankCashAuditPreview(auditData, auditOpts);
+    window._bhLastAuditSignatories = sig;
   } else {
     const sig = typeof window.bhGetGVSignatoriesForYear === 'function' ? window.bhGetGVSignatoriesForYear(selectedYear) : { kassier: [], revisoren: [], ersatzrevisoren: [] };
     docMeta = window.bhGetGvDocMeta(selectedYear, sig);
     reportTitle = 'Vollständiges Journal';
     reportHtml = renderFullJournalReport(filteredJournal);
   }
+
+  const showSignatoryBox = (window._bhActiveExportView === 'gv_auswertung' && gvData && docMeta)
+    || (window._bhActiveExportView === 'bank_cash_audit' && docMeta);
+  const activeSignatories = (gvData && gvData.signatories) || window._bhLastAuditSignatories || { kassier: [], revisoren: [], ersatzrevisoren: [] };
 
   container.innerHTML = `
     <div class="row g-4 mb-4 animate__animated animate__fadeIn">
@@ -946,7 +1135,7 @@ window.renderTabGVExport = function(container) {
           <!-- View Selector Button Group -->
           <div class="btn-group w-100 shadow-sm border border-light rounded-3 overflow-hidden bh-export-view-group" role="group" aria-label="Export-Ansicht wählen" style="border-radius: 8px;">
             <button type="button" class="btn btn-outline-primary py-2.5 fw-bold ${window._bhActiveExportView === 'gv_auswertung' ? 'active' : ''}" onclick="bhSwitchExportView('gv_auswertung')">
-              <i class="fas fa-file-invoice-dollar me-1.5"></i>A) GV-Jahresrechnung &amp; Budget ${nextYear}
+              <i class="fas fa-file-invoice-dollar me-1.5"></i>A) GV-Rechnung &amp; Budget ${nextYear}
             </button>
             <button type="button" class="btn btn-outline-primary py-2.5 fw-bold ${window._bhActiveExportView === 'revisoren_journal' ? 'active' : ''}" onclick="bhSwitchExportView('revisoren_journal')">
               <i class="fas fa-user-check me-1.5"></i>B) Revisoren-Journal
@@ -954,28 +1143,78 @@ window.renderTabGVExport = function(container) {
             <button type="button" class="btn btn-outline-primary py-2.5 fw-bold ${window._bhActiveExportView === 'full_journal' ? 'active' : ''}" onclick="bhSwitchExportView('full_journal')">
               <i class="fas fa-receipt me-1.5"></i>C) Vollständiges Journal
             </button>
+            <button type="button" class="btn btn-outline-primary py-2.5 fw-bold ${window._bhActiveExportView === 'bank_cash_audit' ? 'active' : ''}" onclick="bhSwitchExportView('bank_cash_audit')">
+              <i class="fas fa-landmark me-1.5"></i>D) Bank- &amp; Kassenauszug
+            </button>
           </div>
 
-          <!-- Abschnitte & Unterschriften für GV-Jahresrechnung & Budget -->
-          ${window._bhActiveExportView === 'gv_auswertung' && gvData && docMeta ? `
+          <!-- Abschnitte / Optionen & Unterschriften -->
+          ${showSignatoryBox ? `
             <div class="mt-3 p-3 bg-white rounded-3 border">
-              <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 pb-2 mb-3 border-bottom">
-                <span class="small fw-bold text-dark"><i class="fas fa-layer-group text-primary me-1.5"></i>Enthaltene Abschnitte für Vorschau, PDF &amp; Excel:</span>
-                <div class="d-flex align-items-center flex-wrap gap-3">
-                  <div class="form-check form-check-inline mb-0">
-                    <input class="form-check-input" type="checkbox" id="bh-gv-sec-bilanz" ${sections.bilanz ? 'checked' : ''} onchange="bhToggleGvSection('bilanz', this.checked)">
-                    <label class="form-check-label small fw-semibold" for="bh-gv-sec-bilanz">Bilanz (${prevYear} vs. ${selectedYear})</label>
-                  </div>
-                  <div class="form-check form-check-inline mb-0">
-                    <input class="form-check-input" type="checkbox" id="bh-gv-sec-er" ${sections.er ? 'checked' : ''} onchange="bhToggleGvSection('er', this.checked)">
-                    <label class="form-check-label small fw-semibold" for="bh-gv-sec-er">Erfolgsrechnung &amp; Budget ${nextYear}</label>
-                  </div>
-                  <div class="form-check form-check-inline mb-0">
-                    <input class="form-check-input" type="checkbox" id="bh-gv-sec-transit" ${sections.transit ? 'checked' : ''} onchange="bhToggleGvSection('transit', this.checked)">
-                    <label class="form-check-label small fw-semibold" for="bh-gv-sec-transit">Transitkonten</label>
+              ${window._bhActiveExportView === 'gv_auswertung' ? `
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 pb-2 mb-3 border-bottom">
+                  <span class="small fw-bold text-dark"><i class="fas fa-layer-group text-primary me-1.5"></i>Enthaltene Abschnitte für Vorschau, PDF &amp; Excel:</span>
+                  <div class="d-flex align-items-center flex-wrap gap-3">
+                    <div class="form-check form-check-inline mb-0">
+                      <input class="form-check-input" type="checkbox" id="bh-gv-sec-bilanz" ${sections.bilanz ? 'checked' : ''} onchange="bhToggleGvSection('bilanz', this.checked)">
+                      <label class="form-check-label small fw-semibold" for="bh-gv-sec-bilanz">Bilanz (${prevYear} vs. ${selectedYear})</label>
+                    </div>
+                    <div class="form-check form-check-inline mb-0">
+                      <input class="form-check-input" type="checkbox" id="bh-gv-sec-er" ${sections.er ? 'checked' : ''} onchange="bhToggleGvSection('er', this.checked)">
+                      <label class="form-check-label small fw-semibold" for="bh-gv-sec-er">Erfolgsrechnung &amp; Budget ${nextYear}</label>
+                    </div>
+                    <div class="form-check form-check-inline mb-0">
+                      <input class="form-check-input" type="checkbox" id="bh-gv-sec-transit" ${sections.transit ? 'checked' : ''} onchange="bhToggleGvSection('transit', this.checked)">
+                      <label class="form-check-label small fw-semibold" for="bh-gv-sec-transit">Transitkonten</label>
+                    </div>
                   </div>
                 </div>
-              </div>
+              ` : `
+                <div class="pb-3 mb-3 border-bottom">
+                  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                    <span class="small fw-bold text-dark"><i class="fas fa-landmark text-primary me-1.5"></i>Konten für den Revisoren-Auszug:</span>
+                    <div class="d-flex align-items-center flex-wrap gap-3">
+                      ${window.bhGetLiquidAuditAccounts().map(acc => {
+                        const code = String(acc.konto).trim();
+                        const checked = (window._bhBankCashAuditOpts?.accounts || []).includes(code);
+                        const shortTitle = String(acc.bezeichnung || '').split(/\s+CH\d{2}/)[0].trim();
+                        return `
+                          <div class="form-check form-check-inline mb-0">
+                            <input class="form-check-input" type="checkbox" id="bh-bca-acc-${esc(code)}" ${checked ? 'checked' : ''} onchange="bhToggleBankCashAccount('${escJs(code)}', this.checked)">
+                            <label class="form-check-label small fw-semibold" for="bh-bca-acc-${esc(code)}"><span class="font-monospace">${esc(code)}</span> ${esc(shortTitle)}</label>
+                          </div>`;
+                      }).join('')}
+                    </div>
+                  </div>
+                  <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 pt-2">
+                    <div class="d-flex align-items-center flex-wrap gap-3">
+                      <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" id="bh-bca-grouped" ${window._bhBankCashAuditOpts?.grouped !== false ? 'checked' : ''} onchange="bhToggleBankCashOpt('grouped', this.checked)">
+                        <label class="form-check-label small fw-semibold" for="bh-bca-grouped">Gruppiert (1 Zeile je Bank-/Kassenbewegung)</label>
+                      </div>
+                      <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" id="bh-bca-saldo" ${window._bhBankCashAuditOpts?.showRunningBalance !== false ? 'checked' : ''} onchange="bhToggleBankCashOpt('showRunningBalance', this.checked)">
+                        <label class="form-check-label small fw-semibold" for="bh-bca-saldo">Laufenden Banksaldo rechts anzeigen</label>
+                      </div>
+                      <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" id="bh-bca-shorten" ${window._bhBankCashAuditOpts?.shortenText !== false ? 'checked' : ''} onchange="bhToggleBankCashOpt('shortenText', this.checked)">
+                        <label class="form-check-label small fw-semibold" for="bh-bca-shorten">Lange Texte sinnvoll kürzen</label>
+                      </div>
+                      <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" id="bh-bca-pagebreak" ${window._bhBankCashAuditOpts?.pageBreakPerAccount ? 'checked' : ''} onchange="bhToggleBankCashOpt('pageBreakPerAccount', this.checked)">
+                        <label class="form-check-label small fw-semibold" for="bh-bca-pagebreak">Jedes Konto auf neuer Seite</label>
+                      </div>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                      <label for="bh-bca-orient" class="small fw-semibold text-muted mb-0">Druckformat:</label>
+                      <select id="bh-bca-orient" class="form-select form-select-sm" style="width:auto;" onchange="bhToggleBankCashOpt('landscape', this.value === 'landscape')">
+                        <option value="landscape" ${window._bhBankCashAuditOpts?.landscape !== false ? 'selected' : ''}>A4 Querformat (papiersparend)</option>
+                        <option value="portrait" ${window._bhBankCashAuditOpts?.landscape === false ? 'selected' : ''}>A4 Hochformat</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              `}
 
               <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                 <span class="small fw-bold text-dark"><i class="fas fa-signature text-primary me-1.5"></i>Unterschriftenblock <span class="text-muted fw-normal">(Änderungen gelten nur für dieses Exportdokument)</span></span>
@@ -984,10 +1223,10 @@ window.renderTabGVExport = function(container) {
                 </button>
               </div>
 
-              ${gvData.signatories.hint ? `
-                <div class="alert ${gvData.signatories.hasMissingRevisoren ? 'alert-warning' : 'alert-info'} py-2 px-3 mb-2 small border-0 d-flex align-items-start gap-2">
-                  <i class="fas ${gvData.signatories.hasMissingRevisoren ? 'fa-exclamation-triangle' : 'fa-info-circle'} mt-0.5"></i>
-                  <span>${esc(gvData.signatories.hint)}</span>
+              ${activeSignatories.hint ? `
+                <div class="alert ${activeSignatories.hasMissingRevisoren ? 'alert-warning' : 'alert-info'} py-2 px-3 mb-2 small border-0 d-flex align-items-start gap-2">
+                  <i class="fas ${activeSignatories.hasMissingRevisoren ? 'fa-exclamation-triangle' : 'fa-info-circle'} mt-0.5"></i>
+                  <span>${esc(activeSignatories.hint)}</span>
                 </div>
               ` : ''}
 
@@ -1010,10 +1249,10 @@ window.renderTabGVExport = function(container) {
                 </div>
               </div>
 
-              ${gvData.signatories.ersatzrevisoren && gvData.signatories.ersatzrevisoren.length > 0 ? `
+              ${activeSignatories.ersatzrevisoren && activeSignatories.ersatzrevisoren.length > 0 ? `
                 <div class="small text-muted mt-2 d-flex align-items-center flex-wrap gap-2">
                   <span><i class="fas fa-user-shield me-1"></i>Ersatzrevisoren (${selectedYear}, nicht automatisch eingetragen):</span>
-                  ${gvData.signatories.ersatzrevisoren.map(er => `
+                  ${activeSignatories.ersatzrevisoren.map(er => `
                     <span class="badge bg-light text-dark border">
                       ${esc(er.name)}
                       <a href="#" class="ms-1 text-primary text-decoration-none" title="Für dieses Dokument als Revisor 1 übernehmen" onclick="event.preventDefault(); bhApplyErsatzrevisorToDoc('${escJs(er.name)}', 1);">→R1</a>
@@ -1235,6 +1474,127 @@ function renderRevisorenJournalReport(journal, hideTransit) {
         </tbody>
       </table>
     </div>
+  `;
+}
+
+function renderBankCashAuditPreview(auditData, opts) {
+  if (!auditData || !Array.isArray(auditData.sections) || auditData.sections.length === 0) {
+    return `<div class="alert alert-warning mb-0"><i class="fas fa-info-circle me-2"></i>Bitte wähle mindestens ein Bank- oder Kassenkonto aus.</div>`;
+  }
+  const esc = s => (typeof window.bhEscHtml === 'function' ? window.bhEscHtml(s) : String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'));
+  const fmt = v => (typeof window.fmtChf === 'function' ? window.fmtChf(v) : `CHF ${Number(v || 0).toFixed(2)}`);
+  const fmtSigned = v => {
+    const n = Number(v || 0);
+    if (Math.abs(n) < 0.005) return fmt(0);
+    return (n > 0 ? '+' : '−') + fmt(Math.abs(n)).replace('CHF ', '');
+  };
+  const showSaldo = opts?.showRunningBalance !== false;
+  const colSpan = showSaldo ? 6 : 5;
+
+  const summaryRows = auditData.sections.map(sec => `
+    <tr class="bh-account-row" style="cursor:pointer;" onclick="bhOpenKontoauszugModal('${esc(sec.konto)}')" title="Kontoblatt ${esc(sec.konto)} öffnen">
+      <td class="font-monospace fw-bold"><span class="bh-konto-badge clickable">${esc(sec.konto)}</span></td>
+      <td class="small fw-semibold">${esc(sec.bezeichnung)}</td>
+      <td class="text-end font-monospace small text-muted">${sec.movementsCount}</td>
+      <td class="text-end font-monospace small text-success">+${esc(fmt(sec.totalInflow).replace('CHF ', ''))}</td>
+      <td class="text-end font-monospace small text-danger">&minus;${esc(fmt(sec.totalOutflow).replace('CHF ', ''))}</td>
+      <td class="text-end font-monospace fw-bold text-primary">${esc(fmt(sec.trueEndsaldo))}</td>
+    </tr>
+  `).join('');
+
+  const sectionsHtml = auditData.sections.map((sec, idx) => {
+    const bodyRows = sec.rows.map(r => {
+      const amtClass = r.signedAmount >= 0 ? 'text-success' : 'text-danger';
+      const gegenLabel = r.gegenKonto === 'diverse' ? 'div.' : r.gegenKonto;
+      const amtText = (r.signedAmount >= 0 ? '+' : '−') + fmt(Math.abs(r.signedAmount)).replace('CHF ', '');
+      return `
+        <tr class="bh-account-row">
+          <td style="white-space:nowrap;">${esc(isoToDisplay(r.datum))}</td>
+          <td class="font-monospace fw-semibold text-dark" style="white-space:nowrap;">${esc(r.beleg_nr)}</td>
+          <td class="small" title="${esc(r.fullDesc)}">${esc(r.shortDesc)}</td>
+          <td class="font-monospace small text-center">
+            ${r.gegenKonto && r.gegenKonto !== 'diverse'
+              ? `<span class="bh-konto-badge clickable" style="cursor:pointer;" onclick="event.stopPropagation(); bhOpenKontoauszugModal('${esc(r.gegenKonto)}')" title="${esc(r.gegenKontoName || r.gegenKonto)}">${esc(gegenLabel)}</span>`
+              : `<span class="text-muted" title="${esc(r.gegenKontoName)}">div.</span>`
+            }
+          </td>
+          <td class="text-end font-monospace fw-semibold ${amtClass}" style="white-space:nowrap;">${esc(amtText)}</td>
+          ${showSaldo ? `<td class="text-end font-monospace fw-semibold text-dark" style="white-space:nowrap;">${esc(fmt(r.runningBalance).replace('CHF ', ''))}</td>` : ''}
+        </tr>
+      `;
+    }).join('');
+
+    const netAmtText = (sec.netChange >= 0 ? '+' : '−') + fmt(Math.abs(sec.netChange)).replace('CHF ', '');
+    return `
+      <div class="mb-4 border rounded-3 overflow-hidden shadow-sm">
+        <div class="p-3 bg-light border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <div>
+            <span class="badge bg-primary font-monospace me-2">${esc(sec.konto)}</span>
+            <strong class="text-dark">${esc(sec.bezeichnung)}</strong>
+            <span class="text-muted small ms-2">(${sec.movementsCount} ${sec.movementsCount === 1 ? 'Bewegung' : 'Bewegungen'})</span>
+          </div>
+          <div class="d-flex flex-wrap gap-3 small font-monospace">
+            <span>Anfang 01.01.: <strong>${esc(fmt(sec.opBalance))}</strong></span>
+            <span class="text-success">Eingänge: <strong>+${esc(fmt(sec.totalInflow).replace('CHF ', ''))}</strong></span>
+            <span class="text-danger">Ausgänge: <strong>&minus;${esc(fmt(sec.totalOutflow).replace('CHF ', ''))}</strong></span>
+            <span class="text-primary">Endsaldo 31.12.: <strong>${esc(fmt(sec.trueEndsaldo))}</strong></span>
+          </div>
+        </div>
+        <div class="table-responsive" tabindex="0" role="region" aria-label="Auszug Konto ${esc(sec.konto)}">
+          <table class="table table-sm table-hover align-middle mb-0 exclude-responsive" style="font-size:12.5px;">
+            <thead class="table-light">
+              <tr>
+                <th style="width:92px;">Datum</th>
+                <th style="width:140px;">Beleg-Nr</th>
+                <th>Bezeichnung</th>
+                <th class="text-center" style="width:76px;">Gegenk.</th>
+                <th class="text-end" style="width:115px;">Betrag (CHF)</th>
+                ${showSaldo ? `<th class="text-end" style="width:125px;">${sec.isBankAccount ? 'Banksaldo' : 'Bestand'}</th>` : ''}
+              </tr>
+            </thead>
+            <tbody>
+              ${bodyRows || `<tr><td colspan="${colSpan}" class="text-center text-muted py-3">Keine Bewegungen in ${auditData.year} gebucht.</td></tr>`}
+              <tr class="bh-main-total-row bg-light">
+                <td colspan="4" class="fw-bold">TOTAL ${esc(sec.konto)} &middot; Netto-Veränderung (Anfang ${esc(fmt(sec.opBalance))} &rarr; Ende)</td>
+                <td class="text-end font-monospace fw-bold ${sec.netChange >= 0 ? 'text-success' : 'text-danger'}">${esc(netAmtText)}</td>
+                ${showSaldo ? `<td class="text-end font-monospace fw-bold text-primary">${esc(fmt(sec.trueEndsaldo))}</td>` : ''}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="mb-4">
+      <h6 class="fw-bold text-primary border-bottom pb-2 mb-2"><i class="fas fa-coins me-1.5"></i>Übersicht Flüssige Mittel (${auditData.year})</h6>
+      <div class="table-responsive" tabindex="0" role="region" aria-label="Übersicht Flüssige Mittel">
+        <table class="table table-sm table-hover align-middle mb-0 exclude-responsive" style="font-size:13px;">
+          <thead class="table-light">
+            <tr>
+              <th style="width:74px;">Konto</th>
+              <th>Bezeichnung</th>
+              <th class="text-end" style="width:70px;">Bew.</th>
+              <th class="text-end" style="width:130px;">Eingänge (+)</th>
+              <th class="text-end" style="width:130px;">Ausgänge (&minus;)</th>
+              <th class="text-end" style="width:145px;">Endsaldo 31.12.</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${summaryRows}
+            <tr class="bh-main-total-row">
+              <td colspan="2">TOTAL FLÜSSIGE MITTEL</td>
+              <td class="text-end font-monospace">${auditData.totals.movementsCount}</td>
+              <td class="text-end font-monospace text-success">+${esc(fmt(auditData.totals.inflow).replace('CHF ', ''))}</td>
+              <td class="text-end font-monospace text-danger">&minus;${esc(fmt(auditData.totals.outflow).replace('CHF ', ''))}</td>
+              <td class="text-end font-monospace text-primary">${esc(fmt(auditData.totals.endsaldo))}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    ${sectionsHtml}
   `;
 }
 
@@ -2548,6 +2908,89 @@ window.bhExportJournalToExcel = async function() {
     return;
   }
 
+  if (window._bhActiveExportView === 'bank_cash_audit') {
+    const auditOpts = window._bhBankCashAuditOpts || {};
+    const auditData = window.bhBuildBankCashAuditData(selectedYear, auditOpts);
+    if (!auditData.sections.length) {
+      if (typeof window.bhAlert === 'function') {
+        await window.bhAlert('Kein Konto gewählt', 'Bitte aktiviere mindestens ein Bank- oder Kassenkonto für den Excel-Export.', 'warning');
+      }
+      return;
+    }
+    const wb = XLSX.utils.book_new();
+    const overviewRows = [
+      ['Konto', 'Bezeichnung', 'Bewegungen', 'Anfangssaldo (CHF)', 'Eingänge + (CHF)', 'Ausgänge - (CHF)', 'Endsaldo 31.12. (CHF)']
+    ];
+    auditData.sections.forEach(sec => {
+      overviewRows.push([
+        sec.konto,
+        sec.bezeichnung,
+        sec.movementsCount,
+        sec.opBalance,
+        sec.totalInflow,
+        sec.totalOutflow,
+        sec.trueEndsaldo
+      ]);
+    });
+    overviewRows.push([
+      'TOTAL',
+      'Flüssige Mittel',
+      auditData.totals.movementsCount,
+      auditData.totals.opBalance,
+      auditData.totals.inflow,
+      auditData.totals.outflow,
+      auditData.totals.endsaldo
+    ]);
+    appendFormattedSheet(wb, {
+      name: 'Übersicht',
+      rows: overviewRows,
+      colWidths: [10, 42, 12, 18, 18, 18, 20]
+    });
+
+    auditData.sections.forEach(sec => {
+      const sheetRows = [
+        ['Datum', 'Beleg-Nr', 'Bezeichnung (vollständig)', 'Gegenkonto', 'Gegenkonto-Bezeichnung', 'Betrag +/- (CHF)', sec.isBankAccount ? 'Banksaldo (CHF)' : 'Bestand (CHF)']
+      ];
+      sheetRows.push([
+        `01.01.${selectedYear}`,
+        '–',
+        'Anfangssaldo / Saldenvortrag',
+        '',
+        '',
+        '',
+        sec.opBalance
+      ]);
+      sec.rows.forEach(r => {
+        sheetRows.push([
+          isoToDisplay(r.datum),
+          r.beleg_nr,
+          r.fullDesc,
+          r.gegenKonto,
+          r.gegenKontoName,
+          r.signedAmount,
+          r.runningBalance
+        ]);
+      });
+      sheetRows.push([
+        `31.12.${selectedYear}`,
+        'TOTAL',
+        'Netto-Veränderung / Endsaldo',
+        '',
+        '',
+        sec.netChange,
+        sec.trueEndsaldo
+      ]);
+      appendFormattedSheet(wb, {
+        name: `Konto ${sec.konto}`,
+        rows: sheetRows,
+        colWidths: [12, 18, 56, 12, 30, 16, 18]
+      });
+    });
+
+    XLSX.writeFile(wb, `Bank_Kassenauszug_Revisoren_${selectedYear}_Sportschuetzen_Muhen.xlsx`);
+    return;
+  }
+
   // Revisoren-Journal oder Vollständiges Journal als echtes .xlsx
   let displayJournal = [...filteredJournal].sort((a, b) => Number(a.id) - Number(b.id));
   const isRevisoren = window._bhActiveExportView === 'revisoren_journal';
@@ -2888,6 +3331,185 @@ window.bhBuildGVPrintHTML = function(gvData, sections, docMeta) {
 </html>`;
 };
 
+window.bhBuildBankCashAuditPrintHTML = function(auditData, opts, docMeta, layoutOverrides = null) {
+  const esc = s => (typeof window.bhEscHtml === 'function' ? window.bhEscHtml(s) : String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'));
+  const fmt = v => (typeof window.fmtChf === 'function' ? window.fmtChf(v) : `CHF ${Number(v || 0).toFixed(2)}`);
+  const fmtNoCur = v => fmt(v).replace('CHF ', '');
+  const year = auditData.year;
+  const showSaldo = opts?.showRunningBalance !== false;
+  const landscape = opts?.landscape !== false;
+  const pageBreak = Boolean(opts?.pageBreakPerAccount);
+  const ov = layoutOverrides || {};
+  const meta = docMeta || { ortDatum: 'Muhen', kassier: '', revisor1: '', revisor2: '' };
+
+  const summaryRows = (auditData.sections || []).map(sec => `
+    <tr>
+      <td class="code fw-bold">${esc(sec.konto)}</td>
+      <td>${esc(sec.bezeichnung)}</td>
+      <td class="amount muted">${sec.movementsCount}</td>
+      <td class="amount pos">+${esc(fmtNoCur(sec.totalInflow))}</td>
+      <td class="amount neg">&minus;${esc(fmtNoCur(sec.totalOutflow))}</td>
+      <td class="amount fw-bold">${esc(fmt(sec.trueEndsaldo))}</td>
+    </tr>
+  `).join('');
+
+  const sectionsHtml = (auditData.sections || []).map((sec, idx) => {
+    const bodyRows = sec.rows.map(r => {
+      const isPos = r.signedAmount >= 0;
+      const amtStr = `${isPos ? '+' : '−'}${fmtNoCur(Math.abs(r.signedAmount))}`;
+      const gegenShort = r.gegenKonto === 'diverse' ? 'div.' : (r.gegenKonto || '–');
+      return `
+        <tr>
+          <td style="white-space:nowrap;">${esc(isoToDisplay(r.datum))}</td>
+          <td class="code fw-bold" style="white-space:nowrap;">${esc(r.beleg_nr)}</td>
+          <td>${esc(r.shortDesc)}</td>
+          <td class="code" style="text-align:center;">${esc(gegenShort)}</td>
+          <td class="amount ${isPos ? 'pos' : 'neg'}">${esc(amtStr)}</td>
+          ${showSaldo ? `<td class="amount fw-bold">${esc(fmtNoCur(r.runningBalance))}</td>` : ''}
+        </tr>
+      `;
+    }).join('');
+
+    const netStr = `${sec.netChange >= 0 ? '+' : '−'}${fmtNoCur(Math.abs(sec.netChange))}`;
+    const colGroupHtml = showSaldo
+      ? `<colgroup><col style="width:9%;"><col style="width:14%;"><col style="width:${landscape ? '49%' : '43%'};"><col style="width:7%;"><col style="width:10%;"><col style="width:${landscape ? '11%' : '17%'};"></colgroup>`
+      : `<colgroup><col style="width:9%;"><col style="width:15%;"><col style="width:57%;"><col style="width:7%;"><col style="width:12%;"></colgroup>`;
+
+    return `
+      <div class="account-block ${pageBreak && idx > 0 ? 'page-break' : ''}">
+        <div class="account-header-band">
+          <div class="acc-title">
+            <span class="acc-code">${esc(sec.konto)}</span>
+            <strong>${esc(sec.bezeichnung)}</strong>
+            <span class="muted">(${sec.movementsCount} ${sec.movementsCount === 1 ? 'Bewegung' : 'Bewegungen'})</span>
+          </div>
+          <div class="acc-kpis">
+            <span>Anfang 01.01.: <strong>${esc(fmt(sec.opBalance))}</strong></span>
+            <span>Eingänge: <strong class="pos">+${esc(fmtNoCur(sec.totalInflow))}</strong></span>
+            <span>Ausgänge: <strong class="neg">&minus;${esc(fmtNoCur(sec.totalOutflow))}</strong></span>
+            <span>Endsaldo 31.12.: <strong>${esc(fmt(sec.trueEndsaldo))}</strong></span>
+          </div>
+        </div>
+        <table>
+          ${colGroupHtml}
+          <thead>
+            <tr>
+              <th>Datum</th>
+              <th>Beleg-Nr</th>
+              <th>Bezeichnung</th>
+              <th style="text-align:center;">Gegenk.</th>
+              <th class="amount">Betrag (CHF)</th>
+              ${showSaldo ? `<th class="amount">${sec.isBankAccount ? 'Banksaldo' : 'Bestand'}</th>` : ''}
+            </tr>
+          </thead>
+          <tbody>
+            ${bodyRows || `<tr><td colspan="${showSaldo ? 6 : 5}" style="text-align:center; color:#64748b; padding:10px;">Keine Bewegungen im Jahr ${year} vorhanden.</td></tr>`}
+            <tr class="total-row">
+              <td colspan="4">TOTAL ${esc(sec.konto)} &middot; Netto-Veränderung (Anfang ${esc(fmt(sec.opBalance))} &rarr; Ende)</td>
+              <td class="amount ${sec.netChange >= 0 ? 'pos' : 'neg'}">${esc(netStr)}</td>
+              ${showSaldo ? `<td class="amount">${esc(fmt(sec.trueEndsaldo))}</td>` : ''}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    `;
+  }).join('');
+
+  const kassierLine = meta.kassier ? esc(meta.kassier) : '&nbsp;';
+  const rev1Line = meta.revisor1 ? esc(meta.revisor1) : 'Revisor 1';
+  const rev2Line = meta.revisor2 ? esc(meta.revisor2) : 'Revisor 2';
+  const docTitle = ov.singleAccountTitle ? ov.singleAccountTitle : `Bank- & Kassenauszug für Revisoren (${year})`;
+
+  return `<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>${esc(docTitle)} · Sportschützen Muhen</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #1e293b; margin: 0; padding: 12px; font-size: 9px; line-height: 1.25; }
+    .doc-header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid #0f3a5d; padding-bottom: 5px; margin-bottom: 10px; }
+    .doc-header h1 { margin: 0; font-size: 14px; color: #0f3a5d; text-transform: uppercase; letter-spacing: 0.3px; }
+    .doc-header .doc-sub { font-size: 9px; color: #475569; }
+    .summary-box { margin-bottom: 12px; break-inside: avoid; page-break-inside: avoid; }
+    .summary-title { font-size: 9.5px; font-weight: bold; color: #0f3a5d; margin: 0 0 4px 0; text-transform: uppercase; }
+    .account-block { margin-bottom: 12px; }
+    .account-block.page-break { page-break-before: always; break-before: page; }
+    .account-header-band { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; background: #f1f5f9; border: 1px solid #cbd5e1; border-bottom: 1.5px solid #0f3a5d; padding: 4px 6px; margin-bottom: 0; break-after: avoid; page-break-after: avoid; }
+    .acc-title { font-size: 9.5px; color: #0f172a; }
+    .acc-code { font-family: monospace; background: #0f3a5d; color: #fff; padding: 1px 4px; border-radius: 2px; margin-right: 4px; font-weight: bold; }
+    .acc-kpis { display: flex; gap: 10px; font-size: 8.5px; font-variant-numeric: tabular-nums; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 8.3px; }
+    thead { display: table-header-group; }
+    tr { break-inside: avoid; page-break-inside: avoid; }
+    th { background: #f8fafc; border-bottom: 1px solid #64748b; text-align: left; padding: 3px 4px; font-weight: 700; color: #334155; }
+    td { padding: 2.3px 4px; border-bottom: 0.5px solid #e2e8f0; vertical-align: top; word-wrap: break-word; }
+    .code { font-family: monospace; color: #334155; }
+    .muted { color: #64748b; font-size: 8px; }
+    .fw-bold { font-weight: 700; }
+    .amount { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .pos { color: #15803d; font-weight: 600; }
+    .neg { color: #b91c1c; font-weight: 600; }
+    .total-row td { background: #f8fafc; font-weight: 700; border-top: 1.2px solid #475569; border-bottom: 1.2px solid #475569; padding: 3.5px 4px; }
+    .signature-section { margin-top: 16px; break-inside: avoid; page-break-inside: avoid; }
+    .signature-grid { display: flex; justify-content: space-between; gap: 36px; margin-top: 18px; }
+    .signature-col { width: 48%; }
+    .signature-title { font-weight: bold; margin-bottom: 26px; }
+    .signature-line { border-top: 1px solid #333; padding-top: 4px; text-align: center; }
+    .revisor-lines { display: flex; gap: 16px; }
+    .revisor-lines .signature-line { flex: 1; }
+    @page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: 1.0cm; }
+    @media print { body { padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="doc-header">
+    <h1>Sportschützen Muhen · ${esc(docTitle)}</h1>
+    <div class="doc-sub">Geschäftsjahr ${year} · ${opts?.grouped !== false ? 'Gruppiert (1 Zeile/Bewegung)' : 'Alle Einzelpositionen'}</div>
+  </div>
+  ${!ov.hideSummaryTable ? `
+    <div class="summary-box">
+      <div class="summary-title">Übersicht Flüssige Mittel (${year})</div>
+      <table>
+        <colgroup><col style="width:7%;"><col style="width:45%;"><col style="width:8%;"><col style="width:13%;"><col style="width:13%;"><col style="width:14%;"></colgroup>
+        <thead><tr><th>Konto</th><th>Bezeichnung</th><th class="amount">Bew.</th><th class="amount">Eingänge (+)</th><th class="amount">Ausgänge (&minus;)</th><th class="amount">Endsaldo 31.12.</th></tr></thead>
+        <tbody>
+          ${summaryRows}
+          <tr class="total-row">
+            <td colspan="2">TOTAL FLÜSSIGE MITTEL</td>
+            <td class="amount">${auditData.totals.movementsCount}</td>
+            <td class="amount pos">+${esc(fmtNoCur(auditData.totals.inflow))}</td>
+            <td class="amount neg">&minus;${esc(fmtNoCur(auditData.totals.outflow))}</td>
+            <td class="amount">${esc(fmt(auditData.totals.endsaldo))}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  ` : ''}
+  ${sectionsHtml}
+  ${!ov.hideSignatures ? `
+    <div class="signature-section">
+      <p><strong>${esc(meta.ortDatum || 'Muhen')}</strong></p>
+      <div class="signature-grid">
+        <div class="signature-col">
+          <div class="signature-title">Der Kassier:</div>
+          <div class="signature-line">${kassierLine}</div>
+        </div>
+        <div class="signature-col">
+          <div class="signature-title">Die Geschäftsprüfungskommission (Revisoren):</div>
+          <div class="revisor-lines">
+            <div class="signature-line">${rev1Line}</div>
+            <div class="signature-line">${rev2Line}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  ` : ''}
+  <script>window.onload = function() { setTimeout(function() { window.print(); }, 350); };</script>
+</body>
+</html>`;
+};
+
 // PDF/Druck-Jahresrechnung für die Generalversammlung (GV) generieren
 window.bhPrintGVReport = function() {
   const selectedYear = Number(window._bhYear);
@@ -2900,6 +3522,18 @@ window.bhPrintGVReport = function() {
     const sections = window._bhGvSections || { bilanz: true, er: true, transit: true };
     const docMeta = window.bhGetGvDocMeta(selectedYear, gvData.signatories);
     htmlDoc = window.bhBuildGVPrintHTML(gvData, sections, docMeta);
+  } else if (window._bhActiveExportView === 'bank_cash_audit') {
+    const auditOpts = window._bhBankCashAuditOpts || {};
+    const auditData = window.bhBuildBankCashAuditData(selectedYear, auditOpts);
+    if (!auditData.sections.length) {
+      if (window.UIConfirmKit) {
+        window.UIConfirmKit.alert({ title: 'Kein Konto gewählt', message: 'Bitte aktiviere mindestens ein Bank- oder Kassenkonto für den Ausdruck.', type: 'warning' });
+      }
+      return;
+    }
+    const sig = typeof window.bhGetGVSignatoriesForYear === 'function' ? window.bhGetGVSignatoriesForYear(selectedYear) : { kassier: [], revisoren: [], ersatzrevisoren: [] };
+    const docMeta = window.bhGetGvDocMeta(selectedYear, sig);
+    htmlDoc = window.bhBuildBankCashAuditPrintHTML(auditData, auditOpts, docMeta);
   } else {
     const isRevisoren = window._bhActiveExportView === 'revisoren_journal';
     const reportTitle = isRevisoren ? `Revisoren-Journal (${selectedYear})` : `Kassabuch-Journal (${selectedYear})`;

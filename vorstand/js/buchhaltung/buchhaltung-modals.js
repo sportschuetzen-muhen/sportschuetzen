@@ -5944,7 +5944,7 @@ window.bhCalcAccountBalanceAsOfDate = function(kontoCode, asOfIsoDate) {
 };
 
 // Reines ViewModel für Kontoblatt, Salden, Drilldowns, Filter und Auszugsvergleiche
-window.bhBuildKontoauszugViewModel = function(kontoCode, yearOverride = null) {
+window.bhBuildKontoauszugViewModel = function(kontoCode, yearOverride = null, options = null) {
   const year = Number(yearOverride !== null && yearOverride !== undefined ? yearOverride : (window._bhYear || new Date().getFullYear()));
   let selectedKonto = String(kontoCode || '').trim();
   let acc = (window._bhKontenrahmen || []).find(a => String(a.konto).trim() === selectedKonto);
@@ -5968,9 +5968,15 @@ window.bhBuildKontoauszugViewModel = function(kontoCode, yearOverride = null) {
   const cat = window.bhGetAccountCategory ? window.bhGetAccountCategory(acc) : { main: '' };
   const isAssetOrExpense = (cat.main === 'Aktiven' || cat.main === 'Aufwand');
   const isBankAccount = window.bhIsBankLedgerAccount(selectedKonto);
-  const isGrouped = isBankAccount && Boolean(window._bhKontoauszugGroupByBeleg);
-  const onlyBankMovements = isBankAccount && Boolean(window._bhKontoauszugOnlyBankMovements);
-  const showAllStatements = isBankAccount && Boolean(window._bhKontoauszugShowAllStatements);
+  const isGrouped = (options && options.groupByBeleg !== undefined)
+    ? Boolean(options.groupByBeleg)
+    : (isBankAccount && Boolean(window._bhKontoauszugGroupByBeleg));
+  const onlyBankMovements = isBankAccount && ((options && options.onlyBankMovements !== undefined)
+    ? Boolean(options.onlyBankMovements)
+    : Boolean(window._bhKontoauszugOnlyBankMovements));
+  const showAllStatements = isBankAccount && ((options && options.showAllStatements !== undefined)
+    ? Boolean(options.showAllStatements)
+    : Boolean(window._bhKontoauszugShowAllStatements));
 
   // Stichtagsgenauen Eröffnungs- & Endsaldo für genau dieses Jahr ermitteln (keine Verwechslung bei Jahreswechsel)
   let opBalance = Number(acc._dynamicEroeffnungssaldo || 0);
@@ -6736,8 +6742,111 @@ window.bhExportKontoauszugCsv = function(kontoCode) {
   }
 };
 
-window.bhPrintKontoauszug = function() {
-  window.print();
+window.bhPrintKontoauszug = function(kontoOverride = null) {
+  const selectEl = document.getElementById('bha-konto-select');
+  const selectedKonto = String(kontoOverride || (selectEl ? selectEl.value : '') || '').trim();
+  const vm = window.bhBuildKontoauszugViewModel ? window.bhBuildKontoauszugViewModel(selectedKonto) : null;
+  if (!vm) {
+    window.print();
+    return;
+  }
+
+  const isLiquidAccount = vm.isBankAccount || vm.selectedKonto === '1000';
+  let htmlDoc = '';
+
+  if (isLiquidAccount && typeof window.bhBuildBankCashAuditData === 'function' && typeof window.bhBuildBankCashAuditPrintHTML === 'function') {
+    const baseOpts = window._bhBankCashAuditOpts || {};
+    const singleOpts = {
+      ...baseOpts,
+      grouped: vm.isBankAccount ? Boolean(vm.isGrouped) : true,
+      showRunningBalance: true,
+      shortenText: baseOpts.shortenText !== false,
+      pageBreakPerAccount: false,
+      landscape: baseOpts.landscape !== false,
+      accounts: [vm.selectedKonto],
+      searchQuery: String(window._bhKontoauszugSearchQuery || '').trim(),
+      onlyBankMovements: Boolean(vm.onlyBankMovements)
+    };
+    const auditData = window.bhBuildBankCashAuditData(vm.year, singleOpts);
+    const sig = typeof window.bhGetGVSignatoriesForYear === 'function'
+      ? window.bhGetGVSignatoriesForYear(vm.year)
+      : { kassier: [], revisoren: [], ersatzrevisoren: [] };
+    const docMeta = typeof window.bhGetGvDocMeta === 'function'
+      ? window.bhGetGvDocMeta(vm.year, sig)
+      : { ortDatum: 'Muhen', kassier: '', revisor1: '', revisor2: '' };
+    htmlDoc = window.bhBuildBankCashAuditPrintHTML(auditData, singleOpts, docMeta, {
+      singleAccountTitle: `Kontoblatt ${vm.selectedKonto} · ${vm.acc.bezeichnung || ''}`,
+      hideSummaryTable: true,
+      hideSignatures: true
+    });
+  } else {
+    const esc = s => (typeof window.bhEscHtml === 'function' ? window.bhEscHtml(s) : String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'));
+    const fmt = v => (typeof window.fmtChf === 'function' ? window.fmtChf(v) : `CHF ${Number(v || 0).toFixed(2)}`);
+    const fmtDate = window.bhFmtDate || (d => String(d || ''));
+    const { rows } = window.bhBuildKontoauszugExportRows(vm.selectedKonto);
+    const bodyRows = rows.map(r => {
+      const isSummary = r.beleg_nr === 'SUMME' || r.beleg_nr === '-';
+      return `
+        <tr class="${isSummary ? 'sum-row' : ''}">
+          <td style="white-space:nowrap;">${esc(r.datum)}</td>
+          <td class="code">${esc(r.beleg_nr)}</td>
+          <td>${esc(r.beschreibung)}</td>
+          <td class="code">${esc(r.gegenkonto)}${r.gegenkonto_name && r.gegenkonto_name !== '-' ? ` <span class="muted">${esc(r.gegenkonto_name)}</span>` : ''}</td>
+          <td class="amount">${r.soll !== '' ? esc(fmt(Number(r.soll))) : ''}</td>
+          <td class="amount">${r.haben !== '' ? esc(fmt(Number(r.haben))) : ''}</td>
+          <td class="amount fw-bold">${r.saldo !== '' ? esc(fmt(Number(r.saldo))) : ''}</td>
+        </tr>`;
+    }).join('');
+    htmlDoc = `<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Kontoblatt ${esc(vm.selectedKonto)} (${vm.year})</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #1e293b; margin: 0; padding: 14px; font-size: 9px; }
+    .header { border-bottom: 2px solid #0f3a5d; padding-bottom: 6px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: baseline; }
+    .header h1 { margin: 0; font-size: 15px; color: #0f3a5d; }
+    .header .meta { font-size: 9.5px; color: #475569; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 8.5px; }
+    thead { display: table-header-group; }
+    tr { break-inside: avoid; page-break-inside: avoid; }
+    th { background: #f1f5f9; border-bottom: 1.2px solid #334155; padding: 4px; text-align: left; }
+    td { padding: 3px 4px; border-bottom: 0.5px solid #e2e8f0; vertical-align: top; word-wrap: break-word; }
+    .code { font-family: monospace; }
+    .muted { color: #64748b; font-size: 8px; }
+    .amount { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .fw-bold { font-weight: bold; }
+    .sum-row td { background: #f8fafc; font-weight: bold; border-top: 1px solid #94a3b8; }
+    @page { size: A4 landscape; margin: 1.0cm; }
+    @media print { body { padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>Sportschützen Muhen · Kontoblatt ${esc(vm.selectedKonto)} – ${esc(vm.acc.bezeichnung || '')}</h1>
+    <div class="meta">Geschäftsjahr ${vm.year} · Eröffnung: ${esc(fmt(vm.opBalance))} · Endsaldo: <strong>${esc(fmt(vm.trueEndsaldo))}</strong></div>
+  </div>
+  <table>
+    <colgroup><col style="width:8%;"><col style="width:12%;"><col style="width:32%;"><col style="width:18%;"><col style="width:10%;"><col style="width:10%;"><col style="width:10%;"></colgroup>
+    <thead><tr><th>Datum</th><th>Beleg-Nr</th><th>Beschreibung</th><th>Gegenkonto</th><th class="amount">Soll</th><th class="amount">Haben</th><th class="amount">Saldo</th></tr></thead>
+    <tbody>${bodyRows}</tbody>
+  </table>
+  <script>window.onload = function() { setTimeout(function() { window.print(); }, 350); };</script>
+</body>
+</html>`;
+  }
+
+  const printWindow = window.open('', '_blank');
+  if (!printWindow) {
+    if (window.UIConfirmKit && typeof window.UIConfirmKit.alert === 'function') {
+      window.UIConfirmKit.alert({ title: 'Popup blockiert', message: 'Das Druckfenster konnte nicht geöffnet werden. Bitte erlaube Popups für diese Seite.', type: 'warning' });
+    }
+    return;
+  }
+  printWindow.opener = null;
+  printWindow.document.write(htmlDoc);
+  printWindow.document.close();
 };
 
 window.bhOpenKontoauszugModal = function(kontoCode) {
